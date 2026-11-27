@@ -28,6 +28,7 @@ Read the doc that matches the feature you touch. Draft docs are proposals until 
 | University application review | [10-university-application-review](docs/features/10-university-application-review.md) |
 | Visa review | [11-visa-review](docs/features/11-visa-review.md) |
 | Inbox, My Work dashboard, universities catalog | [13-inbox-dashboard-catalog](docs/features/13-inbox-dashboard-catalog.md) |
+| Staff accounts, assignment, Settings | [15-staff-management](docs/features/15-staff-management.md) |
 
 Other docs:
 
