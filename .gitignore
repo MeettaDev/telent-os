@@ -6,4 +6,3 @@
 !.env.example
 *.tsbuildinfo
 .DS_Store
-AGENTS.md

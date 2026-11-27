@@ -1,0 +1,84 @@
+# Meetta admin (telent-os)
+
+Next.js 16 admin app, Meetta Talent OS, for staff (admin and counselor). Stack: shadcn/ui (Radix), Tailwind v4, TanStack Query, zustand, react-hook-form, and zod, with English and Myanmar dictionaries. Workspace rules (roadmap, git, data, security) live in `../AGENTS.md`.
+
+**Current state:** every screen still runs on mock data. `src/features/students/stores/students-store.ts`, a zustand store persisted to localStorage, acts as the backend, and login is a mock (`src/common/auth/mock-auth.ts`). Feature 01 adds the real server layer and staff login; each later feature replaces its slice of the mock store.
+
+## Every session
+
+1. Follow `../AGENTS.md`.
+2. Read the feature doc for your task (table below) before changing code.
+3. Before reporting done, run `npm run typecheck`, `npm run lint`, `npm run build`, and `npm test` once feature 01 adds it. Fix failures your change caused; report unrelated ones.
+
+## Feature docs
+
+Read the doc that matches the feature you touch. Draft docs are proposals until that feature's grill. A shared contract lives in the repo that implements it; mobile-side docs are in `../meetta-v3/docs/features/`.
+
+| Feature | Doc |
+|---|---|
+| Server layer, database client, staff login, roles | [01-admin-foundation](docs/features/01-admin-foundation.md) |
+| Students list, detail, intake | [02-students](docs/features/02-students.md) |
+| Consultation queue, booking completion | [03-consultation-booking](docs/features/03-consultation-booking.md) |
+| Plan editor, sending plans, change requests | [04-send-plan](docs/features/04-send-plan.md) |
+| Internal confirm-plan endpoint, checklist copy | [05-plan-confirmation](docs/features/05-plan-confirmation.md) |
+| Process view of student checklists | [06-checklist-process-view](docs/features/06-checklist-process-view.md) |
+| Passport review | [07-passport-review](docs/features/07-passport-review.md) |
+| Photo and legalized papers review | [08-photo-legalized-papers-review](docs/features/08-photo-legalized-papers-review.md) |
+| TOPIK and bank balance review | [09-topik-bank-balance-review](docs/features/09-topik-bank-balance-review.md) |
+| University application review | [10-university-application-review](docs/features/10-university-application-review.md) |
+| Visa review | [11-visa-review](docs/features/11-visa-review.md) |
+| Inbox, My Work dashboard, universities catalog | [13-inbox-dashboard-catalog](docs/features/13-inbox-dashboard-catalog.md) |
+
+Other docs:
+
+- [docs/design-system.md](docs/design-system.md): shadcn pieces, layouts, tokens, forms, i18n. Read before UI work.
+- [docs/history.md](docs/history.md): implementation log.
+- `../meetta-v3/docs/database.md`: the shared schema and how it changes.
+
+## Tech stack and dependencies
+
+- Use what `package.json` already has. Ask the user before adding a library or third-party service.
+- Read current docs before writing code against a library: Next.js from the bundled `node_modules/next/dist/docs/` (it matches the installed version); Context7 for Prisma, Better Auth, TanStack Query, Neon, and zod; a package's README or source on GitHub for anything else.
+
+## Basic rules
+
+- `src/app/` holds route files grouped as `(auth)` and `(workspace)`; pages compose views from `src/features/`.
+- Product code lives in `src/features/<feature>/` with `components/`, `types/`, `lib/`, `stores/`, `mocks/` as needed. Cross-feature code lives in `src/common/` (auth, shared components, i18n, stores, toasts); shadcn primitives in `src/components/ui/`; providers in `src/providers/`.
+- Server-only code (database client, auth, service secrets, repositories) lives in `src/lib/server/` and imports `server-only`.
+- Reads happen in Server Components or route handlers with a server-side role check; writes go through Server Actions with zod validation and a role check. The one HTTP endpoint for mobile is `src/app/api/internal/...` (feature 05).
+- The Prisma client comes from `prisma db pull` against the shared database; schema changes belong to `meetta-v3`.
+- When a feature goes real, delete its mocks and its part of the zustand store in the same feature.
+
+## Code style
+
+- Strict TypeScript: no `any`, unsafe casts, or suppressed errors.
+- Functional components with named exports; PascalCase component files, matching the existing feature folders.
+- Types come from zod schemas (`z.infer`) where a schema exists.
+- Early returns over nesting; small focused components; state in the component that owns it.
+- Touch only what the task needs and leave unrelated changes in place. Other contributors commit to this repo.
+
+## Styling and localization
+
+- Build from the shadcn primitives, shared layouts, and Tailwind tokens in [docs/design-system.md](docs/design-system.md).
+- The admin is bilingual. Every user-facing string is a key in both `src/common/i18n/dictionaries/en.json` and `my.json`, read through `useLocale()`. Text staff type is stored exactly as entered.
+
+## Design fidelity
+
+The current redesigned code is the design. New screens reuse its page layouts, components, and spacing, and match sibling screens.
+
+## Data fetching
+
+- Server Components prefetch; client views read and mutate through TanStack Query with one key factory per area.
+- Every mutation invalidates the keys it touched. Sign-out clears the query cache.
+
+## Testing
+
+- `node --test` with tsx (the `test` script arrives in feature 01); tests sit next to code.
+- Server logic is written test-first with `mattpocock-skills:tdd`: zod schemas, Server Actions and route handlers including permission denial, retries and stale versions.
+- UI is verified in a real browser with `agent-browser` (start with `agent-browser skills get core`).
+
+## Dev environment and test data
+
+- `.env.local` holds the shared dev Neon database URL and server secrets (added in feature 01).
+- `npm run dev` starts the app.
+- Staff test logins come from `UAT_*` variables.
