@@ -1,5 +1,6 @@
 "use client";
 
+import { Pagination, usePagination } from "@/common/components/Pagination";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ export function StaffView({
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.staff;
+  const { pageRows, pagination } = usePagination(staff, "staff");
   const dateFormat = new Intl.DateTimeFormat(
     locale === "my" ? "my-MM" : "en-US",
     {
@@ -65,7 +67,7 @@ export function StaffView({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {staff.map((member) => (
+                  {pageRows.map((member) => (
                     <TableRow
                       key={member.id}
                       className="transition-colors hover:bg-muted/40"
@@ -116,6 +118,7 @@ export function StaffView({
                   ))}
                 </TableBody>
               </Table>
+              <Pagination {...pagination} tableLabel={t.title} />
             </CardContent>
           </Card>
         </div>

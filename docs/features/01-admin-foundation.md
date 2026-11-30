@@ -239,6 +239,7 @@ Grilled 2026-11-30.
 11. **Existing emails:** refused; specific message for staff emails, generic message for student emails; student rows never change.
 12. **Route and label (area UAT, 2026-11-30):** the staff page is `/staffs` and the sidebar item and page title read "Staffs". No redirect from `/staff`.
 13. **Staffs access (area UAT, 2026-11-30):** every staff member sees the Staffs item and list; only super admins see Add admin and Reset password; your own row shows Change password; super admin rows have no Reset, and the server refuses it (`protected`). Supersedes the super-admin-only parts of decisions 5 and 9.
+14. **Pagination (area UAT, 2026-11-30):** the Staffs table pages with the shared `Pagination` component, like the Students and Universities lists.
 
 ## Links
 - [Mobile auth (shared users/sessions)](../../../meetta-v3/docs/features/00-auth.md)
