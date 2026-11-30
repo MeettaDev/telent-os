@@ -38,7 +38,34 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 
 ### 01.1 Admin sign-in and server layer
 
-_Details at this step's grill._
+No separate grill: every decision this step needs is in "Decisions from grilling" (1, 2, 4, 6, 8, 10). Repos: `telent-os`, plus `meetta-v3` for the enum value only.
+
+**In scope**
+- Schema: `super_admin` added to `account_role` in Neon (the SQL under Data, applied alone after review) and to `meetta-v3/prisma/schema.prisma`; `prisma db pull` + generate in telent-os.
+- Server layer: `env.ts`, `db.ts`, `auth.ts`, the Better Auth route handler, `staff.ts` (`requireStaff`, `requireSuperAdmin`), `proxy.ts`.
+- `staff-accounts.ts` with `createStaffAccount` and `resetStaffPassword` (used by the script now, by the Staff actions in 01.3 and 01.5).
+- `npm run staff:create`: creates a staff account with a hidden password prompt. Rerunning it for an existing staff email resets that password and ends their sessions; it never changes the role (role changes are feature 15) and says so if `--role` differs. A student email is refused.
+- Sign-in at `/login` with the generic error, `next` return, and `/login` → `/` when already signed in. Sign-out ends the session, clears the query cache, and returns to `/login`.
+- `(workspace)/layout.tsx` calls `requireStaff()` and provides the session user (`id`, `name`, `email`, `role`) to client components through `staff-session.tsx`. `UserProfileMenu` shows the real name and role ("Super admin" / "Admin").
+- `mock-auth.ts` deleted; the four other consumers read the session user instead.
+- `package.json`: new packages, `test`, `postinstall`, `staff:create`.
+
+**Not in this step**
+- The Staff sidebar item and `/staff` (01.2), Add admin (01.3), My account and change password (01.4), reset from the UI (01.5). `/settings` stays a placeholder until 01.4.
+
+**Files**
+- telent-os: `package.json`, `package-lock.json`, `.gitignore`, `.env.example`, `prisma.config.ts`, `prisma/schema.prisma` (pulled); `src/lib/server/env.ts`, `db.ts`, `auth.ts`, `staff.ts`, `staff-accounts.ts` and their `*.test.ts`; `src/app/api/auth/[...all]/route.ts`; `src/proxy.ts`; `scripts/create-staff.ts`; `src/lib/auth-client.ts`; `src/app/(workspace)/layout.tsx` (new); `src/common/auth/staff-session.tsx` (new); `src/common/auth/mock-auth.ts` (deleted); `src/features/auth/components/LoginForm.tsx`, `LoginPage.tsx`; `src/app/(auth)/login/page.tsx`; `src/common/components/UserProfileMenu.tsx`; `src/features/inbox/components/InboxView.tsx`; `src/features/students/components/StudentActionDialog.tsx`, `DocumentReviewView.tsx`; `src/features/universities/components/UniversityDialogs.tsx`; `src/common/i18n/dictionaries/en.json`, `my.json`; `docs/history.md`, this doc.
+- meetta-v3: `prisma/schema.prisma`, `docs/database.md`, `docs/history.md`.
+
+**Acceptance checks**
+- [ ] `npm test` runs `node --import tsx --test` over `src/**/*.test.ts` and the three existing `*.test.mjs`. Written test-first: env validation; `requireStaff` and `requireSuperAdmin` refuse no session, a revoked session, and a student; the session-create hook refuses a student (mobile students have no passwords, so this is covered by tests, not UAT); `createStaffAccount` refuses existing staff and student emails with the agreed messages; `resetStaffPassword` replaces the hash and deletes the user's sessions.
+- [ ] `super_admin` exists in Neon's `account_role` and in both Prisma schemas; `meetta-v3` typecheck, lint, and tests still pass.
+- [ ] `npm run staff:create` creates the first super admin from `UAT_SUPER_ADMIN_EMAIL`; rerunning it resets the password without changing the role; a student email is refused.
+- [ ] Signed out, `/`, `/students`, `/inbox`, `/universities`, and `/settings` redirect to `/login?next=…`; after sign-in staff lands on that page. `next` values pointing off-site go to `/`.
+- [ ] The UAT super admin signs in and sees their real name and "Super admin"; a wrong password and an unknown email show the same message.
+- [ ] Sign-out ends the session; reopening a workspace URL redirects to `/login`. Deleting the user's `sessions` row makes the next request redirect too.
+- [ ] `rg mock-auth src` is empty, and no demo credential buttons remain.
+- [ ] `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` pass in telent-os; login copy works in en and my.
 
 ### 01.2 Staff list at `/staff`
 
