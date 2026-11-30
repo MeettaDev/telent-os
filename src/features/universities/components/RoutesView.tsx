@@ -1,5 +1,11 @@
 "use client";
 
+import { useState } from "react";
+import {
+  DEFAULT_PAGE_SIZE,
+  Pagination,
+  type PageSize,
+} from "@/common/components/Pagination";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +18,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { formatKrw, label } from "../format";
 import { useCatalogRoutes } from "../queries";
@@ -34,11 +39,12 @@ const columns = [
 ] as const;
 
 export function RoutesView() {
-  const { data, error } = useCatalogRoutes();
-  if (error) throw error;
-  const routes = data ?? [];
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  const { data, error } = useCatalogRoutes({ page, pageSize });
+  if (error) throw error;
 
   return (
     <main id="main-content">
@@ -49,21 +55,54 @@ export function RoutesView() {
       />
       <div className="px-4 pb-10 md:px-6 xl:px-8">
         <Card className="overflow-hidden">
-          <CardContent className="p-4 lg:p-6">
+          <CardContent className="p-0">
             {!data ? (
               <TableSkeleton
+                rows={pageSize}
                 label={t.routesLabel}
                 className="min-w-5xl"
                 compact
                 columns={[
-                  { label: t.routeColumns.route, placeholder: "text", width: "w-48" },
-                  { label: t.routeColumns.active, placeholder: "badge", width: "w-16" },
-                  { label: t.routeColumns.shownFor, placeholder: "badge", width: "w-24" },
-                  { label: t.routeColumns.minTopik, placeholder: "text", width: "w-8" },
-                  { label: t.routeColumns.bankProof, placeholder: "text", width: "w-28" },
-                  { label: t.routeColumns.programs, placeholder: "text", width: "w-8" },
-                  { label: t.routeColumns.universities, placeholder: "text", width: "w-8" },
-                  { label: t.routeColumns.needsCheck, placeholder: "text", width: "w-8" },
+                  {
+                    label: t.routeColumns.route,
+                    placeholder: "text",
+                    width: "w-48",
+                  },
+                  {
+                    label: t.routeColumns.active,
+                    placeholder: "badge",
+                    width: "w-16",
+                  },
+                  {
+                    label: t.routeColumns.shownFor,
+                    placeholder: "badge",
+                    width: "w-24",
+                  },
+                  {
+                    label: t.routeColumns.minTopik,
+                    placeholder: "text",
+                    width: "w-8",
+                  },
+                  {
+                    label: t.routeColumns.bankProof,
+                    placeholder: "text",
+                    width: "w-28",
+                  },
+                  {
+                    label: t.routeColumns.programs,
+                    placeholder: "text",
+                    width: "w-8",
+                  },
+                  {
+                    label: t.routeColumns.universities,
+                    placeholder: "text",
+                    width: "w-8",
+                  },
+                  {
+                    label: t.routeColumns.needsCheck,
+                    placeholder: "text",
+                    width: "w-8",
+                  },
                 ]}
               />
             ) : (
@@ -77,14 +116,8 @@ export function RoutesView() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {routes.map((route) => (
-                      <TableRow
-                        key={route.id}
-                        className={cn(
-                          "transition-colors hover:bg-muted/40",
-                          hidden(route) && "bg-destructive-tint/20",
-                        )}
-                      >
+                    {data.rows.map((route) => (
+                      <TableRow key={route.id}>
                         <TableCell className="w-64">
                           <p className="font-semibold wrap-anywhere">
                             {label(t.routes, route.id)}
@@ -94,7 +127,9 @@ export function RoutesView() {
                               variant="destructive"
                               className="mt-1 whitespace-normal text-xs"
                             >
-                              {route.active ? t.noProgramsHidden : t.inactiveHidden}
+                              {route.active
+                                ? t.noProgramsHidden
+                                : t.inactiveHidden}
                             </Badge>
                           )}
                         </TableCell>
@@ -138,18 +173,39 @@ export function RoutesView() {
                         <TableCell className="font-semibold">
                           {route.universityCount}
                         </TableCell>
-                        <TableCell className="font-semibold">
-                          {route.needsCheckCount}
+                        <TableCell>
+                          {route.needsCheckCount > 0 ? (
+                            <Badge variant="warning" className="text-xs">
+                              {route.needsCheckCount}
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground">0</span>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
-                {routes.length === 0 && (
+                {data.total === 0 && (
                   <p className="py-12 text-center text-sm text-muted-foreground">
                     {t.routesEmpty}
                   </p>
                 )}
+                <Pagination
+                  currentPage={page}
+                  totalPages={Math.max(
+                    1,
+                    Math.ceil(data.total / data.pageSize),
+                  )}
+                  totalRows={data.total}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  }}
+                  tableLabel={t.routesLabel}
+                />
               </>
             )}
           </CardContent>

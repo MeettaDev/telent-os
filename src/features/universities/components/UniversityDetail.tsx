@@ -13,20 +13,29 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import type { CatalogProgram } from "../catalog-schemas";
 import { formatDate, formatKrw, label } from "../format";
 import { CatalogNotFoundError, useUniversity } from "../queries";
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Panel({
+  title,
+  flush = false,
+  children,
+}: {
+  title: string;
+  flush?: boolean;
+  children: ReactNode;
+}) {
   return (
     <Card className="min-w-0 overflow-hidden">
       <CardHeader className="pb-4">
         <CardTitle>{title}</CardTitle>
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      <CardContent className={flush ? "p-0" : undefined}>
+        {children}
+      </CardContent>
     </Card>
   );
 }
@@ -86,13 +95,19 @@ export function UniversityDetail({ id }: { id: string }) {
         />
         <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
           <Panel title={t.facts.title}>
-            <div aria-hidden="true" className="space-y-4 motion-safe:animate-pulse">
+            <div
+              aria-hidden="true"
+              className="space-y-4 motion-safe:animate-pulse"
+            >
               {columns.slice(0, 5).map((key) => (
-                <div key={key} className="h-5 w-full max-w-md rounded bg-muted" />
+                <div
+                  key={key}
+                  className="h-5 w-full max-w-md rounded bg-muted"
+                />
               ))}
             </div>
           </Panel>
-          <Panel title={t.programsLabel}>
+          <Panel title={t.programsLabel} flush>
             <TableSkeleton
               label={t.programsLabel}
               className="min-w-5xl text-sm leading-5"
@@ -156,6 +171,7 @@ export function UniversityDetail({ id }: { id: string }) {
           />
         </Panel>
         <Panel
+          flush
           title={t.programsTitle.replace("{count}", String(programs.length))}
         >
           {programs.length === 0 ? (
@@ -166,13 +182,12 @@ export function UniversityDetail({ id }: { id: string }) {
             <Table
               className="min-w-5xl text-sm leading-5"
               aria-label={t.programsLabel}
+              compact
             >
               <TableHeader>
                 <TableRow>
                   {columns.map((key) => (
-                    <TableHead key={key} className="px-4">
-                      {t.programColumns[key]}
-                    </TableHead>
+                    <TableHead key={key}>{t.programColumns[key]}</TableHead>
                   ))}
                 </TableRow>
               </TableHeader>
@@ -180,16 +195,8 @@ export function UniversityDetail({ id }: { id: string }) {
                 {programs.map((program) => {
                   const noFields = program.fields.length === 0;
                   return (
-                    <TableRow
-                      key={program.id}
-                      className={cn(
-                        // One tint per row: needs-check wins over no-fields.
-                        program.confirmed
-                          ? noFields && "bg-warning/10"
-                          : "bg-destructive-tint/20",
-                      )}
-                    >
-                      <TableCell className="px-4 py-3 align-top">
+                    <TableRow key={program.id}>
+                      <TableCell className="align-top">
                         <p className="font-semibold wrap-anywhere">
                           {label(t.routes, program.routeId)}
                         </p>
@@ -208,13 +215,13 @@ export function UniversityDetail({ id }: { id: string }) {
                           </div>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3 align-top">
+                      <TableCell className="align-top">
                         {label(t.degrees, program.degree)}
                       </TableCell>
-                      <TableCell className="px-4 py-3 align-top wrap-anywhere">
+                      <TableCell className="align-top wrap-anywhere">
                         {program.departments.join(", ") || "—"}
                       </TableCell>
-                      <TableCell className="px-4 py-3 align-top">
+                      <TableCell className="align-top">
                         {noFields ? (
                           <Badge variant="warning" className="text-xs">
                             {t.allFields}
@@ -233,13 +240,13 @@ export function UniversityDetail({ id }: { id: string }) {
                           </div>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3 align-top wrap-anywhere">
+                      <TableCell className="align-top wrap-anywhere">
                         {program.topikRequirement ?? program.minTopik ?? "—"}
                       </TableCell>
-                      <TableCell className="px-4 py-3 align-top">
+                      <TableCell className="align-top">
                         {bankProof(program)}
                       </TableCell>
-                      <TableCell className="px-4 py-3 align-top">
+                      <TableCell className="align-top">
                         <p>{formatDate(program.deadline)}</p>
                         {program.rounds && (
                           <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">
@@ -247,7 +254,7 @@ export function UniversityDetail({ id }: { id: string }) {
                           </p>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3 align-top">
+                      <TableCell className="align-top">
                         <Badge
                           variant={
                             program.confirmed ? "success" : "destructive"
@@ -257,7 +264,7 @@ export function UniversityDetail({ id }: { id: string }) {
                           {program.confirmed ? t.confirmed : t.needsCheck}
                         </Badge>
                       </TableCell>
-                      <TableCell className="px-4 py-3 align-top whitespace-nowrap">
+                      <TableCell className="align-top whitespace-nowrap">
                         {formatDate(program.checkedAt)}
                       </TableCell>
                     </TableRow>

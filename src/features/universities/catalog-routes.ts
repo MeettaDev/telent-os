@@ -1,8 +1,12 @@
 import "server-only";
-import type {
-  CatalogRoute,
-  CatalogUniversity,
-  CatalogUniversityRow,
+import {
+  routeListQuerySchema,
+  universityListQuerySchema,
+  type CatalogRoutePage,
+  type CatalogUniversity,
+  type CatalogUniversityPage,
+  type RouteListQuery,
+  type UniversityListQuery,
 } from "./catalog-schemas";
 
 type GetStaff = () => Promise<{ userId: number } | null>;
@@ -25,12 +29,21 @@ async function guarded(
   return Response.json(body, { headers });
 }
 
-/** GET /api/universities. */
-export function universitiesResponse(deps: {
-  getStaff: GetStaff;
-  listUniversities: () => Promise<CatalogUniversityRow[]>;
-}): Promise<Response> {
-  return guarded(deps.getStaff, deps.listUniversities);
+/** GET /api/universities?page&pageSize&q&filter: bad values fall back to the defaults. */
+export function universitiesResponse(
+  params: URLSearchParams,
+  deps: {
+    getStaff: GetStaff;
+    listUniversities: (
+      query: UniversityListQuery,
+    ) => Promise<CatalogUniversityPage>;
+  },
+): Promise<Response> {
+  return guarded(deps.getStaff, () =>
+    deps.listUniversities(
+      universityListQuerySchema.parse(Object.fromEntries(params)),
+    ),
+  );
 }
 
 /** GET /api/universities/[universityId]: 404 for a bad or unknown id. */
@@ -44,10 +57,15 @@ export function universityResponse(
   return guarded(deps.getStaff, () => deps.getUniversity(id));
 }
 
-/** GET /api/universities/routes. */
-export function routesResponse(deps: {
-  getStaff: GetStaff;
-  listRoutes: () => Promise<CatalogRoute[]>;
-}): Promise<Response> {
-  return guarded(deps.getStaff, deps.listRoutes);
+/** GET /api/universities/routes?page&pageSize: bad values fall back to the defaults. */
+export function routesResponse(
+  params: URLSearchParams,
+  deps: {
+    getStaff: GetStaff;
+    listRoutes: (query: RouteListQuery) => Promise<CatalogRoutePage>;
+  },
+): Promise<Response> {
+  return guarded(deps.getStaff, () =>
+    deps.listRoutes(routeListQuerySchema.parse(Object.fromEntries(params))),
+  );
 }

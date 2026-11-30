@@ -1,17 +1,29 @@
 import "server-only";
 import { z } from "zod";
-import { db } from "./db";
-import type {
-  CatalogRoute,
-  CatalogUniversity,
-  CatalogUniversityRow,
+import {
+  catalogUniversityRowSchema,
+  type CatalogRoutePage,
+  type CatalogUniversity,
+  type CatalogUniversityPage,
+  type RouteListQuery,
+  type UniversityFilter,
+  type UniversityListQuery,
 } from "@/features/universities/catalog-schemas";
+import { db } from "./db";
+import { Prisma } from "./generated/prisma/client";
+
+const sql = Prisma.sql;
+type Sql = Prisma.Sql;
 
 // Read-only catalog for staff: the same universities, programs and routes mobile reads
 // (meetta-v3 server/recommendations/repository.ts). Callers check the role (requireStaff).
 
 /** Raw catalog rows; numeric, bigint and date columns come back as text. */
 export type CatalogReader = {
+  /** Runs the university list's page query (built by listUniversities). */
+  universityRows(query: Sql): Promise<unknown[]>;
+  /** Runs the university list's total and chip-count query. */
+  universityCounts(query: Sql): Promise<unknown[]>;
   universities(id?: bigint): Promise<unknown[]>;
   programs(universityId?: bigint): Promise<unknown[]>;
   routes(): Promise<unknown[]>;
@@ -64,7 +76,19 @@ type University = z.infer<typeof universitySchema>;
 type Program = z.infer<typeof programSchema>;
 type Route = z.infer<typeof routeSchema>;
 
+const countsSchema = z.object({
+  all: z.number().int(),
+  needsCheck: z.number().int(),
+  noFields: z.number().int(),
+  total: z.number().int(),
+});
+const universityListRowSchema = catalogUniversityRowSchema.extend({
+  regionalVisa: z.boolean().nullable(),
+});
+
 const dbReader: CatalogReader = {
+  universityRows: (query) => db.$queryRaw<unknown[]>(query),
+  universityCounts: (query) => db.$queryRaw<unknown[]>(query),
   universities: (id) => db.$queryRaw<unknown[]>`
     SELECT u.id::text, u.university_name::text AS name, u.name_ko AS "nameKo", u.city, u.region,
       u.ownership, u.regional_visa_university AS "regionalVisa"
@@ -97,10 +121,6 @@ function parseId(id: string): bigint | null {
   if (!/^[1-9]\d{0,18}$/.test(id)) return null;
   const value = BigInt(id);
   return value <= MAX_BIGINT ? value : null;
-}
-
-function byName(a: { name: string }, b: { name: string }) {
-  return a.name.localeCompare(b.name, "en", { sensitivity: "base" });
 }
 
 /** Routes by sort_order, nulls last, then id. */
@@ -145,30 +165,67 @@ async function readAll(reader: CatalogReader, universityId?: bigint) {
   };
 }
 
-/** Every university with its route badges and program counts, ordered by name. */
+// One row per university with its route ids and program counts; search and filter run on it.
+const universityStats = sql`
+  WITH stats AS (
+    SELECT u.id::text AS id, u.university_name::text AS name, u.name_ko AS "nameKo", u.city,
+      u.region, u.regional_visa_university AS "regionalVisa",
+      ARRAY(SELECT r.id FROM routes r WHERE EXISTS (
+          SELECT 1 FROM university_programs rp WHERE rp.university_id = u.id AND rp.route_id = r.id)
+        ORDER BY r.sort_order NULLS LAST, r.id) AS routes,
+      (SELECT count(*)::int FROM university_programs p WHERE p.university_id = u.id) AS "programCount",
+      (SELECT count(*)::int FROM university_programs p
+        WHERE p.university_id = u.id AND p.confirmed IS NOT TRUE) AS "needsCheckCount",
+      (SELECT count(*)::int FROM university_programs p WHERE p.university_id = u.id
+        AND NOT EXISTS (SELECT 1 FROM university_program_fields pf WHERE pf.university_program_id = p.id))
+        AS "noFieldsCount"
+    FROM universities u
+  )`;
+
+const filters: Record<UniversityFilter, Sql> = {
+  all: sql`TRUE`,
+  needsCheck: sql`"needsCheckCount" > 0`,
+  noFields: sql`"noFieldsCount" > 0`,
+};
+
+/** The filter, plus a case-insensitive match on English name, Korean name or city. */
+function universityWhere(query: UniversityListQuery): Sql {
+  const filter = filters[query.filter];
+  const search = query.q.normalize("NFC").trim();
+  if (!search) return filter;
+  // ILIKE's escape character is a backslash; the typed text matches literally.
+  const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
+  return sql`(${filter}) AND (name ILIKE ${pattern} OR "nameKo" ILIKE ${pattern} OR city ILIKE ${pattern})`;
+}
+
+/** One page of universities by name, the total matching the search and filter, and chip counts. */
 export async function listUniversities(
+  query: UniversityListQuery,
   reader: CatalogReader = dbReader,
-): Promise<CatalogUniversityRow[]> {
-  const { universities, programs, routes } = await readAll(reader);
-  return universities
-    .map((university) => {
-      const own = programs.filter(
-        (program) => program.universityId === university.id,
-      );
-      return {
-        ...universityFacts(university),
-        routes: routes
-          .filter((route) =>
-            own.some((program) => program.routeId === route.id),
-          )
-          .map((route) => route.id),
-        programCount: own.length,
-        needsCheckCount: own.filter(needsCheck).length,
-        noFieldsCount: own.filter((program) => program.fields.length === 0)
-          .length,
-      };
-    })
-    .sort(byName);
+): Promise<CatalogUniversityPage> {
+  const where = universityWhere(query);
+  const offset = (query.page - 1) * query.pageSize;
+  const [rows, counts] = await Promise.all([
+    reader.universityRows(
+      sql`${universityStats} SELECT * FROM stats WHERE ${where} ORDER BY lower(name), id::bigint LIMIT ${query.pageSize} OFFSET ${offset}`,
+    ),
+    reader.universityCounts(
+      sql`${universityStats} SELECT count(*)::int AS "all", count(*) FILTER (WHERE "needsCheckCount" > 0)::int AS "needsCheck", count(*) FILTER (WHERE "noFieldsCount" > 0)::int AS "noFields", count(*) FILTER (WHERE ${where})::int AS total FROM stats`,
+    ),
+  ]);
+  const { total, ...chips } = countsSchema.parse(
+    z.array(z.unknown()).length(1).parse(counts)[0],
+  );
+  return {
+    rows: z
+      .array(universityListRowSchema)
+      .parse(rows)
+      .map((row) => ({ ...row, regionalVisa: row.regionalVisa === true })),
+    total,
+    page: query.page,
+    pageSize: query.pageSize,
+    counts: chips,
+  };
 }
 
 /** One university with its programs; null for a bad or unknown id. */
@@ -222,16 +279,18 @@ export async function getUniversity(
   };
 }
 
-/** Every route in sort_order (nulls last) with program, university and needs-check counts. */
+/** One page of routes in sort_order (nulls last) with program, university and needs-check counts. */
 export async function listRoutes(
+  query: RouteListQuery,
   reader: CatalogReader = dbReader,
-): Promise<CatalogRoute[]> {
+): Promise<CatalogRoutePage> {
   const [routes, programs] = await Promise.all([
     reader.routes(),
     reader.programs(),
   ]);
   const parsedPrograms = z.array(programSchema).parse(programs);
-  return sortRoutes(z.array(routeSchema).parse(routes)).map((route) => {
+  // shortcut: under ten routes, so all are counted and the page is sliced here, not in SQL.
+  const all = sortRoutes(z.array(routeSchema).parse(routes)).map((route) => {
     const own = parsedPrograms.filter(
       (program) => program.routeId === route.id,
     );
@@ -247,4 +306,11 @@ export async function listRoutes(
       needsCheckCount: own.filter(needsCheck).length,
     };
   });
+  const start = (query.page - 1) * query.pageSize;
+  return {
+    rows: all.slice(start, start + query.pageSize),
+    total: all.length,
+    page: query.page,
+    pageSize: query.pageSize,
+  };
 }

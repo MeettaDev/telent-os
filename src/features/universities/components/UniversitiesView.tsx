@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
-import { Pagination, usePagination } from "@/common/components/Pagination";
+import {
+  DEFAULT_PAGE_SIZE,
+  Pagination,
+  type PageSize,
+} from "@/common/components/Pagination";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -20,45 +24,41 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
-import type { CatalogUniversityRow } from "../catalog-schemas";
+import type { UniversityFilter } from "../catalog-schemas";
 import { label } from "../format";
 import { useUniversities } from "../queries";
 import { CatalogTabs } from "./CatalogTabs";
 
-const filters = ["all", "needsCheck", "noFields"] as const;
-type Filter = (typeof filters)[number];
-
-const matchesFilter = (row: CatalogUniversityRow, filter: Filter) =>
-  filter === "all" ||
-  (filter === "needsCheck" ? row.needsCheckCount : row.noFieldsCount) > 0;
+const filters: UniversityFilter[] = ["all", "needsCheck", "noFields"];
+const columns = [
+  "university",
+  "region",
+  "routes",
+  "programs",
+  "needsCheck",
+] as const;
 
 export function UniversitiesView() {
-  const { data, error } = useUniversities();
-  const universities = data ?? [];
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const needle = query.trim().normalize("NFC").toLocaleLowerCase();
-  const visible = universities.filter(
-    (row) =>
-      matchesFilter(row, filter) &&
-      [row.name, row.nameKo, row.city].some((value) =>
-        value?.normalize("NFC").toLocaleLowerCase().includes(needle),
-      ),
-  );
-  const { pageRows, pagination } = usePagination(
-    visible,
-    filter + ":" + needle,
-  );
+  const [input, setInput] = useState("");
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<UniversityFilter>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  // The search reaches the query key after a short pause; a new search starts at page 1.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = input.trim().normalize("NFC");
+      if (next !== q) {
+        setQ(next);
+        setPage(1);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [input, q]);
+  const { data, error } = useUniversities({ page, pageSize, q, filter });
   if (error) throw error;
-  const columns = [
-    "university",
-    "region",
-    "routes",
-    "programs",
-    "needsCheck",
-  ] as const;
 
   return (
     <main id="main-content">
@@ -76,8 +76,8 @@ export function UniversitiesView() {
               type="search"
               className="pl-10"
               placeholder={t.search}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
             />
           </label>
         }
@@ -96,13 +96,12 @@ export function UniversitiesView() {
                     item === filter &&
                       "border-foreground bg-foreground text-background hover:bg-foreground/90",
                   )}
-                  onClick={() => setFilter(item)}
+                  onClick={() => {
+                    setFilter(item);
+                    setPage(1);
+                  }}
                 >
-                  {t.filters[item]}{" "}
-                  {
-                    universities.filter((row) => matchesFilter(row, item))
-                      .length
-                  }
+                  {t.filters[item]} {data?.counts[item]}
                 </Button>
               ))}
             </nav>
@@ -111,18 +110,39 @@ export function UniversitiesView() {
       />
       <div className="px-4 pb-10 md:px-6 xl:px-8">
         <Card className="overflow-hidden">
-          <CardContent className="p-4 lg:p-6">
+          <CardContent className="p-0">
             {!data ? (
               <TableSkeleton
+                rows={pageSize}
                 label={dictionary.sidebar.universities}
                 className="min-w-4xl"
                 compact
                 columns={[
-                  { label: t.columns.university, placeholder: "text", width: "w-48" },
-                  { label: t.columns.region, placeholder: "text", width: "w-24" },
-                  { label: t.columns.routes, placeholder: "badge", width: "w-28" },
-                  { label: t.columns.programs, placeholder: "text", width: "w-8" },
-                  { label: t.columns.needsCheck, placeholder: "text", width: "w-8" },
+                  {
+                    label: t.columns.university,
+                    placeholder: "text",
+                    width: "w-48",
+                  },
+                  {
+                    label: t.columns.region,
+                    placeholder: "text",
+                    width: "w-24",
+                  },
+                  {
+                    label: t.columns.routes,
+                    placeholder: "badge",
+                    width: "w-28",
+                  },
+                  {
+                    label: t.columns.programs,
+                    placeholder: "text",
+                    width: "w-8",
+                  },
+                  {
+                    label: t.columns.needsCheck,
+                    placeholder: "text",
+                    width: "w-8",
+                  },
                 ]}
               />
             ) : (
@@ -140,14 +160,8 @@ export function UniversitiesView() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {pageRows.map((row) => (
-                      <TableRow
-                        key={row.id}
-                        className={cn(
-                          "transition-colors hover:bg-muted/40",
-                          row.needsCheckCount > 0 && "bg-destructive-tint/20",
-                        )}
-                      >
+                    {data.rows.map((row) => (
+                      <TableRow key={row.id}>
                         <TableCell className="w-72">
                           <Link
                             href={"/universities/" + encodeURIComponent(row.id)}
@@ -193,27 +207,39 @@ export function UniversitiesView() {
                         <TableCell className="font-semibold">
                           {row.programCount}
                         </TableCell>
-                        <TableCell
-                          className={cn(
-                            "font-semibold",
-                            !row.needsCheckCount && "text-muted-foreground",
+                        <TableCell>
+                          {row.needsCheckCount > 0 ? (
+                            <Badge variant="warning" className="text-xs">
+                              {row.needsCheckCount}
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground">0</span>
                           )}
-                        >
-                          {row.needsCheckCount}
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
-                <Pagination
-                  {...pagination}
-                  tableLabel={dictionary.sidebar.universities}
-                />
-                {visible.length === 0 && (
+                {data.total === 0 && (
                   <p className="py-12 text-center text-sm text-muted-foreground">
                     {t.empty}
                   </p>
                 )}
+                <Pagination
+                  currentPage={page}
+                  totalPages={Math.max(
+                    1,
+                    Math.ceil(data.total / data.pageSize),
+                  )}
+                  totalRows={data.total}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  }}
+                  tableLabel={dictionary.sidebar.universities}
+                />
               </>
             )}
           </CardContent>

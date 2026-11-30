@@ -1,21 +1,34 @@
 import {
+  keepPreviousData,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
 import type { z } from "zod";
 import {
-  catalogRouteListSchema,
-  catalogUniversityListSchema,
+  catalogRoutePageSchema,
+  catalogUniversityPageSchema,
   catalogUniversitySchema,
+  type UniversityFilter,
 } from "./catalog-schemas";
+import type { PageSize } from "@/common/components/Pagination";
+
+export type UniversityListParams = {
+  page: number;
+  pageSize: PageSize;
+  q: string;
+  filter: UniversityFilter;
+};
+export type RouteListParams = { page: number; pageSize: PageSize };
 
 // The one key factory for catalog data. Never build these keys inline.
 export const universityKeys = {
   all: ["universities"] as const,
-  list: () => [...universityKeys.all, "list"] as const,
+  list: (params: UniversityListParams) =>
+    [...universityKeys.all, "list", params] as const,
   detail: (id: string) => [...universityKeys.all, "detail", id] as const,
-  routes: () => [...universityKeys.all, "routes"] as const,
+  routes: (params: RouteListParams) =>
+    [...universityKeys.all, "routes", params] as const,
 };
 
 export class CatalogNotFoundError extends Error {}
@@ -23,7 +36,10 @@ export class CatalogSessionError extends Error {}
 
 // A missing id or an ended session will not change on retry.
 const retry = (count: number, error: Error) =>
-  !(error instanceof CatalogNotFoundError || error instanceof CatalogSessionError) && count < 3;
+  !(
+    error instanceof CatalogNotFoundError ||
+    error instanceof CatalogSessionError
+  ) && count < 3;
 
 // Reuse the cached data across page switches; fetch only with no data, or after a write invalidates it.
 const cached = {
@@ -53,14 +69,25 @@ async function getJson<T extends z.ZodType>(
   return schema.parse(await response.json());
 }
 
-/** GET /api/universities. */
-export function useUniversities() {
+/** GET /api/universities, one page; the previous page stays on screen while the next loads. */
+export function useUniversities(params: UniversityListParams) {
   const queryClient = useQueryClient();
+  const search = new URLSearchParams({
+    page: String(params.page),
+    pageSize: String(params.pageSize),
+    q: params.q,
+    filter: params.filter,
+  });
   return useQuery({
     ...cached,
-    queryKey: universityKeys.list(),
+    queryKey: universityKeys.list(params),
+    placeholderData: keepPreviousData,
     queryFn: () =>
-      getJson(queryClient, "/api/universities", catalogUniversityListSchema),
+      getJson(
+        queryClient,
+        `/api/universities?${search}`,
+        catalogUniversityPageSchema,
+      ),
   });
 }
 
@@ -79,13 +106,22 @@ export function useUniversity(id: string) {
   });
 }
 
-/** GET /api/universities/routes. */
-export function useCatalogRoutes() {
+/** GET /api/universities/routes, one page. */
+export function useCatalogRoutes(params: RouteListParams) {
   const queryClient = useQueryClient();
+  const search = new URLSearchParams({
+    page: String(params.page),
+    pageSize: String(params.pageSize),
+  });
   return useQuery({
     ...cached,
-    queryKey: universityKeys.routes(),
+    queryKey: universityKeys.routes(params),
+    placeholderData: keepPreviousData,
     queryFn: () =>
-      getJson(queryClient, "/api/universities/routes", catalogRouteListSchema),
+      getJson(
+        queryClient,
+        `/api/universities/routes?${search}`,
+        catalogRoutePageSchema,
+      ),
   });
 }

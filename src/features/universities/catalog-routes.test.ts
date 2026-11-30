@@ -7,9 +7,11 @@ import {
 } from "@/lib/server/auth-test-utils";
 import type { CatalogReader } from "@/lib/server/catalog";
 import {
-  catalogRouteListSchema,
-  catalogUniversityListSchema,
+  catalogRoutePageSchema,
+  catalogUniversityPageSchema,
   catalogUniversitySchema,
+  type RouteListQuery,
+  type UniversityListQuery,
 } from "./catalog-schemas";
 
 let t: Awaited<ReturnType<typeof createTestAuth>>;
@@ -20,6 +22,25 @@ let catalog: typeof import("@/lib/server/catalog");
 
 // One university with one program on one route, as the reader's SQL returns them.
 const reader: CatalogReader = {
+  async universityRows() {
+    return [
+      {
+        id: "7",
+        name: "Busan University",
+        nameKo: null,
+        city: "Busan",
+        region: "regional",
+        regionalVisa: true,
+        routes: ["root"],
+        programCount: 1,
+        needsCheckCount: 1,
+        noFieldsCount: 1,
+      },
+    ];
+  },
+  async universityCounts() {
+    return [{ all: 1, needsCheck: 1, noFields: 1, total: 1 }];
+  },
   async universities(id) {
     const row = {
       id: "7",
@@ -72,6 +93,8 @@ const reader: CatalogReader = {
 beforeEach(async () => {
   t = await createTestAuth();
   requestHeaders = new Headers();
+  universityQueries = [];
+  routeQueries = [];
   const { createStaffGuards } = await import("@/lib/server/staff");
   catalog = await import("@/lib/server/catalog");
   routes = await import("./catalog-routes");
@@ -90,20 +113,30 @@ beforeEach(async () => {
   });
 });
 
-const listUniversities = () =>
-  routes.universitiesResponse({
+// The parsed query each list handler passed to the catalog, for the validation tests.
+let universityQueries: UniversityListQuery[] = [];
+let routeQueries: RouteListQuery[] = [];
+
+const listUniversities = (search = "") =>
+  routes.universitiesResponse(new URLSearchParams(search), {
     getStaff,
-    listUniversities: () => catalog.listUniversities(reader),
+    listUniversities: (query) => {
+      universityQueries.push(query);
+      return catalog.listUniversities(query, reader);
+    },
   });
 const getUniversity = (id: string) =>
   routes.universityResponse(id, {
     getStaff,
     getUniversity: (value) => catalog.getUniversity(value, reader),
   });
-const listRoutes = () =>
-  routes.routesResponse({
+const listRoutes = (search = "") =>
+  routes.routesResponse(new URLSearchParams(search), {
     getStaff,
-    listRoutes: () => catalog.listRoutes(reader),
+    listRoutes: (query) => {
+      routeQueries.push(query);
+      return catalog.listRoutes(query, reader);
+    },
   });
 const all = () => [
   listUniversities(),
@@ -122,6 +155,8 @@ test("signed out: every catalog route answers 401 JSON, never cached", async () 
     assert.deepEqual(await response.json(), { error: "unauthorized" });
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
+  // 401 comes first: nothing was read or parsed.
+  assert.deepEqual([universityQueries, routeQueries], [[], []]);
 });
 
 // Students cannot sign in to the admin at all; a session whose user is now a student is the case left.
@@ -148,18 +183,35 @@ test("staff get 200 with the catalog shapes, no-store", async () => {
       assert.equal(response.status, 200, email);
       assert.equal(response.headers.get("cache-control"), "no-store");
     }
-    const rows = catalogUniversityListSchema.parse(await list.json());
+    const universityPage = catalogUniversityPageSchema.parse(await list.json());
     assert.deepEqual(
-      rows.map((row) => [row.id, row.needsCheckCount, row.noFieldsCount]),
+      universityPage.rows.map((row) => [
+        row.id,
+        row.needsCheckCount,
+        row.noFieldsCount,
+      ]),
       [["7", 1, 1]],
+    );
+    assert.deepEqual(
+      [
+        universityPage.total,
+        universityPage.page,
+        universityPage.pageSize,
+        universityPage.counts,
+      ],
+      [1, 1, 10, { all: 1, needsCheck: 1, noFields: 1 }],
     );
     const university = catalogUniversitySchema.parse(await detail.json());
     assert.equal(university.programs[0]?.checkedAt, "2026-09-25");
     assert.equal(university.programs[0]?.routeBankProofKrw, 16000000);
-    const routeRows = catalogRouteListSchema.parse(await routeList.json());
+    const routePage = catalogRoutePageSchema.parse(await routeList.json());
     assert.deepEqual(
-      routeRows.map((row) => [row.id, row.programCount]),
+      routePage.rows.map((row) => [row.id, row.programCount]),
       [["root", 1]],
+    );
+    assert.deepEqual(
+      [routePage.total, routePage.page, routePage.pageSize],
+      [1, 1, 10],
     );
   }
 });
@@ -172,4 +224,60 @@ test("staff get 404 for a bad or unknown university id", async () => {
     assert.deepEqual(await response.json(), { error: "not_found" });
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
+});
+
+test("valid page, page size, search and filter pass through to the catalog", async () => {
+  await signInAs("admin@meetta.test");
+  await listUniversities("page=3&pageSize=25&q=%20busan%20&filter=needsCheck");
+  await listRoutes("page=2&pageSize=5");
+  assert.deepEqual(universityQueries, [
+    { page: 3, pageSize: 25, q: " busan ", filter: "needsCheck" },
+  ]);
+  assert.deepEqual(routeQueries, [{ page: 2, pageSize: 5 }]);
+});
+
+test("missing or invalid query values fall back to page 1, 10 rows, no search, all", async () => {
+  await signInAs("admin@meetta.test");
+  for (const search of [
+    "",
+    "page=0&pageSize=7&filter=bogus",
+    "page=-2&pageSize=abc",
+    "page=1.5&pageSize=1000",
+    "page=abc&pageSize=",
+    "page=99999999999999999999",
+  ]) {
+    await listUniversities(search);
+    await listRoutes(search);
+  }
+  for (const query of universityQueries)
+    assert.deepEqual(query, { page: 1, pageSize: 10, q: "", filter: "all" });
+  for (const query of routeQueries)
+    assert.deepEqual(query, { page: 1, pageSize: 10 });
+});
+
+test("every allowed page size is accepted", async () => {
+  await signInAs("admin@meetta.test");
+  for (const size of [5, 10, 25, 100]) await listRoutes(`pageSize=${size}`);
+  assert.deepEqual(
+    routeQueries.map((query) => query.pageSize),
+    [5, 10, 25, 100],
+  );
+});
+
+test("a page past the end answers 200 with no rows and the real total", async () => {
+  await signInAs("admin@meetta.test");
+  const response = await listRoutes("page=5");
+  assert.equal(response.status, 200);
+  const page = catalogRoutePageSchema.parse(await response.json());
+  assert.deepEqual([page.rows, page.total, page.page], [[], 1, 5]);
+});
+
+test("a search over 100 characters falls back to no search", async () => {
+  await signInAs("admin@meetta.test");
+  await listUniversities(`q=${"a".repeat(100)}`);
+  await listUniversities(`q=${"a".repeat(101)}`);
+  assert.deepEqual(
+    universityQueries.map((query) => query.q.length),
+    [100, 0],
+  );
 });

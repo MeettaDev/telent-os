@@ -123,8 +123,49 @@ const programs = [
   },
 ];
 
-function fakeReader(calls: string[] = []): CatalogReader {
+// What the list SQL returns for two universities (counts are int, routes a text array).
+const universityRows = [
+  {
+    id: "1",
+    name: "Ajou University",
+    nameKo: null,
+    city: null,
+    region: null,
+    regionalVisa: null,
+    routes: [],
+    programCount: 1,
+    needsCheckCount: 0,
+    noFieldsCount: 0,
+  },
+  {
+    id: "2",
+    name: "busan University",
+    nameKo: "부산대학교",
+    city: "Busan",
+    region: "regional",
+    regionalVisa: true,
+    routes: ["bachelor", "gks"],
+    programCount: 3,
+    needsCheckCount: 2,
+    noFieldsCount: 1,
+  },
+];
+const universityCounts = [{ all: 80, needsCheck: 30, noFields: 2, total: 2 }];
+
+type Sql = { text: string; values: unknown[] };
+
+function fakeReader(calls: string[] = [], sqls: Sql[] = []): CatalogReader {
   return {
+    async universityRows(query) {
+      calls.push("universityRows");
+      sqls.push(query);
+      return universityRows;
+    },
+    async universityCounts(query) {
+      calls.push("universityCounts");
+      sqls.push(query);
+      return universityCounts;
+    },
     async universities(id) {
       calls.push("universities");
       return id === undefined
@@ -144,35 +185,119 @@ function fakeReader(calls: string[] = []): CatalogReader {
   };
 }
 
-test("listUniversities orders by name and counts programs, needs check and no fields", async () => {
-  const rows = await catalog.listUniversities(fakeReader());
+const defaults = { page: 1, pageSize: 10, q: "", filter: "all" } as const;
 
-  assert.deepEqual(rows, [
-    {
-      id: "1",
-      name: "Ajou University",
-      nameKo: null,
-      city: null,
-      region: null,
-      regionalVisa: false,
-      routes: [],
-      programCount: 1,
-      needsCheckCount: 0,
-      noFieldsCount: 0,
-    },
-    {
-      id: "2",
-      name: "busan University",
-      nameKo: "부산대학교",
-      city: "Busan",
-      region: "regional",
-      regionalVisa: true,
-      routes: ["bachelor", "gks"],
-      programCount: 3,
-      needsCheckCount: 2,
-      noFieldsCount: 1,
-    },
-  ]);
+test("listUniversities returns one page with the total and the chip counts", async () => {
+  const page = await catalog.listUniversities(defaults, fakeReader());
+
+  assert.deepEqual(page, {
+    rows: [
+      {
+        id: "1",
+        name: "Ajou University",
+        nameKo: null,
+        city: null,
+        region: null,
+        regionalVisa: false,
+        routes: [],
+        programCount: 1,
+        needsCheckCount: 0,
+        noFieldsCount: 0,
+      },
+      {
+        id: "2",
+        name: "busan University",
+        nameKo: "부산대학교",
+        city: "Busan",
+        region: "regional",
+        regionalVisa: true,
+        routes: ["bachelor", "gks"],
+        programCount: 3,
+        needsCheckCount: 2,
+        noFieldsCount: 1,
+      },
+    ],
+    total: 2,
+    page: 1,
+    pageSize: 10,
+    counts: { all: 80, needsCheck: 30, noFields: 2 },
+  });
+});
+
+test("listUniversities binds limit and offset from page and page size", async () => {
+  const sqls: Sql[] = [];
+  await catalog.listUniversities(
+    { ...defaults, page: 3, pageSize: 25 },
+    fakeReader([], sqls),
+  );
+  const [rows] = sqls;
+  assert.ok(rows);
+  assert.match(
+    rows.text,
+    /ORDER BY lower\(name\), id::bigint LIMIT \$\d+ OFFSET \$\d+$/,
+  );
+  assert.deepEqual(rows.values.slice(-2), [25, 50]);
+});
+
+test("a page past the end returns no rows and the real total", async () => {
+  const reader = { ...fakeReader(), universityRows: async () => [] };
+  const page = await catalog.listUniversities(
+    { ...defaults, page: 99 },
+    reader,
+  );
+  assert.deepEqual([page.rows, page.total, page.page], [[], 2, 99]);
+});
+
+test("the search is trimmed, NFC-normalised, escaped and bound, never spliced into the SQL", async () => {
+  const sqls: Sql[] = [];
+  // "부산" typed as decomposed jamo (NFD) must match the stored NFC text.
+  const q = "  " + "부산".normalize("NFD") + "_50%\\ ";
+  await catalog.listUniversities({ ...defaults, q }, fakeReader([], sqls));
+  const pattern = "%" + "부산" + "\\_50\\%\\\\" + "%";
+  for (const query of sqls) {
+    assert.ok(query.values.includes(pattern), query.text);
+    assert.match(
+      query.text,
+      /name ILIKE \$\d+ OR "nameKo" ILIKE \$\d+ OR city ILIKE \$\d+/,
+    );
+    assert.doesNotMatch(query.text, /부산/);
+  }
+});
+
+test("an empty or blank search adds no search condition", async () => {
+  const sqls: Sql[] = [];
+  await catalog.listUniversities(
+    { ...defaults, q: "   " },
+    fakeReader([], sqls),
+  );
+  for (const query of sqls) assert.doesNotMatch(query.text, /ILIKE/);
+});
+
+test("the filter goes into the SQL; the chip counts ignore the search and the filter", async () => {
+  for (const [filter, condition] of [
+    ["needsCheck", '"needsCheckCount" > 0'],
+    ["noFields", '"noFieldsCount" > 0'],
+  ] as const) {
+    const sqls: Sql[] = [];
+    await catalog.listUniversities(
+      { ...defaults, filter, q: "busan" },
+      fakeReader([], sqls),
+    );
+    const [rows, counts] = sqls;
+    assert.ok(rows && counts);
+    assert.ok(rows.text.includes(`WHERE (${condition}) AND (`), rows.text);
+    // The total follows the search and filter; all, needsCheck and noFields never do.
+    assert.ok(
+      counts.text.includes(`FILTER (WHERE (${condition}) AND (`),
+      counts.text,
+    );
+    assert.ok(
+      counts.text.includes(
+        'count(*)::int AS "all", count(*) FILTER (WHERE "needsCheckCount" > 0)::int AS "needsCheck", count(*) FILTER (WHERE "noFieldsCount" > 0)::int AS "noFields"',
+      ),
+      counts.text,
+    );
+  }
 });
 
 test("getUniversity returns facts and programs ordered by route sort order, then degree", async () => {
@@ -243,9 +368,13 @@ test("getUniversity returns null for bad ids without querying, and for unknown i
 });
 
 test("listRoutes orders by sort order with nulls last and counts programs and universities", async () => {
-  const rows = await catalog.listRoutes(fakeReader());
+  const page = await catalog.listRoutes(
+    { page: 1, pageSize: 10 },
+    fakeReader(),
+  );
 
-  assert.deepEqual(rows, [
+  assert.deepEqual([page.total, page.page, page.pageSize], [3, 1, 10]);
+  assert.deepEqual(page.rows, [
     {
       id: "d4",
       active: true,
@@ -282,12 +411,28 @@ test("listRoutes orders by sort order with nulls last and counts programs and un
   ]);
 });
 
+test("listRoutes pages the sorted routes; a page past the end is empty with the real total", async () => {
+  const second = await catalog.listRoutes(
+    { page: 2, pageSize: 5 },
+    fakeReader(),
+  );
+  assert.deepEqual([second.rows, second.total], [[], 3]);
+  const first = await catalog.listRoutes(
+    { page: 1, pageSize: 5 },
+    fakeReader(),
+  );
+  assert.deepEqual(
+    first.rows.map((row) => row.id),
+    ["d4", "bachelor", "gks"],
+  );
+});
+
 test("results are plain JSON", async () => {
   const reader = fakeReader();
   const all = [
-    await catalog.listUniversities(reader),
+    await catalog.listUniversities(defaults, reader),
     await catalog.getUniversity("2", reader),
-    await catalog.listRoutes(reader),
+    await catalog.listRoutes({ page: 1, pageSize: 10 }, reader),
   ];
   assert.deepEqual(JSON.parse(JSON.stringify(all)), all);
 });
@@ -297,21 +442,21 @@ test("a row the reader returns in an unexpected shape fails loudly", async () =>
     ...fakeReader(),
     routes: async () => [{ ...routes[0], minTopik: 3 }],
   };
-  await assert.rejects(catalog.listRoutes(reader));
+  await assert.rejects(catalog.listRoutes({ page: 1, pageSize: 10 }, reader));
 });
 
 test("results match the client response schemas", async () => {
   const schemas = await import("@/features/universities/catalog-schemas");
   const reader = fakeReader();
-  const list = await catalog.listUniversities(reader);
+  const list = await catalog.listUniversities(defaults, reader);
   const university = await catalog.getUniversity("2", reader);
-  const routeList = await catalog.listRoutes(reader);
-  assert.deepEqual(schemas.catalogUniversityListSchema.parse(list), list);
+  const routeList = await catalog.listRoutes({ page: 1, pageSize: 10 }, reader);
+  assert.deepEqual(schemas.catalogUniversityPageSchema.parse(list), list);
   assert.deepEqual(
     schemas.catalogUniversitySchema.parse(university),
     university,
   );
-  assert.deepEqual(schemas.catalogRouteListSchema.parse(routeList), routeList);
+  assert.deepEqual(schemas.catalogRoutePageSchema.parse(routeList), routeList);
 });
 
 test("programs with no degree sort after those with one", async () => {

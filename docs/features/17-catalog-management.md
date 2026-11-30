@@ -36,9 +36,9 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 
 **Screens** (sidebar entry stays "Universities"; two tabs at the top: Universities | Routes):
 
-- `/universities` (Universities tab): search by English name, Korean name or city; filter chips with counts: All, Needs check (has an unconfirmed program), No fields (has a program with no fields). Columns: University (name link, Korean name, city), Region (Capital / Regional, plus a "Regional visa" badge), Routes (one badge per route it offers), Programs (count), Needs check (count). Rows with a program needing a check are tinted. Existing client-side `Pagination`. 80 rows today.
-- `/universities/[universityId]`: facts card (Korean name, city, region, ownership, regional visa university) and a Programs table: route, degree, departments, fields ("All fields" badge when none), TOPIK (requirement text, else the minimum), bank proof (the program's KRW amount, else the route's amount marked "route"), deadline and rounds, Confirmed / Needs check badge, last checked, with source and note under the row. Unconfirmed and no-field rows are highlighted. A non-numeric or unknown id shows the not-found page. No edit buttons and no students panel.
-- `/universities/routes` (Routes tab): one row per route in `sort_order`: route name, active, shown for (education levels), min TOPIK, bank proof (regional / capital), programs, universities, needs check. A route with no programs (D-4 today) is highlighted with "No programs, hidden on mobile".
+- `/universities` (Universities tab): search by English name, Korean name or city; filter chips with counts: All, Needs check (has an unconfirmed program), No fields (has a program with no fields). Columns: University (name link, Korean name, city), Region (Capital / Regional, plus a "Regional visa" badge), Routes (one badge per route it offers), Programs (count), Needs check (count). The Needs check count shows as a warning badge. Server paging with the shared `Pagination` (5 / 10 / 25 / 100 rows, default 10). 80 rows today.
+- `/universities/[universityId]`: facts card (Korean name, city, region, ownership, regional visa university) and a Programs table: route, degree, departments, fields ("All fields" badge when none), TOPIK (requirement text, else the minimum), bank proof (the program's KRW amount, else the route's regional amount marked "route, regional"), deadline and rounds, Confirmed / Needs check badge, last checked, with source and note under the row. Rows use the shared table styles; the Needs check and "All fields" badges carry the highlight. A non-numeric or unknown id shows the not-found page. No edit buttons and no students panel.
+- `/universities/routes` (Routes tab): one row per route in `sort_order`: route name, active, shown for (education levels), min TOPIK, bank proof (regional / capital), programs, universities, needs check. A route with no programs shows a "No programs, hidden on mobile" badge, an inactive route "Inactive, hidden on mobile". Server paging as on the Universities tab.
 - Empty values show "—". Dates are plain dates shown as stored (no timezone shift). Amounts are KRW with thousands separators. Route, degree, region, ownership and education labels are keys in `en.json` and `my.json`; catalog names and staff-entered text show as stored.
 
 **Files (telent-os only; one editor each):**
@@ -67,6 +67,51 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 - **Coverage warning** on save: if any education × Korean combination would get zero routes, warn; staff can still save.
 - Currency rate (`currency_rates`, MMK per 1 KRW), editable with author and date.
 - Answer option codes come from the shared fixed list (UI answer options); they are not edited here.
+
+**Access:** every staff member (`admin`, `super_admin`) can view and save route settings, tags and the MMK rate. Every save records the author and time. Server Actions check `requireStaff()` and validate with zod.
+
+**Schema (additive, `meetta-v3/prisma`, applied by hand after security reviews it):**
+
+```sql
+ALTER TABLE routes
+  ADD COLUMN version integer NOT NULL DEFAULT 1,
+  ADD COLUMN updated_by integer REFERENCES users(id),
+  ADD COLUMN updated_at timestamptz;
+```
+
+`currency_rates` already has `updated_at` and `updated_by`. Tags are saved with their route in one transaction and bump the route's version.
+
+**Matching change (both repos, decided 2026-11-30):** Results become dynamic. Every route that fits the student shows, ranked: no top-4 cap, and a route with no programs is no longer hidden. Its school list says "Schools coming soon, ask your counselor". D-4 therefore shows for every student it fits (today: everyone). Steps (3) and (6) of the area 14 matching rules are removed.
+
+**Shared matching code:** the pure matching code (`matching.ts` plus the grade list, answer codes and result types it needs) lives in one self-contained folder, byte-identical in both repos: `meetta-v3/shared/matching/` and `telent-os/src/shared/matching/`. A test in each repo compares the two folders and fails when they differ (it skips when the sibling repo is not checked out next to it; `shortcut: only enforced in this workspace, move to a shared package if the repos split`). The mobile handler and the admin preview both call it.
+
+**Screens:**
+
+- Routes tab: each row links to `/universities/routes/[routeId]`. Above the table, an MMK rate card: "1 KRW = 3.0 MMK, updated by … on …" with an Edit dialog (`saveCurrencyRate`, positive number).
+- `/universities/routes/[routeId]`: one form: active, education levels (checkboxes), min TOPIK, boost goals, boost fields (checkboxes from the shared codes and `fields`), min grade HS and university (selects, empty = none), sort order, tags (label EN, label MM, tone; add, remove, reorder). A Preview panel beside it: staff pick sample answers (education, goal, fields, grade, Korean level) and see the routes and universities a student would get **with the unsaved form applied**, plus any coverage warning. Save shows the warnings again; staff can still save. A stale save shows "This route changed. Reload to see the latest" and keeps the form.
+- Mobile Results and the schools screen handle any number of routes and a route with no schools (the empty line above).
+
+**Coverage check:** for every education level × Korean level, with goal and field neutral ("any") and grade "Not sure", run matching with the draft settings. A combination that gets zero routes is listed as a warning.
+
+**Files (one editor each):**
+
+| Owner | Files |
+|---|---|
+| backend (meetta-v3) | the SQL above (applied after security review) + `prisma/catalog.prisma` `Route` model, `shared/matching/**` (moved from `server/recommendations/matching.ts` and what it imports; old imports updated), the sync test, `server/recommendations/*` (handler, repository, tests), `docs/database.md` |
+| backend (telent-os) | `npm run db:pull`, `src/shared/matching/**` copy + sync test, `src/lib/server/catalog.ts` (route detail read, catalog loader for the preview in the mobile `Catalog` shape), `src/features/universities/actions.ts` + tests (`saveRouteSettings`, `previewRecommendations`, `saveCurrencyRate`), route handler for one route, schemas |
+| ux | admin: route detail page and form, preview panel, rate card and dialog, Routes tab links, `queries.ts` keys, dictionaries. Mobile: Results and schools screen for many routes and no schools, `src/i18n/locales/en.json` + `mm.json` |
+| ui | screenshot review where a signed-in screen can be reached; otherwise at UAT |
+
+**Acceptance checks:**
+
+- [ ] The SQL is applied in one transaction; existing route rows get `version = 1`; both Prisma schemas match the live table.
+- [ ] Both repos' sync tests pass, and editing one copy makes them fail.
+- [ ] Mobile matching returns every fitting route (more than 4 when more fit) and keeps D-4 with no universities; mobile tests cover both.
+- [ ] Changing a route's education levels changes the preview before saving, and the student's next result after saving.
+- [ ] A draft that leaves some education × Korean combination with zero routes shows the warning in the preview and after save; the save still goes through.
+- [ ] Two staff saving the same route version: the second gets `STALE_VERSION`, and nothing is overwritten.
+- [ ] Invalid input (unknown education or field code, TOPIK outside 0–6, empty tag label, rate ≤ 0) is rejected with `INVALID`; a signed-out or student caller is rejected.
+- [ ] Saving the MMK rate changes the bank-proof pill amount on the next mobile result, and the card shows the author and date.
 
 ### 17.3 University and program editing
 
@@ -99,7 +144,7 @@ Server Actions in `telent-os`, each behind `requireStaff()`:
 | `saveUniversity` | 17.3 | `{ id?, expectedVersion?, fields }` | `{ id, version }` · `STALE_VERSION`, `DUPLICATE_NAME`, `INVALID` |
 | `saveProgram` | 17.3 | `{ id?, universityId, expectedVersion?, program }` | `{ id, version }` · `STALE_VERSION`, `INVALID` |
 
-**Open (17.2 grill):** the preview must run the exact mobile matching function. Options: call a mobile endpoint with the service token, or share the pure function as a package or copy kept in sync by tests.
+Decided (17.2 grill): the preview runs a byte-identical copy of the mobile matching code kept in sync by tests (see 17.2). `previewRecommendations` takes `{ answers, draft? }` (draft = the unsaved route settings) and returns `{ routes, warnings }`.
 
 ## Rules and edge cases
 
@@ -132,6 +177,8 @@ Server Actions in `telent-os`, each behind `requireStaff()`:
 - 2026-11-30 (area 14 grill): staff control matching through per-route settings, not free-form rules; the admin owns catalog data after a one-time sheet import; program confirmation is staff-only; amounts stay in KRW with an editable MMK rate; no images yet; scholarships come with 09. Each step still gets its own grill.
 - 2026-11-30 (17.1 grill): Routes is a tab on Universities (`/universities/routes`), not its own sidebar entry (user's call). Lead's calls: all staff view, nobody edits in 17.1; the mock Add/Edit dialogs and the students panel go away until 17.3 and 04; the list drops the mock intake, window and students columns; pages load data in the Server Component (as `/staffs` does) and filter client-side, since 80 rows need no server paging. Data preview: 80 universities, 144 programs, 9 routes, 49 programs need a check, 2 have no fields; ownership, visa, tags are empty and most fees, tuition and deadlines are blank (shown as "—").
 - 2026-11-30 (17.1 build): `AGENTS.md` changed mid-step to require TanStack Query for server data, so the three screens read from guarded GET handlers (`/api/universities`, `/api/universities/[universityId]`, `/api/universities/routes`), pages run the guard only and the cache is kept across page switches (`staleTime: Infinity`), like `/staffs`. A program without its own bank proof shows the route's regional amount, marked "route, regional" (the only amount mobile uses). Catalog rows are parsed strictly, so one malformed row errors the page (as on mobile); revisit in 17.3 once staff can write. Dates print from the stored string with English month names in both languages. Signed-in browser checks and ui's screenshot review move to the area UAT (the user won't sign agents in).
+- 2026-11-30 (17.1 follow-up, user's request via the other lead session and the new `AGENTS.md` table rules): the Universities and Routes tables page on the server (`?page&pageSize`, 5/10/25/100, default 10; Universities also takes `q` and `filter` and returns the chip counts), sit flush in their card, and use the shared row styles. Highlights move from row tints into badges. The detail programs table stays unpaged (at most 3 rows).
+- 2026-11-30 (17.2 grill, user's calls): add `version`, `updated_by`, `updated_at` to `routes` for stale-save checks; the preview runs a byte-identical copy of the mobile matching code kept in sync by tests; all staff edit route settings, tags and the MMK rate; Results become dynamic: every fitting route shows (no top-4 cap) and a route with no programs (D-4 today) is no longer hidden. Lead's calls: the preview applies the unsaved form; the coverage check runs every education × Korean level with neutral goal, field and grade; the MMK rate card sits on the Routes tab; a route with no schools shows "Schools coming soon, ask your counselor" on mobile.
 
 ## Links
 

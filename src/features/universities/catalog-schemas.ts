@@ -64,11 +64,53 @@ export const catalogRouteSchema = z.object({
   needsCheckCount: z.number().int(),
 });
 
-export const catalogUniversityListSchema = z.array(catalogUniversityRowSchema);
-export const catalogRouteListSchema = z.array(catalogRouteSchema);
+// Server paging (GET /api/universities, GET /api/universities/routes). Bad or missing query
+// values fall back to the defaults instead of failing the request.
+export const CATALOG_PAGE_SIZES = [5, 10, 25, 100] as const;
+export const universityFilterSchema = z.enum(["all", "needsCheck", "noFields"]);
+
+const pageQuery = {
+  page: z.coerce.number().int().min(1).max(1_000_000).catch(1),
+  pageSize: z.coerce
+    .number()
+    .pipe(z.union(CATALOG_PAGE_SIZES.map((size) => z.literal(size))))
+    .catch(10),
+};
+export const routeListQuerySchema = z.object(pageQuery);
+export const universityListQuerySchema = z.object({
+  ...pageQuery,
+  // A longer search is not a real name or city; drop it rather than send it to the database.
+  q: z.string().max(100).catch(""),
+  filter: universityFilterSchema.catch("all"),
+});
+
+const pageEnvelope = {
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+};
+export const catalogUniversityPageSchema = z.object({
+  rows: z.array(catalogUniversityRowSchema),
+  ...pageEnvelope,
+  /** Chip counts over every university; they ignore the search. */
+  counts: z.object({
+    all: z.number().int(),
+    needsCheck: z.number().int(),
+    noFields: z.number().int(),
+  }),
+});
+export const catalogRoutePageSchema = z.object({
+  rows: z.array(catalogRouteSchema),
+  ...pageEnvelope,
+});
 
 export type Region = z.infer<typeof regionSchema>;
 export type CatalogUniversityRow = z.infer<typeof catalogUniversityRowSchema>;
 export type CatalogProgram = z.infer<typeof catalogProgramSchema>;
 export type CatalogUniversity = z.infer<typeof catalogUniversitySchema>;
 export type CatalogRoute = z.infer<typeof catalogRouteSchema>;
+export type UniversityFilter = z.infer<typeof universityFilterSchema>;
+export type UniversityListQuery = z.infer<typeof universityListQuerySchema>;
+export type RouteListQuery = z.infer<typeof routeListQuerySchema>;
+export type CatalogUniversityPage = z.infer<typeof catalogUniversityPageSchema>;
+export type CatalogRoutePage = z.infer<typeof catalogRoutePageSchema>;
