@@ -29,6 +29,7 @@ import {
   type CatalogRoutePage,
   type CatalogUniversity,
   type CatalogUniversityPage,
+  type CatalogVerified,
   type CurrencyRate,
   type RouteListQuery,
   type RouteSettings,
@@ -58,6 +59,8 @@ export type CatalogReader = {
   programs(universityId?: bigint): Promise<unknown[]>;
   routes(): Promise<unknown[]>;
   visas(): Promise<unknown[]>;
+  /** Students who saved the university: one row per student and route, newest first. */
+  students(universityId: bigint, limit: number): Promise<unknown[]>;
 };
 
 // numeric/bigint as text; null stays null (a missing amount is not 0).
@@ -109,6 +112,15 @@ const programSchema = z.object({
   note: z.string().nullable(),
   retiredAt: isoOrNull,
   ...edited,
+  length: z.string().nullable(),
+  seats: z.number().int().nullable(),
+  studentCount: z.number().int(),
+});
+const studentSchema = z.object({
+  userId: z.number().int(),
+  name: z.string(),
+  routeId: z.string().nullable(),
+  savedAt: z.date(),
 });
 const routeSchema = z.object({
   id: z.string(),
@@ -157,7 +169,12 @@ const dbReader: CatalogReader = {
       p.application_fee_krw::text AS "applicationFeeKrw", p.application_deadline::text AS deadline,
       p.application_rounds AS rounds, p.selection, p.confirmed, p.checked_at::text AS "checkedAt",
       p.source, p.note, p.retired_at AS "retiredAt",
-      p.version, p.updated_at AS "updatedAt", e.name::text AS "updatedByName"
+      p.version, p.updated_at AS "updatedAt", e.name::text AS "updatedByName",
+      p.length, p.seats,
+      (SELECT count(DISTINCT j.student_id)::int FROM university_program_departments pd
+        JOIN university_assignments a ON a.university_program_department_id = pd.id
+        JOIN student_journeys j ON j.id = a.journey_id
+        WHERE pd.university_program_id = p.id) AS "studentCount"
     FROM university_programs p JOIN programs n ON n.id = p.program_id
       LEFT JOIN users e ON e.id = p.updated_by
     WHERE ${universityId ?? null}::bigint IS NULL OR p.university_id = ${universityId ?? null}::bigint`,
@@ -168,7 +185,19 @@ const dbReader: CatalogReader = {
     FROM routes r`,
   visas: () => db.$queryRaw<unknown[]>`
     SELECT id, code::text FROM visas ORDER BY code`,
+  students: (universityId, limit) => db.$queryRaw<unknown[]>`
+    SELECT s.user_id AS "userId", u.name::text AS name, us.route_id AS "routeId",
+      max(s.created_at) AS "savedAt"
+    FROM university_submissions us
+      JOIN onboarding_submissions s ON s.id = us.submission_id
+      JOIN users u ON u.id = s.user_id
+    WHERE us.university_id = ${universityId}
+    GROUP BY s.user_id, u.name, us.route_id
+    ORDER BY "savedAt" DESC, s.user_id, us.route_id NULLS LAST
+    LIMIT ${limit}`,
 };
+
+const STUDENT_LIMIT = 50;
 
 const MAX_BIGINT = BigInt("9223372036854775807");
 
@@ -197,6 +226,20 @@ function byDegree(a: string | null, b: string | null) {
 
 const needsCheck = (program: Program) => program.confirmed !== true;
 const live = (program: Program) => program.retiredAt === null;
+
+/** The header badge from live programs (rules on catalogUniversitySchema.verified). */
+function verifiedOf(programs: Program[]): CatalogVerified {
+  const current = programs.filter(live);
+  if (current.length === 0) return { status: "noPrograms", checkedAt: null };
+  const unconfirmed = current.filter(needsCheck);
+  const dates = (unconfirmed.length ? unconfirmed : current)
+    .map((program) => program.checkedAt)
+    .filter((date) => date !== null)
+    .sort(); // "YYYY-MM-DD" sorts as text
+  return unconfirmed.length
+    ? { status: "needsCheck", checkedAt: dates[0] ?? null }
+    : { status: "verified", checkedAt: dates.at(-1) ?? null };
+}
 
 function universityFacts(row: University) {
   return {
@@ -294,9 +337,10 @@ export async function getUniversity(
 ): Promise<CatalogUniversity | null> {
   const universityId = parseId(id);
   if (universityId === null) return null;
-  const [{ universities, programs, routes }, visas] = await Promise.all([
+  const [{ universities, programs, routes }, visas, saved] = await Promise.all([
     readAll(reader, universityId),
     reader.visas(),
+    reader.students(universityId, STUDENT_LIMIT),
   ]);
   const university = universities[0];
   if (!university) return null;
@@ -346,8 +390,26 @@ export async function getUniversity(
       version: program.version,
       updatedAt: program.updatedAt,
       updatedByName: program.updatedByName,
+      length: program.length,
+      seats: program.seats,
+      studentCount: program.studentCount,
     })),
     visas: z.array(visaSchema).parse(visas),
+    verified: verifiedOf(ordered),
+    students: z
+      .array(studentSchema)
+      .parse(saved)
+      .sort(
+        (a, b) =>
+          b.savedAt.getTime() - a.savedAt.getTime() || a.userId - b.userId,
+      )
+      .slice(0, STUDENT_LIMIT)
+      .map(({ userId, name, routeId }) => ({
+        userId,
+        name,
+        routeId,
+        source: "saved" as const,
+      })),
   };
 }
 

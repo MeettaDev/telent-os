@@ -85,6 +85,9 @@ const reader: CatalogReader = {
       version: 1,
       updatedAt: null,
       updatedByName: null,
+      length: "2 yrs",
+      seats: 20,
+      studentCount: 0,
     };
     return universityId === undefined || universityId === BigInt(7)
       ? [row]
@@ -105,6 +108,18 @@ const reader: CatalogReader = {
   },
   async visas() {
     return [{ id: "D-2-2", code: "D-2-2" }];
+  },
+  async students(universityId) {
+    return universityId === BigInt(7)
+      ? [
+          {
+            userId: 42,
+            name: "May Zin",
+            routeId: "root",
+            savedAt: new Date("2026-11-01T00:00:00.000Z"),
+          },
+        ]
+      : [];
   },
 };
 
@@ -222,6 +237,21 @@ test("staff get 200 with the catalog shapes, no-store", async () => {
     const university = catalogUniversitySchema.parse(await detail.json());
     assert.equal(university.programs[0]?.checkedAt, "2026-09-25");
     assert.equal(university.programs[0]?.routeBankProofKrw, 16000000);
+    assert.deepEqual(
+      [
+        university.programs[0]?.length,
+        university.programs[0]?.seats,
+        university.programs[0]?.studentCount,
+      ],
+      ["2 yrs", 20, 0],
+    );
+    assert.deepEqual(university.verified, {
+      status: "needsCheck",
+      checkedAt: "2026-09-25",
+    });
+    assert.deepEqual(university.students, [
+      { userId: 42, name: "May Zin", routeId: "root", source: "saved" },
+    ]);
     const routePage = catalogRoutePageSchema.parse(await routeList.json());
     assert.deepEqual(
       routePage.rows.map((row) => [row.id, row.programCount]),

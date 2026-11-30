@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Landmark,
   MessageCircle,
+  Route,
   Settings,
   ShieldCheck,
   UsersRound,
@@ -39,6 +40,7 @@ const items = [
     icon: Landmark,
     count: undefined,
   },
+  { key: "routes", href: "/routes", icon: Route, count: undefined },
   { key: "staff", href: "/staffs", icon: ShieldCheck, count: undefined },
 ] as const;
 

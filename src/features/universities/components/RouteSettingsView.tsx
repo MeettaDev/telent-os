@@ -624,10 +624,9 @@ export function RouteSettingsView({ id }: { id: string }) {
     <main id="main-content">
       <WorkspacePageHeader
         title={label(t.routes, id)}
-        breadcrumbLabel={dictionary.sidebar.universities}
+        breadcrumbLabel={dictionary.sidebar.routes}
         breadcrumbs={[
-          { label: dictionary.sidebar.universities, href: "/universities" },
-          { label: t.tabs.routes, href: "/universities/routes" },
+          { label: dictionary.sidebar.routes, href: "/routes" },
           { label: label(t.routes, id) },
         ]}
       />

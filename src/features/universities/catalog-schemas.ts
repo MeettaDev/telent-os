@@ -69,6 +69,11 @@ export const catalogProgramSchema = z.object({
   /** ISO timestamp; null while the program is live. Retired programs show only here. */
   retiredAt: z.iso.datetime().nullable(),
   ...edited,
+  /** Free text as stored, e.g. "2 yrs". */
+  length: z.string().nullable(),
+  seats: z.number().int().nullable(),
+  /** Distinct students with a university_assignments row on one of its department links. */
+  studentCount: z.number().int(),
 });
 
 /** GET /api/universities/departments: every department name, A to Z ignoring case. */
@@ -85,6 +90,23 @@ export const catalogUniversitySchema = z.object({
   programs: z.array(catalogProgramSchema),
   /** Every visa, by code, for the program dialog. */
   visas: z.array(visaSchema),
+  /**
+   * From live programs: all confirmed → verified at the latest check; any not confirmed →
+   * needsCheck at the oldest check among those; none live → noPrograms (checkedAt null).
+   */
+  verified: z.object({
+    status: z.enum(["verified", "needsCheck", "noPrograms"]),
+    checkedAt: z.iso.date().nullable(),
+  }),
+  /** Students who saved this university, one per student and route, newest first, at most 50. */
+  students: z.array(
+    z.object({
+      userId: z.number().int(),
+      name: z.string(),
+      routeId: z.string().nullable(),
+      source: z.literal("saved"),
+    }),
+  ),
 });
 
 export const catalogRouteSchema = z.object({
@@ -143,6 +165,8 @@ export type Region = z.infer<typeof regionSchema>;
 export type CatalogUniversityRow = z.infer<typeof catalogUniversityRowSchema>;
 export type CatalogProgram = z.infer<typeof catalogProgramSchema>;
 export type CatalogUniversity = z.infer<typeof catalogUniversitySchema>;
+export type CatalogVerified = CatalogUniversity["verified"];
+export type CatalogStudent = CatalogUniversity["students"][number];
 export type CatalogRoute = z.infer<typeof catalogRouteSchema>;
 export type UniversityFilter = z.infer<typeof universityFilterSchema>;
 export type UniversityListQuery = z.infer<typeof universityListQuerySchema>;

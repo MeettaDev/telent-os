@@ -83,6 +83,9 @@ const program = {
   version: 1,
   updatedAt: null as Date | null,
   updatedByName: null as string | null,
+  length: null as string | null,
+  seats: null as number | null,
+  studentCount: 0,
 };
 const programs = [
   {
@@ -114,6 +117,9 @@ const programs = [
     deadline: "2026-12-01",
     rounds: "Spring, Fall",
     selection: "Interview",
+    length: "2 yrs",
+    seats: 20,
+    studentCount: 4,
     version: 4,
     updatedAt: new Date("2026-11-30T06:38:12.788Z"),
     updatedByName: "Aye Chan",
@@ -180,10 +186,36 @@ const visas = [
   { id: "D-4-1", code: "D-4-1" },
 ];
 
+// Saved-university rows: one per student and route, savedAt as the reader returns it.
+const savedStudents = [
+  {
+    userId: 11,
+    name: "Older Saver",
+    routeId: "bachelor",
+    savedAt: new Date("2026-10-01T00:00:00.000Z"),
+  },
+  {
+    userId: 12,
+    name: "Newest Saver",
+    routeId: null,
+    savedAt: new Date("2026-11-20T00:00:00.000Z"),
+  },
+  {
+    userId: 11,
+    name: "Older Saver",
+    routeId: "gks",
+    savedAt: new Date("2026-11-01T00:00:00.000Z"),
+  },
+];
+
 type Sql = { text: string; values: unknown[] };
 
 function fakeReader(calls: string[] = [], sqls: Sql[] = []): CatalogReader {
   return {
+    async students(universityId, limit) {
+      calls.push(`students:${universityId}:${limit}`);
+      return universityId === BigInt(2) ? savedStudents : [];
+    },
     async universityRows(query) {
       calls.push("universityRows");
       sqls.push(query);
@@ -371,7 +403,111 @@ test("getUniversity returns facts and programs ordered by route sort order, then
     version: 4,
     updatedAt: "2026-11-30T06:38:12.788Z",
     updatedByName: "Aye Chan",
+    length: "2 yrs",
+    seats: 20,
+    studentCount: 4,
   });
+});
+
+// Area 17 UAT: the university page's verified badge and students card.
+
+const verifiedOf = async (rows: unknown[]) =>
+  (
+    await catalog.getUniversity("2", {
+      ...fakeReader(),
+      programs: async () => rows,
+    })
+  )?.verified;
+const busan = { ...programs[1], universityId: "2" };
+
+test("verified: every live program confirmed is verified at the latest check", async () => {
+  assert.deepEqual(
+    await verifiedOf([
+      { ...busan, id: "a", confirmed: true, checkedAt: "2026-09-25" },
+      { ...busan, id: "b", confirmed: true, checkedAt: "2026-10-02" },
+      { ...busan, id: "c", confirmed: true, checkedAt: null },
+    ]),
+    { status: "verified", checkedAt: "2026-10-02" },
+  );
+});
+
+test("verified: any unconfirmed live program needs a check, dated by the oldest unconfirmed check", async () => {
+  assert.deepEqual(
+    await verifiedOf([
+      { ...busan, id: "a", confirmed: true, checkedAt: "2026-01-01" },
+      { ...busan, id: "b", confirmed: false, checkedAt: "2026-10-02" },
+      { ...busan, id: "c", confirmed: null, checkedAt: "2026-08-15" },
+      { ...busan, id: "d", confirmed: false, checkedAt: null },
+    ]),
+    { status: "needsCheck", checkedAt: "2026-08-15" },
+  );
+  assert.deepEqual(
+    await verifiedOf([
+      { ...busan, id: "b", confirmed: false, checkedAt: null },
+    ]),
+    { status: "needsCheck", checkedAt: null },
+  );
+});
+
+test("verified: retired programs do not count; none live is noPrograms", async () => {
+  const retiredAt = new Date("2026-11-30T07:00:00.000Z");
+  assert.deepEqual(
+    await verifiedOf([
+      { ...busan, id: "a", confirmed: true, checkedAt: "2026-09-25" },
+      {
+        ...busan,
+        id: "r",
+        confirmed: false,
+        checkedAt: "2025-01-01",
+        retiredAt,
+      },
+      {
+        ...busan,
+        id: "s",
+        confirmed: true,
+        checkedAt: "2026-12-01",
+        retiredAt,
+      },
+    ]),
+    { status: "verified", checkedAt: "2026-09-25" },
+  );
+  assert.deepEqual(
+    await verifiedOf([{ ...busan, id: "r", confirmed: true, retiredAt }]),
+    { status: "noPrograms", checkedAt: null },
+  );
+  assert.deepEqual(await verifiedOf([]), {
+    status: "noPrograms",
+    checkedAt: null,
+  });
+});
+
+test("students: saved students newest first, one per student and route, name, id and route only", async () => {
+  const calls: string[] = [];
+  const university = await catalog.getUniversity("2", fakeReader(calls));
+  assert.deepEqual(university?.students, [
+    { userId: 12, name: "Newest Saver", routeId: null, source: "saved" },
+    { userId: 11, name: "Older Saver", routeId: "gks", source: "saved" },
+    { userId: 11, name: "Older Saver", routeId: "bachelor", source: "saved" },
+  ]);
+  assert.ok(calls.includes("students:2:50"), calls.join());
+  const ajou = await catalog.getUniversity("1", fakeReader());
+  assert.deepEqual(ajou?.students, []);
+});
+
+test("students: at most 50, the newest kept", async () => {
+  const many = Array.from({ length: 60 }, (_, index) => ({
+    userId: 100 + index,
+    name: `Student ${index}`,
+    routeId: "bachelor",
+    savedAt: new Date(Date.UTC(2026, 0, 1 + index)),
+  }));
+  const university = await catalog.getUniversity("2", {
+    ...fakeReader(),
+    students: async () => many,
+  });
+  assert.equal(university?.students.length, 50);
+  assert.equal(university?.students[0]?.userId, 159);
+  assert.equal(university?.students[49]?.userId, 110);
 });
 
 test("getUniversity keeps missing amounts null and a zero amount zero", async () => {

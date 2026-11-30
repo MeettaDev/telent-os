@@ -29,6 +29,7 @@
     "today": "Today",
     "inbox": "Inbox",
     "universities": "Universities",
+    "routes": "Routes",
     "settings": "Settings",
     "yangon": "Yangon",
     "navigationDescription": "Choose a workspace page or change your language and theme in the profile menu."
@@ -833,11 +834,6 @@
     "searching": "Updating search",
     "search": "Search by name, Korean name or city",
     "filterLabel": "Filter universities",
-    "tabsLabel": "Catalog",
-    "tabs": {
-      "universities": "Universities",
-      "routes": "Routes"
-    },
     "filters": {
       "all": "All",
       "needsCheck": "Needs check",
@@ -1081,6 +1077,45 @@
     "lastChanged": "Last changed by {name} on {date}",
     "lastChangedNoName": "Last changed on {date}",
     "neverChanged": "Not changed yet.",
+    "detail": {
+      "verified": "Verified · {date}",
+      "needsCheckOn": "Needs check · {date}",
+      "noProgramsBadge": "No programs",
+      "seats": "{n} seats",
+      "students": "{n} students",
+      "oneStudent": "1 student",
+      "details": "Details",
+      "intakeTitle": "Intake",
+      "intakeEmpty": "Intake dates aren't recorded yet.",
+      "intakeRows": {
+        "window": "Application window",
+        "interview": "Interview",
+        "result": "Result",
+        "tuitionDeadline": "Tuition deadline",
+        "coa": "Certificate of Admission",
+        "orientation": "Orientation · start"
+      },
+      "requirementsTitle": "Requirements",
+      "req": {
+        "topik": "TOPIK",
+        "bankProof": "Bank proof",
+        "documents": "Documents",
+        "legalization": "Legalization",
+        "applicationFee": "Application fee"
+      },
+      "topikLevel": "Level {n}",
+      "inMmk": "≈ {amount} MMK",
+      "addedLater": "Added in 17.4",
+      "studentsTitle": "Students",
+      "noStudents": "No students yet",
+      "savedRoute": "Saved · {route}",
+      "saved": "Saved",
+      "contactsTitle": "Contacts",
+      "internal": "Internal",
+      "noContacts": "No contacts recorded yet.",
+      "historyTitle": "History",
+      "fullHistoryLater": "Full history comes with 17.4"
+    },
     "retire": {
       "action": "Retire",
       "restore": "Restore",

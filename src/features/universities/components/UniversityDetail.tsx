@@ -3,7 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus } from "lucide-react";
+import { MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
@@ -11,19 +11,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import {
   LoadingStatus,
   SkeletonBlock,
 } from "@/common/components/RegionSkeleton";
-import { TableSkeleton } from "@/common/components/TableSkeleton";
 import type { CatalogProgram } from "../catalog-schemas";
 import { restoreProgram, retireProgram } from "../actions";
 import { formatDate, formatKrw, formatTimestamp, label } from "../format";
@@ -31,6 +29,7 @@ import {
   CatalogNotFoundError,
   invalidateUniversity,
   reloadUniversity,
+  useCurrencyRate,
   useUniversity,
 } from "../queries";
 import { ProgramDialog } from "./ProgramDialog";
@@ -39,40 +38,59 @@ import { UniversityDialog } from "./UniversityDialog";
 function Panel({
   title,
   action,
-  flush = false,
+  className,
   children,
 }: {
   title: string;
   action?: ReactNode;
-  flush?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <Card className="min-w-0 overflow-hidden">
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 pb-4">
+    <Card className={cn("min-w-0", className)}>
+      <CardHeader className="min-h-12 flex-row flex-wrap items-center justify-between gap-3 pb-2">
         <CardTitle>{title}</CardTitle>
         {action}
       </CardHeader>
-      <CardContent className={flush ? "p-0" : undefined}>
-        {children}
-      </CardContent>
+      <CardContent className="pt-0">{children}</CardContent>
     </Card>
   );
 }
 
-function InfoRows({ rows }: { rows: { label: string; value: string }[] }) {
+const EmptyText = ({ children }: { children: ReactNode }) => (
+  <p className="py-2 text-sm text-muted-foreground">{children}</p>
+);
+
+// Label / value rows split by thin dividers, as in the design.
+function Rows({
+  rows,
+  muted = false,
+}: {
+  rows: { label: string; value: ReactNode; hint?: string }[];
+  muted?: boolean;
+}) {
   return (
     <dl className="divide-y">
-      {rows.map(({ label, value }) => (
+      {rows.map(({ label, value, hint }) => (
         <div
           key={label}
-          className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-4 sm:gap-3"
+          className="grid gap-1 py-3 first:pt-1 last:pb-1 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4"
         >
-          <dt className="text-xs font-semibold leading-5 text-primary-hover">
+          <dt className="text-xs font-semibold leading-5 text-muted-foreground">
             {label}
           </dt>
-          <dd className="text-sm leading-5 wrap-anywhere sm:col-span-3">
+          <dd
+            className={cn(
+              "text-sm leading-5 wrap-anywhere",
+              muted ? "text-muted-foreground" : "font-medium",
+            )}
+          >
             {value || "—"}
+            {hint && (
+              <span className="ms-2 text-xs font-normal text-muted-foreground">
+                {hint}
+              </span>
+            )}
           </dd>
         </div>
       ))}
@@ -80,24 +98,29 @@ function InfoRows({ rows }: { rows: { label: string; value: string }[] }) {
   );
 }
 
-const columns = [
-  "route",
-  "degree",
-  "departments",
-  "fields",
-  "topik",
-  "bankProof",
-  "deadline",
-  "status",
-  "checked",
-  "actions",
-] as const;
+const distinct = (values: (string | null)[]) => [
+  ...new Set(values.filter((v): v is string => !!v)),
+];
+
+function SkeletonPanel({ title, rows }: { title: string; rows: number }) {
+  return (
+    <Panel title={title}>
+      <div className="space-y-4 pt-2">
+        {Array.from({ length: rows }, (_, i) => (
+          <SkeletonBlock key={i} className="h-5 w-full" />
+        ))}
+      </div>
+    </Panel>
+  );
+}
 
 export function UniversityDetail({ id }: { id: string }) {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
+  const d = t.detail;
   const queryClient = useQueryClient();
   const { data: university, error } = useUniversity(id);
+  const { data: rate } = useCurrencyRate();
   const [editingUniversity, setEditingUniversity] = useState(false);
   // A program to edit, "new" for the add dialog, null for none.
   const [editing, setEditing] = useState<CatalogProgram | "new" | null>(null);
@@ -109,6 +132,12 @@ export function UniversityDetail({ id }: { id: string }) {
   const [retireOpen, setRetireOpen] = useState(false);
   if (error instanceof CatalogNotFoundError) notFound();
   if (error) throw error;
+  const layout = (main: ReactNode, side: ReactNode) => (
+    <div className="grid gap-5 px-4 pb-10 md:px-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:px-8">
+      <div className="min-w-0 space-y-5">{main}</div>
+      <div className="min-w-0 space-y-5">{side}</div>
+    </div>
+  );
   if (!university)
     return (
       <main id="main-content">
@@ -119,70 +148,88 @@ export function UniversityDetail({ id }: { id: string }) {
             { label: dictionary.sidebar.universities, href: "/universities" },
           ]}
         />
-        <div aria-busy="true" className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
+        <div aria-busy="true">
           <LoadingStatus />
-          <Panel
-            title={t.facts.title}
-            action={
-              <Button type="button" variant="outline" size="sm" disabled>
-                <Pencil aria-hidden="true" />
-                {t.edit}
-              </Button>
-            }
-          >
-            <dl className="divide-y">
-              {(
-                [
-                  "nameKo",
-                  "city",
-                  "region",
-                  "ownership",
-                  "regionalVisa",
-                ] as const
-              ).map((key) => (
-                <div
-                  key={key}
-                  className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-4 sm:gap-3"
-                >
-                  <dt className="text-xs font-semibold leading-5 text-primary-hover">
-                    {t.facts[key]}
-                  </dt>
-                  <dd className="sm:col-span-3">
-                    <SkeletonBlock className="h-5 w-full max-w-md" />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </Panel>
-          <Panel
-            title={t.programsLabel}
-            flush
-            action={
-              <Button type="button" size="sm" disabled>
-                <Plus aria-hidden="true" />
-                {t.addProgram}
-              </Button>
-            }
-          >
-            <TableSkeleton
-              label={t.programsLabel}
-              className="min-w-5xl text-sm leading-5"
-              columns={columns.map((key) => ({
-                label: t.programColumns[key],
-                placeholder:
-                  key === "status"
-                    ? "badge"
-                    : key === "actions"
-                      ? "button"
-                      : "text",
-                width: key === "actions" ? "w-32" : "w-24",
-              }))}
-            />
-          </Panel>
+          {layout(
+            <>
+              <SkeletonPanel title={t.programsLabel} rows={4} />
+              <SkeletonPanel title={d.intakeTitle} rows={4} />
+              <SkeletonPanel title={d.requirementsTitle} rows={4} />
+            </>,
+            <>
+              <SkeletonPanel title={d.studentsTitle} rows={3} />
+              <SkeletonPanel title={d.contactsTitle} rows={2} />
+              <SkeletonPanel title={d.historyTitle} rows={2} />
+            </>,
+          )}
         </div>
       </main>
     );
   const { programs } = university;
+  const live = programs.filter((p) => !p.retiredAt);
+  const visaCode = (program: CatalogProgram) =>
+    university.visas.find((v) => v.id === program.visaId)?.code ?? null;
+  const mmk = (krw: number) =>
+    rate
+      ? " " +
+        d.inMmk.replace(
+          "{amount}",
+          Math.round(krw * rate.perKrw).toLocaleString("en-US"),
+        )
+      : "";
+  const topik = distinct(
+    live.map(
+      (p) =>
+        p.topikRequirement ??
+        (p.minTopik === null
+          ? null
+          : d.topikLevel.replace("{n}", String(p.minTopik))),
+    ),
+  );
+  const bankAmounts = [
+    ...new Set(
+      live
+        .map((p) => p.bankProofKrw ?? p.routeBankProofKrw)
+        .filter((v): v is number => v !== null),
+    ),
+  ];
+  const fees = [
+    ...new Set(
+      live
+        .map((p) => p.applicationFeeKrw)
+        .filter((v): v is number => v !== null),
+    ),
+  ];
+  const { verified } = university;
+  const badge =
+    verified.status === "verified"
+      ? {
+          variant: "success" as const,
+          text: d.verified.replace("{date}", formatDate(verified.checkedAt)),
+        }
+      : verified.status === "needsCheck"
+        ? {
+            variant: "warning" as const,
+            text: d.needsCheckOn.replace(
+              "{date}",
+              formatDate(verified.checkedAt),
+            ),
+          }
+        : { variant: "secondary" as const, text: d.noProgramsBadge };
+  const facts = [
+    university.nameKo,
+    university.city,
+    university.region ? t.region[university.region] : null,
+    university.ownership ? t.ownership[university.ownership] : null,
+    university.regionalVisa ? t.facts.regionalVisa : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const lastChanged = university.updatedAt
+    ? (university.updatedByName ? t.lastChanged : t.lastChangedNoName)
+        .replace("{name}", university.updatedByName ?? "")
+        .replace("{date}", formatTimestamp(university.updatedAt))
+    : t.neverChanged;
 
   // Retire (after the confirm dialog) or restore; a stale version reloads the page and says so.
   async function setRetired(program: CatalogProgram, retire: boolean) {
@@ -209,251 +256,294 @@ export function UniversityDetail({ id }: { id: string }) {
     setRetireOpen(false);
   }
 
-  const bankProof = (program: CatalogProgram) =>
-    program.bankProofKrw !== null ? (
-      formatKrw(program.bankProofKrw)
-    ) : program.routeBankProofKrw !== null ? (
-      <>
-        {formatKrw(program.routeBankProofKrw)}{" "}
-        <Badge variant="secondary" className="text-xs">
-          {t.routeMarker}
-        </Badge>
-      </>
-    ) : (
-      "—"
-    );
+  const programDetails = (program: CatalogProgram) => [
+    [t.program.departments, program.departments.join(", ")],
+    [
+      t.program.fields,
+      program.fields
+        .map((f) => (t.fields as Record<string, string>)[f] ?? f)
+        .join(", "),
+    ],
+    [
+      t.programColumns.topik,
+      String(program.topikRequirement ?? program.minTopik ?? ""),
+    ],
+    [
+      t.programColumns.bankProof,
+      program.bankProofKrw !== null
+        ? formatKrw(program.bankProofKrw)
+        : program.routeBankProofKrw !== null
+          ? `${formatKrw(program.routeBankProofKrw)} (${t.routeMarker})`
+          : "",
+    ],
+    [
+      t.program.tuition,
+      program.tuitionKrw !== null ? formatKrw(program.tuitionKrw) : "",
+    ],
+    [
+      t.program.applicationFee,
+      program.applicationFeeKrw !== null
+        ? formatKrw(program.applicationFeeKrw)
+        : "",
+    ],
+    [
+      t.programColumns.deadline,
+      program.deadline ? formatDate(program.deadline) : "",
+    ],
+    [t.program.rounds, program.rounds ?? ""],
+    [t.program.selection, program.selection ?? ""],
+    [
+      t.programColumns.checked,
+      program.checkedAt ? formatDate(program.checkedAt) : "",
+    ],
+    [t.source, program.source ?? ""],
+    [t.note, program.note ?? ""],
+  ];
 
   return (
     <main id="main-content">
       <WorkspacePageHeader
         title={university.name}
+        description={facts || undefined}
         breadcrumbLabel={dictionary.sidebar.universities}
         breadcrumbs={[
           { label: dictionary.sidebar.universities, href: "/universities" },
           { label: university.name },
         ]}
-      />
-      <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
-        <Panel
-          title={t.facts.title}
-          action={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setEditingUniversity(true)}
-            >
-              <Pencil aria-hidden="true" />
+        actions={
+          <>
+            <Badge variant={badge.variant}>{badge.text}</Badge>
+            <Button type="button" onClick={() => setEditingUniversity(true)}>
               {t.edit}
             </Button>
-          }
-        >
-          <InfoRows
-            rows={[
-              { label: t.facts.nameKo, value: university.nameKo ?? "" },
-              { label: t.facts.city, value: university.city ?? "" },
-              {
-                label: t.facts.region,
-                value: university.region ? t.region[university.region] : "",
-              },
-              {
-                label: t.facts.ownership,
-                value: university.ownership
-                  ? t.ownership[university.ownership]
-                  : "",
-              },
-              {
-                label: t.facts.regionalVisa,
-                value: university.regionalVisa ? t.facts.yes : t.facts.no,
-              },
-            ]}
-          />
-          <p className="mt-4 text-xs text-muted-foreground">
-            {university.updatedAt
-              ? (university.updatedByName ? t.lastChanged : t.lastChangedNoName)
-                  .replace("{name}", university.updatedByName ?? "")
-                  .replace("{date}", formatTimestamp(university.updatedAt))
-              : t.neverChanged}
-          </p>
-        </Panel>
-        <Panel
-          flush
-          action={
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setEditing("new");
-                setProgramOpen(true);
-              }}
-            >
-              <Plus aria-hidden="true" />
-              {t.addProgram}
-            </Button>
-          }
-          title={t.programsTitle.replace(
-            "{count}",
-            String(programs.filter((p) => !p.retiredAt).length),
-          )}
-        >
-          {programs.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              {t.noProgramsList}
-            </p>
-          ) : (
-            <Table
-              className="min-w-5xl text-sm leading-5"
-              aria-label={t.programsLabel}
-              compact
-            >
-              <TableHeader>
-                <TableRow>
-                  {columns.map((key) => (
-                    <TableHead key={key}>{t.programColumns[key]}</TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+          </>
+        }
+      />
+      {layout(
+        <>
+          <Panel
+            title={t.programsLabel}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setEditing("new");
+                  setProgramOpen(true);
+                }}
+              >
+                <Plus aria-hidden="true" />
+                {t.addProgram}
+              </Button>
+            }
+          >
+            {programs.length === 0 ? (
+              <EmptyText>{t.noProgramsList}</EmptyText>
+            ) : (
+              <ul className="divide-y" aria-label={t.programsLabel}>
                 {programs.map((program) => {
-                  const noFields = program.fields.length === 0;
                   const retired = program.retiredAt !== null;
+                  const visa = visaCode(program);
                   return (
-                    <TableRow
+                    <li
                       key={program.id}
-                      className={retired ? "text-muted-foreground" : undefined}
+                      className={cn(
+                        "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 py-4 first:pt-2 last:pb-1 md:grid-cols-[minmax(0,1fr)_7rem_6rem_7rem_auto]",
+                        retired && "text-muted-foreground",
+                      )}
                     >
-                      <TableCell className="align-top">
-                        <p className="font-semibold wrap-anywhere">
-                          {label(t.routes, program.routeId)}
+                      <div className="min-w-0">
+                        <p className="font-semibold leading-5 text-foreground wrap-anywhere">
+                          {program.name || label(t.routes, program.routeId)}
                         </p>
-                        {program.name && (
-                          <p className="text-xs wrap-anywhere">
-                            {program.name}
-                          </p>
-                        )}
-                        {(program.source || program.note) && (
-                          <div className="mt-1 space-y-0.5 text-xs font-normal text-muted-foreground wrap-anywhere">
-                            {program.source && (
-                              <p>
-                                {t.source}: {program.source}
-                              </p>
-                            )}
-                            {program.note && (
-                              <p>
-                                {t.note}: {program.note}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="align-top">
-                        {label(t.degrees, program.degree)}
-                      </TableCell>
-                      <TableCell className="align-top wrap-anywhere">
-                        {program.departments.join(", ") || "—"}
-                      </TableCell>
-                      <TableCell className="align-top">
-                        {noFields ? (
-                          <Badge variant="warning" className="text-xs">
-                            {t.allFields}
-                          </Badge>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {program.fields.map((field) => (
-                              <Badge
-                                key={field}
-                                variant="secondary"
-                                className="text-xs"
-                              >
-                                {field}
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="align-top wrap-anywhere">
-                        {program.topikRequirement ?? program.minTopik ?? "—"}
-                      </TableCell>
-                      <TableCell className="align-top">
-                        {bankProof(program)}
-                      </TableCell>
-                      <TableCell className="align-top">
-                        <p>{formatDate(program.deadline)}</p>
-                        {program.rounds && (
-                          <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">
-                            {program.rounds}
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell className="align-top">
-                        <div className="flex flex-wrap gap-1.5">
-                          <Badge
-                            variant={
-                              program.confirmed ? "success" : "destructive"
-                            }
-                            className="text-xs"
-                          >
-                            {program.confirmed ? t.confirmed : t.needsCheck}
-                          </Badge>
+                        <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
+                          {[label(t.routes, program.routeId), visa]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
                           {retired && (
                             <Badge variant="secondary" className="text-xs">
                               {t.retired}
                             </Badge>
                           )}
+                          {!program.confirmed && (
+                            <Badge variant="destructive" className="text-xs">
+                              {t.needsCheck}
+                            </Badge>
+                          )}
+                          {program.fields.length === 0 && (
+                            <Badge variant="warning" className="text-xs">
+                              {t.allFields}
+                            </Badge>
+                          )}
                         </div>
-                      </TableCell>
-                      <TableCell className="align-top whitespace-nowrap">
-                        {formatDate(program.checkedAt)}
-                        {program.updatedAt && (
-                          <p className="mt-1 text-xs wrap-anywhere">
-                            {(program.updatedByName
-                              ? t.lastChanged
-                              : t.lastChangedNoName
-                            )
-                              .replace("{name}", program.updatedByName ?? "")
-                              .replace(
-                                "{date}",
-                                formatTimestamp(program.updatedAt),
-                              )}
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell className="align-top whitespace-nowrap">
-                        <div className="flex gap-2">
+                      </div>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
                           <Button
                             type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`${t.programColumns.actions}: ${program.name}`}
+                            className="md:order-last"
+                          >
+                            <MoreHorizontal aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() => {
                               setEditing(program);
                               setProgramOpen(true);
                             }}
                           >
                             {t.edit}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
                             disabled={busyId !== null}
-                            onClick={() =>
+                            onSelect={() =>
                               retired
                                 ? void setRetired(program, false)
                                 : (setRetiring(program), setRetireOpen(true))
                             }
                           >
                             {retired ? t.retire.restore : t.retire.action}
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      <div className="col-span-2 flex flex-wrap gap-x-5 gap-y-1 text-sm font-medium md:contents">
+                        <span className="md:self-center">
+                          {[visa, program.length].filter(Boolean).join(" · ") ||
+                            "—"}
+                        </span>
+                        <span className="md:self-center">
+                          {program.seats === null
+                            ? "—"
+                            : d.seats.replace("{n}", String(program.seats))}
+                        </span>
+                        <span className="md:self-center md:text-end">
+                          {program.studentCount === 0
+                            ? "—"
+                            : (program.studentCount === 1
+                                ? d.oneStudent
+                                : d.students
+                              ).replace("{n}", String(program.studentCount))}
+                        </span>
+                      </div>
+                      <details className="group col-span-full text-sm">
+                        <summary className="inline-flex cursor-pointer select-none rounded-sm text-xs font-semibold text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          {d.details}
+                        </summary>
+                        <dl className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                          {programDetails(program).map(([name, value]) => (
+                            <div key={name} className="min-w-0">
+                              <dt className="text-xs font-semibold text-muted-foreground">
+                                {name}
+                              </dt>
+                              <dd className="wrap-anywhere text-foreground">
+                                {value || "—"}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </details>
+                    </li>
                   );
                 })}
-              </TableBody>
-            </Table>
-          )}
-        </Panel>
-      </div>
+              </ul>
+            )}
+          </Panel>
+          <Panel title={d.intakeTitle}>
+            <EmptyText>{d.intakeEmpty}</EmptyText>
+            <Rows
+              muted
+              rows={(
+                [
+                  "window",
+                  "interview",
+                  "result",
+                  "tuitionDeadline",
+                  "coa",
+                  "orientation",
+                ] as const
+              ).map((key) => ({ label: d.intakeRows[key], value: "—" }))}
+            />
+          </Panel>
+          <Panel title={d.requirementsTitle}>
+            <Rows
+              rows={[
+                { label: d.req.topik, value: topik.join(" · ") },
+                {
+                  label: d.req.bankProof,
+                  value: bankAmounts
+                    .map((krw) => formatKrw(krw) + mmk(krw))
+                    .join(" · "),
+                },
+                {
+                  label: d.req.applicationFee,
+                  value: fees.map(formatKrw).join(" · "),
+                },
+                { label: d.req.documents, value: "—", hint: d.addedLater },
+                { label: d.req.legalization, value: "—", hint: d.addedLater },
+              ]}
+            />
+          </Panel>
+        </>,
+        <>
+          <Panel title={d.studentsTitle}>
+            {university.students.length === 0 ? (
+              <EmptyText>{d.noStudents}</EmptyText>
+            ) : (
+              <ul className="space-y-3 pt-1">
+                {university.students.map((student) => (
+                  <li key={`${student.userId}-${student.routeId}`}>
+                    <div className="flex items-center gap-3">
+                      <span
+                        aria-hidden="true"
+                        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-tint text-sm font-semibold text-primary-hover"
+                      >
+                        {[...student.name][0]?.toUpperCase()}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold wrap-anywhere">
+                          {student.name}
+                        </span>
+                        <span className="block text-xs text-muted-foreground wrap-anywhere">
+                          {student.routeId
+                            ? d.savedRoute.replace(
+                                "{route}",
+                                label(t.routes, student.routeId),
+                              )
+                            : d.saved}
+                        </span>
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+          <Panel
+            title={d.contactsTitle}
+            action={<Badge variant="secondary">{d.internal}</Badge>}
+          >
+            <EmptyText>{d.noContacts}</EmptyText>
+          </Panel>
+          <Panel title={d.historyTitle}>
+            <div className="flex items-start gap-3 pt-1">
+              <Badge variant="tint" className="shrink-0">
+                v{university.version}
+              </Badge>
+              <p className="text-sm wrap-anywhere">{lastChanged}</p>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              {d.fullHistoryLater}
+            </p>
+          </Panel>
+        </>,
+      )}
       <UniversityDialog
         open={editingUniversity}
         onOpenChange={setEditingUniversity}

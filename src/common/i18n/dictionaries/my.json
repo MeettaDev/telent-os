@@ -29,6 +29,7 @@
     "today": "ယနေ့",
     "inbox": "စာဝင်ပုံး",
     "universities": "တက္ကသိုလ်များ",
+    "routes": "လမ်းကြောင်းများ",
     "settings": "ဆက်တင်များ",
     "yangon": "ရန်ကုန်",
     "navigationDescription": "စာမျက်နှာ ရွေးပါ။ ဘာသာစကားနှင့် အပြင်အဆင်ကို ကိုယ်ရေးမီနူးတွင် ပြောင်းနိုင်သည်။"
@@ -833,11 +834,6 @@
     "searching": "ရှာဖွေမှု ပြင်ဆင်နေသည်",
     "search": "အမည်၊ ကိုးရီးယားအမည် သို့မဟုတ် မြို့ဖြင့် ရှာရန်",
     "filterLabel": "တက္ကသိုလ်များကို စစ်ထုတ်ရန်",
-    "tabsLabel": "စာရင်း",
-    "tabs": {
-      "universities": "တက္ကသိုလ်များ",
-      "routes": "လမ်းကြောင်းများ"
-    },
     "filters": {
       "all": "အားလုံး",
       "needsCheck": "စစ်ဆေးရန်လို",
@@ -1081,6 +1077,45 @@
     "lastChanged": "{name} က {date} တွင် နောက်ဆုံးပြင်ခဲ့သည်",
     "lastChangedNoName": "{date} တွင် နောက်ဆုံးပြင်ခဲ့သည်",
     "neverChanged": "မပြင်ရသေးပါ။",
+    "detail": {
+      "verified": "အတည်ပြုပြီး · {date}",
+      "needsCheckOn": "စစ်ဆေးရန် · {date}",
+      "noProgramsBadge": "အစီအစဉ် မရှိ",
+      "seats": "နေရာ {n} ခု",
+      "students": "ကျောင်းသား {n} ဦး",
+      "oneStudent": "ကျောင်းသား ၁ ဦး",
+      "details": "အသေးစိတ်",
+      "intakeTitle": "လက်ခံမှု",
+      "intakeEmpty": "လက်ခံမှု ရက်စွဲများ မှတ်တမ်း မတင်ရသေးပါ။",
+      "intakeRows": {
+        "window": "လျှောက်ထားချိန်",
+        "interview": "အင်တာဗျူး",
+        "result": "ရလဒ်",
+        "tuitionDeadline": "သင်တန်းကြေး နောက်ဆုံးရက်",
+        "coa": "လက်ခံကြောင်း အထောက်အထား",
+        "orientation": "မိတ်ဆက်သင်တန်း · စတင်ရက်"
+      },
+      "requirementsTitle": "လိုအပ်ချက်များ",
+      "req": {
+        "topik": "TOPIK",
+        "bankProof": "ဘဏ်လက်ကျန်",
+        "documents": "စာရွက်စာတမ်းများ",
+        "legalization": "တရားဝင်အတည်ပြုခြင်း",
+        "applicationFee": "လျှောက်လွှာခ"
+      },
+      "topikLevel": "အဆင့် {n}",
+      "inMmk": "≈ {amount} ကျပ်",
+      "addedLater": "17.4 တွင် ထည့်မည်",
+      "studentsTitle": "ကျောင်းသားများ",
+      "noStudents": "ကျောင်းသား မရှိသေးပါ",
+      "savedRoute": "သိမ်းထား · {route}",
+      "saved": "သိမ်းထား",
+      "contactsTitle": "ဆက်သွယ်ရန်",
+      "internal": "ပြင်ပမပြ",
+      "noContacts": "ဆက်သွယ်ရန် မှတ်တမ်း မရှိသေးပါ။",
+      "historyTitle": "မှတ်တမ်း",
+      "fullHistoryLater": "မှတ်တမ်းအပြည့်အစုံကို 17.4 တွင် ထည့်မည်"
+    },
     "retire": {
       "action": "ရပ်နားမည်",
       "restore": "ပြန်ဖွင့်မည်",

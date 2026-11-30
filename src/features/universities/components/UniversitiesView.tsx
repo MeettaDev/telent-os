@@ -27,7 +27,6 @@ import { useLocale } from "@/providers/locale-provider";
 import type { UniversityFilter } from "../catalog-schemas";
 import { label } from "../format";
 import { useUniversities } from "../queries";
-import { CatalogTabs } from "./CatalogTabs";
 import { UniversityDialog } from "./UniversityDialog";
 
 const filters: UniversityFilter[] = ["all", "needsCheck", "noFields"];
@@ -129,7 +128,6 @@ export function UniversitiesView() {
         }
         toolbar={
           <div className="space-y-3">
-            <CatalogTabs active="universities" />
             <nav aria-label={t.filterLabel} className="flex flex-wrap gap-2">
               {filters.map((item) => (
                 <Button

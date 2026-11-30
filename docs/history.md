@@ -117,3 +117,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - The program dialog is wider with a fixed header and footer, sections (Program, Departments and fields, Requirements, Costs, Application, Check and source), ₩ prefixes and field toggle chips (`CheckboxGroup`, also used by route settings and the preview).
 - Department rows use `DepartmentCombobox`: suggestions from `GET /api/universities/departments` as staff type (case-insensitive, up to 8, matches in bold, rows already chosen excluded), keyboard support, and "Add … as new".
 - Validation: typecheck, lint, 164 tests, build. Not checked in a browser; the user checks it in the UAT.
+
+## 2026-11-30 — Area 17 UAT: university page layout, Routes in the sidebar
+
+- University page follows the user's layout (`meetta/image.png`): header with a verified badge and Edit; Programs (name, route · visa, visa · length, seats, student count, actions menu, details disclosure), Intake (empty until 17.4), Requirements (TOPIK, bank proof with ≈ MMK, application fee from the programs; documents and legalization in 17.4); side column Students (students who saved the university: name and route only), Contacts (empty until 17.4) and History (last change until 17.4). The detail API adds `length`, `seats`, `studentCount`, `verified` and `students`.
+- Routes is its own sidebar item at `/routes` (settings at `/routes/[routeId]`); the Universities | Routes tabs are gone. The page moves landed in acdb1f6 (picked up by another session's commit); links, sidebar and copy land here.
+- Step 17.4 (university page data: intake dates, documents, legalization, contacts, guideline link, history) added to the roadmap.
+- Validation: typecheck, lint, 169 tests, build; security approved the students data and the `/routes` guards. Not checked in a browser (the UAT login values in `.env.local` are empty).

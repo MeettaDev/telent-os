@@ -22,7 +22,6 @@ import {
 import { useLocale } from "@/providers/locale-provider";
 import { formatKrw, label } from "../format";
 import { useCatalogRoutes } from "../queries";
-import { CatalogTabs } from "./CatalogTabs";
 import { RatePanel } from "./RatePanel";
 
 // Mobile hides an inactive route; a route with no programs shows "Schools coming soon".
@@ -54,9 +53,8 @@ export function RoutesView() {
   return (
     <main id="main-content">
       <WorkspacePageHeader
-        title={dictionary.sidebar.universities}
+        title={dictionary.sidebar.routes}
         description={t.routesDescription}
-        toolbar={<CatalogTabs active="routes" />}
       />
       <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
         <RatePanel />
@@ -126,7 +124,7 @@ export function RoutesView() {
                       <TableRow key={route.id}>
                         <TableCell className="w-64">
                           <Link
-                            href={`/universities/routes/${encodeURIComponent(route.id)}`}
+                            href={`/routes/${encodeURIComponent(route.id)}`}
                             className="font-semibold text-primary-hover wrap-anywhere hover:underline"
                           >
                             {label(t.routes, route.id)}

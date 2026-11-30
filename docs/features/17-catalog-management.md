@@ -26,6 +26,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 | 17.1 | Admin | Universities, programs and routes from the real catalog (read-only) |
 | 17.2 | Admin | Route matching settings editor with preview and zero-routes warning; MMK rate |
 | 17.3 | Admin | Edit universities and programs (fields, departments, confirmed / needs check) with optimistic versions |
+| 17.4 | Admin | University page data: intake dates, documents and legalization, internal contacts, guideline PDF link, version history (schema + editing) |
 
 ### 17.1 Catalog read-only
 
@@ -37,8 +38,8 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 **Screens** (sidebar entry stays "Universities"; two tabs at the top: Universities | Routes):
 
 - `/universities` (Universities tab): search by English name, Korean name or city; filter chips with counts: All, Needs check (has an unconfirmed program), No fields (has a program with no fields). Columns: University (name link, Korean name, city), Region (Capital / Regional, plus a "Regional visa" badge), Routes (one badge per route it offers), Programs (count), Needs check (count). The Needs check count shows as a warning badge. Server paging with the shared `Pagination` (5 / 10 / 25 / 100 rows, default 10). 80 rows today.
-- `/universities/[universityId]`: facts card (Korean name, city, region, ownership, regional visa university) and a Programs table: route, degree, departments, fields ("All fields" badge when none), TOPIK (requirement text, else the minimum), bank proof (the program's KRW amount, else the route's regional amount marked "route, regional"), deadline and rounds, Confirmed / Needs check badge, last checked, with source and note under the row. Rows use the shared table styles; the Needs check and "All fields" badges carry the highlight. A non-numeric or unknown id shows the not-found page. No edit buttons and no students panel.
-- `/universities/routes` (Routes tab): one row per route in `sort_order`: route name, active, shown for (education levels), min TOPIK, bank proof (regional / capital), programs, universities, needs check. A route with no programs shows a "No programs, hidden on mobile" badge, an inactive route "Inactive, hidden on mobile". Server paging as on the Universities tab.
+- `/universities/[universityId]`: facts card (Korean name, city, region, ownership, regional visa university) and a Programs table: route, degree, departments, fields ("All fields" badge when none), TOPIK (requirement text, else the minimum), bank proof (the program's KRW amount, else the route's regional amount marked "route, regional"), deadline and rounds, Confirmed / Needs check badge, last checked, with source and note under the row. Rows use the shared table styles; the Needs check and "All fields" badges carry the highlight. A non-numeric or unknown id shows the not-found page. (Superseded in the area 17 UAT: the page now follows the user's layout with Programs, Intake, Requirements, Students, Contacts and History; see the decisions.)
+- `/universities/routes` (Routes tab; moved to its own sidebar page `/routes` in the area 17 UAT): one row per route in `sort_order`: route name, active, shown for (education levels), min TOPIK, bank proof (regional / capital), programs, universities, needs check. A route with no programs shows a "No programs, hidden on mobile" badge, an inactive route "Inactive, hidden on mobile". Server paging as on the Universities tab.
 - Empty values show "—". Dates are plain dates shown as stored (no timezone shift). Amounts are KRW with thousands separators. Route, degree, region, ownership and education labels are keys in `en.json` and `my.json`; catalog names and staff-entered text show as stored.
 
 **Files (telent-os only; one editor each):**
@@ -112,6 +113,10 @@ ALTER TABLE routes
 - [ ] Two staff saving the same route version: the second gets `STALE_VERSION`, and nothing is overwritten.
 - [ ] Invalid input (unknown education or field code, TOPIK outside 0–6, empty tag label, rate ≤ 0) is rejected with `INVALID`; a signed-out or student caller is rejected.
 - [ ] Saving the MMK rate changes the bank-proof pill amount on the next mobile result, and the card shows the author and date.
+
+### 17.4 University page data
+
+- Intake dates (application window, interview, result, tuition deadline, certificate of admission, orientation and start), documents and legalization, internal contacts, the guideline PDF link and a version history for each university. Needs its own grill (schema, who edits, how history is stored; feature 15's audit table may cover history).
 
 ### 17.3 University and program editing
 
@@ -229,6 +234,8 @@ Decided (17.2 grill): the preview runs a byte-identical copy of the mobile match
 - 2026-11-30 (17.1 follow-up, user's request via the other lead session and the new `AGENTS.md` table rules): the Universities and Routes tables page on the server (`?page&pageSize`, 5/10/25/100, default 10; Universities also takes `q` and `filter` and returns the chip counts), sit flush in their card, and use the shared row styles. Highlights move from row tints into badges. The detail programs table stays unpaged (at most 3 rows).
 - 2026-11-30 (17.2 grill, user's calls): add `version`, `updated_by`, `updated_at` to `routes` for stale-save checks; the preview runs a byte-identical copy of the mobile matching code kept in sync by tests; all staff edit route settings, tags and the MMK rate; Results become dynamic: every fitting route shows (no top-4 cap) and a route with no programs (D-4 today) is no longer hidden. Lead's calls: the preview applies the unsaved form; the coverage check runs every education level with neutral field and grade (changed in review: Korean level never filters routes); the MMK rate card sits on the Routes tab; a route with no schools shows "Schools coming soon, ask your counselor" on mobile.
 - 2026-11-30 (17.3 grill, user's calls): add `version`, `updated_by`, `updated_at` to `universities` and `university_programs`, plus `retired_at` and `retired_by` on programs; no delete, only retire and restore; staff can add new universities (Sogang for its language center). Lead's calls: all staff edit (as in 17.2); dialogs on the university page; departments are a free-text list linked to `departments` by name; ticking confirmed fills today's Myanmar date; retired programs are left out of every mobile read and the admin counts.
+- 2026-11-30 (area 17 UAT, user's call): the university page follows the user's layout (`meetta/image.png`): header with name, a verified badge and Edit; main column Programs (name, route · visa, length, seats, student count, Add program), Intake, Requirements; side column Students, Contacts (internal), History. Sections with real data show it now (programs, requirements from the programs, students who saved the university, last change); Intake, Contacts, History and the guideline PDF wait for step 17.4, which adds their schema and editing. Until then those sections show an empty state and the PDF button is hidden.
+- 2026-11-30 (area 17 UAT, user's call): Routes moves out of the Universities tabs into its own sidebar item at `/routes` (route settings at `/routes/[routeId]`); this replaces the 17.1 tab decision. API paths stay under `/api/universities/routes`.
 
 ## Links
 
