@@ -8,7 +8,7 @@ import { useLocale } from "@/providers/locale-provider";
 
 export const PAGE_SIZES = [5, 10, 25, 100] as const;
 export type PageSize = (typeof PAGE_SIZES)[number];
-export const DEFAULT_PAGE_SIZE: PageSize = 10;
+export const DEFAULT_PAGE_SIZE: PageSize = 5;
 
 type PaginationProps = {
   currentPage: number;

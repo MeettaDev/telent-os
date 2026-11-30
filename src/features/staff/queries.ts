@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { staffMemberSchema } from "@/lib/staff-schemas";
 
@@ -17,7 +17,10 @@ const staffPageSchema = z.object({
   pageSize: z.number().int(),
 });
 
-/** One page of the staff list from GET /api/staff, cached per page until invalidated. */
+/**
+ * One page of the staff list from GET /api/staff, cached per page until invalidated. A page that
+ * isn't cached yet has no data while it loads, so the view shows the table skeleton.
+ */
 export function useStaffList({ page, pageSize }: StaffListParams) {
   const queryClient = useQueryClient();
   return useQuery({
@@ -28,8 +31,6 @@ export function useStaffList({ page, pageSize }: StaffListParams) {
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    // Keep the current rows on screen while the next page loads.
-    placeholderData: keepPreviousData,
     queryFn: async () => {
       const response = await fetch(`/api/staff?page=${page}&pageSize=${pageSize}`, { cache: "no-store" });
       if (response.status === 401) {

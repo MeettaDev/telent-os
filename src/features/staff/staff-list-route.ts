@@ -10,7 +10,7 @@ type Deps = {
 // The sizes the shared Pagination offers; anything else is a 400, not a silent default.
 const querySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.enum(["5", "10", "25", "100"]).default("10").transform(Number),
+  pageSize: z.enum(["5", "10", "25", "100"]).default("5").transform(Number),
 });
 
 const headers = { "Cache-Control": "no-store" };

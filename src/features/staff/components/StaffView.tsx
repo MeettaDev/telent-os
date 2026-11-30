@@ -39,8 +39,12 @@ export function StaffView({
   const t = dictionary.staff;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
-  // One server page at a time; the previous page stays on screen while the next one loads.
+  // One server page at a time. An uncached page shows the skeleton while it loads; cached pages
+  // show instantly.
   const { data } = useStaffList({ page, pageSize });
+  // Last known total keeps the pagination row usable while a new page loads.
+  const [lastTotal, setLastTotal] = useState<number | null>(null);
+  if (data && data.total !== lastTotal) setLastTotal(data.total);
   const dateFormat = new Intl.DateTimeFormat(
     locale === "my" ? "my-MM" : "en-US",
     {
@@ -169,19 +173,21 @@ export function StaffView({
                       ))}
                     </TableBody>
                   </Table>
-                  <Pagination
-                    currentPage={page}
-                    onPageChange={setPage}
-                    pageSize={pageSize}
-                    onPageSizeChange={(size) => {
-                      setPageSize(size);
-                      setPage(1);
-                    }}
-                    tableLabel={t.title}
-                    totalRows={data.total}
-                    totalPages={Math.max(1, Math.ceil(data.total / pageSize))}
-                  />
                 </>
+              )}
+              {lastTotal !== null && (
+                <Pagination
+                  currentPage={page}
+                  onPageChange={setPage}
+                  pageSize={pageSize}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  }}
+                  tableLabel={t.title}
+                  totalRows={lastTotal}
+                  totalPages={Math.max(1, Math.ceil(lastTotal / pageSize))}
+                />
               )}
             </CardContent>
           </Card>

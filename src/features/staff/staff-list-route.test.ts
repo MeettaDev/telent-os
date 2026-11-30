@@ -42,14 +42,14 @@ test("a session whose user is a student gets 401", async () => {
   assert.equal((await getStaffList()).status, 401);
 });
 
-test("staff get page 1 of 10 by default, with only the five public fields per row, no-store", async () => {
+test("staff get page 1 of 5 by default, with only the five public fields per row, no-store", async () => {
   await insertUser(t.auth, { email: "admin@meetta.test", role: "admin", password: "correct-horse" });
   await signInAs("admin@meetta.test");
   const response = await getStaffList();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
   const body = await response.json();
-  assert.deepEqual({ ...body, rows: undefined }, { rows: undefined, total: 2, page: 1, pageSize: 10 });
+  assert.deepEqual({ ...body, rows: undefined }, { rows: undefined, total: 2, page: 1, pageSize: 5 });
   assert.deepEqual(
     body.rows.map((row: Record<string, unknown>) => row.email),
     ["boss@meetta.test", "admin@meetta.test"],
