@@ -27,3 +27,9 @@ test("every server layout under (workspace) awaits requireStaff or requireSuperA
   });
   assert.deepEqual(unguarded, []);
 });
+
+test("every page under (workspace)/staff is for super admins only", () => {
+  const staffPages = files.filter((file) => file.startsWith(join(root, "staff")) && file.endsWith("page.tsx"));
+  assert.ok(staffPages.length > 0);
+  assert.deepEqual(staffPages.filter((file) => !/await requireSuperAdmin\(\)/.test(readFileSync(file, "utf8"))), []);
+});

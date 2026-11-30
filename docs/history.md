@@ -16,3 +16,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Mocks removed: `mock-auth.ts`, demo credential buttons, forgot-password button, root `loading.tsx`. The Inbox "Mine" chip is hidden until the inbox feature. Everything else still runs on the zustand mock store.
 - Validation: typecheck, lint, 51 tests (`npm test`), build. Security and edge-case reviews closed 2 blocking findings (open redirect through `next`; pages rendering without the guard on client navigation) and the non-blocking ones. UAT passed with the owner's super admin account.
 - Next: 01.2 Staff list at `/staff`. Before hosting: trusted client-IP header and database rate-limit storage (see ROADMAP reminders).
+
+## 2026-11-30 — 01.2 Staff list
+
+- `/staff` (super admins only; admins go to `/`) lists every super admin and admin from Neon via `listStaff()`: super admins first, then by name, with a "You" badge, role badge and added date (Asia/Yangon). Only id, name, email, role and date reach the client. A "Staff" sidebar item shows for super admins.
+- The guard test now requires `requireSuperAdmin` on every page under `staff/`.
+- Validation: typecheck, lint, 54 tests, build. Security and edge-case reviews: no blocking findings; fixed a time-zone hydration mismatch, a sidebar flash while loading, and the guard-test gap. Signed-in checks are part of the area 01 UAT.
+- Next: 01.3 Add staff.

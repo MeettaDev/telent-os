@@ -6,12 +6,14 @@ import {
   Landmark,
   MessageCircle,
   Settings,
+  ShieldCheck,
   UsersRound,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useStaffSession } from "@/common/auth/staff-session";
 import { UserProfileMenu } from "@/common/components/UserProfileMenu";
 import { useAppShellStore } from "@/common/stores/app-shell-store";
 import { Badge } from "@/components/ui/badge";
@@ -40,9 +42,18 @@ const items = [
   },
 ] as const;
 
+const staffItem = {
+  key: "staff",
+  href: "/staff",
+  icon: ShieldCheck,
+  count: undefined,
+} as const;
+
 function SidebarContent({ mobile = false }: { mobile?: boolean }) {
   const { dictionary, locale } = useLocale();
   const pathname = usePathname();
+  const { role } = useStaffSession();
+  const navItems = role === "super_admin" ? [...items, staffItem] : items;
   const waiting = useStudentsStore((state) => waitingCount(state.messages));
   const closeMobileSidebar = useAppShellStore(
     (state) => state.closeMobileSidebar,
@@ -80,7 +91,7 @@ function SidebarContent({ mobile = false }: { mobile?: boolean }) {
         aria-label={dictionary.sidebar.workspace}
         className="mt-6 flex-1 space-y-1 overflow-y-auto"
       >
-        {items.map(({ key, href, icon: Icon, count }) => {
+        {navItems.map(({ key, href, icon: Icon, count }) => {
           const badgeCount = key === "inbox" ? waiting || undefined : count;
           const active =
             pathname === href ||

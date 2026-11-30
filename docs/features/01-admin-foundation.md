@@ -69,19 +69,52 @@ Status: committed on `dev` 2026-11-30 (UAT passed). No separate grill: every dec
 
 ### 01.2 Staff list at `/staff`
 
-_Details at this step's grill._
+Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No separate grill: decisions 2, 5, 9. Lead decisions while running the area (2026-11-30) are marked *lead*.
+
+- `/staff` page: `requireSuperAdmin()` first (admins go to `/`). A server read `listStaff()` returns every `super_admin` and `admin` (`id`, `name`, `email`, `role`, `createdAt`); never students. Rows: super admins first, then by name (*lead*). Columns: name (with a "You" badge on your own row, *lead*), email, role, added date in the active locale.
+- The list is rendered from the Server Component (no TanStack Query for this table); later mutations call `revalidatePath("/staff")` (*lead*).
+- Sidebar: a **Staff** item after Universities, shown only when the session role is `super_admin`.
+- Files: telent-os `src/lib/server/staff-directory.ts` (+ test), `src/app/(workspace)/staff/page.tsx` (the group loading screen covers it), `src/features/staff/components/StaffView.tsx`, `src/common/components/AppSidebar.tsx`, `src/lib/server/workspace-guard.test.ts` (pages under `staff/` must call `requireSuperAdmin`), `en.json`, `my.json`. Dates render in `Asia/Yangon` like sibling pages.
+- Acceptance:
+  - [ ] `listStaff` returns only staff, ordered as above (test); `/staff` as an admin redirects to `/` and is covered by the workspace guard test.
+  - [ ] A super admin sees the Staff item and the table; an admin sees no Staff item.
+  - [ ] Copy works in en and my; checks pass.
 
 ### 01.3 Add staff
 
-_Details at this step's grill._
+No separate grill: decisions 2, 5, 6, 11.
+
+- **Add admin** button on `/staff` opens a dialog: name, email, password (min 8), role (Admin default, or Super admin). No confirm-password field (*lead*).
+- Server Action `createStaff` in `src/features/staff/actions.ts`: zod (`src/features/staff/schemas.ts`), `requireSuperAdmin()` first, then `createStaffAccount`, then `revalidatePath("/staff")`. Returns `{ ok: true }` or `{ ok: false, error }` with error codes `staffExists`, `emailUnavailable`, `invalid` — never a thrown 500 for these.
+- Dialog shows field errors inline, disables submit while pending, closes and toasts "Staff member added" on success; the new row appears.
+- Files: telent-os `src/features/staff/actions.ts`, `schemas.ts` (+ tests), `src/features/staff/components/AddStaffDialog.tsx`, `StaffView.tsx`, `en.json`, `my.json`.
+- Acceptance:
+  - [ ] Tests: schema validation; `createStaff` denies an admin and a signed-out caller; maps existing staff / student emails to the agreed messages.
+  - [ ] A super admin adds an admin; that admin can sign in, sees no Staff item, and is refused at `/staff`.
+  - [ ] Existing staff email and student email show the agreed messages; copy in en and my; checks pass.
 
 ### 01.4 Change own password
 
-_Details at this step's grill._
+No separate grill: decisions 3, 6, 9.
+
+- `/settings` becomes **My account** (`requireStaff()`): name, email, role, and a **Change password** button.
+- Dialog: current password, new password, confirm new password. Calls `authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })`. Wrong current password → "Current password is incorrect."; mismatch and min length checked before sending; success closes the dialog and toasts "Password changed".
+- Files: telent-os `src/app/(workspace)/settings/page.tsx`, `src/features/settings/components/MyAccountView.tsx`, `ChangePasswordDialog.tsx`, `en.json`, `my.json`.
+- Acceptance:
+  - [ ] Any staff member changes their password; the old one stops working, the new one works; their other sessions end and the current one stays.
+  - [ ] Wrong current password and mismatched confirmation are refused with clear messages; copy in en and my; checks pass.
 
 ### 01.5 Super admin resets a staff password
 
-_Details at this step's grill._
+No separate grill: decisions 3, 6.
+
+- Each row on `/staff` other than your own has **Reset password**; your own row has **Change password**, which opens the 01.4 dialog.
+- Reset dialog: new password + confirm. Server Action `resetStaffPassword` in `src/features/staff/actions.ts`: zod, `requireSuperAdmin()` first, target must be staff and not the caller (`self` error), then `resetStaffPassword` (replaces the hash, deletes all of that person's sessions). Success toasts "Password reset. They'll need to sign in again."
+- Files: telent-os `src/features/staff/actions.ts`, `schemas.ts` (+ tests), `src/features/staff/components/ResetPasswordDialog.tsx`, `StaffView.tsx`, `en.json`, `my.json`.
+- Acceptance:
+  - [ ] Tests: action denies an admin and a signed-out caller, refuses a student target and the caller's own ID, and ends the target's sessions.
+  - [ ] A super admin resets an admin's password; the admin's open session goes to `/login` on the next click; the new password works.
+  - [ ] Copy in en and my; checks pass.
 
 ## User flow
 1. Staff opens any workspace URL. With no admin session cookie, the proxy redirects to `/login?next=<path>`.

@@ -19,6 +19,7 @@
     "role": "Admissions counselor",
     "adminRole": "Admin",
     "superAdminRole": "Super admin",
+    "staff": "Staff",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
     "open": "Open navigation",
@@ -481,6 +482,17 @@
     "showing": "Showing {start}–{end} of {total} · select rows to reassign",
     "noResults": "No students match this filter.",
     "placeholderDescription": "This admin workspace page is ready for its operational workflow."
+  },
+  "staff": {
+    "title": "Staff",
+    "description": "Everyone who can sign in to Talent OS.",
+    "columns": {
+      "name": "Name",
+      "email": "Email",
+      "role": "Role",
+      "added": "Added"
+    },
+    "you": "You"
   },
   "systemStates": {
     "notFound": {
