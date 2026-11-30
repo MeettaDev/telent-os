@@ -70,8 +70,13 @@ The current redesigned code is the design. New screens reuse its page layouts, c
 
 ## Data fetching
 
-- Server Components prefetch; client views read and mutate through TanStack Query with one key factory per area.
-- Every mutation invalidates the keys it touched. Sign-out clears the query cache.
+- Every screen that shows server data reads it through TanStack Query (`@tanstack/react-query`, provider in `src/providers/query-provider.tsx`).
+- Cached data is reused when staff switch pages: set `staleTime: Infinity` on each area's queries (no refetch on mount, focus, or reconnect). A query fetches only when it has no data, after a write invalidates it, or on a full page reload.
+- One key factory per area in `src/features/<area>/queries.ts` (for example `staffKeys.all`, `staffKeys.list()`), next to that area's query hooks. Never build query keys inline.
+- The page's Server Component runs the guard only; data loads in the client through the area's query hook, from a guarded route handler (`src/app/api/<area>/route.ts`, `requireStaff()`-equivalent check first, 401 JSON when not allowed, `Cache-Control: no-store`). Don't prefetch on the server: it would hit the database on every page switch.
+- Writes stay Server Actions. After a successful action the client invalidates every key the action touched (`queryClient.invalidateQueries({ queryKey: staffKeys.all })`); the action may also `revalidatePath`.
+- Cache only what the signed-in staff member may see. Sign-out and a revoked session clear the whole cache (`queryClient.clear()`); never seed the cache across users.
+- Loading states: while a query has no data yet, show a skeleton shaped like the content: `src/common/components/TableSkeleton.tsx` renders the real table with its real column titles and pulsing placeholder rows (same row height, padding, and column widths as the loaded table); whole pages use `PageSkeleton`. Add `aria-busy` and the screen-reader "loading" text. Cached data stays on screen during any refetch; no spinners over tables. Respect reduced motion (the pulse stops).
 
 ## Testing
 

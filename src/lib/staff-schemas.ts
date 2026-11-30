@@ -20,3 +20,14 @@ export const staffAccountSchema = z.object({
   password: staffPasswordSchema,
   role: staffRoleSchema,
 });
+
+/** One row of the staff list, as the server sends it and the client parses it. */
+export const staffMemberSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  email: z.string(),
+  role: staffRoleSchema,
+  createdAt: z.string(),
+});
+
+export type StaffMember = z.infer<typeof staffMemberSchema>;

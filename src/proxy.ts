@@ -4,6 +4,10 @@ import { NextResponse, type NextRequest } from "next/server";
 // Optimistic check only: no cookie means no session. Authorization is requireStaff() on the server.
 export function proxy(request: NextRequest) {
   if (getSessionCookie(request, { cookiePrefix: "meetta-admin" })) return NextResponse.next();
+  // API callers get a 401 they can act on, not a redirect to the HTML sign-in page.
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  }
   const login = new URL("/login", request.url);
   login.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
   return NextResponse.redirect(login);

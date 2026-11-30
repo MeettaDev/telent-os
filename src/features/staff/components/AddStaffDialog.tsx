@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Plus } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -17,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { createStaff } from "@/features/staff/actions";
+import { staffKeys } from "@/features/staff/queries";
 import {
   createStaffSchema,
   type CreateStaffInput,
@@ -41,6 +43,7 @@ const fallbackError = {
 
 export function AddStaffDialog() {
   const { dictionary } = useLocale();
+  const queryClient = useQueryClient();
   const t = dictionary.staff.add;
   const prefix = useId();
   const [open, setOpen] = useState(false);
@@ -79,6 +82,7 @@ export function AddStaffDialog() {
         setIsPending(false);
         setOpen(false);
         reset(defaults);
+        void queryClient.invalidateQueries({ queryKey: staffKeys.all });
         toast.success(t.success);
         return;
       }

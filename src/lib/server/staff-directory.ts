@@ -1,8 +1,9 @@
 import "server-only";
-import { STAFF_ROLES, staffRoleSchema, type StaffRole } from "@/lib/staff-role";
+import { STAFF_ROLES, staffRoleSchema } from "@/lib/staff-role";
+import type { StaffMember } from "@/lib/staff-schemas";
 import { auth, type Auth } from "./auth";
 
-export type StaffMember = { id: number; name: string; email: string; role: StaffRole; createdAt: string };
+export type { StaffMember };
 
 type UserRow = { id: string; name: string; email: string; role: unknown; createdAt: Date };
 

@@ -2,8 +2,8 @@
 
 import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { resetStaffPassword } from "@/features/staff/actions";
+import { staffKeys } from "@/features/staff/queries";
 import { staffPasswordSchema } from "@/lib/staff-schemas";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -43,7 +44,7 @@ export function ResetPasswordDialog({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.staff.reset;
-  const router = useRouter();
+  const queryClient = useQueryClient();
   const prefix = useId();
   const [open, setOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -83,17 +84,18 @@ export function ResetPasswordDialog({
         setIsPending(false);
         setOpen(false);
         reset(defaults);
+        void queryClient.invalidateQueries({ queryKey: staffKeys.all });
         toast.success(t.success);
         return;
       }
       if (result.error === "notFound") {
-        // The row unmounts on refresh, so report outside the dialog.
+        // The row unmounts when the list refetches, so report outside the dialog.
         pending.current = false;
         setIsPending(false);
         setOpen(false);
         reset(defaults);
         toast.error(t.errors.notFound);
-        router.refresh();
+        void queryClient.invalidateQueries({ queryKey: staffKeys.all });
         return;
       }
       setFormError(t.errors[result.error]);

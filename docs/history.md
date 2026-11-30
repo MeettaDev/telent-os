@@ -61,3 +61,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, 80 tests, build; security and edge-case reviews on every step; owner UAT passed.
 - Retro: keep the area-wide grill, back-to-back steps, one UAT per area, and per-step security review. The grill now always asks list screens about per-role access, route and label, pagination/search/filters, and protected rows. ux owns new screens end to end; ui owns shared components and reviews visuals.
 - Next: area 02 Students.
+
+## 2026-11-30 — Staffs list on TanStack Query with a table skeleton
+
+- `AGENTS.md` "Data fetching" now sets the admin caching rules: server data through TanStack Query with one key factory per area, `staleTime: Infinity` so page switches reuse the cache, no server prefetch, refetch only when empty, after a write invalidates, or on reload; skeletons render the real table with visible column titles.
+- Staffs: `GET /api/staff` (staff only, 401 JSON otherwise, no-store), `staffKeys` + `useStaffList`, Add/Reset invalidate the list, shared `TableSkeleton`. The proxy answers signed-out `/api/*` with 401 JSON instead of a redirect.
+- Validation: typecheck, lint, 99 tests, build. Not yet checked signed in in a browser.
