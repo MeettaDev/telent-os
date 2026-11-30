@@ -30,6 +30,7 @@ Read the doc that matches the feature you touch. Each doc lists its area's order
 | Inbox, notifications, dashboard metrics | [13-inbox-dashboard-catalog](docs/features/13-inbox-dashboard-catalog.md) |
 | Staff role changes, deactivation, assignment | [15-staff-management](docs/features/15-staff-management.md) |
 | Universities catalog: real data, editing, visa mapping | [17-catalog-management](docs/features/17-catalog-management.md) |
+| Task templates: master list, detail, draft editing, publishing revisions | [18-task-templates](docs/features/18-task-templates.md) |
 
 Other docs:
 
