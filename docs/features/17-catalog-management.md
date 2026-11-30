@@ -32,6 +32,34 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 - Universities list and detail, each university's programs (route, degree, departments, fields, TOPIK, bank proof, deadline, confirmed / needs check, last checked), and a Routes list. Same rows mobile reads.
 - Programs needing a check, and programs with no fields, are highlighted.
 
+**Access:** every staff member (`admin`, `super_admin`) can view; nobody edits in 17.1. Each page calls `requireStaff()`; students and signed-out users never reach it.
+
+**Screens** (sidebar entry stays "Universities"; two tabs at the top: Universities | Routes):
+
+- `/universities` (Universities tab): search by English name, Korean name or city; filter chips with counts: All, Needs check (has an unconfirmed program), No fields (has a program with no fields). Columns: University (name link, Korean name, city), Region (Capital / Regional, plus a "Regional visa" badge), Routes (one badge per route it offers), Programs (count), Needs check (count). Rows with a program needing a check are tinted. Existing client-side `Pagination`. 80 rows today.
+- `/universities/[universityId]`: facts card (Korean name, city, region, ownership, regional visa university) and a Programs table: route, degree, departments, fields ("All fields" badge when none), TOPIK (requirement text, else the minimum), bank proof (the program's KRW amount, else the route's amount marked "route"), deadline and rounds, Confirmed / Needs check badge, last checked, with source and note under the row. Unconfirmed and no-field rows are highlighted. A non-numeric or unknown id shows the not-found page. No edit buttons and no students panel.
+- `/universities/routes` (Routes tab): one row per route in `sort_order`: route name, active, shown for (education levels), min TOPIK, bank proof (regional / capital), programs, universities, needs check. A route with no programs (D-4 today) is highlighted with "No programs, hidden on mobile".
+- Empty values show "—". Dates are plain dates shown as stored (no timezone shift). Amounts are KRW with thousands separators. Route, degree, region, ownership and education labels are keys in `en.json` and `my.json`; catalog names and staff-entered text show as stored.
+
+**Files (telent-os only; one editor each):**
+
+| Owner | Files |
+|---|---|
+| backend | `prisma/schema.prisma` + `src/lib/server/generated/` (`prisma db pull` + generate, no schema change), new `src/lib/server/catalog.ts` + `catalog.test.ts` (`listUniversities`, `getUniversity`, `listRoutes`, all read-only) |
+| ux | `src/app/(workspace)/universities/**` (pages, layout, loading, new `routes/`), `src/features/universities/**` (views, tabs, types; deletes the mock data, the localStorage store, `university-record.ts`, `UniversityDialogs.tsx`, `UniversityStatus.tsx`), `src/common/i18n/dictionaries/en.json` + `my.json` |
+| ui | shared components only if a tab strip is missing (`src/common/components/`); screenshot review of the three screens |
+
+**Acceptance checks:**
+
+- [ ] The Universities tab lists 80 universities, none twice, and the same university and program rows mobile reads (`meetta-v3/server/recommendations/repository.ts`).
+- [ ] Needs check shows 49 programs; No fields shows the 2 GKS-U programs; both are highlighted.
+- [ ] Routes tab shows the 9 routes with program counts matching the database; D-4 shows "No programs".
+- [ ] A signed-out visit to any of the three pages redirects to sign-in; a staff `admin` and a `super_admin` both see them; no edit control exists.
+- [ ] `/universities/abc` and `/universities/999999` show not-found.
+- [ ] A last-checked date stored as 2026-09-25 shows as 25 Sep 2026 in both languages.
+- [ ] The mock data, localStorage store and dialogs are deleted; nothing imports them.
+- [ ] typecheck, lint, test, build pass.
+
 ### 17.2 Route matching settings
 
 - Per route: active, education levels (checkboxes), min TOPIK, boost goals, boost fields, min grades (HS and university), sort order, fixed tags (`route_tags`, EN + MM, tone).
@@ -81,6 +109,13 @@ Server Actions in `telent-os`, each behind `requireStaff()`:
 - Only confirmed programs can be plan targets; the confirmed flag is never shown to students.
 - Every program a plan can use has a route and a matching visa.
 
+## Data gaps from the 14.1 import (to fill here)
+
+- **D-4 Korean language has no programs**, so mobile Results hide it. Staff add real, checked language institutes (for example Yonsei KLI, Sogang KLEC, Ewha Language Center) as D-4 offerings; D-4 then appears with no code change (decided in the area 14 retro, 2026-11-30).
+- **Ownership** (public/private) is empty for every university, so the Public/Private tabs stay hidden.
+- **GKS-G and GKS-U minimum grades** start empty; set them from the current GKS guideline.
+- **Masan University and Sahmyook Health University** have no bank proof (they show the route amount); **Mokpo Science University**'s fee is a range kept in its note.
+
 ## Mocks to delete
 
 - `src/features/universities/mocks/university-data.ts` and the localStorage store `universities-store.ts`.
@@ -95,6 +130,7 @@ Server Actions in `telent-os`, each behind `requireStaff()`:
 ## Decisions from grilling
 
 - 2026-11-30 (area 14 grill): staff control matching through per-route settings, not free-form rules; the admin owns catalog data after a one-time sheet import; program confirmation is staff-only; amounts stay in KRW with an editable MMK rate; no images yet; scholarships come with 09. Each step still gets its own grill.
+- 2026-11-30 (17.1 grill): Routes is a tab on Universities (`/universities/routes`), not its own sidebar entry (user's call). Lead's calls: all staff view, nobody edits in 17.1; the mock Add/Edit dialogs and the students panel go away until 17.3 and 04; the list drops the mock intake, window and students columns; pages load data in the Server Component (as `/staffs` does) and filter client-side, since 80 rows need no server paging. Data preview: 80 universities, 144 programs, 9 routes, 49 programs need a check, 2 have no fields; ownership, visa, tags are empty and most fees, tuition and deadlines are blank (shown as "—").
 
 ## Links
 

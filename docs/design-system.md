@@ -11,7 +11,7 @@ shadcn (`components.json`: style `base-nova`, RSC on, lucide icons, CSS variable
 | `badge.tsx` | Status chips: `default`, `secondary`, `tint`, `success`, `warning`, `purple`, `destructive`. Use these for every status. |
 | `card.tsx` | `Card`, `CardHeader`, `CardTitle`, `CardContent` — the main section container. |
 | `typography.tsx` | `Text` with variants `page-title`, `section-title`, `card-title`, `body`, `description`, `caption`, `error`. |
-| `dialog.tsx`, `sheet.tsx`, `popover.tsx`, `dropdown-menu.tsx` | Overlays. `DialogContent` takes a localized `closeLabel`. Side panels use `Sheet`. |
+| `dialog.tsx`, `sheet.tsx`, `popover.tsx`, `dropdown-menu.tsx` | Overlays. `DialogContent` takes a localized `closeLabel`. Put dialog actions in `DialogFooter` (tinted band; assumes the default `p-6`). Side panels use `Sheet`. |
 | `input.tsx`, `textarea.tsx`, `calendar.tsx`, `date-picker.tsx` | Form controls. |
 | `table.tsx`, `alert.tsx` | Lists and inline notices. |
 
@@ -36,15 +36,15 @@ shadcn (`components.json`: style `base-nova`, RSC on, lucide icons, CSS variable
 
 ## Tokens — `src/app/globals.css`
 - Tailwind v4 (`@import "tailwindcss"`, `tw-animate-css`, `shadcn/tailwind.css`), tokens mapped in `@theme inline`.
-- Colors as CSS variables on `:root` and `.dark`: `background`, `foreground`, `card`, `muted(-foreground)`, `primary`, `primary-hover`, `primary-tint`, `border`, `input`, `destructive(-tint/-foreground)`, `overdue`, `warning`, `chart-1..3`. Use the token classes (`bg-primary-tint`, `text-primary-hover`, `text-muted-foreground`); hex values belong only in `globals.css`.
+- Colors as CSS variables on `:root` and `.dark`: `background`, `foreground`, `card`, `muted(-foreground)`, `primary`, `primary-hover`, `primary-tint`, `border`, `input`, `destructive(-tint/-foreground)`, `overdue`, `warning`, `success`, `chart-1..3`. Use the token classes (`bg-primary-tint`, `text-primary-hover`, `text-muted-foreground`); hex values belong only in `globals.css`.
 - Status tints for success/warning use Tailwind emerald/amber with `dark:` pairs, as in `badge.tsx`.
 - Fonts: Geist + Noto Sans Myanmar (`src/app/layout.tsx`); `html[lang="my"]` switches to the Myanmar font.
 - Helpers: `.surface` (rounded card), `workspace-title-size`. Reduced motion is honored globally.
 
 ## Providers — `src/providers/`
-`AppProviders` wraps `QueryProvider` (TanStack Query, `staleTime` 60 s, no refetch on focus) → `ThemeProvider` → `LocaleProvider`, plus sonner `Toaster` (top-center, rich colors, close button).
+`AppProviders` wraps `QueryProvider` (TanStack Query, `staleTime` 60 s, no refetch on focus) → `ThemeProvider` → `LocaleProvider`, plus sonner `Toaster` (top-center, close button, follows the app theme).
 - Theme: `useTheme()` — `light | dark`, stored in `localStorage`, toggles `.dark` on `<html>`.
-- Toasts: `toast.success(...)` / `toast.error(...)` from `sonner` with dictionary text.
+- Toasts: `toast.success(...)` / `toast.error(...)` from `sonner` with dictionary text. Their look lives in `globals.css` ("Toasts"); don't pass per-call styles.
 
 ## i18n
 - Dictionaries: `src/common/i18n/dictionaries/en.json` and `my.json`, typed in `dictionaries.ts` (`Locale = "en" | "my"`). Both files must have the same keys.

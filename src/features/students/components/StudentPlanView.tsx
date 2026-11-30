@@ -11,6 +11,7 @@ import {
   DialogContent,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -388,12 +389,10 @@ function PlanEditor({
       {changing && (
         <Dialog open onOpenChange={setChanging}>
           <DialogContent closeLabel={t.close}>
-            <DialogTitle className="pr-6 text-xl font-semibold">
+            <DialogTitle className="text-xl">
               {t.plan.requestChange}
             </DialogTitle>
-            <DialogDescription className="mt-1 text-sm text-muted-foreground">
-              {student.name}
-            </DialogDescription>
+            <DialogDescription>{student.name}</DialogDescription>
             <form
               className="mt-4 space-y-4"
               onSubmit={(event) => {
@@ -420,7 +419,7 @@ function PlanEditor({
                   {error}
                 </p>
               )}
-              <div className="flex justify-end gap-3">
+              <DialogFooter className="gap-3">
                 <Button
                   type="button"
                   variant="outline"
@@ -429,7 +428,7 @@ function PlanEditor({
                   {t.cancel}
                 </Button>
                 <Button type="submit">{t.forms.submitChange}</Button>
-              </div>
+              </DialogFooter>
             </form>
           </DialogContent>
         </Dialog>

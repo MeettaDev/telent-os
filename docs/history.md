@@ -48,6 +48,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, 79 tests, build. Security found nothing; edge-case fixes: user ID upper bound, safe name interpolation, toast plus refresh when the target no longer exists. Signed-in checks are part of the area 01 UAT.
 - Area 01 is built; next: area 01 UAT, then the retro.
 
+## 2026-11-30 — Table headers, toasts and dialogs restyle (small fix)
+
+- Shared components only, no behaviour change. `table.tsx`: smaller tracked header labels (`text-xs`, `h-11`), body-row hover. `dialog.tsx`: `DialogTitle`/`DialogDescription` carry the default type styles, new `DialogFooter` (tinted action band), open/close fade + zoom, blurred overlay, larger close button with focus ring; `ConfirmDialog` reuses the same overlay, panel and footer. Toasts: sonner now follows the app theme and is styled from tokens in `globals.css` (card surface, coloured icon per type, red border on errors, close button inside the toast); new `--success` token.
+- Call sites: dialog title/description class repeats removed and `DialogFooter` used in the inbox, university, plan, student action and review-fix dialogs. The staff and settings dialogs were left untouched because another session was editing them; they get the shared styles but not the footer band yet.
+- Validation: typecheck, lint, 79 tests, build. Not checked in a browser (no staff session available).
+
 ## 2026-11-30 — Area 01 Admin foundation: UAT and retro
 
 - UAT changes: the staff page moved to `/staffs` ("Staffs"); every staff member can view the list (admins read-only); Add admin and Reset stay super-admin only; super admin passwords can't be reset from the app (`protected`, checked inside the reset transaction; the `staff:create` CLI is the recovery path); the table paginates with the shared `Pagination`.

@@ -67,19 +67,13 @@ export function StudentDocuments({
         >
           <TableHeader>
             <TableRow>
-              <TableHead className="w-3/10 py-3 text-xs">
-                {t.detail.document}
-              </TableHead>
-              <TableHead className="w-1/5 py-3 text-xs">
-                {t.detail.appShows}
-              </TableHead>
-              <TableHead className="w-1/6 whitespace-nowrap py-3 text-xs">
+              <TableHead className="w-3/10">{t.detail.document}</TableHead>
+              <TableHead className="w-1/5">{t.detail.appShows}</TableHead>
+              <TableHead className="w-1/6 whitespace-nowrap">
                 {t.columns.turn}
               </TableHead>
-              <TableHead className="w-1/8 py-3 text-xs">
-                {t.detail.due}
-              </TableHead>
-              <TableHead className="py-3 text-xs">
+              <TableHead className="w-1/8">{t.detail.due}</TableHead>
+              <TableHead>
                 <span className="sr-only">{t.action}</span>
               </TableHead>
             </TableRow>

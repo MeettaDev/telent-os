@@ -7,6 +7,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -102,12 +103,8 @@ export function StudentActionDialog({
       }}
     >
       <DialogContent closeLabel={t.close}>
-        <DialogTitle className="pr-6 text-xl font-semibold">
-          {title}
-        </DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-muted-foreground">
-          {student.name}
-        </DialogDescription>
+        <DialogTitle className="text-xl">{title}</DialogTitle>
+        <DialogDescription>{student.name}</DialogDescription>
         <form onSubmit={submit} className="mt-5 space-y-4">
           {kind === "message" && (
             <>
@@ -234,7 +231,7 @@ export function StudentActionDialog({
               {error}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-3">
+          <DialogFooter className="gap-3">
             <Button type="button" variant="outline" onClick={onClose}>
               {t.cancel}
             </Button>
@@ -245,7 +242,7 @@ export function StudentActionDialog({
                   ? t.forms.requestFile
                   : t.detail.setNext}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

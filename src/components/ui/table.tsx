@@ -16,7 +16,7 @@ function Table({
         className={cn(
           "w-full caption-bottom border-collapse text-left text-base",
           compact &&
-            "[&>thead>tr>th]:px-4 [&>thead>tr>th]:py-3 [&>tbody>tr>td]:px-4 [&>tbody>tr>td]:py-2",
+            "[&>thead>tr>th]:px-4 [&>tbody>tr>td]:px-4 [&>tbody>tr>td]:py-2",
           className,
         )}
         {...props}
@@ -29,7 +29,7 @@ function TableHeader({ className, ...props }: ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("border-y bg-muted/50", className)}
+      className={cn("border-y bg-muted/60", className)}
       {...props}
     />
   );
@@ -43,7 +43,10 @@ function TableRow({ className, ...props }: ComponentProps<"tr">) {
   return (
     <tr
       data-slot="table-row"
-      className={cn("border-b last:border-0", className)}
+      className={cn(
+        "border-b transition-colors last:border-0 [tbody>&]:hover:bg-muted/40",
+        className,
+      )}
       {...props}
     />
   );
@@ -55,7 +58,7 @@ function TableHead({ className, ...props }: ComponentProps<"th">) {
       data-slot="table-head"
       scope="col"
       className={cn(
-        "px-5 py-4 text-sm font-semibold uppercase text-muted-foreground",
+        "h-11 px-5 py-3 align-middle text-xs font-semibold uppercase tracking-wider text-muted-foreground",
         className,
       )}
       {...props}

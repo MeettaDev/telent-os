@@ -6,6 +6,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { selectClassName } from "@/features/students/components/StudentActionDialog";
@@ -56,12 +57,8 @@ export function InboxActionDialog({
       }}
     >
       <DialogContent closeLabel={s.close}>
-        <DialogTitle className="pr-6 text-lg font-semibold">
-          {t.actions.guide}
-        </DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-muted-foreground">
-          {student}
-        </DialogDescription>
+        <DialogTitle>{t.actions.guide}</DialogTitle>
+        <DialogDescription>{student}</DialogDescription>
         <form className="mt-5 space-y-4" onSubmit={submit}>
           <label className="flex flex-col gap-2 text-sm font-semibold">
             {t.guide}
@@ -78,12 +75,12 @@ export function InboxActionDialog({
               {error}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {s.cancel}
             </Button>
             <Button type="submit">{t.actions.guide}</Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

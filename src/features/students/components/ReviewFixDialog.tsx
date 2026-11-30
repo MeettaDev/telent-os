@@ -3,7 +3,11 @@
 import { useState, type FormEvent } from "react";
 import { dictionaries, type Locale } from "@/common/i18n/dictionaries";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { dateLabel } from "@/features/students/lib/student-workflow";
 import { reviewReasons } from "@/features/students/mocks/students-data";
@@ -99,7 +103,7 @@ export function ReviewFixDialog({
       aria-describedby={undefined}
       className="max-h-9/10 max-w-xl p-5 sm:p-7"
     >
-      <DialogTitle className="pr-8 text-xl font-bold wrap-anywhere">
+      <DialogTitle className="text-xl font-bold wrap-anywhere">
         {copy.title
           .replace("{paper}", () => paperName)
           .replace("{student}", () => student)}
@@ -195,7 +199,7 @@ export function ReviewFixDialog({
             {error}
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <DialogFooter className="-mx-5 -mb-5 items-center justify-between gap-3 px-5 sm:-mx-7 sm:-mb-7 sm:px-7">
           <p className="flex-1 text-xs text-muted-foreground">
             {copy.audit.replace("{version}", String(paper.version))}
           </p>
@@ -216,7 +220,7 @@ export function ReviewFixDialog({
               {copy.send}
             </Button>
           </div>
-        </div>
+        </DialogFooter>
       </form>
     </DialogContent>
   );

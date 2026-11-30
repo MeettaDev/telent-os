@@ -432,7 +432,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
                     closeLabel={s.close}
                     aria-describedby={undefined}
                   >
-                    <DialogTitle className="pr-8 text-lg font-semibold wrap-anywhere">
+                    <DialogTitle className="wrap-anywhere">
                       {student.name}
                     </DialogTitle>
                     <div className="mt-3 flex flex-col gap-3">

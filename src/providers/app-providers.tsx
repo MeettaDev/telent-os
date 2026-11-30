@@ -5,7 +5,13 @@ import { Toaster } from "sonner";
 import { FlashToastListener } from "@/common/components/FlashToastListener";
 import { QueryProvider } from "@/providers/query-provider";
 import { LocaleProvider } from "@/providers/locale-provider";
-import { ThemeProvider } from "@/providers/theme-provider";
+import { ThemeProvider, useTheme } from "@/providers/theme-provider";
+
+// Look lives in globals.css ("Toasts"); theme keeps sonner in step with dark mode.
+function ThemedToaster() {
+  const { theme } = useTheme();
+  return <Toaster closeButton position="top-center" theme={theme} />;
+}
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
@@ -14,16 +20,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         <LocaleProvider>
           {children}
           <FlashToastListener />
-          <Toaster
-            closeButton
-            position="top-center"
-            richColors
-            toastOptions={{
-              classNames: {
-                closeButton: "!left-auto !right-[-8px] !top-[-8px]",
-              },
-            }}
-          />
+          <ThemedToaster />
         </LocaleProvider>
       </ThemeProvider>
     </QueryProvider>

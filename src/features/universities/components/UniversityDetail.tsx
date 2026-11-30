@@ -219,7 +219,7 @@ export function UniversityDetail({ id }: { id: string }) {
               <TableHeader>
                 <TableRow>
                   {programColumns.map((key) => (
-                    <TableHead key={key} className="px-4 py-3 text-xs">
+                    <TableHead key={key} className="px-4">
                       {t.columns[key]}
                     </TableHead>
                   ))}

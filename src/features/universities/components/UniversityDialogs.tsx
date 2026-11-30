@@ -11,6 +11,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -164,10 +165,10 @@ export function UniversityDialog({
           opener.current?.focus({ preventScroll: true });
         }}
       >
-        <DialogTitle className="pr-6 text-lg font-semibold">
+        <DialogTitle>
           {preview ? t.preview : record ? t.edit : t.add}
         </DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-muted-foreground">
+        <DialogDescription>
           {record
             ? t.nextVersion.replace("{version}", String(record.version + 1))
             : t.addDescription}
@@ -201,7 +202,12 @@ export function UniversityDialog({
             ) : (
               <p className="text-sm text-muted-foreground">{t.recordPreview}</p>
             )}
-            <div className="flex flex-wrap justify-end gap-2">
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
@@ -215,7 +221,7 @@ export function UniversityDialog({
               <Button type="button" onClick={() => persist(draft)}>
                 {t.saveVersion}
               </Button>
-            </div>
+            </DialogFooter>
           </div>
         ) : (
           <form className="mt-5 space-y-4" onSubmit={submit}>
@@ -326,18 +332,18 @@ export function UniversityDialog({
                 ))}
               </div>
             </details>
-            <div className="flex flex-wrap justify-end gap-2">
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
                 {s.cancel}
               </Button>
               <Button type="submit">{record ? t.preview : t.add}</Button>
-            </div>
+            </DialogFooter>
           </form>
-        )}
-        {error && (
-          <p role="alert" className="mt-3 text-sm text-destructive">
-            {error}
-          </p>
         )}
       </DialogContent>
     </Dialog>
@@ -398,12 +404,8 @@ export function AddProgramDialog({
           opener.current?.focus({ preventScroll: true });
         }}
       >
-        <DialogTitle className="pr-6 text-lg font-semibold">
-          {t.addProgram}
-        </DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-muted-foreground">
-          {record.name}
-        </DialogDescription>
+        <DialogTitle>{t.addProgram}</DialogTitle>
+        <DialogDescription>{record.name}</DialogDescription>
         <form className="mt-5 grid gap-3 sm:grid-cols-2" onSubmit={submit}>
           {programFields.map((field) => (
             <Field key={field} label={t.programFields[field]}>
@@ -422,12 +424,12 @@ export function AddProgramDialog({
               {error}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
+          <DialogFooter className="mt-3 sm:col-span-2">
             <Button type="button" variant="outline" onClick={onClose}>
               {s.cancel}
             </Button>
             <Button type="submit">{t.addProgram}</Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

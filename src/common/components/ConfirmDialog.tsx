@@ -4,7 +4,13 @@ import { LoaderCircle } from "lucide-react";
 import { Dialog } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
+import {
+  DialogFooter,
+  dialogOverlayClassName,
+  dialogPanelClassName,
+} from "@/components/ui/dialog";
 import { Text } from "@/components/ui/typography";
+import { cn } from "@/lib/utils";
 
 type ConfirmDialogProps = {
   cancelLabel: string;
@@ -37,9 +43,12 @@ export function ConfirmDialog({
       open={open}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-slate-950/45 backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <Dialog.Overlay className={cn("z-[70]", dialogOverlayClassName)} />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-[71] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-card p-6 shadow-2xl outline-none"
+          className={cn(
+            "fixed left-1/2 top-1/2 z-[71] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2",
+            dialogPanelClassName,
+          )}
           onEscapeKeyDown={(event) => {
             if (isPending) event.preventDefault();
           }}
@@ -57,7 +66,7 @@ export function ConfirmDialog({
               {description}
             </Text>
           </Dialog.Description>
-          <div className="mt-6 flex justify-end gap-3">
+          <DialogFooter className="gap-3">
             <Button
               disabled={isPending}
               onClick={() => onOpenChange(false)}
@@ -77,7 +86,7 @@ export function ConfirmDialog({
               )}
               {isPending ? (pendingLabel ?? confirmLabel) : confirmLabel}
             </Button>
-          </div>
+          </DialogFooter>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
