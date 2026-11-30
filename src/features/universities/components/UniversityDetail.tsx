@@ -1,13 +1,9 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
+import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { PageSkeleton } from "@/common/components/PageSkeleton";
-import { Pagination, usePagination } from "@/common/components/Pagination";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -17,46 +13,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { journeyStages } from "@/features/students/mocks/students-data";
-import { useStudentsStore } from "@/features/students/stores/students-store";
+import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
-import {
-  contactKeys,
-  milestoneKeys,
-  recheckDate,
-  requirementKeys,
-  workspaceDate,
-} from "../university-record";
-import { useUniversitiesStore } from "../stores/universities-store";
-import { AddProgramDialog, UniversityDialog } from "./UniversityDialogs";
-import {
-  applicationWindow,
-  universityDate,
-  UniversityStatus,
-} from "./UniversityStatus";
+import { TableSkeleton } from "@/common/components/TableSkeleton";
+import type { CatalogProgram } from "../catalog-schemas";
+import { formatDate, formatKrw, label } from "../format";
+import { CatalogNotFoundError, useUniversity } from "../queries";
 
-const programColumns = [
-  "program",
-  "visaLength",
-  "seats",
-  "career",
-  "students",
-] as const;
-
-function Panel({
-  title,
-  aside,
-  children,
-}: {
-  title: string;
-  aside?: ReactNode;
-  children: ReactNode;
-}) {
+function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card className="min-w-0 overflow-hidden">
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
+      <CardHeader className="pb-4">
         <CardTitle>{title}</CardTitle>
-        {aside}
       </CardHeader>
       <CardContent>{children}</CardContent>
     </Card>
@@ -83,355 +51,223 @@ function InfoRows({ rows }: { rows: { label: string; value: string }[] }) {
   );
 }
 
+const columns = [
+  "route",
+  "degree",
+  "departments",
+  "fields",
+  "topik",
+  "bankProof",
+  "deadline",
+  "status",
+  "checked",
+] as const;
+
 export function UniversityDetail({ id }: { id: string }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
-  const s = dictionary.studentWorkspace;
-  const record = useUniversitiesStore((state) =>
-    state.records.find((item) => item.id === id),
-  );
-  const ready = useUniversitiesStore((state) => state.ready);
-  const students = useStudentsStore((state) => state.students);
-  const hydrated = useStudentsStore((state) => state.hydrated);
-  const [dialog, setDialog] = useState<"edit" | "program" | null>(null);
-  const opener = useRef<HTMLButtonElement>(null);
-  const { pageRows, pagination } = usePagination(record?.programs ?? [], id);
-  if (!ready || !hydrated) return <PageSkeleton kind="detail" />;
-  if (!record) notFound();
-  const today = workspaceDate();
-  const linked = record.assignments.flatMap((assignment) => {
-    const student = students.find(
-      ({ id: studentId }) => studentId === assignment.studentId,
+  const { data: university, error } = useUniversity(id);
+  if (error instanceof CatalogNotFoundError) notFound();
+  if (error) throw error;
+  if (!university)
+    return (
+      <main id="main-content">
+        <WorkspacePageHeader
+          title={
+            <span
+              aria-hidden="true"
+              className="block h-8 w-56 rounded bg-muted motion-safe:animate-pulse"
+            />
+          }
+          breadcrumbLabel={dictionary.sidebar.universities}
+          breadcrumbs={[
+            { label: dictionary.sidebar.universities, href: "/universities" },
+          ]}
+        />
+        <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
+          <Panel title={t.facts.title}>
+            <div aria-hidden="true" className="space-y-4 motion-safe:animate-pulse">
+              {columns.slice(0, 5).map((key) => (
+                <div key={key} className="h-5 w-full max-w-md rounded bg-muted" />
+              ))}
+            </div>
+          </Panel>
+          <Panel title={t.programsLabel}>
+            <TableSkeleton
+              label={t.programsLabel}
+              className="min-w-5xl text-sm leading-5"
+              columns={columns.map((key) => ({
+                label: t.programColumns[key],
+                placeholder: key === "status" ? "badge" : "text",
+                width: "w-24",
+              }))}
+            />
+          </Panel>
+        </div>
+      </main>
     );
-    return student ? [{ assignment, student }] : [];
-  });
-  const date = (value: string) => universityDate(value, locale);
-  const timeline = [
-    {
-      label: t.columns.window,
-      value: applicationWindow(record, locale, t),
-      journey: t.journey.window,
-    },
-    ...milestoneKeys.map((key) => ({
-      label: t.milestones[key],
-      value: record.milestones[key],
-      journey: t.journey[key],
-    })),
-  ];
+  const { programs } = university;
+
+  const bankProof = (program: CatalogProgram) =>
+    program.bankProofKrw !== null ? (
+      formatKrw(program.bankProofKrw)
+    ) : program.routeBankProofKrw !== null ? (
+      <>
+        {formatKrw(program.routeBankProofKrw)}{" "}
+        <Badge variant="secondary" className="text-xs">
+          {t.routeMarker}
+        </Badge>
+      </>
+    ) : (
+      "—"
+    );
 
   return (
     <main id="main-content">
       <WorkspacePageHeader
-        title={record.name}
+        title={university.name}
         breadcrumbLabel={dictionary.sidebar.universities}
         breadcrumbs={[
           { label: dictionary.sidebar.universities, href: "/universities" },
-          { label: record.name },
+          { label: university.name },
         ]}
-        actions={
-          <>
-            {record.guidelineUrl ? (
-              <a
-                href={record.guidelineUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonVariants({
-                  variant: "outline",
-                  size: "sm",
-                  className: "text-sm",
-                })}
-              >
-                {t.openPdf}
-              </a>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="text-sm"
-                disabled
-              >
-                {t.noPdf}
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              className="text-sm"
-              disabled={!ready}
-              onClick={(event) => {
-                opener.current = event.currentTarget;
-                setDialog("edit");
-              }}
-            >
-              {t.edit}
-            </Button>
-          </>
-        }
-      >
-        <div className="flex flex-wrap gap-1.5">
-          <UniversityStatus record={record} today={today} includeDate />
-          <Badge
-            variant="secondary"
-            className="whitespace-normal text-xs wrap-anywhere"
-          >
-            {t.source.replace("{source}", record.source || t.pending)}
-          </Badge>
-          {record.checkedOn && (
-            <Badge variant="warning" className="text-xs">
-              {t.recheckBy.replace(
-                "{date}",
-                universityDate(recheckDate(record.checkedOn), locale, "month"),
-              )}
-            </Badge>
-          )}
-          <Badge variant="secondary" className="text-xs">
-            {t.version.replace("{version}", String(record.version))}
-          </Badge>
-        </div>
-      </WorkspacePageHeader>
-      <div className="grid items-start gap-5 px-4 pb-10 md:px-6 xl:grid-cols-3 xl:px-8">
-        <div className="min-w-0 space-y-5 xl:col-span-2">
-          <Panel
-            title={t.programCount.replace(
-              "{count}",
-              String(record.programs.length),
-            )}
-            aside={
-              <Button
-                type="button"
-                variant="app-text"
-                className="h-auto p-0 text-sm"
-                disabled={!ready}
-                onClick={(event) => {
-                  opener.current = event.currentTarget;
-                  setDialog("program");
-                }}
-              >
-                + {t.addProgram}
-              </Button>
-            }
-          >
+      />
+      <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
+        <Panel title={t.facts.title}>
+          <InfoRows
+            rows={[
+              { label: t.facts.nameKo, value: university.nameKo ?? "" },
+              { label: t.facts.city, value: university.city ?? "" },
+              {
+                label: t.facts.region,
+                value: university.region ? t.region[university.region] : "",
+              },
+              {
+                label: t.facts.ownership,
+                value: university.ownership
+                  ? t.ownership[university.ownership]
+                  : "",
+              },
+              {
+                label: t.facts.regionalVisa,
+                value: university.regionalVisa ? t.facts.yes : t.facts.no,
+              },
+            ]}
+          />
+        </Panel>
+        <Panel
+          title={t.programsTitle.replace("{count}", String(programs.length))}
+        >
+          {programs.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              {t.noProgramsList}
+            </p>
+          ) : (
             <Table
-              className="min-w-xl text-sm leading-5"
-              aria-label={t.programs}
+              className="min-w-5xl text-sm leading-5"
+              aria-label={t.programsLabel}
             >
               <TableHeader>
                 <TableRow>
-                  {programColumns.map((key) => (
+                  {columns.map((key) => (
                     <TableHead key={key} className="px-4">
-                      {t.columns[key]}
+                      {t.programColumns[key]}
                     </TableHead>
                   ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {pageRows.map((program) => (
-                  <TableRow key={program.id}>
-                    <TableCell className="px-4 py-3">
-                      <p className="font-semibold wrap-anywhere">
-                        {program.name}
-                      </p>
-                      {program.track && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {program.track}
-                        </p>
-                      )}
-                    </TableCell>
-                    <TableCell className="px-4 py-3">
-                      {[program.visa, program.length]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </TableCell>
-                    <TableCell className="px-4 py-3">
-                      {program.seats ?? "—"}
-                    </TableCell>
-                    <TableCell className="px-4 py-3">
-                      {program.career || "—"}
-                    </TableCell>
-                    <TableCell className="px-4 py-3 font-semibold">
-                      {
-                        record.assignments.filter(
-                          ({ programId }) => programId === program.id,
-                        ).length
-                      }
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!record.programs.length && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={programColumns.length}
-                      className="py-5 text-muted-foreground"
-                    >
-                      {t.noPrograms}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-            <Pagination {...pagination} tableLabel={t.programs} />
-          </Panel>
-          <Panel
-            title={t.datesTitle.replace(
-              "{intake}",
-              universityDate(record.intake, locale, "month"),
-            )}
-            aside={
-              <Badge variant="tint" className="whitespace-normal text-xs">
-                {t.journeyReference}
-              </Badge>
-            }
-          >
-            <dl className="divide-y">
-              {timeline.map(({ label, value, journey }) => (
-                <div
-                  key={label}
-                  className="grid gap-1 py-3 text-sm leading-5 first:pt-0 sm:grid-cols-10 sm:gap-3"
-                >
-                  <dt className="font-semibold sm:col-span-3">{label}</dt>
-                  <dd className="text-muted-foreground wrap-anywhere sm:col-span-4">
-                    {value || "—"}
-                  </dd>
-                  <dd className="text-xs font-semibold text-primary-hover sm:col-span-3">
-                    {journey}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm leading-5 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-              {t.dateNotice
-                .replace("{version}", String(record.version + 1))
-                .replace("{count}", String(linked.length))}
-            </p>
-          </Panel>
-          <Panel
-            title={t.requirementsTitle}
-            aside={
-              <span className="text-xs text-muted-foreground">
-                {t.documentReference}
-              </span>
-            }
-          >
-            <InfoRows
-              rows={requirementKeys.map((key) => ({
-                label: t.requirements[key],
-                value:
-                  record.requirements[key] ||
-                  (key === "language"
-                    ? record.topik
-                    : key === "bank"
-                      ? record.bankProof
-                      : ""),
-              }))}
-            />
-          </Panel>
-        </div>
-        <aside className="min-w-0 space-y-5">
-          <Panel
-            title={t.studentsTitle.replace("{count}", String(linked.length))}
-          >
-            {linked.length ? (
-              <ul className="divide-y">
-                {linked.map(({ student, assignment }) => {
-                  const program = record.programs.find(
-                    ({ id: programId }) => programId === assignment.programId,
-                  );
+                {programs.map((program) => {
+                  const noFields = program.fields.length === 0;
                   return (
-                    <li key={student.id} className="py-3 first:pt-0 last:pb-0">
-                      <Link
-                        href={"/students/" + encodeURIComponent(student.id)}
-                        className="flex items-center gap-3 rounded-sm hover:text-primary-hover focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-tint text-sm font-semibold text-primary-hover"
+                    <TableRow
+                      key={program.id}
+                      className={cn(
+                        // One tint per row: needs-check wins over no-fields.
+                        program.confirmed
+                          ? noFields && "bg-warning/10"
+                          : "bg-destructive-tint/20",
+                      )}
+                    >
+                      <TableCell className="px-4 py-3 align-top">
+                        <p className="font-semibold wrap-anywhere">
+                          {label(t.routes, program.routeId)}
+                        </p>
+                        {(program.source || program.note) && (
+                          <div className="mt-1 space-y-0.5 text-xs font-normal text-muted-foreground wrap-anywhere">
+                            {program.source && (
+                              <p>
+                                {t.source}: {program.source}
+                              </p>
+                            )}
+                            {program.note && (
+                              <p>
+                                {t.note}: {program.note}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 align-top">
+                        {label(t.degrees, program.degree)}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 align-top wrap-anywhere">
+                        {program.departments.join(", ") || "—"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 align-top">
+                        {noFields ? (
+                          <Badge variant="warning" className="text-xs">
+                            {t.allFields}
+                          </Badge>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {program.fields.map((field) => (
+                              <Badge
+                                key={field}
+                                variant="secondary"
+                                className="text-xs"
+                              >
+                                {field}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 align-top wrap-anywhere">
+                        {program.topikRequirement ?? program.minTopik ?? "—"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 align-top">
+                        {bankProof(program)}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 align-top">
+                        <p>{formatDate(program.deadline)}</p>
+                        {program.rounds && (
+                          <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">
+                            {program.rounds}
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 align-top">
+                        <Badge
+                          variant={
+                            program.confirmed ? "success" : "destructive"
+                          }
+                          className="text-xs"
                         >
-                          {student.initials}
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block text-sm font-semibold wrap-anywhere">
-                            {student.name}
-                          </span>
-                          <span className="mt-1 block text-xs text-muted-foreground wrap-anywhere">
-                            {[
-                              s.stages[journeyStages[student.journeyStep - 1]],
-                              assignment.backup ? t.backup : program?.name,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
+                          {program.confirmed ? t.confirmed : t.needsCheck}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="px-4 py-3 align-top whitespace-nowrap">
+                        {formatDate(program.checkedAt)}
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">{t.noStudents}</p>
-            )}
-          </Panel>
-          <Panel
-            title={t.contactsTitle}
-            aside={
-              <span className="text-xs text-muted-foreground">
-                {t.internal}
-              </span>
-            }
-          >
-            <InfoRows
-              rows={contactKeys.map((key) => ({
-                label: t.contacts[key],
-                value: record.contacts[key],
-              }))}
-            />
-          </Panel>
-          <Panel title={t.history}>
-            {record.history.length ? (
-              <ol className="divide-y">
-                {record.history.map((entry) => (
-                  <li
-                    key={entry.version}
-                    className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"
-                  >
-                    <Badge
-                      variant={
-                        entry.version === record.version ? "tint" : "secondary"
-                      }
-                    >
-                      v{entry.version}
-                    </Badge>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold">{date(entry.on)}</p>
-                      <p className="mt-1 text-xs leading-5 text-muted-foreground wrap-anywhere">
-                        {[entry.note, entry.author].filter(Boolean).join(" · ")}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="text-sm text-muted-foreground">{t.noHistory}</p>
-            )}
-          </Panel>
-        </aside>
+              </TableBody>
+            </Table>
+          )}
+        </Panel>
       </div>
-      {dialog === "edit" && (
-        <UniversityDialog
-          record={record}
-          opener={opener}
-          students={linked.map(({ student }) => student.name)}
-          onClose={() => setDialog(null)}
-          onSave={() => setDialog(null)}
-        />
-      )}
-      {dialog === "program" && (
-        <AddProgramDialog
-          record={record}
-          opener={opener}
-          onClose={() => setDialog(null)}
-        />
-      )}
     </main>
   );
 }

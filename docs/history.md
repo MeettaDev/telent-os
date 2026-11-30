@@ -67,3 +67,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - `AGENTS.md` "Data fetching" now sets the admin caching rules: server data through TanStack Query with one key factory per area, `staleTime: Infinity` so page switches reuse the cache, no server prefetch, refetch only when empty, after a write invalidates, or on reload; skeletons render the real table with visible column titles.
 - Staffs: `GET /api/staff` (staff only, 401 JSON otherwise, no-store), `staffKeys` + `useStaffList`, Add/Reset invalidate the list, shared `TableSkeleton`. The proxy answers signed-out `/api/*` with 401 JSON instead of a redirect.
 - Validation: typecheck, lint, 99 tests, build. Not yet checked signed in in a browser.
+
+## 2026-11-30 — 17.1 Catalog read-only
+
+- Universities now show the real catalog from the shared database. `/universities` (search by name, Korean name or city; chips All / Needs check / No fields), `/universities/[universityId]` (facts and a programs table: route, degree, departments, fields, TOPIK, bank proof with the route's regional amount as fallback, deadline, confirmed / needs check, last checked, source, note), and a Routes tab `/universities/routes` (per-route counts; inactive or empty routes flagged as hidden on mobile). View only for every staff member; no edit controls.
+- Server: `src/lib/server/catalog.ts` (three read-only queries, strict zod parsing, dates kept as stored), guarded GET handlers under `src/app/api/universities/` (`catalog-routes.ts`: 401 for non-staff, 404 for bad ids, `no-store`). Client: `queries.ts` (`universityKeys`, `staleTime: Infinity`), guard-only pages, `TableSkeleton` loading, no route-level `loading.tsx`. `prisma/schema.prisma` re-pulled (area 14 columns; no schema change).
+- Mocks removed: `mocks/university-data.ts`, `stores/universities-store.ts`, `university-record.ts`, `UniversityDialogs.tsx`, `UniversityStatus.tsx`, and their dictionary keys.
+- Validation: typecheck, lint, tests (catalog, routes and date-format tests included), build. Security: nothing found (two passes). Edge cases: one blocking date-format bug fixed, plus small fixes. Signed-out redirects checked with curl; signed-in screens were not checked in a browser (agents had no staff login) and move to the area 17 UAT.
+- Next: 17.2 Route matching settings.

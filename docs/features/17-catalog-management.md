@@ -52,7 +52,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 **Acceptance checks:**
 
 - [ ] The Universities tab lists 80 universities, none twice, and the same university and program rows mobile reads (`meetta-v3/server/recommendations/repository.ts`).
-- [ ] Needs check shows 49 programs; No fields shows the 2 GKS-U programs; both are highlighted.
+- [ ] The Needs check chip shows 41 universities (49 programs across the Routes tab); No fields shows the 2 universities with GKS-U programs that have no fields; both kinds of program are highlighted on the detail page.
 - [ ] Routes tab shows the 9 routes with program counts matching the database; D-4 shows "No programs".
 - [ ] A signed-out visit to any of the three pages redirects to sign-in; a staff `admin` and a `super_admin` both see them; no edit control exists.
 - [ ] `/universities/abc` and `/universities/999999` show not-found.
@@ -131,6 +131,7 @@ Server Actions in `telent-os`, each behind `requireStaff()`:
 
 - 2026-11-30 (area 14 grill): staff control matching through per-route settings, not free-form rules; the admin owns catalog data after a one-time sheet import; program confirmation is staff-only; amounts stay in KRW with an editable MMK rate; no images yet; scholarships come with 09. Each step still gets its own grill.
 - 2026-11-30 (17.1 grill): Routes is a tab on Universities (`/universities/routes`), not its own sidebar entry (user's call). Lead's calls: all staff view, nobody edits in 17.1; the mock Add/Edit dialogs and the students panel go away until 17.3 and 04; the list drops the mock intake, window and students columns; pages load data in the Server Component (as `/staffs` does) and filter client-side, since 80 rows need no server paging. Data preview: 80 universities, 144 programs, 9 routes, 49 programs need a check, 2 have no fields; ownership, visa, tags are empty and most fees, tuition and deadlines are blank (shown as "—").
+- 2026-11-30 (17.1 build): `AGENTS.md` changed mid-step to require TanStack Query for server data, so the three screens read from guarded GET handlers (`/api/universities`, `/api/universities/[universityId]`, `/api/universities/routes`), pages run the guard only and the cache is kept across page switches (`staleTime: Infinity`), like `/staffs`. A program without its own bank proof shows the route's regional amount, marked "route, regional" (the only amount mobile uses). Catalog rows are parsed strictly, so one malformed row errors the page (as on mobile); revisit in 17.3 once staff can write. Dates print from the stored string with English month names in both languages. Signed-in browser checks and ui's screenshot review move to the area UAT (the user won't sign agents in).
 
 ## Links
 

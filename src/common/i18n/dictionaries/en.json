@@ -827,126 +827,110 @@
     ]
   },
   "universityWorkspace": {
-    "description": "Review university records, programs, and intake dates",
-    "search": "Search a university or program",
-    "add": "Add university",
-    "edit": "Edit (new version)",
-    "addProgram": "Add program",
-    "addDescription": "Create a university record for an intake.",
-    "nextVersion": "Save this update as record v{version}.",
-    "preview": "Review changes",
-    "saveVersion": "Save new version",
-    "recordPreview": "Saving creates the next record version.",
-    "back": "Back to edit",
-    "invalidRecord": "Check the required fields, application dates, and PDF link.",
-    "invalidProgram": "Enter a program name and a valid seat count.",
-    "duplicate": "A university with this name already exists.",
-    "duplicateProgram": "A program with this name already exists.",
-    "stale": "This record changed. Reload before trying again.",
-    "updated": "Record updated",
-    "created": "Record created",
-    "programAdded": "Program added",
-    "extraFields": "Dates, requirements, and contacts",
+    "description": "The university catalog students see in the app. View only.",
+    "search": "Search by name, Korean name or city",
     "filterLabel": "Filter universities",
+    "tabsLabel": "Catalog",
+    "tabs": {
+      "universities": "Universities",
+      "routes": "Routes"
+    },
     "filters": {
       "all": "All",
-      "hasStudents": "Has students",
-      "recheck": "Re-check due",
-      "draft": "Not posted / draft"
+      "needsCheck": "Needs check",
+      "noFields": "No fields"
     },
     "columns": {
-      "school": "School",
-      "intake": "Intake",
-      "window": "Application window",
-      "topik": "TOPIK",
-      "bankProof": "Bank proof",
-      "checked": "Checked",
-      "students": "Students",
-      "program": "Program",
-      "visaLength": "Visa · Length",
-      "seats": "Seats",
-      "career": "Career link"
+      "university": "University",
+      "region": "Region",
+      "routes": "Routes",
+      "programs": "Programs",
+      "needsCheck": "Needs check"
     },
-    "statuses": {
-      "verified": "Verified",
-      "recheck": "Re-check due",
-      "draft": "Draft"
+    "region": {
+      "capital": "Capital",
+      "regional": "Regional"
     },
-    "until": "Until {date}",
-    "from": "From {date}",
-    "notPosted": "Not posted yet",
-    "pending": "Guideline pending",
-    "backupCount": "{count} backup",
-    "backup": "Backup choice",
-    "empty": "No universities match your search and filter.",
-    "fields": {
-      "name": "University name",
+    "regionalVisa": "Regional visa",
+    "ownership": {
+      "public": "Public",
+      "private": "Private"
+    },
+    "empty": "No universities match.",
+    "programsTitle": "Programs ({count})",
+    "programsLabel": "Programs",
+    "noProgramsList": "This university has no programs yet.",
+    "facts": {
+      "title": "University",
+      "nameKo": "Korean name",
       "city": "City",
-      "summary": "School or program notes",
-      "intake": "Intake month",
-      "opensOn": "Applications open",
-      "closesOn": "Applications close",
-      "applicationNote": "Application round or note",
+      "region": "Region",
+      "ownership": "Ownership",
+      "regionalVisa": "Regional visa university",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "programColumns": {
+      "route": "Route",
+      "degree": "Degree",
+      "departments": "Departments",
+      "fields": "Fields",
       "topik": "TOPIK",
       "bankProof": "Bank proof",
-      "source": "Guideline source",
-      "guidelineUrl": "Guideline PDF URL",
-      "checkedOn": "Verified on"
+      "deadline": "Deadline",
+      "status": "Status",
+      "checked": "Last checked"
     },
-    "programFields": {
-      "name": "Program name",
-      "track": "Track",
-      "visa": "Visa",
-      "length": "Length",
-      "career": "Career link",
-      "seats": "Seats"
+    "allFields": "All fields",
+    "routeMarker": "route, regional",
+    "confirmed": "Confirmed",
+    "needsCheck": "Needs check",
+    "source": "Source",
+    "note": "Note",
+    "degrees": {
+      "associate": "Associate",
+      "bachelor": "Bachelor",
+      "master": "Master",
+      "phd": "PhD",
+      "language": "Korean language"
     },
-    "milestones": {
-      "interview": "Interview",
-      "result": "Result",
-      "tuition": "Tuition deadline",
-      "certificate": "Certificate of Admission",
-      "orientation": "Orientation · start"
+    "routes": {
+      "care": "Caregiver training college",
+      "care_ba": "Caregiver training · 4-year university",
+      "e7m": "E-7-M job-track associate degree",
+      "root": "Root-industry associate degree",
+      "metro": "Regional visa program",
+      "d4": "Korean language program",
+      "d2": "Self-funded degree (Master's / PhD)",
+      "gks_g": "GKS-G full graduate scholarship",
+      "gks_u": "GKS-U full undergraduate scholarship"
     },
-    "requirements": {
-      "language": "TOPIK",
-      "bank": "Bank proof",
-      "documents": "Documents",
-      "legalization": "Legalization",
-      "fee": "Application fee"
+    "educationLevels": {
+      "hs_lower": "Lower high school",
+      "hs_grad": "High school graduate",
+      "diploma": "Diploma",
+      "bachelor": "Bachelor",
+      "master": "Master"
     },
-    "contacts": {
-      "office": "Office",
-      "channel": "Channel",
-      "lastContact": "Last contact"
+    "routesDescription": "Routes students are matched to, and how many programs each has.",
+    "routesLabel": "Routes",
+    "routeColumns": {
+      "route": "Route",
+      "active": "Active",
+      "shownFor": "Shown for",
+      "minTopik": "Min TOPIK",
+      "bankProof": "Bank proof",
+      "programs": "Programs",
+      "universities": "Universities",
+      "needsCheck": "Needs check"
     },
-    "programCount": "Programs · {count}",
-    "programs": "Programs",
-    "noPrograms": "No programs yet.",
-    "noStudents": "No students linked to this university.",
-    "studentsTitle": "Students on this university · {count}",
-    "openPdf": "Open guideline PDF",
-    "noPdf": "Guideline PDF unavailable",
-    "source": "Source: {source}",
-    "recheckBy": "Re-check by {date}",
-    "version": "Record v{version}",
-    "datesTitle": "Dates for {intake} intake",
-    "journeyReference": "Journey date reference",
-    "journey": {
-      "window": "③ University application",
-      "interview": "③ Step 3",
-      "result": "③ Step 4",
-      "tuition": "③ Step 5",
-      "certificate": "Opens ④ Visa",
-      "orientation": "⑤ Arrival"
-    },
-    "dateNotice": "Changing a date creates record v{version}. Preview date changes and the {count} linked students before saving.",
-    "requirementsTitle": "Requirements",
-    "documentReference": "Student document reference",
-    "contactsTitle": "University contacts",
-    "internal": "Internal only",
-    "history": "Record history",
-    "noHistory": "No recorded changes yet."
+    "active": "Active",
+    "inactive": "Inactive",
+    "bankProofRegional": "Regional",
+    "bankProofCapital": "Capital",
+    "noProgramsHidden": "No programs, hidden on mobile",
+    "inactiveHidden": "Inactive, hidden on mobile",
+    "routesEmpty": "No routes."
   },
   "studentWorkspace": {
     "intake": {

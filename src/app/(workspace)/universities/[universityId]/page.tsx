@@ -8,5 +8,6 @@ export default async function Page({
 }) {
   await requireStaff();
   const { universityId } = await params;
+  // An unknown id is a 404 from the API; the view turns that into not-found.
   return <UniversityDetail key={universityId} id={universityId} />;
 }

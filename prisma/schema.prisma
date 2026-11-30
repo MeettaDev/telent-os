@@ -66,9 +66,10 @@ model field_submissions {
 }
 
 model fields {
-  id                BigInt              @id @default(autoincrement())
-  field             String              @unique @db.VarChar(50)
-  field_submissions field_submissions[]
+  id                        BigInt                      @id @default(autoincrement())
+  field                     String                      @unique @db.VarChar(50)
+  field_submissions         field_submissions[]
+  university_program_fields university_program_fields[]
 }
 
 model onboarding_submissions {
@@ -125,19 +126,27 @@ model route_change_requests {
 }
 
 model routes {
-  id                      String                @id(map: "route_pkey")
-  code                    String                @unique(map: "route_code_key") @db.VarChar(30)
+  id                      String                   @id(map: "route_pkey")
+  code                    String                   @unique(map: "route_code_key") @db.VarChar(30)
   label_key               String
   program_type            String
   degrees                 Json
-  min_topik               Decimal?              @db.Decimal(3, 1)
+  min_topik               Decimal?                 @db.Decimal(3, 1)
   bank_proof_regional_krw BigInt?
   bank_proof_capital_krw  BigInt?
   matching_rule           Json
-  active                  Boolean               @default(true)
+  active                  Boolean                  @default(true)
+  education_levels        String[]
+  boost_goals             String[]
+  boost_fields            String[]
+  min_grade_hs            String?
+  min_grade_uni           String?
+  sort_order              Int?
+  route_tags              route_tags[]
   student_checklists      student_checklists[]
   student_plans           student_plans[]
   university_programs     university_programs[]
+  university_submissions  university_submissions[]
 }
 
 model sessions {
@@ -387,13 +396,18 @@ model tasks_template {
 }
 
 model universities {
-  id                     BigInt                   @id @default(autoincrement())
-  university_name        String                   @db.VarChar(255)
-  route                  String                   @db.VarChar(255)
-  catalog_key            String?                  @unique
-  catalog_details        Json?
-  university_programs    university_programs[]
-  university_submissions university_submissions[]
+  id                       BigInt                   @id @default(autoincrement())
+  university_name          String                   @unique @db.VarChar(255)
+  route                    String?                  @db.VarChar(255)
+  catalog_key              String?                  @unique
+  catalog_details          Json?
+  name_ko                  String?
+  city                     String?
+  region                   String?
+  ownership                String?
+  regional_visa_university Boolean?
+  university_programs      university_programs[]
+  university_submissions   university_submissions[]
 
   @@unique([university_name, route])
 }
@@ -429,9 +443,23 @@ model university_programs {
   length                         String?
   seats                          Int?
   career                         String?
+  degree                         String?
+  topik_requirement              String?
+  min_topik                      Decimal?                         @db.Decimal(3, 1)
+  bank_proof_krw                 BigInt?
+  tuition_krw                    BigInt?
+  application_deadline           DateTime?                        @db.Date
+  application_rounds             String?
+  selection                      String?
+  application_fee_krw            BigInt?
+  source                         String?
+  confirmed                      Boolean?
+  checked_at                     DateTime?                        @db.Date
+  note                           String?
   student_checklists             student_checklists[]
   student_plans                  student_plans[]
   university_program_departments university_program_departments[]
+  university_program_fields      university_program_fields[]
   programs                       programs                         @relation(fields: [program_id], references: [id], map: "university_program_program_id_fkey")
   routes                         routes?                          @relation(fields: [route_id], references: [id], map: "university_program_route_id_fkey")
   universities                   universities                     @relation(fields: [university_id], references: [id], map: "university_program_university_id_fkey")
@@ -444,10 +472,13 @@ model university_submissions {
   id                     Int                    @id(map: "university_submission_pkey") @default(autoincrement())
   submission_id          BigInt
   university_id          BigInt
+  route_id               String?
   onboarding_submissions onboarding_submissions @relation(fields: [submission_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "university_submission_submission_id_fkey")
   universities           universities           @relation(fields: [university_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "university_submission_university_id_fkey")
+  routes                 routes?                @relation(fields: [route_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([submission_id, university_id], map: "university_submission_submission_id_university_id_key")
+  @@unique([submission_id, university_id, route_id], map: "university_submissions_submission_university_route_key")
   @@index([university_id], map: "university_submission_university_id_idx")
 }
 
@@ -463,6 +494,7 @@ model users {
   profile                                                         Json?
   accounts                                                        accounts[]
   booking                                                         booking[]
+  currency_rates                                                  currency_rates[]
   onboarding_submissions                                          onboarding_submissions[]
   route_change_requests_route_change_requests_requested_byTousers route_change_requests[]  @relation("route_change_requests_requested_byTousers")
   route_change_requests_route_change_requests_resolved_byTousers  route_change_requests[]  @relation("route_change_requests_resolved_byTousers")
@@ -494,6 +526,38 @@ model visas {
   student_checklists  student_checklists[]
   student_plans       student_plans[]
   university_programs university_programs[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model currency_rates {
+  currency   String   @id @db.VarChar(3)
+  per_krw    Decimal  @db.Decimal(12, 4)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_by Int?
+  users      users?   @relation(fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model route_tags {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  route_id String
+  label_en String
+  label_mm String
+  tone     String
+  position Int    @default(0)
+  routes   routes @relation(fields: [route_id], references: [id], onDelete: Cascade)
+
+  @@index([route_id, position])
+}
+
+model university_program_fields {
+  university_program_id String
+  field_id              BigInt
+  fields                fields              @relation(fields: [field_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  university_programs   university_programs @relation(fields: [university_program_id], references: [id], onDelete: Cascade)
+
+  @@id([university_program_id, field_id])
+  @@index([field_id])
 }
 
 enum account_role {

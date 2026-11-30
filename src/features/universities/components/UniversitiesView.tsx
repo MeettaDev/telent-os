@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Plus, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { Pagination, usePagination } from "@/common/components/Pagination";
-import { PageSkeleton } from "@/common/components/PageSkeleton";
+import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -18,52 +18,47 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useLocale } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
-import {
-  matchesUniversity,
-  workspaceDate,
-  type UniversityFilter,
-} from "../university-record";
-import { useUniversitiesStore } from "../stores/universities-store";
-import { UniversityDialog } from "./UniversityDialogs";
-import {
-  applicationWindow,
-  universityDate,
-  UniversityStatus,
-} from "./UniversityStatus";
+import { useLocale } from "@/providers/locale-provider";
+import type { CatalogUniversityRow } from "../catalog-schemas";
+import { label } from "../format";
+import { useUniversities } from "../queries";
+import { CatalogTabs } from "./CatalogTabs";
 
-const filters: UniversityFilter[] = ["all", "hasStudents", "recheck", "draft"];
-const columns = [
-  "school",
-  "intake",
-  "window",
-  "topik",
-  "bankProof",
-  "checked",
-  "students",
-] as const;
+const filters = ["all", "needsCheck", "noFields"] as const;
+type Filter = (typeof filters)[number];
+
+const matchesFilter = (row: CatalogUniversityRow, filter: Filter) =>
+  filter === "all" ||
+  (filter === "needsCheck" ? row.needsCheckCount : row.noFieldsCount) > 0;
 
 export function UniversitiesView() {
-  const { dictionary, locale } = useLocale();
+  const { data, error } = useUniversities();
+  const universities = data ?? [];
+  const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
-  const router = useRouter();
-  const records = useUniversitiesStore((state) => state.records);
-  const ready = useUniversitiesStore((state) => state.ready);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<UniversityFilter>("all");
-  const [adding, setAdding] = useState(false);
-  const addButton = useRef<HTMLButtonElement>(null);
-  const today = workspaceDate();
-  const visible = records.filter((record) =>
-    matchesUniversity(record, filter, query, today),
+  const [filter, setFilter] = useState<Filter>("all");
+  const needle = query.trim().normalize("NFC").toLocaleLowerCase();
+  const visible = universities.filter(
+    (row) =>
+      matchesFilter(row, filter) &&
+      [row.name, row.nameKo, row.city].some((value) =>
+        value?.normalize("NFC").toLocaleLowerCase().includes(needle),
+      ),
   );
   const { pageRows, pagination } = usePagination(
     visible,
-    filter + ":" + query.trim().toLocaleLowerCase(),
+    filter + ":" + needle,
   );
-
-  if (!ready) return <PageSkeleton />;
+  if (error) throw error;
+  const columns = [
+    "university",
+    "region",
+    "routes",
+    "programs",
+    "needsCheck",
+  ] as const;
 
   return (
     <main id="main-content">
@@ -71,173 +66,159 @@ export function UniversitiesView() {
         title={dictionary.sidebar.universities}
         description={t.description}
         actions={
-          <>
-            <label className="relative min-w-0 basis-full sm:w-72 sm:flex-1 sm:basis-auto">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
-              />
-              <span className="sr-only">{t.search}</span>
-              <Input
-                type="search"
-                className="pl-10"
-                placeholder={t.search}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-            <Button
-              type="button"
-              className="w-full sm:w-auto"
-              disabled={!ready}
-              onClick={(event) => {
-                addButton.current = event.currentTarget;
-                setAdding(true);
-              }}
-            >
-              <Plus aria-hidden="true" />
-              {t.add}
-            </Button>
-          </>
+          <label className="relative min-w-0 basis-full sm:w-72 sm:flex-1 sm:basis-auto">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
+            />
+            <span className="sr-only">{t.search}</span>
+            <Input
+              type="search"
+              className="pl-10"
+              placeholder={t.search}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
         }
         toolbar={
-          <nav aria-label={t.filterLabel} className="flex flex-wrap gap-2">
-            {filters.map((item) => (
-              <Button
-                key={item}
-                type="button"
-                variant="outline"
-                aria-pressed={filter === item}
-                className={cn(
-                  "h-auto min-h-9 whitespace-normal rounded-full px-4 py-1 text-sm",
-                  item === filter &&
-                    "border-foreground bg-foreground text-background hover:bg-foreground/90",
-                )}
-                onClick={() => setFilter(item)}
-              >
-                {t.filters[item]}{" "}
-                {
-                  records.filter((record) =>
-                    matchesUniversity(record, item, "", today),
-                  ).length
-                }
-              </Button>
-            ))}
-          </nav>
+          <div className="space-y-3">
+            <CatalogTabs active="universities" />
+            <nav aria-label={t.filterLabel} className="flex flex-wrap gap-2">
+              {filters.map((item) => (
+                <Button
+                  key={item}
+                  type="button"
+                  variant="outline"
+                  aria-pressed={filter === item}
+                  className={cn(
+                    "h-auto min-h-9 whitespace-normal rounded-full px-4 py-1 text-sm",
+                    item === filter &&
+                      "border-foreground bg-foreground text-background hover:bg-foreground/90",
+                  )}
+                  onClick={() => setFilter(item)}
+                >
+                  {t.filters[item]}{" "}
+                  {
+                    universities.filter((row) => matchesFilter(row, item))
+                      .length
+                  }
+                </Button>
+              ))}
+            </nav>
+          </div>
         }
       />
       <div className="px-4 pb-10 md:px-6 xl:px-8">
         <Card className="overflow-hidden">
           <CardContent className="p-4 lg:p-6">
-            <Table
-              className="min-w-5xl"
-              aria-label={dictionary.sidebar.universities}
-              compact
-            >
-              <TableHeader>
-                <TableRow>
-                  {columns.map((key) => (
-                    <TableHead key={key}>{t.columns[key]}</TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {pageRows.map((record) => {
-                  const primary = record.assignments.filter(
-                    ({ backup }) => !backup,
-                  ).length;
-                  const backups = record.assignments.length - primary;
-                  return (
-                    <TableRow
-                      key={record.id}
-                      className={cn(
-                        "transition-colors hover:bg-muted/40",
-                        !record.checkedOn && "bg-destructive-tint/20",
-                      )}
-                    >
-                      <TableCell className="w-64">
-                        <Link
-                          href={
-                            "/universities/" + encodeURIComponent(record.id)
-                          }
-                          className="font-semibold wrap-anywhere hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {record.name}
-                        </Link>
-                        <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
-                          {[
-                            record.city,
-                            record.summary,
-                            record.programs.length
-                              ? t.programCount.replace(
-                                  "{count}",
-                                  String(record.programs.length),
-                                )
-                              : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {universityDate(record.intake, locale, "month")}
-                      </TableCell>
-                      <TableCell className="font-semibold wrap-anywhere">
-                        {applicationWindow(record, locale, t, true)}
-                      </TableCell>
-                      <TableCell>{record.topik || "—"}</TableCell>
-                      <TableCell>{record.bankProof || "—"}</TableCell>
-                      <TableCell>
-                        <UniversityStatus record={record} today={today} />
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          {record.checkedOn
-                            ? universityDate(record.checkedOn, locale)
-                            : t.pending}
-                        </p>
-                      </TableCell>
-                      <TableCell
+            {!data ? (
+              <TableSkeleton
+                label={dictionary.sidebar.universities}
+                className="min-w-4xl"
+                compact
+                columns={[
+                  { label: t.columns.university, placeholder: "text", width: "w-48" },
+                  { label: t.columns.region, placeholder: "text", width: "w-24" },
+                  { label: t.columns.routes, placeholder: "badge", width: "w-28" },
+                  { label: t.columns.programs, placeholder: "text", width: "w-8" },
+                  { label: t.columns.needsCheck, placeholder: "text", width: "w-8" },
+                ]}
+              />
+            ) : (
+              <>
+                <Table
+                  className="min-w-4xl"
+                  aria-label={dictionary.sidebar.universities}
+                  compact
+                >
+                  <TableHeader>
+                    <TableRow>
+                      {columns.map((key) => (
+                        <TableHead key={key}>{t.columns[key]}</TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pageRows.map((row) => (
+                      <TableRow
+                        key={row.id}
                         className={cn(
-                          "font-semibold",
-                          !record.assignments.length && "text-muted-foreground",
+                          "transition-colors hover:bg-muted/40",
+                          row.needsCheckCount > 0 && "bg-destructive-tint/20",
                         )}
                       >
-                        {[
-                          primary || "",
-                          backups
-                            ? t.backupCount.replace("{count}", String(backups))
-                            : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "0"}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-            <Pagination
-              {...pagination}
-              tableLabel={dictionary.sidebar.universities}
-            />
-            {visible.length === 0 && (
-              <p className="py-12 text-center text-sm text-muted-foreground">
-                {t.empty}
-              </p>
+                        <TableCell className="w-72">
+                          <Link
+                            href={"/universities/" + encodeURIComponent(row.id)}
+                            className="font-semibold wrap-anywhere hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {row.name}
+                          </Link>
+                          <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
+                            {[row.nameKo, row.city]
+                              .filter(Boolean)
+                              .join(" · ") || "—"}
+                          </p>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1.5">
+                            {row.region ? (
+                              <span>{t.region[row.region]}</span>
+                            ) : (
+                              "—"
+                            )}
+                            {row.regionalVisa && (
+                              <Badge variant="tint" className="text-xs">
+                                {t.regionalVisa}
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1.5">
+                            {row.routes.length
+                              ? row.routes.map((id) => (
+                                  <Badge
+                                    key={id}
+                                    variant="secondary"
+                                    className="whitespace-normal text-xs"
+                                  >
+                                    {label(t.routes, id)}
+                                  </Badge>
+                                ))
+                              : "—"}
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-semibold">
+                          {row.programCount}
+                        </TableCell>
+                        <TableCell
+                          className={cn(
+                            "font-semibold",
+                            !row.needsCheckCount && "text-muted-foreground",
+                          )}
+                        >
+                          {row.needsCheckCount}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                <Pagination
+                  {...pagination}
+                  tableLabel={dictionary.sidebar.universities}
+                />
+                {visible.length === 0 && (
+                  <p className="py-12 text-center text-sm text-muted-foreground">
+                    {t.empty}
+                  </p>
+                )}
+              </>
             )}
           </CardContent>
         </Card>
       </div>
-      {adding && (
-        <UniversityDialog
-          students={[]}
-          opener={addButton}
-          onClose={() => setAdding(false)}
-          onSave={(record) => {
-            setAdding(false);
-            router.push("/universities/" + encodeURIComponent(record.id));
-          }}
-        />
-      )}
     </main>
   );
 }
