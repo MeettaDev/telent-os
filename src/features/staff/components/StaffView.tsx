@@ -135,7 +135,7 @@ export function StaffView({
                               </Badge>
                             )}
                           </TableCell>
-                          <TableCell className="wrap-anywhere">
+                          <TableCell className="whitespace-nowrap">
                             {member.email}
                           </TableCell>
                           <TableCell>
