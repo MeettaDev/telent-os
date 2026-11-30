@@ -11,10 +11,12 @@ export function StudentsToolbar({
   filter,
   onFilterChange,
   students,
+  loading = false,
 }: {
   filter: StudentFilter;
   onFilterChange: (filter: StudentFilter) => void;
   students: Student[];
+  loading?: boolean; // counts include user-added students, so wait for the store
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
@@ -41,7 +43,15 @@ export function StudentsToolbar({
                 : "text-foreground/80",
             )}
           >
-            {t.filters[key]} <span className="tabular-nums">{count}</span>
+            {t.filters[key]}{" "}
+            {loading ? (
+              <span
+                aria-hidden="true"
+                className="inline-block h-3 w-5 rounded bg-muted align-middle motion-safe:animate-pulse"
+              />
+            ) : (
+              <span className="tabular-nums">{count}</span>
+            )}
           </Button>
         );
       })}

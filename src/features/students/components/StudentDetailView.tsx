@@ -2,7 +2,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PageSkeleton } from "@/common/components/PageSkeleton";
+import {
+  LoadingStatus,
+  SkeletonBlock,
+} from "@/common/components/RegionSkeleton";
+import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { StudentDetailHeader } from "@/features/students/components/StudentDetailHeader";
@@ -28,7 +32,24 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const plan = store.plans[studentId];
   const [action, setAction] = useState<StudentAction | null>(null);
   const [requestedDoc, setRequestedDoc] = useState<DocumentId>("passport");
-  if (!store.hydrated) return <PageSkeleton kind="detail" />;
+  if (!store.hydrated)
+    return (
+      <main id="main-content" aria-busy="true">
+        <LoadingStatus />
+        <WorkspacePageHeader
+          title={<SkeletonBlock className="h-8 w-48 max-w-full" />}
+          breadcrumbs={[{ label: t.breadcrumb, href: "/students" }]}
+        />
+        <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
+          <SkeletonBlock className="h-20 rounded-2xl" />
+          <SkeletonBlock className="h-24 rounded-2xl" />
+          <div className="grid items-start gap-5 xl:grid-cols-3">
+            <SkeletonBlock className="h-80 rounded-2xl xl:col-span-2" />
+            <SkeletonBlock className="h-64 rounded-2xl" />
+          </div>
+        </div>
+      </main>
+    );
   if (!student || !plan) notFound();
   const planAction = [
     "plan",

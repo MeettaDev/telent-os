@@ -7,7 +7,10 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { PageSkeleton } from "@/common/components/PageSkeleton";
+import {
+  LoadingStatus,
+  SkeletonBlock,
+} from "@/common/components/RegionSkeleton";
 import { ArrowLeft, Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -224,8 +227,6 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
   const timeLabel = (time: NonNullable<typeof fixture>["time"]) =>
     time === "09:12" ? time : t.times[time];
 
-  if (!hydrated) return <PageSkeleton kind="inbox" />;
-
   const details = student && (
     <>
       <p className="text-xs leading-5 text-muted-foreground wrap-anywhere">
@@ -284,7 +285,13 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
     >
       <WorkspacePageHeader
         title={dictionary.sidebar.inbox}
-        description={t.description.replace("{count}", String(totalWaiting))}
+        description={
+          hydrated ? (
+            t.description.replace("{count}", String(totalWaiting))
+          ) : (
+            <SkeletonBlock className="h-4 w-64 max-w-full" />
+          )
+        }
       />
       <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 px-4 pb-4 md:grid-cols-5 md:px-6 xl:grid-cols-12 xl:px-8">
         <Card
@@ -318,11 +325,26 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
                 }}
               >
                 {t.filters[item]}
-                {item === "waiting" && " " + totalWaiting}
+                {item === "waiting" && hydrated && " " + totalWaiting}
               </Button>
             ))}
           </div>
+          {!hydrated && (
+            <div aria-busy="true" className="min-h-0 flex-1 space-y-1">
+              <LoadingStatus />
+              {Array.from({ length: 5 }, (_, index) => (
+                <div key={index} className="flex items-start gap-3 px-3 py-3">
+                  <SkeletonBlock className="size-10 shrink-0 rounded-full" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <SkeletonBlock className="h-4 w-1/2" />
+                    <SkeletonBlock className="h-4 w-4/5" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <ul
+            hidden={!hydrated}
             className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain focus-visible:-outline-offset-2 focus-visible:outline-ring"
             aria-label={t.threadList}
             tabIndex={visible.length ? 0 : undefined}
@@ -371,7 +393,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
               ),
             )}
           </ul>
-          {visible.length === 0 && (
+          {hydrated && visible.length === 0 && (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">
               {t.emptyFilter}
             </p>
@@ -384,7 +406,13 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
             !showThread && "hidden",
           )}
         >
-          {student && id ? (
+          {!hydrated ? (
+            <div aria-busy="true" className="flex w-full flex-col gap-4 p-4">
+              <SkeletonBlock className="h-10 w-1/2" />
+              <SkeletonBlock className="min-h-0 flex-1 rounded-2xl" />
+              <SkeletonBlock className="h-24 rounded-2xl" />
+            </div>
+          ) : student && id ? (
             <>
               <div className="flex shrink-0 flex-wrap items-center gap-2 p-3 sm:gap-3 sm:p-4">
                 <Button
@@ -728,7 +756,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
           )}
         </Card>
 
-        {student && (
+        {hydrated && student && (
           <aside className="hidden min-w-0 self-start xl:col-span-3 xl:block">
             <Card className="gap-3 p-5">
               <h2 className="text-lg font-semibold wrap-anywhere">

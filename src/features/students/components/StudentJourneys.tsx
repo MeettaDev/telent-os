@@ -4,7 +4,8 @@ import { Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
-import { PageSkeleton } from "@/common/components/PageSkeleton";
+import { TableSkeleton } from "@/common/components/TableSkeleton";
+import { Card, CardContent } from "@/components/ui/card";
 import { StudentsTable } from "@/features/students/components/StudentsTable";
 import { StudentsToolbar } from "@/features/students/components/StudentsToolbar";
 import { AddStudentDialog } from "@/features/students/components/AddStudentDialog";
@@ -28,7 +29,6 @@ export function StudentJourneys({
   const [filter, setFilter] = useState<StudentFilter>("all");
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
-  if (!hydrated) return <PageSkeleton />;
   return (
     <main id="main-content">
       <WorkspacePageHeader
@@ -68,14 +68,60 @@ export function StudentJourneys({
             filter={filter}
             onFilterChange={setFilter}
             students={students}
+            loading={!hydrated}
           />
         }
       />
       <div className="px-4 pb-10 md:px-6 xl:px-8">
-        <StudentsTable
-          students={filterStudents(students, query, filter)}
-          resetKey={filter + ":" + query.trim().toLowerCase()}
-        />
+        {hydrated ? (
+          <StudentsTable
+            students={filterStudents(students, query, filter)}
+            resetKey={filter + ":" + query.trim().toLowerCase()}
+          />
+        ) : (
+          <Card>
+            <CardContent className="p-4 lg:p-6">
+              <TableSkeleton
+                label={t.title}
+                className="min-w-5xl"
+                compact
+                columns={[
+                  {
+                    label: t.columns.student,
+                    placeholder: "text",
+                    width: "w-36",
+                  },
+                  {
+                    label: t.columns.school,
+                    placeholder: "text",
+                    width: "w-32",
+                  },
+                  {
+                    label: t.columns.journey,
+                    placeholder: "text",
+                    width: "w-24",
+                  },
+                  { label: t.columns.now, placeholder: "text", width: "w-44" },
+                  {
+                    label: t.columns.turn,
+                    placeholder: "badge",
+                    width: "w-20",
+                  },
+                  {
+                    label: t.columns.nextCheck,
+                    placeholder: "text",
+                    width: "w-20",
+                  },
+                  {
+                    label: t.columns.owner,
+                    placeholder: "badge",
+                    width: "w-8",
+                  },
+                ]}
+              />
+            </CardContent>
+          </Card>
+        )}
       </div>
       {adding && (
         <AddStudentDialog

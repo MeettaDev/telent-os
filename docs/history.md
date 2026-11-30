@@ -75,3 +75,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Mocks removed: `mocks/university-data.ts`, `stores/universities-store.ts`, `university-record.ts`, `UniversityDialogs.tsx`, `UniversityStatus.tsx`, and their dictionary keys.
 - Validation: typecheck, lint, tests (catalog, routes and date-format tests included), build. Security: nothing found (two passes). Edge cases: one blocking date-format bug fixed, plus small fixes. Signed-out redirects checked with curl; signed-in screens were not checked in a browser (agents had no staff login) and move to the area 17 UAT.
 - Next: 17.2 Route matching settings.
+
+## 2026-11-30 — Mock screens: page shell first, region skeletons
+
+- Students list, student detail, plan, document review and Inbox no longer replace the whole page with a skeleton while the mock store rehydrates: the shell (header, titles, filters, buttons) renders at once and only data regions show skeletons (students table via `TableSkeleton` with real column titles; shared `RegionSkeleton`). `notFound()` still waits for hydration.
+- Validation: typecheck, lint, 99 tests, build. Not checked in a browser.

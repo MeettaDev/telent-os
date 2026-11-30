@@ -10,7 +10,10 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
-import { PageSkeleton } from "@/common/components/PageSkeleton";
+import {
+  LoadingStatus,
+  SkeletonBlock,
+} from "@/common/components/RegionSkeleton";
 import {
   documentRows,
   reviewReasons,
@@ -48,7 +51,32 @@ export function DocumentReviewView({
     state.students.find((student) => student.id === studentId),
   );
   const valid = documentRows.some((row) => row.id === documentId);
-  if (!hydrated) return <PageSkeleton kind="review" />;
+  const { dictionary } = useLocale();
+  const t = dictionary.studentWorkspace;
+  if (!hydrated)
+    return (
+      <main id="main-content" aria-busy="true">
+        <LoadingStatus />
+        <WorkspacePageHeader
+          title={t.review.title}
+          breadcrumbs={[
+            { label: t.breadcrumb, href: "/students" },
+            {
+              label:
+                documentId === "legalized"
+                  ? t.review.step
+                  : (t.documents[documentId as DocumentId]?.title ??
+                    t.review.step),
+            },
+          ]}
+        />
+        <div className="grid items-start gap-5 px-4 pb-10 md:px-6 xl:grid-cols-12 xl:px-8">
+          <SkeletonBlock className="h-64 rounded-2xl xl:col-span-3" />
+          <SkeletonBlock className="h-96 rounded-2xl xl:col-span-5" />
+          <SkeletonBlock className="h-64 rounded-2xl xl:col-span-4" />
+        </div>
+      </main>
+    );
   if (!student || !valid) notFound();
   return (
     <ReviewWorkspace

@@ -16,7 +16,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
-import { PageSkeleton } from "@/common/components/PageSkeleton";
+import {
+  LoadingStatus,
+  SkeletonBlock,
+} from "@/common/components/RegionSkeleton";
 import { universities } from "@/features/students/mocks/students-data";
 import { useStudentsStore } from "@/features/students/stores/students-store";
 import type { Student, StudentPlan } from "@/features/students/types/student";
@@ -28,7 +31,34 @@ export function StudentPlanView({ studentId }: { studentId: string }) {
     state.students.find((student) => student.id === studentId),
   );
   const plan = useStudentsStore((state) => state.plans[studentId]);
-  if (!hydrated) return <PageSkeleton kind="form" />;
+  const { dictionary } = useLocale();
+  const t = dictionary.studentWorkspace;
+  if (!hydrated)
+    return (
+      <main id="main-content" aria-busy="true">
+        <LoadingStatus />
+        <WorkspacePageHeader
+          title={t.plan.title}
+          description={t.plan.description}
+          breadcrumbs={[
+            { label: t.breadcrumb, href: "/students" },
+            { label: t.plan.title },
+          ]}
+        />
+        <div className="grid items-start gap-5 px-4 pb-10 md:px-6 xl:grid-cols-3 xl:px-8">
+          <div className="grid gap-5 rounded-2xl border bg-card p-5 sm:grid-cols-2 xl:col-span-2">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="space-y-2">
+                <SkeletonBlock className="h-4 w-1/2" />
+                <SkeletonBlock className="h-10" />
+              </div>
+            ))}
+            <SkeletonBlock className="h-28 sm:col-span-2" />
+          </div>
+          <SkeletonBlock className="h-64 rounded-2xl" />
+        </div>
+      </main>
+    );
   if (!student || !plan) notFound();
   return <PlanEditor key={studentId} student={student} initialPlan={plan} />;
 }
