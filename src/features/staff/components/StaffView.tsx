@@ -68,7 +68,14 @@ export function StaffView({
             <CardContent className="p-0">
               {!data ? (
                 <TableSkeleton
-                  rows={pageSize}
+                  rows={
+                    lastTotal === null
+                      ? pageSize
+                      : Math.min(
+                          pageSize,
+                          Math.max(1, lastTotal - (page - 1) * pageSize),
+                        )
+                  }
                   label={t.title}
                   className="min-w-3xl"
                   compact

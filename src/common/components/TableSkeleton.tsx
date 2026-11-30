@@ -1,7 +1,14 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -63,7 +70,10 @@ export function TableSkeleton({
             {columns.map((column) => (
               <TableHead key={column.label}>
                 {typeof columnsProp === "number" ? (
-                  <div aria-hidden="true" className="h-3 w-16 rounded bg-muted motion-safe:animate-pulse" />
+                  <div
+                    aria-hidden="true"
+                    className="h-3 w-16 rounded bg-muted motion-safe:animate-pulse"
+                  />
                 ) : column.srOnlyLabel ? (
                   <span className="sr-only">{column.label}</span>
                 ) : (
@@ -74,12 +84,18 @@ export function TableSkeleton({
           </TableRow>
         </TableHeader>
         <TableBody aria-hidden="true" className="motion-safe:animate-pulse">
-          {Array.from({ length: Math.min(rows, 10) }, (_, row) => (
+          {Array.from({ length: Math.max(1, rows) }, (_, row) => (
             <TableRow key={row}>
               {columns.map((column) => (
                 <TableCell key={column.label}>
                   <div className="flex items-center gap-2">
-                    <div className={cn("bg-muted", shapes[column.placeholder], column.width)} />
+                    <div
+                      className={cn(
+                        "bg-muted",
+                        shapes[column.placeholder],
+                        column.width,
+                      )}
+                    />
                     {column.extra}
                   </div>
                 </TableCell>
