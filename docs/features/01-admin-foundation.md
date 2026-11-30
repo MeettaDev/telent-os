@@ -1,11 +1,9 @@
 # 01 — Admin foundation + staff login
 
-> Draft — confirm in this feature's /grill-me before building.
-
-Platform: Admin (`telent-os`) · Other side: none (mobile unaffected)
+Platform: Admin (`telent-os`) · Other side: `meetta-v3` schema only (one enum value; mobile code unaffected)
 
 ## Goal
-Give the admin a real server layer: a server-only Prisma client on the shared Neon DB, Better Auth staff login on the same `users` table, role checks in every read and write, and route protection. Every later admin feature builds on this.
+Give the admin a real server layer: a server-only Prisma client on the shared Neon DB, Better Auth staff login on the same `users` table, role checks in every read and write, and route protection. Super admins manage staff accounts from a Staff page. Every later admin feature builds on this.
 
 ## Current state (from code)
 - 100% client-side. No route handlers, Server Actions, Prisma, or `process.env` reads anywhere in `src/`. No `.env*` files, no `proxy.ts`/`middleware.ts`.
@@ -13,69 +11,169 @@ Give the admin a real server layer: a server-only Prisma client on the shared Ne
 - `src/features/auth/components/LoginForm.tsx` fakes a 700 ms delay, stores the mock user, sets a flash toast, and `router.replace("/")`. It renders one-click demo credential buttons from `mockUsers`.
 - No route guard: `useMockUser()` falls back to the counselor user when nothing is stored, so every workspace page renders signed out.
 - `useMockUser` consumers: `UserProfileMenu.tsx` (also `clearActiveMockUser` for logout), `InboxView.tsx`, `StudentActionDialog.tsx`, `DocumentReviewView.tsx`, `UniversityDialogs.tsx`.
+- `AppSidebar` is rendered inside each page view (`MyWorkDashboard`, `StudentWorkspace`, `PlaceholderPage`, `SystemStatePage`, `PageSkeleton`); there is no `(workspace)/layout.tsx`. `/settings` renders `PlaceholderPage`.
 - Tests: three `*.test.mjs` files (`students-store`, `students-data`, `my-work-data`) use `node:test` with a `registerHooks` alias shim. `package.json` has no `test` script and no `tsx`.
-- DB facts (read from `../../../meetta-v3/prisma/schema.prisma`): `users.id` is an autoincrement `Int`; `account_role` enum is only `admin | student` — there is no `counselor` value. `accounts.password` exists for email/password logins. Old note `meetta-dbml-notes.md` says counselor maps to `admin`.
+- DB facts (from `meetta-v3/prisma/schema.prisma`): `users.id` is an autoincrement `Int`; `account_role` is `admin | student`. `accounts.password` exists for email/password logins. Mobile code never reads `role`, and mobile Better Auth has no email/password provider.
+
+## Roles
+| Role | Admin access |
+| --- | --- |
+| `super_admin` (new) | Everything an `admin` can, plus the Staff page: list staff, add admins and super admins, reset any staff password. |
+| `admin` | The whole workspace and every student; can change only their own password. "Counselor" is a label in copy, not a role. |
+| `student` | None. Refused at sign-in and by every server check. |
+
+All staff see all students; no read is scoped by `owner_id` in this feature.
+
+## Steps
+
+Build one step at a time; each starts with its own grill, which fills in the step's details here.
+
+| Step | Platform | Scope |
+|---|---|---|
+| 01.1 | Admin | Admin sign-in and server layer: Prisma client, Better Auth, `super_admin` role (additive SQL), `staff:create` script, route guard, sign-out, `test` script |
+| 01.2 | Admin | Staff list at `/staff` (super admins only) |
+| 01.3 | Admin | Add staff (admin or super admin) |
+| 01.4 | Admin | Change own password (My account at `/settings`) |
+| 01.5 | Admin | Super admin resets a staff password |
+
+### 01.1 Admin sign-in and server layer
+
+_Details at this step's grill._
+
+### 01.2 Staff list at `/staff`
+
+_Details at this step's grill._
+
+### 01.3 Add staff
+
+_Details at this step's grill._
+
+### 01.4 Change own password
+
+_Details at this step's grill._
+
+### 01.5 Super admin resets a staff password
+
+_Details at this step's grill._
 
 ## User flow
-1. Staff opens any workspace URL. With no session cookie, the proxy redirects to `/login`.
-2. Staff signs in with email + password. Better Auth verifies against `accounts`, creates a `sessions` row, sets the cookie.
-3. The server rejects users whose role is not staff (students get the same "invalid credentials" message).
-4. Workspace loads; `UserProfileMenu` shows the real user name and role. Logout ends the session and returns to `/login`.
-5. Smoke screen: `/settings` (today a placeholder) shows the signed-in staff identity and a live DB check (e.g. counts of students and published template revision) read in a Server Component.
+1. Staff opens any workspace URL. With no admin session cookie, the proxy redirects to `/login?next=<path>`.
+2. Staff signs in with email + password (no demo buttons, no sign-up, no forgot-password link). Better Auth verifies against `accounts` and creates a `sessions` row.
+3. A non-staff user (student) gets no session and sees the same "Invalid email or password" message as a wrong password or unknown email.
+4. On success staff lands on `next` (same-origin paths only) or `/`. `UserProfileMenu` shows the real name and role. Sign-out ends the session, clears the TanStack Query cache, and returns to `/login`. A signed-in staff member opening `/login` goes to `/`.
+5. `/settings` is **My account**: name, email, role, and a **Change password** button that opens a dialog (current password, new password, confirm). Success ends the user's other sessions and keeps the current one.
+6. Super admins see a **Staff** sidebar item at `/staff`: a table of every `super_admin` and `admin` (name, email, role, created date).
+   - **Add admin** opens a modal: name, email, password, role (admin or super admin). Creates the account immediately; the new person signs in with that password.
+   - **Reset password** on each row opens a dialog with a new password. Ends all of that person's sessions. On the super admin's own row it uses the change-own-password dialog instead (current password required).
+   - Admins never see the Staff item; `/staff` and its actions are refused on the server.
+7. The first super admin is created by the owner with `npm run staff:create` (hidden password prompt). The script is kept as the recovery path if every super admin is locked out.
 
 ## Data
 | Table | Use |
 | --- | --- |
-| `users` | Staff identity (`id`, `name`, `email`, `role`). Shared with mobile students. |
-| `sessions`, `accounts`, `verifications` | Better Auth tables, same as mobile. |
+| `users` | Staff identity (`id`, `name`, `email`, `role`, `created_at`). Shared with mobile students. |
+| `accounts` | Staff credential row: `provider_id = 'credential'`, `account_id = users.id`, `password` = Better Auth hash. |
+| `sessions`, `verifications` | Better Auth tables, same as mobile. |
 
-- Prisma: `prisma/schema.prisma` in this repo produced by `prisma db pull` from the shared Neon DB. Never `migrate`, `db push`, or edit the schema here. Re-pull after `meetta-v3/prisma` changes.
-- Generated client output under `src/lib/server/generated/` (git-ignored or committed — **Open:**).
+**Schema change (in `meetta-v3/prisma`, reviewed additive SQL applied by hand):**
+
+```sql
+ALTER TYPE account_role ADD VALUE IF NOT EXISTS 'super_admin';
+```
+
+Then add `super_admin` to `enum AccountRole` in `meetta-v3/prisma/schema.prisma`, run `npm run db:generate` there, and `prisma db pull` + `prisma generate` in telent-os. The new value cannot be used in the same transaction that adds it, so apply it alone, before the first super admin is created.
+
+- Prisma in telent-os: `prisma/schema.prisma` produced by `prisma db pull` from the shared Neon DB. Never `migrate`, `db push`, or edit the schema here. Re-pull after `meetta-v3/prisma` changes.
+- Generated client: `src/lib/server/generated/`, git-ignored, rebuilt by `"postinstall": "prisma generate"` (same convention as `meetta-v3/server/generated/prisma/`).
 
 ## API contract
-No HTTP endpoints for staff. Proposed server modules (all `import "server-only"`):
+No HTTP endpoints for staff besides the Better Auth handler. All server modules `import "server-only"`.
 
 | File | Purpose |
 | --- | --- |
 | `src/lib/server/env.ts` | Zod-validated runtime env: `DATABASE_URL`, `BETTER_AUTH_SECRET` (≥32 chars), `BETTER_AUTH_URL`. Later: `ADMIN_CONFIRMATION_TOKEN` (feature 05). |
 | `src/lib/server/db.ts` | Single Prisma client (Neon adapter, interactive transactions). |
-| `src/lib/server/auth.ts` | Better Auth: Prisma adapter, email/password only, integer user IDs (same `generateId` rule as mobile `server/auth.ts`), public sign-up disabled. |
+| `src/lib/server/auth.ts` | Better Auth: Prisma adapter, `emailAndPassword` enabled with `disableSignUp: true`, min password length 8, integer user IDs (same `generateId` rule as mobile `server/auth.ts`), `user.additionalFields.role` with `input: false`, its own cookie prefix (`meetta-admin`), default session (7 days, refreshed daily). A session-create hook refuses users whose role is not staff. |
 | `src/app/api/auth/[...all]/route.ts` | Better Auth handler. |
-| `src/lib/server/staff.ts` | `requireStaff()` → `{ userId, role }` or redirect/throw. Called first in every Server Component read, Server Action, and route handler. |
-| `src/proxy.ts` | Next 16 Proxy (renamed from Middleware; see `node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md`). Optimistic cookie check + redirect to `/login`. Not an authorization layer. |
+| `src/lib/auth-client.ts` | Better Auth React client for `signIn.email`, `signOut`, `changePassword` (`revokeOtherSessions: true`). |
+| `src/lib/server/staff.ts` | `requireStaff()` → `{ userId, name, email, role }` or redirect/throw; `requireSuperAdmin()` the same for `super_admin` only. Role is re-read from `users` on every call. Called first in every Server Component read, Server Action, and route handler. |
+| `src/lib/server/staff-accounts.ts` | `createStaffAccount` and `resetStaffPassword`: shared by the Server Actions and the CLI script. Hash with Better Auth's hasher; create `users` + `accounts` in one transaction; reset updates `accounts.password` and deletes all of that user's `sessions`. |
+| `src/features/staff/actions.ts` | Server Actions `createStaff`, `resetStaffPassword`. Zod-validated, `requireSuperAdmin()` first. |
+| `src/proxy.ts` | Next 16 Proxy. Optimistic cookie check + redirect to `/login`. Not an authorization layer. |
+| `scripts/create-staff.ts` | `npm run staff:create -- --email … --name … --role super_admin\|admin`; prompts for the password with hidden input; never logs it. |
 
 - `.env.local` (git-ignored) holds the shared dev DB URL and secrets; `.env.example` lists names only. No `NEXT_PUBLIC_*` secrets.
-- Staff test logins for UI checks come from `UAT_*` variables (per `AGENTS.md`), never from code.
-- `package.json`: add `tsx` (dev) and `"test": "node --import tsx --test"` covering `src/**/*.test.ts` and the existing `*.test.mjs`.
+- Staff test logins come from `UAT_*` variables in `.env.local` (`UAT_SUPER_ADMIN_EMAIL`, `UAT_SUPER_ADMIN_PASSWORD`; an `UAT_ADMIN_*` pair created from the Staff page during UAT), never from code or docs.
+- New packages (same versions as `meetta-v3`): `better-auth`, `@better-auth/prisma-adapter`, `@prisma/client`, `@prisma/adapter-neon`, `@neondatabase/serverless`, `server-only`; dev: `prisma`, `tsx`.
+- `package.json` scripts: `"test": "node --import tsx --test"` covering `src/**/*.test.ts` and the existing `*.test.mjs`; `postinstall`; `staff:create`.
 
 ## Rules and edge cases
-- Authorization lives in `requireStaff()`, never in the proxy or UI. A mock or client-side role grants nothing.
+- Authorization lives in `requireStaff()` / `requireSuperAdmin()`, never in the proxy or UI. Hiding the Staff item is cosmetic.
 - Staff audit fields (`completed_by`, `sent_by`, `resolved_by`, …) always use the session `users.id`.
-- Students share the `users` table; a student session or credentials must never open the admin.
-- Admin and mobile share `sessions`; each app only trusts cookies issued for its own origin.
-- **Open:** counselor role — add `counselor` to `account_role` via reviewed additive SQL in `meetta-v3/prisma`, or keep everyone `admin` and treat "counselor" as a work label (old dbml note)?
-- **Open:** how staff accounts are created — one-off seed script run by the owner, or an admin-only invite screen? Passwords are typed by staff, never stored in the repo.
-- **Open:** which reads are counselor-scoped (e.g. only journeys where `owner_id` = self) vs. all students.
+- Students share the `users` table; a student session or credentials never open the admin, even if a student row has a credential account.
+- Admin and mobile share `sessions`; the admin cookie has its own prefix so a mobile web cookie on the same host (e.g. `localhost`) is never read as an admin session, and `requireStaff()` re-checks the role anyway.
+- Adding an email that already exists in `users`: refused. Existing staff → "This email already belongs to a staff member." Existing student → "This email can't be used for a staff account." The student row is never changed. The script applies the same rule.
+- Passwords: minimum 8 characters everywhere (modal, reset, change, script). Never stored in the repo, docs, logs, or shell history.
+- Super admin reset of another person ends all that person's sessions; their next request redirects to `/login`.
+- Login failures use one message for wrong password, unknown email, and non-staff role. Better Auth's built-in rate limit stays on.
+- `next` redirect accepts only same-origin relative paths.
+- Role changes, deactivation, and student assignment are feature 15.
 
 ## Mocks to delete
 - `src/common/auth/mock-auth.ts`
-- Demo credential buttons and `findMockUser`/`setActiveMockUser` use in `src/features/auth/components/LoginForm.tsx`
-- `useMockUser` / `clearActiveMockUser` in `UserProfileMenu.tsx`, `InboxView.tsx`, `StudentActionDialog.tsx`, `DocumentReviewView.tsx`, `UniversityDialogs.tsx` (replace with the session user passed from the server)
+- Demo credential buttons and `findMockUser`/`setActiveMockUser` use in `LoginForm.tsx`
+- `useMockUser` / `clearActiveMockUser` in `UserProfileMenu.tsx`, `InboxView.tsx`, `StudentActionDialog.tsx`, `DocumentReviewView.tsx`, `UniversityDialogs.tsx` (replaced by the session user from the server)
+- `PlaceholderPage` use in `src/app/(workspace)/settings/page.tsx`
+
+## Files each repo will touch
+
+**telent-os**
+- Config: `package.json`, `package-lock.json`, `.gitignore`, `.env.example`, `prisma.config.ts`, `prisma/schema.prisma` (pulled)
+- Server: `src/lib/server/env.ts`, `db.ts`, `auth.ts`, `staff.ts`, `staff-accounts.ts` (+ `*.test.ts` next to each with logic), `src/app/api/auth/[...all]/route.ts`, `src/proxy.ts`, `scripts/create-staff.ts`
+- Session in UI: `src/lib/auth-client.ts`, `src/app/(workspace)/layout.tsx` (new; `requireStaff()` + session provider), `src/common/auth/staff-session.tsx` (new; replaces `mock-auth.ts`)
+- Login: `src/features/auth/components/LoginForm.tsx`, `LoginPage.tsx`, `src/app/(auth)/login/page.tsx`
+- Shell: `src/common/components/AppSidebar.tsx`, `UserProfileMenu.tsx`
+- Staff page: `src/app/(workspace)/staff/page.tsx`, `loading.tsx`, `src/features/staff/actions.ts`, `schemas.ts` (+ test), `components/StaffView.tsx`, `AddStaffDialog.tsx`, `ResetPasswordDialog.tsx`
+- My account: `src/app/(workspace)/settings/page.tsx`, `src/features/settings/components/MyAccountView.tsx`, `ChangePasswordDialog.tsx`
+- Mock consumers: `InboxView.tsx`, `StudentActionDialog.tsx`, `DocumentReviewView.tsx`, `UniversityDialogs.tsx`
+- Copy: `src/common/i18n/dictionaries/en.json`, `my.json`
+- Docs: `docs/history.md`, this doc
+
+**meetta-v3**
+- `prisma/schema.prisma` (`AccountRole` gains `super_admin`), `docs/database.md`, `docs/history.md`
 
 ## Acceptance checks
-- [ ] `npm run test` runs `node --test` with tsx; `requireStaff` and env validation are covered test-first.
-- [ ] Visiting `/`, `/students`, `/inbox` signed out redirects to `/login`.
-- [ ] Staff signs in, sees real name/role, logs out; a student account is refused.
+- [ ] `npm test` runs `node --test` with tsx; env validation, `requireStaff`, `requireSuperAdmin`, staff-account create/reset, and the Staff action schemas are covered test-first, including permission denial.
+- [ ] `super_admin` exists in Neon's `account_role` and in both Prisma schemas; mobile typecheck and tests still pass.
+- [ ] `npm run staff:create` creates the first super admin from `UAT_SUPER_ADMIN_EMAIL`; rerunning it for that email resets the password; a student email is refused.
+- [ ] Visiting `/`, `/students`, `/inbox`, `/staff`, `/settings` signed out redirects to `/login`, and back to the page after sign-in.
+- [ ] Staff signs in, sees real name/role, signs out; a student account is refused with the generic message.
+- [ ] A super admin adds an admin from the Staff modal; that admin signs in, sees no Staff item, and gets refused at `/staff` and when calling the Staff actions directly.
+- [ ] A super admin resets an admin's password; the admin's open session is ended and the new password works.
+- [ ] Any staff member changes their own password from `/settings`; a wrong current password is refused; their other sessions end.
+- [ ] Adding an existing staff email or a student email is refused with the agreed messages.
 - [ ] A Server Action called without a session is rejected even when the proxy is bypassed.
-- [ ] `/settings` smoke screen shows live DB data.
 - [ ] No mock-auth import remains; `rg mock-auth src` is empty.
-- [ ] `npm run lint`, `npm run typecheck`, `npm run build` pass; login copy works in en and my.
+- [ ] `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` pass in telent-os; login, Staff, and My account copy works in en and my.
 
 ## Decisions from grilling
-_Empty until this feature's /grill-me._
+Grilled 2026-11-30.
+
+1. **Counselor role:** no counselor role. Staff are `admin`; "counselor" is a label only.
+2. **Super admin:** add `super_admin` to `account_role` (additive SQL in `meetta-v3/prisma`). Only super admins manage staff.
+3. **Password resets:** super admins reset any admin or super admin; admins change only their own.
+4. **First super admin:** created by the owner with the `staff:create` CLI script (hidden prompt), kept for recovery. Login stored only as `UAT_SUPER_ADMIN_*` in `.env.local`.
+5. **Staff page scope:** list, add (admin or super admin), reset password. Role changes and deactivation stay in feature 15.
+6. **Password behavior:** own change needs the current password and ends other sessions; super admin reset needs no old password and ends all the person's sessions; minimum 8 characters.
+7. **Scoping:** all staff see all students (follows from 1).
+8. **Packages and client:** same packages and versions as `meetta-v3`; generated client git-ignored, rebuilt on `postinstall`.
+9. **Placement:** Staff is a sidebar item at `/staff` (super admins only); `/settings` is My account with a Change password dialog; no DB-counts smoke screen.
+10. **Sign-in and sessions:** email + password only, one generic error, return to the requested page, Better Auth default 7-day refreshed session, sign-out clears the query cache, no forgot-password link.
+11. **Existing emails:** refused; specific message for staff emails, generic message for student emails; student rows never change.
 
 ## Links
 - [Mobile auth (shared users/sessions)](../../../meetta-v3/docs/features/00-auth.md)
+- [Staff management (feature 15)](15-staff-management.md)
 - [Design system](../design-system.md)
 - Old plan: `meetta-v3/docs/reference/admin-plan-confirmation-api.md` ("Staff authorization")
 - Code: [mock-auth.ts](../../src/common/auth/mock-auth.ts) · [LoginForm.tsx](../../src/features/auth/components/LoginForm.tsx)

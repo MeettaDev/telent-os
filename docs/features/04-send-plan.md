@@ -18,6 +18,19 @@ Staff build a versioned study plan from the real catalog (route + offering, visa
 - Defaults for `why`/`switchIf`/`note` come from dictionary text (`t.plan.defaultWhy` etc.).
 - DB: `student_plans` (one row per journey, PK `journey_id`) already has the mock string fields plus `route_id`, `visa_id`, `university_program_id`, `booking_id`, `sent_at`, `sent_by`, `plan_details` (Json), confirmation fields.
 
+## Steps
+
+Build one step at a time; each starts with its own grill, which fills in the step's details here.
+
+| Step | Platform | Scope |
+|---|---|---|
+| 04.1 | Admin | Plan form: draft and send (removes the staff-side Confirm and Request buttons from the preview) |
+| 04.2 | Mobile | Student sees the sent plan |
+
+### 04.1 Plan form
+
+_Details at this step's grill._
+
 ## User flow
 1. Staff opens the plan from student detail. Server reads `getPlanWorkspace(journeyId)`: student, bookings, current plan, pending change request, catalog options.
 2. Staff picks a route, then an offering filtered by that route; the offering's visa shows read-only. Staff fills schedule/start, TOPIK target, why, optional backup offerings, switch conditions, note.

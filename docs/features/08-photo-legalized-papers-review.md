@@ -17,6 +17,14 @@ Staff review the Photo ×2 attempt as a whole, and review Legalized papers paper
 - Photo: single paper `photo`, same 3 legalized checks (see 07 gap).
 - DB template (`meetta-v3/server/task-templates/documents.ts`): `photo-x2:upload` is `reviewScope=attempt`. Legalized papers is one task with 4 sequential upload steps `legalized-papers:<phase>` (`reviewScope=paper`), each with `task_papers` rows (`paper_code`, `requirement`, `config.slots` for front/back, `minimumFiles`, `group`). Phase list and paper keys come from mobile mock `multi-stage-workflows`.
 
+## Steps
+
+The ordered step list lives in [08-photo-legalized-papers.md](../../../meetta-v3/docs/features/08-photo-legalized-papers.md#steps). This doc details steps 08.3.
+
+### 08.3 Per-paper review
+
+_Details at this step's grill._
+
 ## User flow
 1. Documents row shows Photo / Legalized papers `Checking` when a step has a `submitted` attempt.
 2. Photo: identical to 07 (whole-attempt approve or correction).

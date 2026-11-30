@@ -19,6 +19,14 @@ Staff review a student's real Passport submission attempt: open the uploaded fil
 - Store tests: `src/features/students/stores/students-store.test.mjs`.
 - DB: `tasks`, `task_steps` exist (`meetta-v3/prisma/consultation/checklist.prisma`). The template step `passport-copy:upload` is `kind=upload`, `completion=review`, `reviewScope=attempt` (`meetta-v3/server/task-templates/documents.ts`). Submission, evidence file and review tables are only planned in `meetta-v3/docs/reference/meetta.dbml` (`submission`, `evidence_files`, `submission_file`, `submission_reviews`); the mobile 07 doc owns adding them.
 
+## Steps
+
+The ordered step list lives in [07-passport.md](../../../meetta-v3/docs/features/07-passport.md#steps). This doc details steps 07.2.
+
+### 07.2 Passport review
+
+_Details at this step's grill._
+
 ## User flow
 1. Staff opens a student (02) → Documents row "Passport" shows `Checking` when the latest attempt is `submitted`.
 2. Staff opens `/students/[studentId]/review/passport`. Page loads the latest attempt, its files (short-lived signed preview URLs), the student's ticked checklist, and earlier attempts with their decisions.

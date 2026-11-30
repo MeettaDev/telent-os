@@ -6,54 +6,73 @@ Platform: Admin (`telent-os`) · Other side: none
 
 ## Goal
 
-Admins invite counselors, assign students to them, and manage staff from a real Settings page. Counselors work from a "Mine" view of their assigned students.
+Super admins change staff roles, deactivate staff, and assign students to staff. Staff work from a "Mine" view of their assigned students. Builds on the Staff page and My account screen from feature 01.
 
-## Current state (from code)
+## Current state (after feature 01)
 
-- `src/app/(workspace)/settings/page.tsx` renders `PlaceholderPage`; no settings exist.
-- Staff are two hardcoded mock users in `src/common/auth/mock-auth.ts` (one `counselor`, one `admin`).
-- Intake assigns an owner from a fixed list (`intakeOwners` in `AddStudentDialog.tsx`); `StudentDetailSidebar.tsx` shows an `OwnerAvatar`. Both read the zustand mock store.
-- Database: the `AccountRole` enum has `admin | student` only. No staff-to-student assignment table or column exists.
-- Feature 01 delivers the minimum this builds on: the counselor-role decision, a script that creates staff accounts, and every staff member seeing every student.
+- Roles: `super_admin | admin | student` in `account_role`. There is no counselor role; "counselor" is a label in copy (feature 01 decision).
+- `/staff` (super admins only) lists staff, adds admins and super admins with a password, and resets passwords. `/settings` is My account with a Change password dialog. A `staff:create` CLI script exists for the first super admin and recovery.
+- All staff see all students.
+- Intake assigns an owner from a fixed list (`intakeOwners` in `AddStudentDialog.tsx`); `StudentDetailSidebar.tsx` shows an `OwnerAvatar`. Both read the zustand mock store (until feature 02).
+- Database: `student_journeys.owner_id` (nullable `users.id`) exists but nothing writes it. No staff "deactivated" marker exists on `users`.
+
+## Steps
+
+Build one step at a time; each starts with its own grill, which fills in the step's details here.
+
+| Step | Platform | Scope |
+|---|---|---|
+| 15.1 | Admin | Change a staff member's role |
+| 15.2 | Admin | Deactivate staff |
+| 15.3 | Admin | Assign students and the "Mine" filter |
+
+### 15.1 Change a staff member's role
+
+_Details at this step's grill._
+
+### 15.2 Deactivate staff
+
+_Details at this step's grill._
+
+### 15.3 Assign students and the "Mine" filter
+
+_Details at this step's grill._
 
 ## User flow
 
-1. An admin opens Settings → Staff and invites a counselor by email.
-2. The counselor accepts and signs in with Better Auth.
-3. An admin assigns students to a counselor from the students list or student detail.
-4. A counselor's students list defaults to "Mine"; an admin sees everyone.
-5. An admin deactivates a staff member; their students show as unassigned.
+1. A super admin changes a staff member's role (admin ↔ super admin) from `/staff`.
+2. A super admin deactivates a staff member; their sessions end, they cannot sign in, and their students show as unassigned.
+3. A super admin assigns students to a staff member from the students list or student detail.
+4. A staff member's students list can filter to "Mine"; everyone can still see all students unless this feature decides otherwise.
 
 ## Data
 
-- Staff role on `users` (from feature 01).
-- Assignment: an owner reference per student journey (for example `student_journeys.owner_id`) or a separate assignment table. **Open:** which, and whether history of reassignments is kept.
-- Invitations: **Open:** Better Auth's invitation support or a small invitations table.
+- Assignment: `student_journeys.owner_id` or a separate assignment table. **Open:** which, and whether history of reassignments is kept.
+- Deactivation: **Open:** a nullable `users.deactivated_at` (additive SQL in `meetta-v3/prisma`) or Better Auth's ban fields.
 
 ## API contract
 
-Server Actions only (no mobile endpoint): `inviteStaff`, `deactivateStaff`, `assignStudent`, `listStaff`. Each checks the admin role on the server.
+Server Actions only (no mobile endpoint): `changeStaffRole`, `deactivateStaff`, `assignStudent`. Each calls `requireSuperAdmin()` (feature 01) first. `listStaff`, `createStaff`, `resetStaffPassword` already exist from feature 01.
 
 ## Rules and edge cases
 
-- Only admins invite, deactivate, and assign. Counselors read their own assignments.
-- **Open:** whether counselors can see unassigned or other counselors' students read-only.
-- Deactivating a staff member ends their sessions.
-- Reassigning while a counselor has the student open: their next action re-checks access.
-- **Open:** what else Settings holds (profile, language default, notification preferences).
+- Only super admins change roles, deactivate, and assign. Admins read assignments.
+- The last super admin cannot be demoted or deactivated.
+- **Open:** whether admins see only their assigned students by default or all students with a "Mine" filter.
+- Deactivating a staff member ends their sessions; `requireStaff()` refuses deactivated users.
+- Reassigning while a staff member has the student open: their next action re-checks access.
+- **Open:** what else Settings holds beyond My account (language default, notification preferences).
 
 ## Mocks to delete
 
-- `src/common/auth/mock-auth.ts` (if feature 01 has not already removed it)
 - `intakeOwners` and other hardcoded owner lists
-- `PlaceholderPage` usage for Settings
 
 ## Acceptance checks
 
-- [ ] An admin invites a counselor who can then sign in.
-- [ ] A counselor's "Mine" view shows only assigned students.
-- [ ] A counselor cannot invite, assign, or deactivate (server denies it).
-- [ ] A deactivated staff member loses access immediately.
+- [ ] A super admin promotes and demotes staff; the last super admin cannot be demoted.
+- [ ] A deactivated staff member loses access immediately and cannot sign in.
+- [ ] A staff member's "Mine" view shows only assigned students.
+- [ ] An admin cannot change roles, assign, or deactivate (server denies it).
 
 ## Decisions from grilling
 

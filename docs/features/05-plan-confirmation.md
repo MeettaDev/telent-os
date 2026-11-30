@@ -14,6 +14,25 @@ When a student taps **Confirm plan**, the mobile Expo API calls this admin's int
 - Template selection already exists in mobile: `selectTemplates` + `validateMaster` in `meetta-v3/server/task-templates/preview.ts` (applicability matched on `{ routeId, visaId, universityProgramId }`; filtered parent drops descendants). Publisher lock: `pg_advisory_xact_lock(hashtext('meetta-task-template'))` in `meetta-v3/prisma/task-templates/publish-task-templates.ts`.
 - Old doc `admin-plan-confirmation-api.md` assumes existing consultation pages; they were removed in the Nov 17 redesign. The endpoint design itself is unaffected.
 
+## Steps
+
+Build one step at a time; each starts with its own grill, which fills in the step's details here.
+
+| Step | Platform | Scope |
+|---|---|---|
+| 05.1 | Admin | Internal confirm endpoint and checklist copy, with template selection available to the admin |
+| 05.2 | Mobile | Confirm plan |
+| 05.3 | Mobile | Request a change |
+| 05.4 | Admin | Decline a change request or send a replacement (adds a dashboard item) |
+
+### 05.1 Internal confirm endpoint and checklist copy, with template selection available to the admin
+
+_Details at this step's grill._
+
+### 05.4 Decline a change request or send a replacement
+
+_Details at this step's grill._
+
 ## User flow
 1. Student taps **Confirm plan** on version N (mobile).
 2. Expo `POST /api/consultation/confirm-plan` verifies the Better Auth session and calls this endpoint with the student ID from that session.

@@ -25,6 +25,14 @@ Staff review the student's TB test result and the visa paper set (per paper, reu
 | `embassy-submit` | upload / student | submission | embassy receipt, no review |
 | `visa-result` | external_milestone / embassy | recorded_outcome `issued` | `portalUrl` visa.go.kr |
 
+## Steps
+
+The ordered step list lives in [11-visa.md](../../../meetta-v3/docs/features/11-visa.md#steps). This doc details steps 11.2.
+
+### 11.2 Visa review and result
+
+_Details at this step's grill._
+
 ## User flow
 1. Process view (06) shows the Visa task after the admission certificate is recorded (10).
 2. TB result attempt → staff review like Passport (07); check the hospital is one of `acceptedHospitals`.

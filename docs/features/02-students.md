@@ -17,6 +17,28 @@ Show real students in the students list and student detail, read on the server f
 - `AppSidebar.tsx` reads `useStudentsStore` for nav counts.
 - DB: no admin code reads the DB. No mobile code creates `student_journeys` rows yet (only Prisma models exist).
 
+## Steps
+
+Build one step at a time; each starts with its own grill, which fills in the step's details here.
+
+| Step | Platform | Scope |
+|---|---|---|
+| 02.1 | Admin | Students list from real users and onboarding submissions |
+| 02.2 | Admin | Student detail: profile and onboarding answers |
+| 02.3 | Admin | Real dashboard shell (starts empty; replaces the mock dashboard); later steps add their own queue items |
+
+### 02.1 Students list from real users and onboarding submissions
+
+_Details at this step's grill._
+
+### 02.2 Student detail
+
+_Details at this step's grill._
+
+### 02.3 Real dashboard shell
+
+_Details at this step's grill._
+
 ## User flow
 1. Staff opens `/students`. A Server Component calls `listStudents` and renders the existing table.
 2. Staff searches/filters (URL params → server query) and paginates.
@@ -60,7 +82,7 @@ Staff-only server functions (each calls `requireStaff()` from feature 01):
 - **Open:** staff-created intake (`AddStudentDialog`) — keep as "lead" records (needs new tables in `meetta-v3`), create a placeholder `users` row, or remove until a student signs up in the app? No table holds intake channel, referral, guardian contact, or pre-signup consultation status today.
 - **Open:** who creates the `student_journeys` row — mobile onboarding completion (feature 03 mobile) or admin on first view?
 - **Open:** documents, reviews, messages, and history panels on detail stay keyed by mock string IDs until features 07+/13. Hide them, or show an empty "not connected" state, during 02–06?
-- **Open:** counselor scope — all students or only journeys they own.
+- Scope: all staff see all students (decided in 01; "counselor" is a label for `admin`). Assignment and the "Mine" filter come in [15](15-staff-management.md).
 
 ## Mocks to delete
 - `students` fixtures and `createWorkspace` student seeding in `src/features/students/mocks/students-data.ts` (keep only what later features still need, then delete there)

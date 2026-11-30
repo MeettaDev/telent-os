@@ -18,6 +18,14 @@ Staff see each student's long-term TOPIK and bank-balance progress (student-repo
   - Bank: `bank-balance:plan` manual · `bank-balance:save` `goal_check_in` · `bank-balance:hold` manual · `bank-balance:upload` `review` with `expectedPapers` bank certificate + statement (required) and parent support (required when account owner is father/mother); approval completes `bank-balance:certificate`. Reviewed as one submission today (ponytail note in code).
 - Student-reported values (target level, balance, sponsor) live in `tasks.progress` / `task_steps.progress` jsonb (dbml guide).
 
+## Steps
+
+The ordered step list lives in [09-topik-bank-balance.md](../../../meetta-v3/docs/features/09-topik-bank-balance.md#steps). This doc details steps 09.3.
+
+### 09.3 TOPIK and bank review
+
+_Details at this step's grill._
+
 ## User flow
 1. Student detail "Long-term goals" shows real TOPIK target, current step, test date, score outcome, and bank target vs latest reported amount with report date and account owner.
 2. Activity feed shows student updates (registration slip uploaded, amount changed) as information only.

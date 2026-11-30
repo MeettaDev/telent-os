@@ -13,6 +13,14 @@ Staff see a student's real checklist — the active one and any previous one —
 - Document status/review data are mock (`reviews`, `documents` in `students-store.ts`), keyed `"<studentId>:<documentId>"`.
 - DB: checklist tables are filled only by feature 05's confirmation transaction.
 
+## Steps
+
+The ordered step list lives in [06-shared-checklist.md](../../../meetta-v3/docs/features/06-shared-checklist.md#steps). This doc details steps 06.3.
+
+### 06.3 Process view of active and previous checklists
+
+_Details at this step's grill._
+
 ## User flow
 1. Staff opens a student. If no checklist is active, the Process section shows an empty state ("Plan not confirmed yet").
 2. With an active checklist: header shows plan version, template revision, confirmed date, offering label.

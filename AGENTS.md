@@ -12,11 +12,11 @@ Next.js 16 admin app, Meetta Talent OS, for staff (admin and counselor). Stack: 
 
 ## Feature docs
 
-Read the doc that matches the feature you touch. Draft docs are proposals until that feature's grill. A shared contract lives in the repo that implements it; mobile-side docs are in `../meetta-v3/docs/features/`.
+Read the doc that matches the feature you touch. Each doc lists its area's ordered steps under **Steps**; build only the current step from `../ROADMAP.md`. Draft content is a proposal until that step's grill. A shared contract lives in the repo that implements it; mobile-side docs are in `../meetta-v3/docs/features/`.
 
 | Feature | Doc |
 |---|---|
-| Server layer, database client, staff login, roles | [01-admin-foundation](docs/features/01-admin-foundation.md) |
+| Server layer, database client, staff login, roles, Staff page, My account | [01-admin-foundation](docs/features/01-admin-foundation.md) |
 | Students list, detail, intake | [02-students](docs/features/02-students.md) |
 | Consultation queue, booking completion | [03-consultation-booking](docs/features/03-consultation-booking.md) |
 | Plan editor, sending plans, change requests | [04-send-plan](docs/features/04-send-plan.md) |
@@ -27,8 +27,9 @@ Read the doc that matches the feature you touch. Draft docs are proposals until 
 | TOPIK and bank balance review | [09-topik-bank-balance-review](docs/features/09-topik-bank-balance-review.md) |
 | University application review | [10-university-application-review](docs/features/10-university-application-review.md) |
 | Visa review | [11-visa-review](docs/features/11-visa-review.md) |
-| Inbox, My Work dashboard, universities catalog | [13-inbox-dashboard-catalog](docs/features/13-inbox-dashboard-catalog.md) |
-| Staff accounts, assignment, Settings | [15-staff-management](docs/features/15-staff-management.md) |
+| Inbox, notifications, dashboard metrics | [13-inbox-dashboard-catalog](docs/features/13-inbox-dashboard-catalog.md) |
+| Staff role changes, deactivation, assignment | [15-staff-management](docs/features/15-staff-management.md) |
+| Universities catalog: real data, editing, visa mapping | [17-catalog-management](docs/features/17-catalog-management.md) |
 
 Other docs:
 

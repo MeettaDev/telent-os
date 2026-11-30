@@ -23,6 +23,14 @@ Staff review the student's application uploads (self-introduction, study plan), 
 | `application-result` | external_milestone / university | recorded_outcome `accepted` | — |
 | `acceptance-tuition` | external_milestone / student | recorded_outcome `admission-certificate-received` | `tuition-receipt` (upload, `submission`, no review), `tuition-invoice` (information) |
 
+## Steps
+
+The ordered step list lives in [10-university-application.md](../../../meetta-v3/docs/features/10-university-application.md#steps). This doc details steps 10.2.
+
+### 10.2 Application review and outcomes
+
+_Details at this step's grill._
+
 ## User flow
 1. Process view (06) shows the Application task once prerequisites complete.
 2. Self-introduction / study plan attempts appear as `Checking`; staff review each like Passport (07).

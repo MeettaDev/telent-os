@@ -15,6 +15,18 @@ Staff see the consultations students booked in the mobile app and mark a schedul
   - Inbox "call" booking (`InboxCallSheet.tsx`, `mode: online | office`, `host`, slot clash check `isCallSlotTaken` in `lib/student-workflow.ts`) stored as chat messages in the zustand store.
 - DB (from `meetta-v3/prisma/consultation/booking.prisma`): `booking` table exists and is empty. Nothing writes it yet.
 
+## Steps
+
+The ordered step list lives in [03-consultation-booking.md](../../../meetta-v3/docs/features/03-consultation-booking.md#steps). This doc details steps 03.4, 03.5.
+
+### 03.4 Consultation queue
+
+_Details at this step's grill._
+
+### 03.5 Mark a booking complete
+
+_Details at this step's grill._
+
 ## User flow
 1. Student books (or cancels) a consultation in the mobile app (mobile doc).
 2. Staff opens the queue and sees upcoming and past bookings: Yangon date/time, mode, meeting link, student, owner, booking status, plan status.
@@ -54,7 +66,7 @@ Errors returned as `{ code }`: `NOT_FOUND` (booking not in journey), `BOOKING_CL
 - Queue states: loading, empty, retry on error. Server pagination.
 - **Open:** do staff also set `no_show` / `delayed`, or reschedule, in this feature?
 - **Open:** who is the consultation host/owner — `student_journeys.owner_id`, or a field on `booking`?
-- **Open:** counselor scope on the queue (all bookings vs. own journeys).
+- Scope: all staff see every booking (decided in 01); assignment and the "Mine" filter come in [15](15-staff-management.md).
 
 ## Mocks to delete
 - "consultations" metric in `src/features/dashboard/mocks/my-work-data.ts` (replace with a real count or remove)
