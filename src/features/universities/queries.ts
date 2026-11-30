@@ -10,6 +10,7 @@ import {
   routeSettingsSchema,
   catalogUniversityPageSchema,
   catalogUniversitySchema,
+  type CatalogUniversity,
   type UniversityFilter,
 } from "./catalog-schemas";
 import type { PageSize } from "@/common/components/Pagination";
@@ -27,6 +28,8 @@ export const universityKeys = {
   all: ["universities"] as const,
   list: (params: UniversityListParams) =>
     [...universityKeys.all, "list", params] as const,
+  /** Every page of the universities list. */
+  lists: () => [...universityKeys.all, "list"] as const,
   detail: (id: string) => [...universityKeys.all, "detail", id] as const,
   routes: (params: RouteListParams) =>
     [...universityKeys.all, "routes", params] as const,
@@ -40,6 +43,23 @@ export const universityKeys = {
 export function invalidateRoute(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({ queryKey: universityKeys.route(id) });
   void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
+}
+
+/** After a university or program save: the page (awaitable), every list page and the route counts. */
+export function invalidateUniversity(queryClient: QueryClient, id: string) {
+  void queryClient.invalidateQueries({ queryKey: universityKeys.lists() });
+  void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
+  // Resolves once the page is refetched, so an immediate re-edit carries the new version.
+  return queryClient.invalidateQueries({ queryKey: universityKeys.detail(id) });
+}
+
+/** A stale save: refetch the page and return the latest, or null when the fetch failed. */
+export async function reloadUniversity(queryClient: QueryClient, id: string) {
+  const key = universityKeys.detail(id);
+  await queryClient.refetchQueries({ queryKey: key, exact: true });
+  return queryClient.getQueryState(key)?.status === "error"
+    ? null
+    : (queryClient.getQueryData<CatalogUniversity>(key) ?? null);
 }
 
 export class CatalogNotFoundError extends Error {}

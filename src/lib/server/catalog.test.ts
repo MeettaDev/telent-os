@@ -49,6 +49,9 @@ const universities = [
     region: "regional",
     ownership: "public",
     regionalVisa: true,
+    version: 3,
+    updatedAt: new Date("2026-11-30T06:38:12.788Z"),
+    updatedByName: "Aye Chan",
   },
   {
     id: "1",
@@ -58,16 +61,28 @@ const universities = [
     region: null,
     ownership: null,
     regionalVisa: null,
+    version: 1,
+    updatedAt: null,
+    updatedByName: null,
   },
 ];
 const program = {
+  name: "Program",
+  visaId: null,
   topikRequirement: null,
   minTopik: null,
   bankProofKrw: null,
+  tuitionKrw: null,
+  applicationFeeKrw: null,
   deadline: null,
   rounds: null,
+  selection: null,
   source: null,
   note: null,
+  retiredAt: null as Date | null,
+  version: 1,
+  updatedAt: null as Date | null,
+  updatedByName: null as string | null,
 };
 const programs = [
   {
@@ -85,15 +100,23 @@ const programs = [
     ...program,
     id: "p-busan-ba",
     universityId: "2",
+    name: "Business Administration",
     routeId: "bachelor",
+    visaId: "D-2-2",
     degree: "bachelor",
     departments: ["Business", "Korean"],
     fields: ["business"],
     topikRequirement: "TOPIK 3 or KLI level 3",
     minTopik: "3.0",
     bankProofKrw: "18000000",
+    tuitionKrw: "4500000",
+    applicationFeeKrw: "0",
     deadline: "2026-12-01",
     rounds: "Spring, Fall",
+    selection: "Interview",
+    version: 4,
+    updatedAt: new Date("2026-11-30T06:38:12.788Z"),
+    updatedByName: "Aye Chan",
     confirmed: true,
     checkedAt: "2026-09-25",
     source: "https://example.test/guide",
@@ -152,6 +175,11 @@ const universityRows = [
 ];
 const universityCounts = [{ all: 80, needsCheck: 30, noFields: 2, total: 2 }];
 
+const visas = [
+  { id: "D-2-2", code: "D-2-2" },
+  { id: "D-4-1", code: "D-4-1" },
+];
+
 type Sql = { text: string; values: unknown[] };
 
 function fakeReader(calls: string[] = [], sqls: Sql[] = []): CatalogReader {
@@ -181,6 +209,10 @@ function fakeReader(calls: string[] = [], sqls: Sql[] = []): CatalogReader {
     async routes() {
       calls.push("routes");
       return routes;
+    },
+    async visas() {
+      calls.push("visas");
+      return visas;
     },
   };
 }
@@ -309,9 +341,16 @@ test("getUniversity returns facts and programs ordered by route sort order, then
     university.programs.map((row) => row.id),
     ["p-busan-ba", "p-busan-ma", "p-busan-gks"],
   );
+  assert.deepEqual(
+    [university.version, university.updatedAt, university.updatedByName],
+    [3, "2026-11-30T06:38:12.788Z", "Aye Chan"],
+  );
+  assert.deepEqual(university.visas, visas);
   assert.deepEqual(university.programs[0], {
     id: "p-busan-ba",
+    name: "Business Administration",
     routeId: "bachelor",
+    visaId: "D-2-2",
     degree: "bachelor",
     departments: ["Business", "Korean"],
     fields: ["business"],
@@ -319,12 +358,19 @@ test("getUniversity returns facts and programs ordered by route sort order, then
     minTopik: 3,
     bankProofKrw: 18000000,
     routeBankProofKrw: 16000000,
+    tuitionKrw: 4500000,
+    applicationFeeKrw: 0,
     deadline: "2026-12-01",
     rounds: "Spring, Fall",
+    selection: "Interview",
     confirmed: true,
     checkedAt: "2026-09-25",
     source: "https://example.test/guide",
     note: "Fall only",
+    retiredAt: null,
+    version: 4,
+    updatedAt: "2026-11-30T06:38:12.788Z",
+    updatedByName: "Aye Chan",
   });
 });
 
@@ -657,4 +703,113 @@ test("loadMatchingCatalog returns the mobile Catalog shape", async () => {
     ],
     mmkPerKrw: 3,
   });
+});
+
+// 17.3: retired programs, edit reads, new program ids.
+
+const retired = {
+  ...programs[1],
+  id: "p-busan-retired",
+  confirmed: false,
+  retiredAt: new Date("2026-11-30T07:00:00.000Z"),
+};
+
+test("a retired program stays on the university page with retiredAt", async () => {
+  const reader = {
+    ...fakeReader(),
+    programs: async () => [...programs, retired],
+  };
+  const university = await catalog.getUniversity("2", reader);
+  const row = university?.programs.find((p) => p.id === "p-busan-retired");
+  assert.equal(row?.retiredAt, "2026-11-30T07:00:00.000Z");
+  assert.equal(
+    university?.programs.find((p) => p.id === "p-busan-ba")?.retiredAt,
+    null,
+  );
+});
+
+test("listRoutes leaves retired programs out of every count", async () => {
+  const reader = {
+    ...fakeReader(),
+    programs: async () => [...programs, retired],
+  };
+  const page = await catalog.listRoutes({ page: 1, pageSize: 10 }, reader);
+  const bachelor = page.rows.find((row) => row.id === "bachelor");
+  assert.deepEqual(
+    [
+      bachelor?.programCount,
+      bachelor?.universityCount,
+      bachelor?.needsCheckCount,
+    ],
+    [2, 1, 1],
+  );
+});
+
+test("the university list SQL counts, filters and lists routes from live programs only", async () => {
+  const sqls: Sql[] = [];
+  await catalog.listUniversities(defaults, fakeReader([], sqls));
+  for (const query of sqls) {
+    const programReads =
+      query.text.match(/FROM university_programs \w+/g) ?? [];
+    assert.equal(programReads.length, 4, query.text);
+    assert.equal(
+      query.text.match(/\w+\.retired_at IS NULL/g)?.length,
+      4,
+      query.text,
+    );
+  }
+});
+
+test("program ids: a slug of university, route and name, with a suffix when taken", () => {
+  assert.equal(
+    catalog.programIdBase(
+      "Yonsei University",
+      "d4",
+      "Korean Language Institute",
+    ),
+    "yonsei-university-d4-korean-language-institute",
+  );
+  assert.equal(
+    catalog.programIdBase(
+      "Ewha Womans Univ.",
+      "gks_u",
+      "Café · Nursing (B.A.)",
+    ),
+    "ewha-womans-univ-gks-u-cafe-nursing-b-a",
+  );
+  // Korean-only names drop out; nothing left falls back to "program".
+  assert.equal(catalog.programIdBase("연세대학교", "d4", "한국어"), "d4");
+  assert.equal(catalog.programIdBase("연세", "", "한국어"), "program");
+  const long = catalog.programIdBase("a".repeat(50), "d4", "b".repeat(50));
+  assert.ok(long.length <= 80 && !long.endsWith("-"), long);
+
+  assert.equal(catalog.freeProgramId("x-d4", []), "x-d4");
+  assert.equal(catalog.freeProgramId("x-d4", ["x-d4"]), "x-d4-2");
+  assert.equal(
+    catalog.freeProgramId("x-d4", ["x-d4", "x-d4-2", "x-d4-3"]),
+    "x-d4-4",
+  );
+});
+
+test("isUniqueViolation recognises the Prisma adapter and driver shapes only", () => {
+  const known = Object.assign(new Error("dup"), { code: "P2002" });
+  const raw = Object.assign(new Error("Raw query failed"), {
+    code: "P2010",
+    meta: {
+      driverAdapterError: { cause: { kind: "UniqueConstraintViolation" } },
+    },
+  });
+  const rawCode = Object.assign(new Error("Raw query failed"), {
+    code: "P2010",
+    meta: { driverAdapterError: { cause: { originalCode: "23505" } } },
+  });
+  const pg = Object.assign(new Error("duplicate key"), { code: "23505" });
+  for (const error of [known, raw, rawCode, pg])
+    assert.equal(catalog.isUniqueViolation(error), true);
+  const fk = Object.assign(new Error("fk"), {
+    code: "P2010",
+    meta: { driverAdapterError: { cause: { originalCode: "23503" } } },
+  });
+  for (const error of [fk, new Error("x"), null, "23505"])
+    assert.equal(catalog.isUniqueViolation(error), false);
 });

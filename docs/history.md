@@ -99,3 +99,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-11-30 — Catalog table skeleton rows (small fix)
 
 - Universities and Routes skeletons draw `rows={pageSize}` on every page, per the updated table rule; `skeletonRows` removed from `format.ts`. Validation: typecheck, lint, 138 tests, build.
+
+## 2026-11-30 — 17.3 University and program editing
+
+- Universities tab: "Add university" (duplicate names rejected case-insensitively). University page: Edit facts, Add program, per program Edit and Retire (confirm) or Restore, a Retired badge, "Last changed by" lines. The program dialog covers name, route, visa, degree, departments (free text, linked to `departments` by name), fields, TOPIK, KRW amounts, deadline, rounds, selection, source, note, confirmed and checked date (ticking confirmed fills today's Myanmar date). All staff edit; saves are version-checked single statements that record the editor and log one line.
+- Server: `saveUniversity`, `saveProgram`, `retireProgram`, `restoreProgram` in `src/features/universities/actions.ts` (logic in `src/lib/server/catalog.ts`). Retired programs are left out of the list, route and preview counts but stay on the university page. New program ids are stable slugs; department and link ids follow the import's hash scheme. A department link used by a plan's assignment stays linked (`shortcut:` until 04). `prisma/schema.prisma` re-pulled.
+- Validation: typecheck, lint, 159 tests, build. Security and edge cases: nothing blocking; fixes for client/server limits, a stale re-edit after our own save, retire-twice, and concurrent department creation. The real save SQL ran against a throwaway local Postgres for every case (stale, invalid writes nothing, link ids kept and matching the import, retire/restore, in-use departments). Not checked in a browser; covered by the area 17 UAT.
+- Area 17 is built; next: the area UAT, then the retro.

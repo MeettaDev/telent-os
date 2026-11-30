@@ -52,6 +52,9 @@ const reader: CatalogReader = {
       region: "regional",
       ownership: "public",
       regionalVisa: true,
+      version: 1,
+      updatedAt: null,
+      updatedByName: null,
     };
     return id === undefined || id === BigInt(7) ? [row] : [];
   },
@@ -59,19 +62,28 @@ const reader: CatalogReader = {
     const row = {
       id: "p1",
       universityId: "7",
+      name: "Korean",
       routeId: "root",
+      visaId: null,
       degree: "bachelor",
       departments: ["Korean"],
       fields: [],
       topikRequirement: null,
       minTopik: "3.0",
       bankProofKrw: null,
+      tuitionKrw: null,
+      applicationFeeKrw: null,
       deadline: null,
       rounds: null,
+      selection: null,
       confirmed: false,
       checkedAt: "2026-09-25",
       source: null,
       note: null,
+      retiredAt: null,
+      version: 1,
+      updatedAt: null,
+      updatedByName: null,
     };
     return universityId === undefined || universityId === BigInt(7)
       ? [row]
@@ -89,6 +101,9 @@ const reader: CatalogReader = {
         sortOrder: 1,
       },
     ];
+  },
+  async visas() {
+    return [{ id: "D-2-2", code: "D-2-2" }];
   },
 };
 

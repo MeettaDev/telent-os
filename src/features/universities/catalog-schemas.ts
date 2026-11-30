@@ -24,6 +24,13 @@ const facts = {
   regionalVisa: z.boolean(),
 };
 
+/** Optimistic version and the last staff save (null until first edited). */
+const edited = {
+  version: z.number().int(),
+  updatedAt: z.iso.datetime().nullable(),
+  updatedByName: z.string().nullable(),
+};
+
 export const catalogUniversityRowSchema = z.object({
   ...facts,
   /** Route ids it offers, in routes.sort_order. */
@@ -37,7 +44,10 @@ export const catalogUniversityRowSchema = z.object({
 
 export const catalogProgramSchema = z.object({
   id: z.string(),
+  /** programs.name. */
+  name: z.string(),
   routeId: z.string().nullable(),
+  visaId: z.string().nullable(),
   degree: z.string().nullable(),
   departments: z.array(z.string()),
   /** fields.field codes. */
@@ -47,19 +57,31 @@ export const catalogProgramSchema = z.object({
   bankProofKrw: z.number().nullable(),
   /** The route amount mobile shows when the program has none: routes.bank_proof_regional_krw. */
   routeBankProofKrw: z.number().nullable(),
+  tuitionKrw: z.number().nullable(),
+  applicationFeeKrw: z.number().nullable(),
   deadline: z.iso.date().nullable(),
   rounds: z.string().nullable(),
+  selection: z.string().nullable(),
   confirmed: z.boolean(),
   checkedAt: z.iso.date().nullable(),
   source: z.string().nullable(),
   note: z.string().nullable(),
+  /** ISO timestamp; null while the program is live. Retired programs show only here. */
+  retiredAt: z.iso.datetime().nullable(),
+  ...edited,
 });
+
+/** A visa a program can carry (visas, by code). */
+export const visaSchema = z.object({ id: z.string(), code: z.string() });
 
 export const catalogUniversitySchema = z.object({
   ...facts,
   ownership: z.enum(["public", "private"]).nullable(),
-  /** Ordered by route sort_order, then degree. */
+  ...edited,
+  /** Ordered by route sort_order, then degree; retired programs included. */
   programs: z.array(catalogProgramSchema),
+  /** Every visa, by code, for the program dialog. */
+  visas: z.array(visaSchema),
 });
 
 export const catalogRouteSchema = z.object({
@@ -262,3 +284,152 @@ export type PreviewResult = {
 export type RouteTag = z.infer<typeof routeTagSchema>;
 export type RouteSettings = z.infer<typeof routeSettingsSchema>;
 export type CurrencyRate = NonNullable<z.infer<typeof currencyRateSchema>>;
+
+// 17.3 university and program editing. Names are trimmed; other text is stored as typed,
+// and text that is only spaces counts as empty (null).
+
+export const ownershipSchema = z.enum(["public", "private"]);
+/** university_programs.degree values in use. */
+export const degreeCodes = [
+  "associate",
+  "bachelor",
+  "master",
+  "phd",
+  "language",
+] as const;
+/** Field codes a program can list; "any" is stored as no rows. */
+export const programFieldCodes = fieldCodes.filter(
+  (code) => code !== "any",
+) as Exclude<(typeof fieldCodes)[number], "any">[];
+
+const name = (max: number) => z.string().trim().min(1).max(max);
+const text = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .nullable()
+    .transform((value) => (value?.trim() ? value : null));
+// bigint columns; above 2^53 is a typo, not an amount.
+const krw = z.int().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
+const idText = z.string().min(1).max(100);
+/** universities.id as text (a positive bigint). */
+const universityId = z
+  .string()
+  .refine(
+    (id) =>
+      /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= BigInt("9223372036854775807"),
+  );
+const version = z.int32().min(1);
+
+export const universityFieldsSchema = z.object({
+  name: name(200),
+  nameKo: name(200).nullable(),
+  city: name(100).nullable(),
+  region: regionSchema.nullable(),
+  ownership: ownershipSchema.nullable(),
+  regionalVisa: z.boolean(),
+});
+
+/** No id: a new university (expectedVersion ignored). With id: an edit at expectedVersion. */
+export const saveUniversityInputSchema = z.union([
+  z.object({
+    id: universityId,
+    expectedVersion: version,
+    fields: universityFieldsSchema,
+  }),
+  z.object({ id: z.undefined().optional(), fields: universityFieldsSchema }),
+]);
+
+export const programInputSchema = z.object({
+  /** programs.name. */
+  name: name(120),
+  /** Checked against routes on the server. */
+  routeId: idText,
+  /** Checked against visas on the server; null = no visa. */
+  visaId: idText.nullable(),
+  degree: z.enum(degreeCodes).nullable(),
+  /** Free text; each links to a departments row by name (any case) or creates one. */
+  departments: z
+    .array(name(120))
+    .max(20)
+    .transform((list) =>
+      list.filter(
+        (dep, i) =>
+          list.findIndex(
+            (other) => other.toLowerCase() === dep.toLowerCase(),
+          ) === i,
+      ),
+    ),
+  /** None = all fields. */
+  fields: z
+    .array(z.enum(programFieldCodes))
+    .transform((list) => [...new Set(list)]),
+  topikRequirement: text(200),
+  // university_programs.min_topik is numeric(3,1).
+  minTopik: z.number().min(0).max(6).multipleOf(0.5).nullable(),
+  bankProofKrw: krw,
+  tuitionKrw: krw,
+  applicationFeeKrw: krw,
+  deadline: z.iso.date().nullable(),
+  rounds: text(200),
+  selection: text(200),
+  source: text(500),
+  note: text(2000),
+  confirmed: z.boolean(),
+  checkedAt: z.iso.date().nullable(),
+});
+
+/** No id: a new program at universityId. With id: an edit at expectedVersion. */
+export const saveProgramInputSchema = z.union([
+  z.object({
+    id: idText,
+    universityId,
+    expectedVersion: version,
+    program: programInputSchema,
+  }),
+  z.object({
+    id: z.undefined().optional(),
+    universityId,
+    program: programInputSchema,
+  }),
+]);
+
+export const retireProgramInputSchema = z.object({
+  id: idText,
+  expectedVersion: version,
+});
+
+export type Ownership = z.infer<typeof ownershipSchema>;
+export type Degree = (typeof degreeCodes)[number];
+export type UniversityFields = z.infer<typeof universityFieldsSchema>;
+export type ProgramInput = z.infer<typeof programInputSchema>;
+export type Visa = z.infer<typeof visaSchema>;
+/** Inputs take plain strings (form state); the server checks the codes. */
+export type SaveUniversityInput = {
+  id?: string;
+  expectedVersion?: number;
+  fields: Loose<z.input<typeof universityFieldsSchema>>;
+};
+export type SaveProgramInput = {
+  id?: string;
+  universityId: string;
+  expectedVersion?: number;
+  /** An empty name may be sent as null; the server answers INVALID. */
+  program: Omit<Loose<z.input<typeof programInputSchema>>, "name"> & {
+    name: string | null;
+  };
+};
+export type RetireProgramInput = z.input<typeof retireProgramInputSchema>;
+export type SaveUniversityResult =
+  | { ok: true; id: string; version: number }
+  | {
+      ok: false;
+      error: "STALE_VERSION" | "DUPLICATE_NAME" | "INVALID" | "NOT_FOUND";
+    };
+export type SaveProgramResult =
+  | { ok: true; id: string; version: number }
+  | { ok: false; error: "STALE_VERSION" | "INVALID" | "NOT_FOUND" };
+/** retireProgram and restoreProgram. */
+export type RetireProgramResult =
+  | { ok: true; version: number }
+  | { ok: false; error: "STALE_VERSION" | "NOT_FOUND" | "INVALID" };

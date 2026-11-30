@@ -2,6 +2,17 @@ import "server-only";
 import { z } from "zod";
 import {
   catalogUniversityRowSchema,
+  retireProgramInputSchema,
+  saveProgramInputSchema,
+  saveUniversityInputSchema,
+  type ProgramInput,
+  type RetireProgramInput,
+  type RetireProgramResult,
+  type SaveProgramInput,
+  type SaveProgramResult,
+  type SaveUniversityInput,
+  type SaveUniversityResult,
+  type UniversityFields,
   previewInputSchema,
   saveCurrencyRateInputSchema,
   saveRouteSettingsInputSchema,
@@ -23,6 +34,7 @@ import {
   type RouteSettings,
   type UniversityFilter,
   type UniversityListQuery,
+  visaSchema,
 } from "@/features/universities/catalog-schemas";
 import { educationOptions, goalCodes } from "@/shared/matching/answer-codes";
 import { matchRoutes, type Catalog } from "@/shared/matching/matching";
@@ -45,6 +57,7 @@ export type CatalogReader = {
   universities(id?: bigint): Promise<unknown[]>;
   programs(universityId?: bigint): Promise<unknown[]>;
   routes(): Promise<unknown[]>;
+  visas(): Promise<unknown[]>;
 };
 
 // numeric/bigint as text; null stays null (a missing amount is not 0).
@@ -53,6 +66,15 @@ const amount = z
   .nullable()
   .transform((value) => (value === null ? null : Number(value)));
 const plainDate = z.iso.date().nullable();
+const isoOrNull = z
+  .date()
+  .nullable()
+  .transform((date) => date?.toISOString() ?? null);
+const edited = {
+  version: z.number().int(),
+  updatedAt: isoOrNull,
+  updatedByName: z.string().nullable(),
+};
 
 const universitySchema = z.object({
   id: z.string(),
@@ -62,23 +84,31 @@ const universitySchema = z.object({
   region: z.enum(["capital", "regional"]).nullable(),
   ownership: z.enum(["public", "private"]).nullable(),
   regionalVisa: z.boolean().nullable(),
+  ...edited,
 });
 const programSchema = z.object({
   id: z.string(),
   universityId: z.string(),
+  name: z.string(),
   routeId: z.string().nullable(),
+  visaId: z.string().nullable(),
   degree: z.string().nullable(),
   departments: z.array(z.string()),
   fields: z.array(z.string()),
   topikRequirement: z.string().nullable(),
   minTopik: amount,
   bankProofKrw: amount,
+  tuitionKrw: amount,
+  applicationFeeKrw: amount,
   deadline: plainDate,
   rounds: z.string().nullable(),
+  selection: z.string().nullable(),
   confirmed: z.boolean().nullable(),
   checkedAt: plainDate,
   source: z.string().nullable(),
   note: z.string().nullable(),
+  retiredAt: isoOrNull,
+  ...edited,
 });
 const routeSchema = z.object({
   id: z.string(),
@@ -109,11 +139,13 @@ const dbReader: CatalogReader = {
   universityCounts: (query) => db.$queryRaw<unknown[]>(query),
   universities: (id) => db.$queryRaw<unknown[]>`
     SELECT u.id::text, u.university_name::text AS name, u.name_ko AS "nameKo", u.city, u.region,
-      u.ownership, u.regional_visa_university AS "regionalVisa"
-    FROM universities u
+      u.ownership, u.regional_visa_university AS "regionalVisa",
+      u.version, u.updated_at AS "updatedAt", e.name::text AS "updatedByName"
+    FROM universities u LEFT JOIN users e ON e.id = u.updated_by
     WHERE ${id ?? null}::bigint IS NULL OR u.id = ${id ?? null}::bigint`,
   programs: (universityId) => db.$queryRaw<unknown[]>`
-    SELECT p.id, p.university_id::text AS "universityId", p.route_id AS "routeId", p.degree,
+    SELECT p.id, p.university_id::text AS "universityId", n.name::text AS name,
+      p.route_id AS "routeId", p.visa_id AS "visaId", p.degree,
       ARRAY(SELECT d.name::text FROM university_program_departments pd
         JOIN departments d ON d.id = pd.department_id WHERE pd.university_program_id = p.id
         ORDER BY d.name) AS departments,
@@ -121,15 +153,21 @@ const dbReader: CatalogReader = {
         JOIN fields f ON f.id = pf.field_id WHERE pf.university_program_id = p.id
         ORDER BY f.field) AS fields,
       p.topik_requirement AS "topikRequirement", p.min_topik::text AS "minTopik",
-      p.bank_proof_krw::text AS "bankProofKrw", p.application_deadline::text AS deadline,
-      p.application_rounds AS rounds, p.confirmed, p.checked_at::text AS "checkedAt", p.source, p.note
-    FROM university_programs p
+      p.bank_proof_krw::text AS "bankProofKrw", p.tuition_krw::text AS "tuitionKrw",
+      p.application_fee_krw::text AS "applicationFeeKrw", p.application_deadline::text AS deadline,
+      p.application_rounds AS rounds, p.selection, p.confirmed, p.checked_at::text AS "checkedAt",
+      p.source, p.note, p.retired_at AS "retiredAt",
+      p.version, p.updated_at AS "updatedAt", e.name::text AS "updatedByName"
+    FROM university_programs p JOIN programs n ON n.id = p.program_id
+      LEFT JOIN users e ON e.id = p.updated_by
     WHERE ${universityId ?? null}::bigint IS NULL OR p.university_id = ${universityId ?? null}::bigint`,
   routes: () => db.$queryRaw<unknown[]>`
     SELECT r.id, r.active, r.education_levels AS "educationLevels",
       r.min_topik::text AS "minTopik", r.bank_proof_regional_krw::text AS "bankProofRegionalKrw",
       r.bank_proof_capital_krw::text AS "bankProofCapitalKrw", r.sort_order AS "sortOrder"
     FROM routes r`,
+  visas: () => db.$queryRaw<unknown[]>`
+    SELECT id, code::text FROM visas ORDER BY code`,
 };
 
 const MAX_BIGINT = BigInt("9223372036854775807");
@@ -158,6 +196,7 @@ function byDegree(a: string | null, b: string | null) {
 }
 
 const needsCheck = (program: Program) => program.confirmed !== true;
+const live = (program: Program) => program.retiredAt === null;
 
 function universityFacts(row: University) {
   return {
@@ -183,19 +222,21 @@ async function readAll(reader: CatalogReader, universityId?: bigint) {
   };
 }
 
-// One row per university with its route ids and program counts; search and filter run on it.
+// One row per university with its route ids and live (not retired) program counts; search and filter run on it.
 const universityStats = sql`
   WITH stats AS (
     SELECT u.id::text AS id, u.university_name::text AS name, u.name_ko AS "nameKo", u.city,
       u.region, u.regional_visa_university AS "regionalVisa",
       ARRAY(SELECT r.id FROM routes r WHERE EXISTS (
-          SELECT 1 FROM university_programs rp WHERE rp.university_id = u.id AND rp.route_id = r.id)
+          SELECT 1 FROM university_programs rp WHERE rp.university_id = u.id AND rp.route_id = r.id
+            AND rp.retired_at IS NULL)
         ORDER BY r.sort_order NULLS LAST, r.id) AS routes,
-      (SELECT count(*)::int FROM university_programs p WHERE p.university_id = u.id) AS "programCount",
       (SELECT count(*)::int FROM university_programs p
-        WHERE p.university_id = u.id AND p.confirmed IS NOT TRUE) AS "needsCheckCount",
+        WHERE p.university_id = u.id AND p.retired_at IS NULL) AS "programCount",
+      (SELECT count(*)::int FROM university_programs p
+        WHERE p.university_id = u.id AND p.retired_at IS NULL AND p.confirmed IS NOT TRUE) AS "needsCheckCount",
       (SELECT count(*)::int FROM university_programs p WHERE p.university_id = u.id
-        AND NOT EXISTS (SELECT 1 FROM university_program_fields pf WHERE pf.university_program_id = p.id))
+        AND p.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM university_program_fields pf WHERE pf.university_program_id = p.id))
         AS "noFieldsCount"
     FROM universities u
   )`;
@@ -246,17 +287,17 @@ export async function listUniversities(
   };
 }
 
-/** One university with its programs; null for a bad or unknown id. */
+/** One university with all its programs, retired ones included (retiredAt set); null for a bad or unknown id. */
 export async function getUniversity(
   id: string,
   reader: CatalogReader = dbReader,
 ): Promise<CatalogUniversity | null> {
   const universityId = parseId(id);
   if (universityId === null) return null;
-  const { universities, programs, routes } = await readAll(
-    reader,
-    universityId,
-  );
+  const [{ universities, programs, routes }, visas] = await Promise.all([
+    readAll(reader, universityId),
+    reader.visas(),
+  ]);
   const university = universities[0];
   if (!university) return null;
 
@@ -275,9 +316,14 @@ export async function getUniversity(
   return {
     ...universityFacts(university),
     ownership: university.ownership,
+    version: university.version,
+    updatedAt: university.updatedAt,
+    updatedByName: university.updatedByName,
     programs: ordered.map((program) => ({
       id: program.id,
+      name: program.name,
       routeId: program.routeId,
+      visaId: program.visaId,
       degree: program.degree,
       departments: program.departments,
       fields: program.fields,
@@ -287,17 +333,25 @@ export async function getUniversity(
       routeBankProofKrw:
         routes.find((route) => route.id === program.routeId)
           ?.bankProofRegionalKrw ?? null,
+      tuitionKrw: program.tuitionKrw,
+      applicationFeeKrw: program.applicationFeeKrw,
       deadline: program.deadline,
       rounds: program.rounds,
+      selection: program.selection,
       confirmed: program.confirmed === true,
       checkedAt: program.checkedAt,
       source: program.source,
       note: program.note,
+      retiredAt: program.retiredAt,
+      version: program.version,
+      updatedAt: program.updatedAt,
+      updatedByName: program.updatedByName,
     })),
+    visas: z.array(visaSchema).parse(visas),
   };
 }
 
-/** One page of routes in sort_order (nulls last) with program, university and needs-check counts. */
+/** One page of routes in sort_order (nulls last) with live program, university and needs-check counts. */
 export async function listRoutes(
   query: RouteListQuery,
   reader: CatalogReader = dbReader,
@@ -310,7 +364,7 @@ export async function listRoutes(
   // shortcut: under ten routes, so all are counted and the page is sliced here, not in SQL.
   const all = sortRoutes(z.array(routeSchema).parse(routes)).map((route) => {
     const own = parsedPrograms.filter(
-      (program) => program.routeId === route.id,
+      (program) => live(program) && program.routeId === route.id,
     );
     return {
       id: route.id,
@@ -357,10 +411,6 @@ const codes = z
   .array(z.string())
   .nullable()
   .transform((list) => list ?? []);
-const isoOrNull = z
-  .date()
-  .nullable()
-  .transform((date) => date?.toISOString() ?? null);
 const routeSettingsRow = z.object({
   id: z.string(),
   active: z.boolean(),
@@ -450,7 +500,7 @@ const settingsDbReader: SettingsReader = {
         ARRAY(SELECT d.name::text FROM university_program_departments pd
           JOIN departments d ON d.id = pd.department_id WHERE pd.university_program_id = p.id
           ORDER BY d.name) AS departments
-      FROM university_programs p WHERE p.route_id IS NOT NULL`,
+      FROM university_programs p WHERE p.route_id IS NOT NULL AND p.retired_at IS NULL`,
       db.$queryRaw<unknown[]>`
       SELECT id::text, university_name::text AS name, name_ko AS "nameKo", city, ownership, region
       FROM universities`,
@@ -689,3 +739,391 @@ export function createRouteSettingsActions(deps: ActionDeps) {
 export type RouteSettingsActions = ReturnType<
   typeof createRouteSettingsActions
 >;
+
+// ---- 17.3: university and program editing ----
+
+/** Lowercase ASCII words joined by "-": "Yonsei University" → "yonsei-university". */
+export function slug(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+/** A new program's id stem from its university, route and name (non-Latin parts drop out). */
+export function programIdBase(
+  universityName: string,
+  routeId: string,
+  name: string,
+): string {
+  const base = [universityName, routeId, name]
+    .map(slug)
+    .filter(Boolean)
+    .join("-")
+    .slice(0, 80)
+    .replace(/-$/, "");
+  return base || "program";
+}
+
+/** The base, or base-2, base-3, … : the first one nobody has used, retired programs included. */
+export function freeProgramId(base: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** A Postgres unique violation, as the Prisma driver adapter (P2002 / P2010) or a plain driver reports it. */
+export function isUniqueViolation(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const code: unknown = Reflect.get(error, "code");
+  if (code === "P2002" || code === "23505") return true;
+  const meta: unknown = Reflect.get(error, "meta");
+  const adapterError: unknown =
+    typeof meta === "object" && meta !== null
+      ? Reflect.get(meta, "driverAdapterError")
+      : undefined;
+  const cause: unknown =
+    typeof adapterError === "object" && adapterError !== null
+      ? Reflect.get(adapterError, "cause")
+      : undefined;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    (Reflect.get(cause, "kind") === "UniqueConstraintViolation" ||
+      Reflect.get(cause, "originalCode") === "23505")
+  );
+}
+
+type Saved = { id: string; version: number };
+
+export type CatalogEditWriter = {
+  /** id null: insert at version 1. Else update at expectedVersion. Names compared case-insensitively. */
+  saveUniversity(input: {
+    id: bigint | null;
+    expectedVersion: number | null;
+    fields: UniversityFields;
+    userId: number;
+  }): Promise<Saved | "STALE_VERSION" | "DUPLICATE_NAME" | "NOT_FOUND">;
+  /**
+   * id null: a new program (new id, programs row, version 1). Else update at expectedVersion.
+   * INVALID when the route, visa or a field code is not in the database. Departments and fields
+   * are replaced in the same statement.
+   */
+  saveProgram(input: {
+    id: string | null;
+    universityId: bigint;
+    expectedVersion: number | null;
+    program: ProgramInput;
+    userId: number;
+  }): Promise<Saved | "STALE_VERSION" | "INVALID" | "NOT_FOUND">;
+  /** Sets (retired; keeps the first retirement) or clears retired_at and retired_by together, bumping the version. */
+  setProgramRetired(input: {
+    id: string;
+    expectedVersion: number;
+    retired: boolean;
+    userId: number;
+  }): Promise<{ version: number } | "STALE_VERSION" | "NOT_FOUND">;
+};
+
+const editRow = z.object({
+  id: z.string().nullable(),
+  version: z.number().int().nullable(),
+  /** The row's version in the statement's snapshot; null when the row does not exist. */
+  current: z.number().int().nullable(),
+});
+const oneRow = <T extends z.ZodType>(schema: T, rows: unknown[]) =>
+  schema.parse(z.array(z.unknown()).length(1).parse(rows)[0]);
+
+export const dbEditWriter: CatalogEditWriter = {
+  async saveUniversity({ id, expectedVersion, fields: f, userId }) {
+    // shortcut: two concurrent adds differing only in case can both pass; add a lower() unique index if that ever happens
+    const duplicate = sql`SELECT EXISTS (SELECT 1 FROM universities
+      WHERE lower(university_name) = lower(${f.name}) AND id IS DISTINCT FROM ${id}::bigint) AS taken`;
+    const save =
+      id === null
+        ? sql`INSERT INTO universities (university_name, name_ko, city, region, ownership,
+            regional_visa_university, version, updated_by, updated_at)
+          SELECT ${f.name}, ${f.nameKo}, ${f.city}, ${f.region}, ${f.ownership}, ${f.regionalVisa},
+            1, ${userId}::int, now()
+          WHERE NOT (SELECT taken FROM dup)
+          RETURNING id::text AS id, version`
+        : sql`UPDATE universities SET university_name = ${f.name}, name_ko = ${f.nameKo},
+            city = ${f.city}, region = ${f.region}, ownership = ${f.ownership},
+            regional_visa_university = ${f.regionalVisa},
+            version = version + 1, updated_by = ${userId}::int, updated_at = now()
+          WHERE id = ${id}::bigint AND version = ${expectedVersion}::int AND NOT (SELECT taken FROM dup)
+          RETURNING id::text AS id, version`;
+    let rows: unknown[];
+    try {
+      rows = await db.$queryRaw<unknown[]>(sql`
+        WITH dup AS (${duplicate}), saved AS (${save})
+        SELECT (SELECT id FROM saved) AS id, (SELECT version FROM saved) AS version,
+          (SELECT taken FROM dup) AS duplicate,
+          (SELECT version FROM universities WHERE id = ${id}::bigint) AS current`);
+    } catch (error) {
+      // The exact-case unique index caught a name added since the check.
+      if (isUniqueViolation(error)) return "DUPLICATE_NAME";
+      throw error;
+    }
+    const row = oneRow(editRow.extend({ duplicate: z.boolean() }), rows);
+    if (row.id !== null && row.version !== null)
+      return { id: row.id, version: row.version };
+    if (id !== null && row.current === null) return "NOT_FOUND";
+    if (id !== null && row.current !== expectedVersion) return "STALE_VERSION";
+    if (row.duplicate) return "DUPLICATE_NAME";
+    // A concurrent save bumped the version after this statement's snapshot.
+    return "STALE_VERSION";
+  },
+
+  async saveProgram({ id, universityId, expectedVersion, program: p, userId }) {
+    if (id !== null) {
+      // A department created by a concurrent save makes the insert fail; the retry links to it.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await saveProgramRow({
+            id,
+            isNew: false,
+            universityId,
+            expectedVersion,
+            p,
+            userId,
+          });
+        } catch (error) {
+          if (attempt < 2 && isUniqueViolation(error)) continue;
+          throw error;
+        }
+      }
+    }
+    const university = z
+      .array(z.object({ name: z.string() }))
+      .max(1)
+      .parse(
+        await db.$queryRaw<unknown[]>`
+          SELECT university_name::text AS name FROM universities WHERE id = ${universityId}::bigint`,
+      )[0];
+    if (!university) return "NOT_FOUND";
+    const base = programIdBase(university.name, p.routeId, p.name);
+    // Two staff adding the same program (or department) at once: the loser's insert hits a
+    // unique key; pick again.
+    for (let attempt = 0; ; attempt++) {
+      const taken = z
+        .array(z.object({ id: z.string() }))
+        .parse(
+          await db.$queryRaw<unknown[]>`
+            SELECT id FROM programs WHERE id LIKE ${base + "%"}
+            UNION SELECT id FROM university_programs WHERE id LIKE ${base + "%"}`,
+        )
+        .map((row) => row.id);
+      try {
+        return await saveProgramRow({
+          id: freeProgramId(base, taken),
+          isNew: true,
+          universityId,
+          expectedVersion: null,
+          p,
+          userId,
+        });
+      } catch (error) {
+        if (attempt < 2 && isUniqueViolation(error)) continue;
+        throw error;
+      }
+    }
+  },
+
+  async setProgramRetired({ id, expectedVersion, retired, userId }) {
+    const rows = await db.$queryRaw<unknown[]>`
+      WITH saved AS (
+        UPDATE university_programs
+        SET retired_at = CASE WHEN ${retired} THEN COALESCE(retired_at, now()) END,
+          retired_by = CASE WHEN ${retired} THEN COALESCE(retired_by, ${userId}::int) END,
+          version = version + 1, updated_by = ${userId}::int, updated_at = now()
+        WHERE id = ${id} AND version = ${expectedVersion}::int
+        RETURNING version
+      )
+      SELECT (SELECT version FROM saved) AS version,
+        EXISTS (SELECT 1 FROM university_programs WHERE id = ${id}) AS found`;
+    const row = oneRow(saveRow, rows);
+    if (row.version !== null) return { version: row.version };
+    return row.found ? "STALE_VERSION" : "NOT_FOUND";
+  },
+};
+
+/**
+ * One statement: checks the route, visa and field codes exist, inserts (programs row + offering at
+ * version 1) or updates at expectedVersion, then links departments (by name, any case, creating
+ * missing ones) and fields, removing the ones no longer listed. Nothing is written unless the
+ * offering row is saved. Department and link ids follow the import's scheme (meetta-v3
+ * catalog-import-plan.ts): dep-<sha256(name)>, upd-<sha256(program id \0 name)>, 16 hex chars.
+ */
+async function saveProgramRow({
+  id,
+  isNew,
+  universityId,
+  expectedVersion,
+  p,
+  userId,
+}: {
+  id: string;
+  isNew: boolean;
+  universityId: bigint;
+  expectedVersion: number | null;
+  p: ProgramInput;
+  userId: number;
+}): Promise<Saved | "STALE_VERSION" | "INVALID" | "NOT_FOUND"> {
+  const values = sql`${p.routeId}, ${p.visaId}, ${p.degree}, ${p.topikRequirement},
+    ${p.minTopik}::numeric, ${p.bankProofKrw}::bigint, ${p.tuitionKrw}::bigint,
+    ${p.applicationFeeKrw}::bigint, ${p.deadline}::date, ${p.rounds}, ${p.selection},
+    ${p.source}, ${p.note}, ${p.confirmed}, ${p.checkedAt}::date`;
+  const columns = sql`route_id, visa_id, degree, topik_requirement, min_topik, bank_proof_krw,
+    tuition_krw, application_fee_krw, application_deadline, application_rounds, selection,
+    source, note, confirmed, checked_at`;
+  const save = isNew
+    ? sql`named AS (
+        INSERT INTO programs (id, name) SELECT ${id}, ${p.name} FROM ok WHERE valid RETURNING id
+      ), saved AS (
+        INSERT INTO university_programs (id, university_id, program_id, ${columns},
+          version, updated_by, updated_at)
+        SELECT n.id, ${universityId}::bigint, n.id, ${values}, 1, ${userId}::int, now() FROM named n
+        RETURNING id, version
+      )`
+    : sql`saved AS (
+        UPDATE university_programs SET (${columns}) = (${values}),
+          version = version + 1, updated_by = ${userId}::int, updated_at = now()
+        WHERE id = ${id} AND university_id = ${universityId}::bigint
+          AND version = ${expectedVersion}::int AND (SELECT valid FROM ok)
+        RETURNING id, program_id, version
+      ), named AS (
+        UPDATE programs SET name = ${p.name} WHERE id IN (SELECT program_id FROM saved)
+      )`;
+  const rows = await db.$queryRaw<unknown[]>(sql`
+    WITH ok AS (
+      SELECT EXISTS (SELECT 1 FROM routes WHERE id = ${p.routeId})
+        AND (${p.visaId}::text IS NULL OR EXISTS (SELECT 1 FROM visas WHERE id = ${p.visaId}))
+        AND (SELECT count(*) FROM fields WHERE field = ANY(${p.fields}::text[]))
+          = cardinality(${p.fields}::text[]) AS valid
+    ), ${save}, wanted AS (
+      SELECT w.name, (SELECT d.id FROM departments d WHERE lower(d.name) = lower(w.name)
+          ORDER BY d.id LIMIT 1) AS existing
+      FROM unnest(${p.departments}::text[]) AS w(name)
+      WHERE EXISTS (SELECT 1 FROM saved)
+    ), created AS (
+      INSERT INTO departments (id, name)
+      SELECT 'dep-' || left(encode(sha256(convert_to(name, 'UTF8')), 'hex'), 16), name
+      FROM wanted WHERE existing IS NULL
+      RETURNING id, name
+    ), linked_departments AS (
+      SELECT d.id, d.name FROM wanted w JOIN departments d ON d.id = w.existing
+      UNION ALL SELECT id, name FROM created
+    ), unlinked AS (
+      DELETE FROM university_program_departments
+      WHERE university_program_id IN (SELECT id FROM saved)
+        AND department_id NOT IN (SELECT id FROM linked_departments)
+        -- shortcut: a department used by a plan stays linked; 04 decides how staff see that
+        AND NOT EXISTS (SELECT 1 FROM university_assignments a
+          WHERE a.university_program_department_id = university_program_departments.id)
+    ), linked AS (
+      INSERT INTO university_program_departments (id, university_program_id, department_id)
+      SELECT 'upd-' || left(encode(sha256(convert_to(s.id, 'UTF8') || '\\x00'::bytea
+          || convert_to(d.name, 'UTF8')), 'hex'), 16), s.id, d.id
+      FROM saved s, linked_departments d
+      ON CONFLICT DO NOTHING
+    ), unfielded AS (
+      DELETE FROM university_program_fields
+      WHERE university_program_id IN (SELECT id FROM saved)
+        AND field_id NOT IN (SELECT id FROM fields WHERE field = ANY(${p.fields}::text[]))
+    ), fielded AS (
+      INSERT INTO university_program_fields (university_program_id, field_id)
+      SELECT s.id, f.id FROM saved s, fields f WHERE f.field = ANY(${p.fields}::text[])
+      ON CONFLICT DO NOTHING
+    )
+    SELECT (SELECT id FROM saved) AS id, (SELECT version FROM saved) AS version,
+      (SELECT valid FROM ok) AS valid,
+      (SELECT version FROM university_programs
+        WHERE id = ${id} AND university_id = ${universityId}::bigint) AS current`);
+  const row = oneRow(editRow.extend({ valid: z.boolean() }), rows);
+  if (row.id !== null && row.version !== null)
+    return { id: row.id, version: row.version };
+  if (!row.valid) return "INVALID";
+  if (row.current === null) return "NOT_FOUND";
+  return "STALE_VERSION";
+}
+
+/** A positive bigint id from validated text. */
+const toBigInt = (id: string) => BigInt(id);
+
+/** The 17.3 Server Actions' logic; actions.ts binds requireStaff, dbEditWriter and the log. */
+export function createCatalogEditActions(deps: {
+  requireStaff: () => Promise<{ userId: number }>;
+  writer: CatalogEditWriter;
+  log: (line: string) => void;
+}) {
+  async function setRetired(
+    input: RetireProgramInput,
+    retired: boolean,
+  ): Promise<RetireProgramResult> {
+    const { userId } = await deps.requireStaff();
+    const parsed = retireProgramInputSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "INVALID" };
+    const saved = await deps.writer.setProgramRetired({
+      ...parsed.data,
+      retired,
+      userId,
+    });
+    if (typeof saved === "string") return { ok: false, error: saved };
+    // shortcut: last editor only, no history; durable audit table comes with feature 15
+    deps.log(
+      `catalog.program_${retired ? "retire" : "restore"} actor=${userId} program=${parsed.data.id} version=${saved.version}`,
+    );
+    return { ok: true, version: saved.version };
+  }
+
+  return {
+    async saveUniversity(
+      input: SaveUniversityInput,
+    ): Promise<SaveUniversityResult> {
+      const { userId } = await deps.requireStaff();
+      const parsed = saveUniversityInputSchema.safeParse(input);
+      if (!parsed.success) return { ok: false, error: "INVALID" };
+      const data = parsed.data;
+      const saved = await deps.writer.saveUniversity({
+        id: data.id === undefined ? null : toBigInt(data.id),
+        expectedVersion: data.id === undefined ? null : data.expectedVersion,
+        fields: data.fields,
+        userId,
+      });
+      if (typeof saved === "string") return { ok: false, error: saved };
+      // shortcut: last editor only, no history; durable audit table comes with feature 15
+      deps.log(
+        `catalog.university_save actor=${userId} university=${saved.id} version=${saved.version}`,
+      );
+      return { ok: true, ...saved };
+    },
+
+    async saveProgram(input: SaveProgramInput): Promise<SaveProgramResult> {
+      const { userId } = await deps.requireStaff();
+      const parsed = saveProgramInputSchema.safeParse(input);
+      if (!parsed.success) return { ok: false, error: "INVALID" };
+      const data = parsed.data;
+      const saved = await deps.writer.saveProgram({
+        id: data.id ?? null,
+        universityId: toBigInt(data.universityId),
+        expectedVersion: data.id === undefined ? null : data.expectedVersion,
+        program: data.program,
+        userId,
+      });
+      if (typeof saved === "string") return { ok: false, error: saved };
+      // shortcut: last editor only, no history; durable audit table comes with feature 15
+      deps.log(
+        `catalog.program_save actor=${userId} program=${saved.id} version=${saved.version}`,
+      );
+      return { ok: true, ...saved };
+    },
+
+    retireProgram: (input: RetireProgramInput) => setRetired(input, true),
+    restoreProgram: (input: RetireProgramInput) => setRetired(input, false),
+  };
+}
+
+export type CatalogEditActions = ReturnType<typeof createCatalogEditActions>;

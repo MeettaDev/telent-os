@@ -1,9 +1,14 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { notFound } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { Pencil, Plus } from "lucide-react";
+import { toast } from "sonner";
+import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -16,22 +21,33 @@ import {
 import { useLocale } from "@/providers/locale-provider";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import type { CatalogProgram } from "../catalog-schemas";
-import { formatDate, formatKrw, label } from "../format";
-import { CatalogNotFoundError, useUniversity } from "../queries";
+import { restoreProgram, retireProgram } from "../actions";
+import { formatDate, formatKrw, formatTimestamp, label } from "../format";
+import {
+  CatalogNotFoundError,
+  invalidateUniversity,
+  reloadUniversity,
+  useUniversity,
+} from "../queries";
+import { ProgramDialog } from "./ProgramDialog";
+import { UniversityDialog } from "./UniversityDialog";
 
 function Panel({
   title,
+  action,
   flush = false,
   children,
 }: {
   title: string;
+  action?: ReactNode;
   flush?: boolean;
   children: ReactNode;
 }) {
   return (
     <Card className="min-w-0 overflow-hidden">
-      <CardHeader className="pb-4">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 pb-4">
         <CardTitle>{title}</CardTitle>
+        {action}
       </CardHeader>
       <CardContent className={flush ? "p-0" : undefined}>
         {children}
@@ -70,12 +86,23 @@ const columns = [
   "deadline",
   "status",
   "checked",
+  "actions",
 ] as const;
 
 export function UniversityDetail({ id }: { id: string }) {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
+  const queryClient = useQueryClient();
   const { data: university, error } = useUniversity(id);
+  const [editingUniversity, setEditingUniversity] = useState(false);
+  // A program to edit, "new" for the add dialog, null for none.
+  const [editing, setEditing] = useState<CatalogProgram | "new" | null>(null);
+  // Open apart from `editing`, so the title keeps its text while the dialog fades out.
+  const [programOpen, setProgramOpen] = useState(false);
+  const [retiring, setRetiring] = useState<CatalogProgram | null>(null);
+  const busy = useRef(false); // sync guard for retire / restore
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [retireOpen, setRetireOpen] = useState(false);
   if (error instanceof CatalogNotFoundError) notFound();
   if (error) throw error;
   if (!university)
@@ -123,6 +150,31 @@ export function UniversityDetail({ id }: { id: string }) {
     );
   const { programs } = university;
 
+  // Retire (after the confirm dialog) or restore; a stale version reloads the page and says so.
+  async function setRetired(program: CatalogProgram, retire: boolean) {
+    if (busy.current) return;
+    busy.current = true;
+    setBusyId(program.id);
+    try {
+      const result = await (retire ? retireProgram : restoreProgram)({
+        id: program.id,
+        expectedVersion: program.version,
+      });
+      if (result.ok) {
+        await invalidateUniversity(queryClient, id);
+        toast.success(retire ? t.retire.done : t.retire.restored);
+      } else if (result.error === "STALE_VERSION") {
+        await reloadUniversity(queryClient, id);
+        toast.error(t.editor.stale);
+      } else toast.error(t.editor.failed);
+    } catch {
+      toast.error(t.editor.failed);
+    }
+    busy.current = false;
+    setBusyId(null);
+    setRetireOpen(false);
+  }
+
   const bankProof = (program: CatalogProgram) =>
     program.bankProofKrw !== null ? (
       formatKrw(program.bankProofKrw)
@@ -148,7 +200,20 @@ export function UniversityDetail({ id }: { id: string }) {
         ]}
       />
       <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
-        <Panel title={t.facts.title}>
+        <Panel
+          title={t.facts.title}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEditingUniversity(true)}
+            >
+              <Pencil aria-hidden="true" />
+              {t.edit}
+            </Button>
+          }
+        >
           <InfoRows
             rows={[
               { label: t.facts.nameKo, value: university.nameKo ?? "" },
@@ -169,10 +234,33 @@ export function UniversityDetail({ id }: { id: string }) {
               },
             ]}
           />
+          <p className="mt-4 text-xs text-muted-foreground">
+            {university.updatedAt
+              ? (university.updatedByName ? t.lastChanged : t.lastChangedNoName)
+                  .replace("{name}", university.updatedByName ?? "")
+                  .replace("{date}", formatTimestamp(university.updatedAt))
+              : t.neverChanged}
+          </p>
         </Panel>
         <Panel
           flush
-          title={t.programsTitle.replace("{count}", String(programs.length))}
+          action={
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setEditing("new");
+                setProgramOpen(true);
+              }}
+            >
+              <Plus aria-hidden="true" />
+              {t.addProgram}
+            </Button>
+          }
+          title={t.programsTitle.replace(
+            "{count}",
+            String(programs.filter((p) => !p.retiredAt).length),
+          )}
         >
           {programs.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
@@ -194,12 +282,21 @@ export function UniversityDetail({ id }: { id: string }) {
               <TableBody>
                 {programs.map((program) => {
                   const noFields = program.fields.length === 0;
+                  const retired = program.retiredAt !== null;
                   return (
-                    <TableRow key={program.id}>
+                    <TableRow
+                      key={program.id}
+                      className={retired ? "text-muted-foreground" : undefined}
+                    >
                       <TableCell className="align-top">
                         <p className="font-semibold wrap-anywhere">
                           {label(t.routes, program.routeId)}
                         </p>
+                        {program.name && (
+                          <p className="text-xs wrap-anywhere">
+                            {program.name}
+                          </p>
+                        )}
                         {(program.source || program.note) && (
                           <div className="mt-1 space-y-0.5 text-xs font-normal text-muted-foreground wrap-anywhere">
                             {program.source && (
@@ -255,17 +352,65 @@ export function UniversityDetail({ id }: { id: string }) {
                         )}
                       </TableCell>
                       <TableCell className="align-top">
-                        <Badge
-                          variant={
-                            program.confirmed ? "success" : "destructive"
-                          }
-                          className="text-xs"
-                        >
-                          {program.confirmed ? t.confirmed : t.needsCheck}
-                        </Badge>
+                        <div className="flex flex-wrap gap-1.5">
+                          <Badge
+                            variant={
+                              program.confirmed ? "success" : "destructive"
+                            }
+                            className="text-xs"
+                          >
+                            {program.confirmed ? t.confirmed : t.needsCheck}
+                          </Badge>
+                          {retired && (
+                            <Badge variant="secondary" className="text-xs">
+                              {t.retired}
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="align-top whitespace-nowrap">
                         {formatDate(program.checkedAt)}
+                        {program.updatedAt && (
+                          <p className="mt-1 text-xs wrap-anywhere">
+                            {(program.updatedByName
+                              ? t.lastChanged
+                              : t.lastChangedNoName
+                            )
+                              .replace("{name}", program.updatedByName ?? "")
+                              .replace(
+                                "{date}",
+                                formatTimestamp(program.updatedAt),
+                              )}
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell className="align-top whitespace-nowrap">
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditing(program);
+                              setProgramOpen(true);
+                            }}
+                          >
+                            {t.edit}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busyId !== null}
+                            onClick={() =>
+                              retired
+                                ? void setRetired(program, false)
+                                : (setRetiring(program), setRetireOpen(true))
+                            }
+                          >
+                            {retired ? t.retire.restore : t.retire.action}
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -275,6 +420,28 @@ export function UniversityDetail({ id }: { id: string }) {
           )}
         </Panel>
       </div>
+      <UniversityDialog
+        open={editingUniversity}
+        onOpenChange={setEditingUniversity}
+        university={university}
+      />
+      <ProgramDialog
+        open={programOpen}
+        onOpenChange={setProgramOpen}
+        university={university}
+        program={editing === "new" ? null : editing}
+      />
+      <ConfirmDialog
+        open={retireOpen}
+        onOpenChange={setRetireOpen}
+        title={t.retire.title}
+        description={t.retire.description}
+        cancelLabel={t.editor.cancel}
+        confirmLabel={t.retire.action}
+        pendingLabel={t.retire.pending}
+        isPending={busyId !== null}
+        onConfirm={() => retiring && void setRetired(retiring, true)}
+      />
     </main>
   );
 }

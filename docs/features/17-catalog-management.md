@@ -118,6 +118,55 @@ ALTER TABLE routes
 - Edit university facts (names, city, region, public/private, regional visa university), programs (route, visa, degree, departments, fields, TOPIK, bank proof, tuition, deadline, rounds, source, confirmed, checked date, note). Add a program; retire rather than delete a program that a plan or saved university references.
 - Image upload is not part of this step (decided 2026-11-30: placeholder for now, upload later).
 
+**Access:** every staff member (`admin`, `super_admin`) can add and edit universities and programs, and retire or restore programs. Every save records the editor and time and logs one line (`shortcut:` until feature 15's audit table). Server Actions check `requireStaff()` and validate with zod.
+
+**Schema (additive, `meetta-v3/prisma`, applied by hand after security reviews it):**
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE universities
+  ADD COLUMN version integer NOT NULL DEFAULT 1,
+  ADD COLUMN updated_by integer REFERENCES users(id),
+  ADD COLUMN updated_at timestamptz;
+ALTER TABLE university_programs
+  ADD COLUMN version integer NOT NULL DEFAULT 1,
+  ADD COLUMN updated_by integer REFERENCES users(id),
+  ADD COLUMN updated_at timestamptz,
+  ADD COLUMN retired_at timestamptz,
+  ADD COLUMN retired_by integer REFERENCES users(id);
+COMMIT;
+```
+
+**Retiring (user's call):** there is no delete. Retiring sets `retired_at` and `retired_by`; restoring clears them. A retired program is hidden from mobile Results, school lists, saving and new plans (every catalog read in both repos filters `retired_at IS NULL`, including the shared matching loader). The admin still shows it on the university page with a "Retired" badge and leaves it out of the list and route counts.
+
+**Screens:**
+
+- Universities tab: an "Add university" button opens a dialog (English name, Korean name, city, region, ownership, regional visa university). A name that already exists (case-insensitive) is rejected with `DUPLICATE_NAME`. Saving opens the new university's page.
+- University page: an "Edit" button on the facts card (same fields, version-checked), an "Add program" button, and per program row "Edit", plus "Retire" (with a confirm dialog) or "Restore".
+- Program dialog: program name, route, visa (from `visas`, or none), degree, departments (free text list; each name links to an existing `departments` row case-insensitively or creates one), fields (checkboxes from the shared field codes; none = all fields), TOPIK requirement text and minimum, bank proof, tuition, application fee (KRW), deadline (date), rounds, selection, source, note, confirmed, checked date. Ticking "confirmed" fills the checked date with today's Myanmar date when it is empty; staff can change it.
+- A stale save shows "This record changed. Reload to see the latest" and keeps the dialog open.
+- Changing a program's route keeps its id, but a student's earlier save of that university under the old route no longer matches and is trimmed on their next Finish (the same accepted shortcut as deactivating a route). A department link used by a plan's assignment stays linked when removed in the dialog (`shortcut:` until 04 decides how staff see that).
+
+**Files (one editor each):**
+
+| Owner | Files |
+|---|---|
+| backend (meetta-v3) | the SQL above (after security review) + `prisma/` models, `retired_at IS NULL` in every mobile catalog read (`server/recommendations/repository.ts`, the save-university check, `GET /api/universities`), tests, `docs/database.md` |
+| backend (telent-os) | `npm run db:pull`, `src/lib/server/catalog.ts` (reads exclude retired programs from counts and the matching loader; the detail includes them with `retiredAt`; edit reads), `actions.ts` + tests (`saveUniversity`, `saveProgram`, `retireProgram`, `restoreProgram`), schemas, `program_id` generation (a stable slug, never reused) |
+| ux | the Add university dialog, the university Edit dialog, the program dialog, retire/restore, the detail page buttons and badges, `queries.ts` invalidation, dictionaries |
+
+**Acceptance checks:**
+
+- [ ] The SQL is applied in one transaction; existing rows get `version = 1`; both Prisma schemas match the live tables.
+- [ ] Adding a university with a new name works and opens its page; an existing name (any case) gets `DUPLICATE_NAME`.
+- [ ] Editing a university or program saves with version + 1 and the editor; two staff saving the same version: the second gets `STALE_VERSION`, and nothing is overwritten.
+- [ ] Adding a D-4 program to Yonsei makes D-4 show Yonsei on mobile after the next Finish, and the D-4 "Schools coming soon" line goes away.
+- [ ] Retiring a program hides it from mobile Results and the admin counts, and keeps it on the admin university page as Retired; restoring brings it back.
+- [ ] Setting ownership on universities makes the mobile Public/Private tabs appear once a route's schools have it.
+- [ ] Invalid input (empty name, unknown route, visa or field code, negative amounts, TOPIK outside 0–6) is rejected with `INVALID`; signed-out and student callers are rejected.
+- [ ] Rerunning the import (`npm run db:catalog`) still refuses to write, so staff edits stay.
+
 ## User flow
 
 1. Staff open Universities and see the real catalog, the same rows mobile shows.
@@ -179,6 +228,7 @@ Decided (17.2 grill): the preview runs a byte-identical copy of the mobile match
 - 2026-11-30 (17.1 build): `AGENTS.md` changed mid-step to require TanStack Query for server data, so the three screens read from guarded GET handlers (`/api/universities`, `/api/universities/[universityId]`, `/api/universities/routes`), pages run the guard only and the cache is kept across page switches (`staleTime: Infinity`), like `/staffs`. A program without its own bank proof shows the route's regional amount, marked "route, regional" (the only amount mobile uses). Catalog rows are parsed strictly, so one malformed row errors the page (as on mobile); revisit in 17.3 once staff can write. Dates print from the stored string with English month names in both languages. Signed-in browser checks and ui's screenshot review move to the area UAT (the user won't sign agents in).
 - 2026-11-30 (17.1 follow-up, user's request via the other lead session and the new `AGENTS.md` table rules): the Universities and Routes tables page on the server (`?page&pageSize`, 5/10/25/100, default 10; Universities also takes `q` and `filter` and returns the chip counts), sit flush in their card, and use the shared row styles. Highlights move from row tints into badges. The detail programs table stays unpaged (at most 3 rows).
 - 2026-11-30 (17.2 grill, user's calls): add `version`, `updated_by`, `updated_at` to `routes` for stale-save checks; the preview runs a byte-identical copy of the mobile matching code kept in sync by tests; all staff edit route settings, tags and the MMK rate; Results become dynamic: every fitting route shows (no top-4 cap) and a route with no programs (D-4 today) is no longer hidden. Lead's calls: the preview applies the unsaved form; the coverage check runs every education level with neutral field and grade (changed in review: Korean level never filters routes); the MMK rate card sits on the Routes tab; a route with no schools shows "Schools coming soon, ask your counselor" on mobile.
+- 2026-11-30 (17.3 grill, user's calls): add `version`, `updated_by`, `updated_at` to `universities` and `university_programs`, plus `retired_at` and `retired_by` on programs; no delete, only retire and restore; staff can add new universities (Sogang for its language center). Lead's calls: all staff edit (as in 17.2); dialogs on the university page; departments are a free-text list linked to `departments` by name; ticking confirmed fills today's Myanmar date; retired programs are left out of every mobile read and the admin counts.
 
 ## Links
 

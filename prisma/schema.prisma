@@ -410,6 +410,10 @@ model universities {
   region                   String?
   ownership                String?
   regional_visa_university Boolean?
+  version                  Int                      @default(1)
+  updated_by               Int?
+  updated_at               DateTime?                @db.Timestamptz(6)
+  users                    users?                   @relation(fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   university_programs      university_programs[]
   university_submissions   university_submissions[]
 
@@ -438,36 +442,43 @@ model university_program_departments {
 }
 
 model university_programs {
-  id                             String                           @id(map: "university_program_pkey")
-  university_id                  BigInt
-  program_id                     String
-  route_id                       String?
-  track                          String?
-  visa_id                        String?
-  length                         String?
-  seats                          Int?
-  career                         String?
-  degree                         String?
-  topik_requirement              String?
-  min_topik                      Decimal?                         @db.Decimal(3, 1)
-  bank_proof_krw                 BigInt?
-  tuition_krw                    BigInt?
-  application_deadline           DateTime?                        @db.Date
-  application_rounds             String?
-  selection                      String?
-  application_fee_krw            BigInt?
-  source                         String?
-  confirmed                      Boolean?
-  checked_at                     DateTime?                        @db.Date
-  note                           String?
-  student_checklists             student_checklists[]
-  student_plans                  student_plans[]
-  university_program_departments university_program_departments[]
-  university_program_fields      university_program_fields[]
-  programs                       programs                         @relation(fields: [program_id], references: [id], map: "university_program_program_id_fkey")
-  routes                         routes?                          @relation(fields: [route_id], references: [id], map: "university_program_route_id_fkey")
-  universities                   universities                     @relation(fields: [university_id], references: [id], map: "university_program_university_id_fkey")
-  visas                          visas?                           @relation(fields: [visa_id], references: [id], map: "university_program_visa_id_fkey")
+  id                                          String                           @id(map: "university_program_pkey")
+  university_id                               BigInt
+  program_id                                  String
+  route_id                                    String?
+  track                                       String?
+  visa_id                                     String?
+  length                                      String?
+  seats                                       Int?
+  career                                      String?
+  degree                                      String?
+  topik_requirement                           String?
+  min_topik                                   Decimal?                         @db.Decimal(3, 1)
+  bank_proof_krw                              BigInt?
+  tuition_krw                                 BigInt?
+  application_deadline                        DateTime?                        @db.Date
+  application_rounds                          String?
+  selection                                   String?
+  application_fee_krw                         BigInt?
+  source                                      String?
+  confirmed                                   Boolean?
+  checked_at                                  DateTime?                        @db.Date
+  note                                        String?
+  version                                     Int                              @default(1)
+  updated_by                                  Int?
+  updated_at                                  DateTime?                        @db.Timestamptz(6)
+  retired_at                                  DateTime?                        @db.Timestamptz(6)
+  retired_by                                  Int?
+  student_checklists                          student_checklists[]
+  student_plans                               student_plans[]
+  university_program_departments              university_program_departments[]
+  university_program_fields                   university_program_fields[]
+  programs                                    programs                         @relation(fields: [program_id], references: [id], map: "university_program_program_id_fkey")
+  routes                                      routes?                          @relation(fields: [route_id], references: [id], map: "university_program_route_id_fkey")
+  universities                                universities                     @relation(fields: [university_id], references: [id], map: "university_program_university_id_fkey")
+  visas                                       visas?                           @relation(fields: [visa_id], references: [id], map: "university_program_visa_id_fkey")
+  users_university_programs_retired_byTousers users?                           @relation("university_programs_retired_byTousers", fields: [retired_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_university_programs_updated_byTousers users?                           @relation("university_programs_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([university_id, program_id], map: "university_program_university_id_program_id_key")
 }
@@ -510,6 +521,9 @@ model users {
   student_plans_student_plans_confirmed_byTousers                 student_plans[]          @relation("student_plans_confirmed_byTousers")
   student_plans_student_plans_sent_byTousers                      student_plans[]          @relation("student_plans_sent_byTousers")
   task_steps                                                      task_steps[]
+  universities                                                    universities[]
+  university_programs_university_programs_retired_byTousers       university_programs[]    @relation("university_programs_retired_byTousers")
+  university_programs_university_programs_updated_byTousers       university_programs[]    @relation("university_programs_updated_byTousers")
 }
 
 model verifications {

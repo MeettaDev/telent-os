@@ -828,7 +828,7 @@
     ]
   },
   "universityWorkspace": {
-    "description": "The university catalog students see in the app. View only.",
+    "description": "The university catalog students see in the app. Staff can add and edit universities and programs.",
     "clearSearch": "Clear search",
     "searching": "Updating search",
     "search": "Search by name, Korean name or city",
@@ -882,7 +882,8 @@
       "bankProof": "Bank proof",
       "deadline": "Deadline",
       "status": "Status",
-      "checked": "Last checked"
+      "checked": "Last checked",
+      "actions": "Actions"
     },
     "allFields": "All fields",
     "routeMarker": "route, regional",
@@ -1072,6 +1073,81 @@
       "4": "TOPIK 4",
       "5": "TOPIK 5",
       "6": "TOPIK 6"
+    },
+    "add": "Add university",
+    "edit": "Edit",
+    "addProgram": "Add program",
+    "retired": "Retired",
+    "lastChanged": "Last changed by {name} on {date}",
+    "lastChangedNoName": "Last changed on {date}",
+    "neverChanged": "Not changed yet.",
+    "retire": {
+      "action": "Retire",
+      "restore": "Restore",
+      "title": "Retire this program?",
+      "description": "Students stop seeing it in the app and it leaves the counts. It stays on this page, and you can restore it later.",
+      "pending": "Retiring…",
+      "done": "Program retired.",
+      "restored": "Program restored."
+    },
+    "editor": {
+      "close": "Close",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…",
+      "stale": "This record changed. Reload to see the latest",
+      "reload": "Reload",
+      "reloadFailed": "Could not reload. Try again.",
+      "invalid": "Some values are not valid. Check the fields.",
+      "failed": "Could not save. Try again.",
+      "errors": {
+        "required": "Required.",
+        "tooLong": "Too long.",
+        "duplicateName": "A university with this name already exists.",
+        "amount": "Enter a whole number of KRW, 0 or more.",
+        "topik": "Enter a number from 0 to 6, in steps of 0.5.",
+        "invalid": "Not valid.",
+        "tooMany": "At most 20 departments."
+      }
+    },
+    "university": {
+      "addTitle": "Add university",
+      "editTitle": "Edit university",
+      "description": "Facts students see on the school card.",
+      "name": "Name (English)",
+      "notSet": "Not set",
+      "added": "University added.",
+      "saved": "University saved."
+    },
+    "program": {
+      "addTitle": "Add program",
+      "editTitle": "Edit program",
+      "name": "Program name",
+      "route": "Route",
+      "choose": "Choose a route",
+      "degree": "Degree",
+      "visa": "Visa",
+      "noVisa": "No visa",
+      "departments": "Departments",
+      "departmentN": "Department {n}",
+      "removeDepartment": "Remove department {n}",
+      "addDepartment": "Add department",
+      "fields": "Fields",
+      "fieldsHelp": "Leave all unticked for every field.",
+      "topikRequirement": "TOPIK requirement",
+      "minTopik": "Minimum TOPIK",
+      "bankProof": "Bank proof (KRW)",
+      "tuition": "Tuition (KRW)",
+      "applicationFee": "Application fee (KRW)",
+      "deadline": "Deadline",
+      "rounds": "Rounds",
+      "selection": "Selection",
+      "checkedAt": "Checked on",
+      "pickDate": "Pick a date",
+      "clearDate": "Clear date",
+      "added": "Program added.",
+      "saved": "Program saved.",
+      "bankProofHelp": "Empty uses the route's regional amount. 0 means no bank proof is needed."
     }
   },
   "studentWorkspace": {

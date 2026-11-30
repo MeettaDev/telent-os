@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { LoaderCircle, Search, X } from "lucide-react";
+import { LoaderCircle, Plus, Search, X } from "lucide-react";
 import {
   DEFAULT_PAGE_SIZE,
   Pagination,
@@ -28,6 +28,7 @@ import type { UniversityFilter } from "../catalog-schemas";
 import { label } from "../format";
 import { useUniversities } from "../queries";
 import { CatalogTabs } from "./CatalogTabs";
+import { UniversityDialog } from "./UniversityDialog";
 
 const filters: UniversityFilter[] = ["all", "needsCheck", "noFields"];
 const columns = [
@@ -45,6 +46,7 @@ export function UniversitiesView() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<UniversityFilter>("all");
   const [page, setPage] = useState(1);
+  const [adding, setAdding] = useState(false);
   const [lastTotal, setLastTotal] = useState<number | null>(null);
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   // The search reaches the query key after 1.8 s of no typing; a new search starts at page 1.
@@ -78,46 +80,52 @@ export function UniversitiesView() {
         title={dictionary.sidebar.universities}
         description={t.description}
         actions={
-          <label className="relative min-w-0 basis-full sm:w-72 sm:flex-1 sm:basis-auto">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
-            />
-            <span className="sr-only">{t.search}</span>
-            <Input
-              type="search"
-              className={cn(
-                "pl-10",
-                "pr-10 [&::-webkit-search-cancel-button]:hidden",
+          <>
+            <label className="relative min-w-0 basis-full sm:w-72 sm:flex-1 sm:basis-auto">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
+              />
+              <span className="sr-only">{t.search}</span>
+              <Input
+                type="search"
+                className={cn(
+                  "pl-10",
+                  "pr-10 [&::-webkit-search-cancel-button]:hidden",
+                )}
+                placeholder={t.search}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                aria-busy={searching}
+              />
+              {!searching && input && (
+                <button
+                  type="button"
+                  aria-label={t.clearSearch}
+                  className="absolute right-2 top-1.5 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  onClick={() => setInput("")}
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
               )}
-              placeholder={t.search}
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              aria-busy={searching}
-            />
-            {!searching && input && (
-              <button
-                type="button"
-                aria-label={t.clearSearch}
-                className="absolute right-2 top-1.5 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-                onClick={() => setInput("")}
-              >
-                <X aria-hidden="true" className="size-4" />
-              </button>
-            )}
-            {searching && (
-              <span
-                role="status"
-                aria-label={t.searching}
-                className="absolute right-3 top-3 text-muted-foreground"
-              >
-                <LoaderCircle
-                  aria-hidden="true"
-                  className="size-4 animate-spin motion-reduce:animate-none"
-                />
-              </span>
-            )}
-          </label>
+              {searching && (
+                <span
+                  role="status"
+                  aria-label={t.searching}
+                  className="absolute right-3 top-3 text-muted-foreground"
+                >
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className="size-4 animate-spin motion-reduce:animate-none"
+                  />
+                </span>
+              )}
+            </label>
+            <Button type="button" onClick={() => setAdding(true)}>
+              <Plus aria-hidden="true" />
+              {t.add}
+            </Button>
+          </>
         }
         toolbar={
           <div className="space-y-3">
@@ -284,6 +292,7 @@ export function UniversitiesView() {
           </CardContent>
         </Card>
       </div>
+      <UniversityDialog open={adding} onOpenChange={setAdding} />
     </main>
   );
 }
