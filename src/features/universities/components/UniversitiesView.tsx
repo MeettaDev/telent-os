@@ -2,12 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { LoaderCircle, Plus, Search, X } from "lucide-react";
-import {
-  DEFAULT_PAGE_SIZE,
-  Pagination,
-  type PageSize,
-} from "@/common/components/Pagination";
+import { Pagination } from "@/common/components/Pagination";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +23,8 @@ import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import type { UniversityFilter } from "../catalog-schemas";
 import { label } from "../format";
-import { useUniversities } from "../queries";
+import { useUniversities, type UniversityListParams } from "../queries";
+import { listHref, parseUniversityParams } from "../table-params";
 import { UniversityDialog } from "./UniversityDialog";
 
 const filters: UniversityFilter[] = ["all", "needsCheck", "noFields"];
@@ -41,24 +39,35 @@ const columns = [
 export function UniversitiesView() {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
-  const [input, setInput] = useState("");
-  const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<UniversityFilter>("all");
-  const [page, setPage] = useState(1);
+  const router = useRouter();
+  const pathname = usePathname();
+  // Page, size, search and filter live in the URL; replace, so changes add no history entries.
+  const { page, pageSize, q, filter } =
+    parseUniversityParams(useSearchParams());
+  const go = (patch: Partial<UniversityListParams>) =>
+    router.replace(
+      listHref(pathname, { page, pageSize, q, filter, ...patch }),
+      { scroll: false },
+    );
+  const [input, setInput] = useState(q);
   const [adding, setAdding] = useState(false);
   const [lastTotal, setLastTotal] = useState<number | null>(null);
-  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
-  // The search reaches the query key after 1.8 s of no typing; a new search starts at page 1.
+  // A search that changed from outside (a sidebar link, Back) replaces the typed text.
+  const [seenQ, setSeenQ] = useState(q);
+  if (q !== seenQ) {
+    setSeenQ(q);
+    setInput(q);
+    setLastTotal(null); // the total of the old search no longer applies
+  }
+  // The search reaches the URL after 1.8 s of no typing, once; a new search starts at page 1.
   useEffect(() => {
     const timer = setTimeout(() => {
       const next = input.trim().normalize("NFC");
-      if (next !== q) {
-        setQ(next);
-        setPage(1);
-        setLastTotal(null); // the total of the old search no longer applies
-      }
+      if (next !== q) go({ q: next, page: 1 });
     }, 1800);
     return () => clearTimeout(timer);
+    // `go` changes with every URL read; the timer restarts only on the typed text or the URL search.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [input, q]);
   const { data, error, isFetching } = useUniversities({
     page,
@@ -142,8 +151,7 @@ export function UniversitiesView() {
                   )}
                   onClick={() => {
                     if (item === filter) return;
-                    setFilter(item);
-                    setPage(1);
+                    go({ filter: item, page: 1 });
                     setLastTotal(null);
                   }}
                 >
@@ -279,10 +287,9 @@ export function UniversitiesView() {
                 totalPages={Math.max(1, Math.ceil(lastTotal / pageSize))}
                 totalRows={lastTotal}
                 pageSize={pageSize}
-                onPageChange={setPage}
+                onPageChange={(next) => go({ page: next })}
                 onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage(1);
+                  go({ pageSize: size, page: 1 });
                 }}
                 tableLabel={dictionary.sidebar.universities}
               />

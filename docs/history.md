@@ -124,3 +124,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Routes is its own sidebar item at `/routes` (settings at `/routes/[routeId]`); the Universities | Routes tabs are gone. The page moves landed in acdb1f6 (picked up by another session's commit); links, sidebar and copy land here.
 - Step 17.4 (university page data: intake dates, documents, legalization, contacts, guideline link, history) added to the roadmap.
 - Validation: typecheck, lint, 169 tests, build; security approved the students data and the `/routes` guards. Not checked in a browser (the UAT login values in `.env.local` are empty).
+
+## 2026-11-30 — Catalog table state in the URL (UAT)
+
+- Universities and Routes keep page, page size, search text and filter in the URL (`?page=&pageSize=&q=&filter=`, parsed with the list API schemas, defaults omitted, `router.replace`), so Back after opening a university restores the list. New `src/features/universities/table-params.ts` + test. Validation: typecheck, lint, 172 tests, build; not checked in a browser.

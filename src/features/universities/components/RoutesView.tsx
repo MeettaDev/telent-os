@@ -2,11 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  DEFAULT_PAGE_SIZE,
-  Pagination,
-  type PageSize,
-} from "@/common/components/Pagination";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Pagination } from "@/common/components/Pagination";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +19,7 @@ import {
 import { useLocale } from "@/providers/locale-provider";
 import { formatKrw, label } from "../format";
 import { useCatalogRoutes } from "../queries";
+import { listHref, parseRouteParams } from "../table-params";
 import { RatePanel } from "./RatePanel";
 
 // Mobile hides an inactive route; a route with no programs shows "Schools coming soon".
@@ -42,8 +40,12 @@ const columns = [
 export function RoutesView() {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  const router = useRouter();
+  const pathname = usePathname();
+  // Page and size live in the URL; replace, so paging adds no history entries.
+  const { page, pageSize } = parseRouteParams(useSearchParams());
+  const go = (next: { page: number; pageSize: number }) =>
+    router.replace(listHref(pathname, next), { scroll: false });
   const { data, error } = useCatalogRoutes({ page, pageSize });
   // Keep the pagination row, with the last known total, while a page loads.
   const [lastTotal, setLastTotal] = useState<number | null>(null);
@@ -206,10 +208,9 @@ export function RoutesView() {
                 totalPages={Math.max(1, Math.ceil(lastTotal / pageSize))}
                 totalRows={lastTotal}
                 pageSize={pageSize}
-                onPageChange={setPage}
+                onPageChange={(next) => go({ page: next, pageSize })}
                 onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage(1);
+                  go({ page: 1, pageSize: size });
                 }}
                 tableLabel={t.routesLabel}
               />
