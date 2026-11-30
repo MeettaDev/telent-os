@@ -18,8 +18,11 @@ export function CheckboxGroup({
 }) {
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-1.5">
-      <legend className="text-sm font-semibold">{legend}</legend>
-      {help && <p className="text-xs text-muted-foreground">{help}</p>}
+      <legend className="sr-only">{legend}</legend>
+      <div aria-hidden="true" className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-sm font-semibold">{legend}</span>
+        {help && <span className="text-xs text-muted-foreground">{help}</span>}
+      </div>
       <div className="flex flex-wrap gap-1.5">
         {options.map(({ code, label }) => (
           <label

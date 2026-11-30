@@ -154,7 +154,7 @@ export function ProgramDialog({
     >
       <DialogContent
         closeLabel={t.editor.close}
-        className="flex max-w-4xl flex-col overflow-hidden"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-4xl flex-col overflow-hidden"
       >
         <DialogTitle>
           {program ? t.program.editTitle : t.program.addTitle}
@@ -350,189 +350,183 @@ function ProgramForm({
       className="mt-5 flex min-h-0 flex-1 flex-col"
       onSubmit={(event) => handleSubmit(onSubmit)(event)}
     >
-      <fieldset
-        disabled={isPending}
-        className="-mx-6 min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-6 pb-1"
-      >
-        <Section title={p.sectionProgram}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_1fr]">
-            {input("name", p.name, { maxLength: 120 })}
-            {select("routeId", p.route, entries(t.routes), p.choose)}
-            {select(
-              "degree",
-              p.degree,
-              entries(t.degrees),
-              t.university.notSet,
-            )}
-            {select(
-              "visaId",
-              p.visa,
-              university.visas.map((v) => [v.id, v.code]),
-              p.noVisa,
-            )}
-          </div>
-        </Section>
-        <Section title={p.sectionDepartments}>
-          <fieldset className="min-w-0 space-y-1.5">
-            <legend className="mb-2 text-sm font-semibold">
-              {p.departments}
-            </legend>
-            {errors.departments?.root?.message ||
-            errors.departments?.message ? (
-              <p role="alert" className="text-sm text-destructive">
-                {message(
-                  errors.departments?.root?.message ??
-                    errors.departments?.message,
-                )}
-              </p>
-            ) : null}
-            {departments.fields.map((item, index) => (
-              <Controller
-                key={item.id}
-                control={control}
-                name={`departments.${index}.value`}
-                render={({ field }) => (
-                  <>
-                    <label
-                      htmlFor={`${prefix}department${index}`}
-                      className="sr-only"
-                    >
-                      {p.departmentN.replace("{n}", String(index + 1))}
-                    </label>
-                    <DepartmentCombobox
-                      id={`${prefix}department${index}`}
-                      ref={field.ref}
-                      value={field.value}
-                      onChange={field.onChange}
-                      onRemove={() => departments.remove(index)}
-                      exclude={watched
-                        .filter((_, i) => i !== index)
-                        .map((d) => d.value)
-                        .filter(Boolean)}
-                      invalid={!!errors.departments?.[index]?.value}
-                    />
-                  </>
-                )}
-              />
-            ))}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => departments.append({ value: "" })}
-            >
-              <Plus aria-hidden="true" />
-              {p.addDepartment}
-            </Button>
-          </fieldset>
-          <Controller
-            control={control}
-            name="fields"
-            render={({ field }) => (
-              <CheckboxGroup
-                legend={p.fields}
-                help={p.fieldsHelp}
-                options={fieldOptions}
-                value={field.value}
-                onChange={field.onChange}
-              />
-            )}
-          />
-        </Section>
-        <div className="grid gap-5 md:grid-cols-5">
-          <Section className="md:col-span-2" title={p.sectionRequirements}>
-            <div className="grid gap-3">
+      {/* A div scrolls: a fieldset ignores min-height and overflow in flex layouts. */}
+      <div className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6 pb-4">
+        <fieldset disabled={isPending} className="min-w-0 space-y-4">
+          <Section title={p.sectionProgram}>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_1fr]">
+              {input("name", p.name, { maxLength: 120 })}
+              {select("routeId", p.route, entries(t.routes), p.choose)}
+              {select(
+                "degree",
+                p.degree,
+                entries(t.degrees),
+                t.university.notSet,
+              )}
+              {select(
+                "visaId",
+                p.visa,
+                university.visas.map((v) => [v.id, v.code]),
+                p.noVisa,
+              )}
+            </div>
+          </Section>
+          <Section>
+            <fieldset className="min-w-0 space-y-1.5">
+              <legend className="mb-1.5 text-sm font-semibold">
+                {p.departments}
+              </legend>
+              {errors.departments?.root?.message ||
+              errors.departments?.message ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {message(
+                    errors.departments?.root?.message ??
+                      errors.departments?.message,
+                  )}
+                </p>
+              ) : null}
+              {departments.fields.map((item, index) => (
+                <Controller
+                  key={item.id}
+                  control={control}
+                  name={`departments.${index}.value`}
+                  render={({ field }) => (
+                    <>
+                      <label
+                        htmlFor={`${prefix}department${index}`}
+                        className="sr-only"
+                      >
+                        {p.departmentN.replace("{n}", String(index + 1))}
+                      </label>
+                      <DepartmentCombobox
+                        id={`${prefix}department${index}`}
+                        ref={field.ref}
+                        value={field.value}
+                        onChange={field.onChange}
+                        onRemove={() => departments.remove(index)}
+                        exclude={watched
+                          .filter((_, i) => i !== index)
+                          .map((d) => d.value)
+                          .filter(Boolean)}
+                        invalid={!!errors.departments?.[index]?.value}
+                      />
+                    </>
+                  )}
+                />
+              ))}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => departments.append({ value: "" })}
+              >
+                <Plus aria-hidden="true" />
+                {p.addDepartment}
+              </Button>
+            </fieldset>
+            <Controller
+              control={control}
+              name="fields"
+              render={({ field }) => (
+                <CheckboxGroup
+                  legend={p.fields}
+                  help={p.fieldsHelp}
+                  options={fieldOptions}
+                  value={field.value}
+                  onChange={field.onChange}
+                />
+              )}
+            />
+          </Section>
+          <Section title={`${p.sectionRequirements} · ${p.sectionApplication}`}>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {input("topikRequirement", p.topikRequirement, {
                 maxLength: 200,
               })}
               {input("minTopik", p.minTopik, { inputMode: "decimal" })}
-            </div>
-          </Section>
-          <Section className="md:col-span-3" title={p.sectionApplication}>
-            <div className="grid gap-3 sm:grid-cols-2">
               {datePicker("deadline", p.deadline)}
               {input("rounds", p.rounds, { maxLength: 200 })}
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-2 lg:col-span-4">
                 {input("selection", p.selection, { maxLength: 200 })}
               </div>
             </div>
           </Section>
-        </div>
-        <Section title={p.sectionCosts}>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {input(
-              "bankProofKrw",
-              p.bankProof,
-              { inputMode: "numeric" },
-              undefined,
-              "₩",
-            )}
-            {input(
-              "tuitionKrw",
-              p.tuition,
-              { inputMode: "numeric" },
-              undefined,
-              "₩",
-            )}
-            {input(
-              "applicationFeeKrw",
-              p.applicationFee,
-              { inputMode: "numeric" },
-              undefined,
-              "₩",
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground">{p.bankProofHelp}</p>
-        </Section>
-        <Section title={p.sectionCheck}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex items-center gap-2.5 self-end pb-2.5 text-sm font-semibold">
-              <input
-                type="checkbox"
-                className="size-4 accent-primary"
-                {...register("confirmed", {
-                  // Confirming without a checked date stamps today (Myanmar time); staff can change it.
-                  onChange: (event) => {
-                    if (event.target.checked && !getValues("checkedAt"))
-                      setValue("checkedAt", yangonToday());
-                  },
-                })}
-              />
-              {t.confirmed}
-            </label>
-            {datePicker("checkedAt", p.checkedAt)}
-            <div className="sm:col-span-2">
-              <FormField
-                id={prefix + "source"}
-                label={t.source}
-                error={message(errors.source?.message)}
-              >
-                <Input
+          <Section title={p.sectionCosts}>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {input(
+                "bankProofKrw",
+                p.bankProof,
+                { inputMode: "numeric" },
+                undefined,
+                "₩",
+              )}
+              {input(
+                "tuitionKrw",
+                p.tuition,
+                { inputMode: "numeric" },
+                undefined,
+                "₩",
+              )}
+              {input(
+                "applicationFeeKrw",
+                p.applicationFee,
+                { inputMode: "numeric" },
+                undefined,
+                "₩",
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">{p.bankProofHelp}</p>
+          </Section>
+          <Section title={p.sectionCheck}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <FormField
                   id={prefix + "source"}
-                  autoComplete="off"
-                  maxLength={500}
-                  {...register("source")}
-                />
-              </FormField>
-            </div>
-            <div className="sm:col-span-2">
-              <FormField
-                id={prefix + "note"}
-                label={t.note}
-                error={message(errors.note?.message)}
-              >
-                <Textarea
+                  label={t.source}
+                  error={message(errors.source?.message)}
+                >
+                  <Input
+                    id={prefix + "source"}
+                    autoComplete="off"
+                    maxLength={500}
+                    {...register("source")}
+                  />
+                </FormField>
+              </div>
+              <div className="sm:col-span-2">
+                <FormField
                   id={prefix + "note"}
-                  rows={2}
-                  className="min-h-16 py-2"
-                  maxLength={2000}
-                  {...register("note")}
+                  label={t.note}
+                  error={message(errors.note?.message)}
+                >
+                  <Textarea
+                    id={prefix + "note"}
+                    rows={2}
+                    className="min-h-16 py-2"
+                    maxLength={2000}
+                    {...register("note")}
+                  />
+                </FormField>
+              </div>
+              {datePicker("checkedAt", p.checkedAt)}
+              <label className="flex items-center gap-2.5 self-end pb-2.5 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  {...register("confirmed", {
+                    // Confirming without a checked date stamps today (Myanmar time); staff can change it.
+                    onChange: (event) => {
+                      if (event.target.checked && !getValues("checkedAt"))
+                        setValue("checkedAt", yangonToday());
+                    },
+                  })}
                 />
-              </FormField>
+                {t.confirmed}
+              </label>
             </div>
-          </div>
-        </Section>
-      </fieldset>
+          </Section>
+        </fieldset>
+      </div>
       <EditorActions
         stale={stale}
         formError={formError}
@@ -549,15 +543,17 @@ function Section({
   className,
   children,
 }: {
-  title: string;
+  title?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <section className={cn("space-y-3", className)}>
-      <h3 className="border-b pb-2 text-sm font-semibold text-muted-foreground">
-        {title}
-      </h3>
+    <section className={cn("space-y-2.5", className)}>
+      {title && (
+        <h3 className="border-b pb-1.5 text-xs font-semibold tracking-wide text-muted-foreground">
+          {title}
+        </h3>
+      )}
       {children}
     </section>
   );
