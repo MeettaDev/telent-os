@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
-import { createTestAuth, insertUser } from "./auth-test-utils";
+import { beforeEach, describe, test } from "node:test";
+import { createTestAuth, insertUser, signIn } from "./auth-test-utils";
 
 let t: Awaited<ReturnType<typeof createTestAuth>>;
 beforeEach(async () => {
@@ -44,4 +44,107 @@ test("public sign-up is disabled", async () => {
   });
   assert.notEqual(response.status, 200);
   assert.equal(t.store.user.length, 0);
+});
+
+describe("change own password", () => {
+  let logged: string[];
+  let firstTab: Headers;
+  let secondTab: Headers;
+  let userId: string;
+
+  beforeEach(async () => {
+    logged = [];
+    t = await createTestAuth({ log: (line) => void logged.push(line) });
+    userId = (await insertUser(t.auth, { email: "admin@meetta.test", role: "admin", password: "old-password" })).id;
+    firstTab = await signIn(t.auth, "admin@meetta.test", "old-password");
+    secondTab = await signIn(t.auth, "admin@meetta.test", "old-password");
+  });
+
+  // Over HTTP, as the browser calls it, so request hooks answer with a response. Each request
+  // gets its own client IP so the (enabled) rate limiter doesn't pool them into one bucket.
+  let nextIp = 1;
+  function change(
+    headers: Headers,
+    currentPassword: string,
+    newPassword: string,
+    options: { revokeOtherSessions?: boolean } = { revokeOtherSessions: true },
+  ) {
+    return t.auth.handler(
+      new Request("http://localhost:3000/api/auth/change-password", {
+        method: "POST",
+        headers: {
+          cookie: headers.get("cookie") ?? "",
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+          "x-forwarded-for": `10.0.0.${nextIp++}`,
+        },
+        body: JSON.stringify({ currentPassword, newPassword, ...options }),
+      }),
+    );
+  }
+
+  test("a wrong current password is refused with 400 INVALID_PASSWORD and changes nothing", async () => {
+    const response = await change(firstTab, "wrong-password", "new-password");
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, "INVALID_PASSWORD");
+    assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 200);
+    assert.deepEqual(logged, []);
+  });
+
+  test("a valid change replaces the hash, ends other sessions, re-issues the caller's cookie, and logs", async () => {
+    const response = await change(firstTab, "old-password", "new-password");
+    assert.equal(response.status, 200);
+
+    assert.equal(await t.auth.api.getSession({ headers: secondTab }), null);
+    assert.equal(await t.auth.api.getSession({ headers: firstTab }), null);
+    const cookie = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+    assert.match(cookie, /meetta-admin\.session_token=/);
+    const session = await t.auth.api.getSession({ headers: new Headers({ cookie }) });
+    assert.equal(session?.user.id, userId);
+    assert.equal(t.store.session.length, 1);
+
+    assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 401);
+    assert.equal((await signInStatus("admin@meetta.test", "new-password")).status, 200);
+    assert.deepEqual(logged, [`staff.password_change actor=${userId}`]);
+  });
+
+  test("a new password breaking the shared rules is refused with 400 INVALID_NEW_PASSWORD", async () => {
+    for (const [newPassword, message] of [
+      ["short", "passwordLength"],
+      ["x".repeat(129), "passwordLength"],
+      ["new-pass\u0004word", "invalidCharacters"],
+    ]) {
+      const response = await change(firstTab, "old-password", newPassword);
+      assert.equal(response.status, 400, message);
+      assert.deepEqual(await response.json(), { code: "INVALID_NEW_PASSWORD", message });
+    }
+    assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 200);
+    assert.deepEqual(logged, []);
+  });
+
+  test("a change that keeps other sessions alive is refused with 400 REVOKE_OTHER_SESSIONS_REQUIRED", async () => {
+    for (const options of [{ revokeOtherSessions: false }, {}]) {
+      const response = await change(firstTab, "old-password", "new-password", options);
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).code, "REVOKE_OTHER_SESSIONS_REQUIRED");
+    }
+    assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 200);
+    assert.notEqual(await t.auth.api.getSession({ headers: secondTab }), null);
+    assert.deepEqual(logged, []);
+  });
+
+  test("a session whose user is no longer staff cannot change the password", async () => {
+    const row = t.store.user.find((candidate) => candidate.id === userId);
+    assert.ok(row);
+    row.role = "student";
+    // false skips the replacement session (whose create hook would also refuse), so only the
+    // request hook stands between a non-staff session and the password change.
+    for (const revokeOtherSessions of [true, false]) {
+      const response = await change(firstTab, "old-password", "new-password", { revokeOtherSessions });
+      assert.equal(response.status, 401);
+    }
+    row.role = "admin";
+    assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 200);
+    assert.deepEqual(logged, []);
+  });
 });

@@ -14,7 +14,7 @@ type Adapter = ReturnType<ReturnType<typeof memoryAdapter>>;
 type TrxAdapter = Parameters<Parameters<Adapter["transaction"]>[0]>[0];
 
 /** A real Better Auth instance (app config) on an in-memory database. */
-export async function createTestAuth(options: { userCreateError?: Error } = {}) {
+export async function createTestAuth(options: { userCreateError?: Error; log?: (line: string) => void } = {}) {
   Object.assign(process.env, testEnv);
   const { createAuth } = await import("./auth");
   const store: Record<string, Row[]> = { user: [], session: [], account: [], verification: [] };
@@ -27,14 +27,17 @@ export async function createTestAuth(options: { userCreateError?: Error } = {}) 
       ? adapter.create({ ...args, data: { ...args.data, id: String(nextUserId++) }, forceAllowId: true })
       : adapter.create(args);
   };
-  const auth: Auth = createAuth((adapterOptions: AdapterOptions) => {
+  const auth: Auth = createAuth(
+    (adapterOptions: AdapterOptions) => {
     const adapter = memoryAdapter(store)(adapterOptions);
     return {
       ...adapter,
       create: serialCreate(adapter),
       transaction: <R>(callback: (trx: TrxAdapter) => Promise<R>) => adapter.transaction((trx) => callback({ ...trx, create: serialCreate(trx) })),
     };
-  });
+    },
+    { log: options.log ?? (() => {}) },
+  );
   return { auth, store };
 }
 

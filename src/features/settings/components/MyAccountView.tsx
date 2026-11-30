@@ -1,0 +1,62 @@
+"use client";
+
+import { useStaffSession } from "@/common/auth/staff-session";
+import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { ChangePasswordDialog } from "@/features/settings/components/ChangePasswordDialog";
+import { StudentWorkspace } from "@/features/students/components/StudentWorkspace";
+import { useLocale } from "@/providers/locale-provider";
+
+export function MyAccountView() {
+  const { dictionary } = useLocale();
+  const t = dictionary.settings.account;
+  const { name, email, role } = useStaffSession();
+  const rows = [
+    { label: t.name, value: name },
+    { label: t.email, value: email },
+    {
+      label: t.role,
+      value: (
+        <Badge variant={role === "super_admin" ? "purple" : "secondary"}>
+          {role === "super_admin"
+            ? dictionary.sidebar.superAdminRole
+            : dictionary.sidebar.adminRole}
+        </Badge>
+      ),
+    },
+  ];
+
+  return (
+    <StudentWorkspace>
+      <main id="main-content">
+        <WorkspacePageHeader
+          title={t.title}
+          description={t.description}
+          actions={<ChangePasswordDialog />}
+        />
+        <div className="px-4 pb-10 md:px-6 xl:px-8">
+          <Card className="max-w-2xl">
+            <CardContent className="p-4 lg:p-6">
+              <dl className="divide-y">
+                {rows.map(({ label, value }) => (
+                  <div
+                    key={label}
+                    className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[10rem_1fr] sm:gap-4"
+                  >
+                    <dt className="text-sm font-semibold text-muted-foreground">
+                      {label}
+                    </dt>
+                    <dd className="min-w-0 font-semibold wrap-anywhere">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </CardContent>
+          </Card>
+        </div>
+      </main>
+    </StudentWorkspace>
+  );
+}

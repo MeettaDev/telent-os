@@ -480,8 +480,38 @@
     "onTrack": "On track",
     "scopeNote": "Org scope: every case regardless of owner. This view shows the counselor column and all 82 cases.",
     "showing": "Showing {start}–{end} of {total} · select rows to reassign",
-    "noResults": "No students match this filter.",
-    "placeholderDescription": "This admin workspace page is ready for its operational workflow."
+    "noResults": "No students match this filter."
+  },
+  "settings": {
+    "account": {
+      "title": "My account",
+      "description": "Your Talent OS sign-in details.",
+      "name": "Name",
+      "email": "Email address",
+      "role": "Role"
+    },
+    "password": {
+      "trigger": "Change password",
+      "title": "Change password",
+      "description": "Other devices where you're signed in will be signed out.",
+      "currentPassword": "Current password",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm new password",
+      "submit": "Change password",
+      "submitting": "Changing",
+      "cancel": "Cancel",
+      "close": "Close",
+      "success": "Password changed. Other devices were signed out.",
+      "errors": {
+        "required": "This field is required.",
+        "passwordLength": "Use 8 to 128 characters.",
+        "invalidCharacters": "Remove control characters.",
+        "passwordMismatch": "Passwords don't match.",
+        "currentIncorrect": "Current password is incorrect.",
+        "tooManyAttempts": "Too many attempts. Try again in a minute.",
+        "failed": "Couldn't change password. Try again."
+      }
+    }
   },
   "staff": {
     "title": "Staff",

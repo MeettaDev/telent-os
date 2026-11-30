@@ -1,12 +1,18 @@
 import "server-only";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { STAFF_ROLES, staffRoleSchema } from "@/lib/staff-role";
+import { staffPasswordSchema } from "@/lib/staff-schemas";
 import { db } from "./db";
 import { env } from "./env";
 
-export function createAuth(database: BetterAuthOptions["database"]) {
+type AuthDeps = { log: (line: string) => void };
+
+export function createAuth(
+  database: BetterAuthOptions["database"],
+  { log }: AuthDeps = { log: (line) => console.info(line) },
+) {
   return betterAuth({
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
@@ -35,6 +41,34 @@ export function createAuth(database: BetterAuthOptions["database"]) {
     // deploying, set advanced.ipAddress (trusted header/proxies for the host) and use database or
     // secondary storage on serverless, or the limit can be bypassed or shared by everyone.
     rateLimit: { enabled: true },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/change-password") return;
+        // Staff only, and the new password follows the shared rules (Better Auth checks length only).
+        const session = await getSessionFromCtx<{ role?: unknown }>(ctx);
+        if (!staffRoleSchema.safeParse(session?.user.role).success) {
+          throw new APIError("UNAUTHORIZED", { code: "UNAUTHORIZED", message: "Unauthorized" });
+        }
+        // Decision 6: an own change always ends the user's other sessions; the client can't opt out.
+        if (ctx.body?.revokeOtherSessions !== true) {
+          throw new APIError("BAD_REQUEST", {
+            code: "REVOKE_OTHER_SESSIONS_REQUIRED",
+            message: "revokeOtherSessions must be true",
+          });
+        }
+        const parsed = staffPasswordSchema.safeParse(ctx.body?.newPassword);
+        if (!parsed.success) {
+          // The message is the shared copy key: passwordLength or invalidCharacters.
+          throw new APIError("BAD_REQUEST", { code: "INVALID_NEW_PASSWORD", message: parsed.error.issues[0].message });
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/change-password" || ctx.context.returned instanceof Error) return;
+        // shortcut: a server log line is the only audit record; a durable audit table comes with feature 15.
+        const actorId = ctx.context.newSession?.user.id ?? ctx.context.session?.user.id;
+        if (actorId) log(`staff.password_change actor=${actorId}`);
+      }),
+    },
     databaseHooks: {
       session: {
         create: {

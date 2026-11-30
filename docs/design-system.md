@@ -28,11 +28,11 @@ shadcn (`components.json`: style `base-nova`, RSC on, lucide icons, CSS variable
 - `components/FlashToastListener.tsx` + `toasts/flash-toast.ts` — success toast that survives a redirect (`setSuccessFlashToast` before `router.replace`).
 
 ## Layouts
-- Route groups: `src/app/(auth)/` (login) and `src/app/(workspace)/`. There is no shared `(workspace)/layout.tsx`.
-- Workspace shell = `StudentWorkspace` (`src/features/students/components/StudentWorkspace.tsx`): `AppSidebar` + content column. Used by `students/layout.tsx`, `universities/layout.tsx`, and `inbox/page.tsx`. `MyWorkDashboard`, `PlaceholderPage`, and `SystemStatePage` render `AppSidebar` themselves.
+- Route groups: `src/app/(auth)/` (login) and `src/app/(workspace)/`. `(workspace)/layout.tsx` runs `requireStaff()` and provides the session user; it renders no shell.
+- Workspace shell = `StudentWorkspace` (`src/features/students/components/StudentWorkspace.tsx`): `AppSidebar` + content column. Used by `students/layout.tsx`, `universities/layout.tsx`, and `inbox/page.tsx`. `MyWorkDashboard` and `SystemStatePage` render `AppSidebar` themselves; `StaffView` and `MyAccountView` wrap themselves in `StudentWorkspace`.
 - Page body pattern: `<main id="main-content">` → `WorkspacePageHeader` → content `div` with `px-4 md:px-6 xl:px-8 pb-10` and `space-y-5` or a `grid gap-5 xl:grid-cols-3` (see `StudentPlanView.tsx`, `StudentDetailView.tsx`).
 - Each route has a `loading.tsx` with the matching skeleton kind.
-- Placeholders: `features/navigation/components/PlaceholderPage.tsx` (Settings) and `SystemStatePage.tsx` (error/not-found).
+- State pages: `features/navigation/components/SystemStatePage.tsx` (error/not-found; `withShell={false}` for the root pages, which can be hit signed out).
 
 ## Tokens — `src/app/globals.css`
 - Tailwind v4 (`@import "tailwindcss"`, `tw-animate-css`, `shadcn/tailwind.css`), tokens mapped in `@theme inline`.
