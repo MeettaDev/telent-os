@@ -18,8 +18,8 @@ Give the admin a real server layer: a server-only Prisma client on the shared Ne
 ## Roles
 | Role | Admin access |
 | --- | --- |
-| `super_admin` (new) | Everything an `admin` can, plus the Staff page: list staff, add admins and super admins, reset any staff password. |
-| `admin` | The whole workspace and every student; can change only their own password. "Counselor" is a label in copy, not a role. |
+| `super_admin` (new) | Everything an `admin` can, plus on the Staffs page: add admins and super admins, and reset an **admin's** password. Super admin passwords can't be reset from the app (own change only; the CLI is the recovery path). |
+| `admin` | The whole workspace and every student; can view the Staffs list; can change only their own password. "Counselor" is a label in copy, not a role. |
 | `student` | None. Refused at sign-in and by every server check. |
 
 All staff see all students; no read is scoped by `owner_id` in this feature.
@@ -31,7 +31,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 | Step | Platform | Scope |
 |---|---|---|
 | 01.1 | Admin | Admin sign-in and server layer: Prisma client, Better Auth, `super_admin` role (additive SQL), `staff:create` script, route guard, sign-out, `test` script |
-| 01.2 | Admin | Staff list at `/staffs` (super admins only) |
+| 01.2 | Admin | Staff list at `/staffs` (all staff; management actions super admins only, see decision 13) |
 | 01.3 | Admin | Add staff (admin or super admin) |
 | 01.4 | Admin | Change own password (My account at `/settings`) |
 | 01.5 | Admin | Super admin resets a staff password |
@@ -109,7 +109,7 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
 
 Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No separate grill: decisions 3, 6.
 
-- Each row on `/staffs` other than your own has **Reset password**; your own row has **Change password**, which opens the 01.4 dialog.
+- Super admins see **Reset password** on each admin row (not on super admin rows); everyone's own row has **Change password**, which opens the 01.4 dialog. Resetting a super admin returns `protected` (decision 13).
 - Reset dialog: new password + confirm. Server Action `resetStaffPassword` in `src/features/staff/actions.ts`: zod, `requireSuperAdmin()` first, target must be staff and not the caller (`self` error), then `resetStaffPassword` (replaces the hash, deletes all of that person's sessions). Success toasts "Password reset. They'll need to sign in again."
 - Files: telent-os `src/features/staff/actions.ts`, `reset-staff-password.ts`, `schemas.ts` (+ tests; `userId` capped at the int4 maximum), `src/features/staff/components/ResetPasswordDialog.tsx`, `StaffView.tsx`, `src/common/components/FormField.tsx` (shared field markup, now used by all three staff dialogs), `AddStaffDialog.tsx`, `ChangePasswordDialog.tsx`, `en.json`, `my.json`. A successful reset logs `staff.password_reset actor=… target=…`.
 - Acceptance:
@@ -123,10 +123,10 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
 3. A non-staff user (student) gets no session and sees the same "Invalid email or password" message as a wrong password or unknown email.
 4. On success staff lands on `next` (same-origin paths only) or `/`. `UserProfileMenu` shows the real name and role. Sign-out ends the session, clears the TanStack Query cache, and returns to `/login`. A signed-in staff member opening `/login` goes to `/`.
 5. `/settings` is **My account**: name, email, role, and a **Change password** button that opens a dialog (current password, new password, confirm). Success ends the user's other sessions and keeps the current one.
-6. Super admins see a **Staffs** sidebar item at `/staffs`: a table of every `super_admin` and `admin` (name, email, role, created date).
+6. Every staff member sees a **Staffs** sidebar item at `/staffs`: a table of every `super_admin` and `admin` (name, email, role, created date).
    - **Add admin** opens a modal: name, email, password, role (admin or super admin). Creates the account immediately; the new person signs in with that password.
-   - **Reset password** on each row opens a dialog with a new password. Ends all of that person's sessions. On the super admin's own row it uses the change-own-password dialog instead (current password required).
-   - Admins never see the Staff item; `/staffs` and its actions are refused on the server.
+   - **Reset password** (super admins only) on each admin row opens a dialog with a new password and ends all of that person's sessions. Super admin rows have no Reset. Everyone's own row shows Change password (current password required).
+   - Admins see the Staffs item and list but no Add admin or Reset; the actions are refused on the server. Super admin rows have no Reset for anyone (decision 13).
 7. The first super admin is created by the owner with `npm run staff:create` (hidden password prompt). The script is kept as the recovery path if every super admin is locked out.
 
 ## Data
@@ -183,6 +183,7 @@ No HTTP endpoints for staff besides the Better Auth handler. All server modules 
 - `next` redirect accepts only same-origin relative paths.
 - Staff creation and super admin resets write one server log line each (actor ID, target ID, role; never email or password). A proper audit table comes with feature 15.
 - The admin's Better Auth handler answers only the endpoints the admin uses (email sign-in, sign-out, get-session, change-password); everything else returns 404. Changing your own password always signs out your other sessions; the server refuses a request that doesn't.
+- `/staffs` is open to all staff (read-only for admins); `createStaff` and `resetStaffPassword` stay super-admin only, and resetting a super admin returns `protected`.
 - Role changes, deactivation, and student assignment are feature 15.
 
 ## Mocks to delete (all removed in 01.1–01.4)
@@ -199,7 +200,7 @@ No HTTP endpoints for staff besides the Better Auth handler. All server modules 
 - Session in UI: `src/lib/auth-client.ts`, `src/app/(workspace)/layout.tsx` (new; `requireStaff()` + session provider), `src/common/auth/staff-session.tsx` (new; replaces `mock-auth.ts`)
 - Login: `src/features/auth/components/LoginForm.tsx`, `LoginPage.tsx`, `src/app/(auth)/login/page.tsx`
 - Shell: `src/common/components/AppSidebar.tsx`, `UserProfileMenu.tsx`
-- Staff page: `src/app/(workspace)/staffs/page.tsx`, `loading.tsx`, `src/features/staff/actions.ts`, `schemas.ts` (+ test), `components/StaffView.tsx`, `AddStaffDialog.tsx`, `ResetPasswordDialog.tsx`
+- Staff page: `src/app/(workspace)/staffs/page.tsx`, `src/features/staff/actions.ts`, `schemas.ts` (+ test), `components/StaffView.tsx`, `AddStaffDialog.tsx`, `ResetPasswordDialog.tsx`
 - My account: `src/app/(workspace)/settings/page.tsx`, `src/features/settings/components/MyAccountView.tsx`, `ChangePasswordDialog.tsx`
 - Mock consumers: `InboxView.tsx`, `StudentActionDialog.tsx`, `DocumentReviewView.tsx`, `UniversityDialogs.tsx`
 - Copy: `src/common/i18n/dictionaries/en.json`, `my.json`
@@ -233,10 +234,11 @@ Grilled 2026-11-30.
 6. **Password behavior:** own change needs the current password and ends other sessions; super admin reset needs no old password and ends all the person's sessions; minimum 8 characters.
 7. **Scoping:** all staff see all students (follows from 1).
 8. **Packages and client:** same packages and versions as `meetta-v3`; generated client git-ignored, rebuilt on `postinstall`.
-9. **Placement:** Staff is a sidebar item at `/staffs` (super admins only); `/settings` is My account with a Change password dialog; no DB-counts smoke screen.
+9. **Placement:** Staff is a sidebar item at `/staffs` (super admins only — superseded by 13); `/settings` is My account with a Change password dialog; no DB-counts smoke screen.
 10. **Sign-in and sessions:** email + password only, one generic error, return to the requested page, Better Auth default 7-day refreshed session, sign-out clears the query cache, no forgot-password link.
 11. **Existing emails:** refused; specific message for staff emails, generic message for student emails; student rows never change.
 12. **Route and label (area UAT, 2026-11-30):** the staff page is `/staffs` and the sidebar item and page title read "Staffs". No redirect from `/staff`.
+13. **Staffs access (area UAT, 2026-11-30):** every staff member sees the Staffs item and list; only super admins see Add admin and Reset password; your own row shows Change password; super admin rows have no Reset, and the server refuses it (`protected`). Supersedes the super-admin-only parts of decisions 5 and 9.
 
 ## Links
 - [Mobile auth (shared users/sessions)](../../../meetta-v3/docs/features/00-auth.md)

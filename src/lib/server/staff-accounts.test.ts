@@ -96,3 +96,16 @@ test("findUserByEmail reports the owner of an email and whether they are staff",
   });
   assert.equal(await accounts.findUserByEmail("nobody@meetta.test", t.auth), null);
 });
+
+test("resetStaffPassword with allowSuperAdmin: false refuses a super admin and changes nothing", async () => {
+  const { id } = await accounts.createStaffAccount({ ...newAdmin, role: "super_admin" }, t.auth);
+  await signIn(t.auth, "aye.chan@meetta.test", "first-password");
+  const before = structuredClone(t.store);
+  await assert.rejects(accounts.resetStaffPassword(id, "second-password", t.auth, { allowSuperAdmin: false }), {
+    code: "protected",
+  });
+  assert.deepEqual(t.store, before);
+  // The CLI default still resets super admins (recovery path).
+  await accounts.resetStaffPassword(id, "second-password", t.auth);
+  assert.equal(await signInStatus("aye.chan@meetta.test", "second-password"), 200);
+});

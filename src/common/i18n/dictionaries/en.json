@@ -540,6 +540,7 @@
         "invalid": "Check the details and try again.",
         "notFound": "This staff member no longer exists.",
         "self": "Use Change password for your own account.",
+        "protected": "Super admin passwords can't be reset here.",
         "failed": "Couldn't reset password. Try again."
       }
     },

@@ -7,7 +7,7 @@ import { auth, type Auth } from "./auth";
 export class StaffAccountError extends Error {
   constructor(
     message: string,
-    readonly code?: "staffExists" | "emailUnavailable" | "notFound",
+    readonly code?: "staffExists" | "emailUnavailable" | "notFound" | "protected",
   ) {
     super(message);
   }
@@ -48,13 +48,26 @@ export async function createStaffAccount(input: NewStaff, instance: Auth = auth)
   return { id: Number(user.id) };
 }
 
-/** Replaces a staff member's password and ends all of their sessions. */
-export async function resetStaffPassword(userId: number, newPassword: string, instance: Auth = auth): Promise<void> {
+/**
+ * Replaces a staff member's password and ends all of their sessions. The app passes
+ * allowSuperAdmin: false (super admins use change-password); the CLI keeps the default
+ * so it stays the recovery path.
+ */
+export async function resetStaffPassword(
+  userId: number,
+  newPassword: string,
+  instance: Auth = auth,
+  { allowSuperAdmin = true }: { allowSuperAdmin?: boolean } = {},
+): Promise<void> {
   const ctx = await instance.$context;
   const password = await ctx.password.hash(staffPasswordSchema.parse(newPassword));
   const id = String(userId);
   await ctx.adapter.transaction(async (trx) => {
     const user = await trx.findOne<UserRow>({ model: "user", where: [{ field: "id", value: id }] });
+    // Checked inside the transaction, on the same read, so a concurrent promotion can't slip past.
+    if (!allowSuperAdmin && user?.role === "super_admin") {
+      throw new StaffAccountError("Super admins reset their own password.", "protected");
+    }
     const updated = staffRoleSchema.safeParse(user?.role).success
       ? await trx.updateMany({
           model: "account",

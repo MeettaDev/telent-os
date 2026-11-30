@@ -25,7 +25,7 @@ export async function createStaff(input: CreateStaffInput): Promise<CreateStaffR
 
 const runResetStaffPassword = resetStaffPasswordWith({
   requireSuperAdmin,
-  resetStaffPassword: (userId, password) => resetStaffAccountPassword(userId, password),
+  resetStaffPassword: (userId, password) => resetStaffAccountPassword(userId, password, undefined, { allowSuperAdmin: false }),
   revalidatePath: (path) => revalidatePath(path),
   log,
 });

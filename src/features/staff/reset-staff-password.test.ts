@@ -21,7 +21,7 @@ beforeEach(async () => {
   const { resetStaffPasswordWith } = await import("./reset-staff-password");
   reset = resetStaffPasswordWith({
     requireSuperAdmin: createStaffGuards(() => t.auth.api.getSession({ headers: requestHeaders })).requireSuperAdmin,
-    resetStaffPassword: (userId, password) => resetStaffPassword(userId, password, t.auth),
+    resetStaffPassword: (userId, password) => resetStaffPassword(userId, password, t.auth, { allowSuperAdmin: false }),
     revalidatePath: (path) => void revalidated.push(path),
     log: (line) => void logged.push(line),
   });
@@ -104,5 +104,18 @@ test("a student target or an unknown ID returns notFound", async () => {
   assert.deepEqual(await reset({ userId: Number(student.id), password: newPassword }), { ok: false, error: "notFound" });
   assert.deepEqual(await reset({ userId: 9999, password: newPassword }), { ok: false, error: "notFound" });
   assert.deepEqual(t.store.account, before);
+  assertNothingWritten();
+});
+
+test("a super admin target returns protected and nothing is written", async () => {
+  await signInAs("super_admin");
+  const other = await insertUser(t.auth, { email: "other-boss@meetta.test", role: "super_admin", password: "boss-password" });
+  const otherTab = await signIn(t.auth, "other-boss@meetta.test", "boss-password");
+  const before = structuredClone(t.store.account);
+
+  assert.deepEqual(await reset({ userId: Number(other.id), password: newPassword }), { ok: false, error: "protected" });
+
+  assert.deepEqual(t.store.account, before);
+  assert.notEqual(await t.auth.api.getSession({ headers: otherTab }), null);
   assertNothingWritten();
 });

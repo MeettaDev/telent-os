@@ -24,9 +24,11 @@ const columns = ["name", "email", "role", "added"] as const;
 export function StaffView({
   staff,
   currentUserId,
+  canManage,
 }: {
   staff: StaffMember[];
   currentUserId: number;
+  canManage: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.staff;
@@ -46,7 +48,7 @@ export function StaffView({
         <WorkspacePageHeader
           title={t.title}
           description={t.description}
-          actions={<AddStaffDialog />}
+          actions={canManage ? <AddStaffDialog /> : undefined}
         />
         <div className="px-4 pb-10 md:px-6 xl:px-8">
           <Card className="overflow-hidden">
@@ -104,11 +106,11 @@ export function StaffView({
                               </Button>
                             }
                           />
-                        ) : (
+                        ) : canManage && member.role === "admin" ? (
                           <ResetPasswordDialog
                             staffMember={{ id: member.id, name: member.name }}
                           />
-                        )}
+                        ) : null}
                       </TableCell>
                     </TableRow>
                   ))}

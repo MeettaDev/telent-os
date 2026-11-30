@@ -2,7 +2,7 @@ import "server-only";
 import { StaffAccountError } from "@/lib/server/staff-accounts";
 import { resetStaffPasswordSchema } from "./schemas";
 
-export type ResetStaffPasswordResult = { ok: true } | { ok: false; error: "invalid" | "notFound" | "self" };
+export type ResetStaffPasswordResult = { ok: true } | { ok: false; error: "invalid" | "notFound" | "self" | "protected" };
 
 type Deps = {
   requireSuperAdmin: () => Promise<{ userId: number }>;
@@ -21,9 +21,13 @@ export function resetStaffPasswordWith(deps: Deps) {
     // Your own password goes through change-password, which needs the current one.
     if (userId === actor.userId) return { ok: false, error: "self" };
     try {
-      await deps.resetStaffPassword(userId, password); // Replaces the hash and deletes all their sessions.
+      // Replaces the hash and deletes all their sessions; refuses super admins (they use
+      // change-password, and the staff:create CLI stays the recovery path).
+      await deps.resetStaffPassword(userId, password);
     } catch (error) {
-      if (error instanceof StaffAccountError && error.code === "notFound") return { ok: false, error: "notFound" };
+      if (error instanceof StaffAccountError && (error.code === "notFound" || error.code === "protected")) {
+        return { ok: false, error: error.code };
+      }
       throw error; // Unexpected: Next logs it and sends the client only a digest.
     }
     // shortcut: a server log line is the only audit record; a durable audit table comes with feature 15.

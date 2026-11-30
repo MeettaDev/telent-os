@@ -11,7 +11,7 @@ Super admins change staff roles, deactivate staff, and assign students to staff.
 ## Current state (after feature 01)
 
 - Roles: `super_admin | admin | student` in `account_role`. There is no counselor role; "counselor" is a label in copy (feature 01 decision).
-- `/staff` (super admins only) lists staff, adds admins and super admins with a password, and resets passwords. `/settings` is My account with a Change password dialog. A `staff:create` CLI script exists for the first super admin and recovery.
+- `/staffs` lists staff for every staff member; super admins also add admins and super admins and reset admins' passwords (super admin passwords can't be reset from the app). `/settings` is My account with a Change password dialog. A `staff:create` CLI script exists for the first super admin and recovery.
 - All staff see all students.
 - Intake assigns an owner from a fixed list (`intakeOwners` in `AddStudentDialog.tsx`); `StudentDetailSidebar.tsx` shows an `OwnerAvatar`. Both read the zustand mock store (until feature 02).
 - Database: `student_journeys.owner_id` (nullable `users.id`) exists but nothing writes it. No staff "deactivated" marker exists on `users`.
@@ -40,7 +40,7 @@ _Details at this step's grill._
 
 ## User flow
 
-1. A super admin changes a staff member's role (admin ↔ super admin) from `/staff`.
+1. A super admin changes a staff member's role (admin ↔ super admin) from `/staffs`.
 2. A super admin deactivates a staff member; their sessions end, they cannot sign in, and their students show as unassigned.
 3. A super admin assigns students to a staff member from the students list or student detail.
 4. A staff member's students list can filter to "Mine"; everyone can still see all students unless this feature decides otherwise.
