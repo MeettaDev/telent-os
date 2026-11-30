@@ -74,7 +74,7 @@ export function TableSkeleton({
           </TableRow>
         </TableHeader>
         <TableBody aria-hidden="true" className="motion-safe:animate-pulse">
-          {Array.from({ length: rows }, (_, row) => (
+          {Array.from({ length: Math.min(rows, 10) }, (_, row) => (
             <TableRow key={row}>
               {columns.map((column) => (
                 <TableCell key={column.label}>

@@ -80,3 +80,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - Students list, student detail, plan, document review and Inbox no longer replace the whole page with a skeleton while the mock store rehydrates: the shell (header, titles, filters, buttons) renders at once and only data regions show skeletons (students table via `TableSkeleton` with real column titles; shared `RegionSkeleton`). `notFound()` still waits for hydration.
 - Validation: typecheck, lint, 99 tests, build. Not checked in a browser.
+
+## 2026-11-30 — Tables: one page per request, rows per page, flush cards
+
+- `AGENTS.md`: tables page on the server (`?page=&pageSize=` → `{ rows, total, page, pageSize }`, sizes 5/10/25/100, default 10, page and size in the query key, previous page kept on screen); tables sit flush in their card; rows use the shared table styles.
+- Shared `Pagination` gained a rows-per-page select (`PAGE_SIZES`, `DEFAULT_PAGE_SIZE`, required `pageSize` / `onPageSizeChange` / `totalRows`) and pads its own row; `TableSkeleton` draws up to 10 rows.
+- Staffs: `GET /api/staff` pages on the server (400 for other sizes); Students list and documents page in the browser with the same control; all three tables are flush.
+- Validation: lint, staff tests (8), typecheck clean outside the Universities files another session is editing; full build waits on that session. Not checked in a browser.

@@ -1,40 +1,54 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 
+export const PAGE_SIZES = [5, 10, 25, 100] as const;
+export type PageSize = (typeof PAGE_SIZES)[number];
+export const DEFAULT_PAGE_SIZE: PageSize = 10;
+
 type PaginationProps = {
   currentPage: number;
   onPageChange: (page: number) => void;
+  onPageSizeChange: (size: PageSize) => void;
+  pageSize: PageSize;
   tableLabel: string;
   totalPages: number;
+  totalRows: number;
 };
 
 type PageItem = number | "ellipsis-left" | "ellipsis-right";
 
-const PAGE_SIZE = 5;
-
 export function usePagination<T>(rows: readonly T[], resetKey = "") {
-  const [position, setPosition] = useState({ page: 1, resetKey });
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const [position, setPosition] = useState<{
+    page: number;
+    resetKey: string;
+    pageSize: PageSize;
+  }>({ page: 1, resetKey, pageSize: DEFAULT_PAGE_SIZE });
+  const { pageSize } = position;
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage =
     position.resetKey === resetKey ? Math.min(position.page, totalPages) : 1;
 
   if (currentPage !== position.page || resetKey !== position.resetKey) {
-    setPosition({ page: currentPage, resetKey });
+    setPosition({ page: currentPage, resetKey, pageSize });
   }
 
-  const offset = (currentPage - 1) * PAGE_SIZE;
+  const offset = (currentPage - 1) * pageSize;
   return {
     offset,
-    pageRows: rows.slice(offset, offset + PAGE_SIZE),
+    pageRows: rows.slice(offset, offset + pageSize),
     pagination: {
       currentPage,
       totalPages,
-      onPageChange: (page: number) => setPosition({ page, resetKey }),
+      totalRows: rows.length,
+      pageSize,
+      onPageChange: (page: number) => setPosition({ page, resetKey, pageSize }),
+      onPageSizeChange: (size: PageSize) =>
+        setPosition({ page: 1, resetKey, pageSize: size }),
     },
   };
 }
@@ -42,62 +56,88 @@ export function usePagination<T>(rows: readonly T[], resetKey = "") {
 export function Pagination({
   currentPage,
   onPageChange,
+  onPageSizeChange,
+  pageSize,
   tableLabel,
   totalPages,
+  totalRows,
 }: PaginationProps) {
   const { dictionary } = useLocale();
   const copy = dictionary.pagination;
-  if (totalPages <= 1) return null;
+  const selectId = useId();
+  // Nothing to choose or page through while everything fits the smallest size.
+  if (totalRows <= PAGE_SIZES[0]) return null;
 
   const pages = getVisiblePages(currentPage, totalPages);
 
   return (
     <nav
-      className="mt-4"
+      className="border-t px-4 py-3 lg:px-6"
       aria-label={copy.label.replace("{table}", tableLabel)}
     >
-      <div className="flex flex-wrap items-center justify-end gap-1.5">
-        <PageArrow
-          disabled={currentPage === 1}
-          label={copy.previous}
-          onClick={() => onPageChange(currentPage - 1)}
-        >
-          <ChevronLeft />
-        </PageArrow>
-        {pages.map((page) =>
-          typeof page === "number" ? (
-            <button
-              aria-current={page === currentPage ? "page" : undefined}
-              aria-label={copy.page.replace("{page}", String(page))}
-              className={cn(
-                "flex size-11 cursor-pointer items-center justify-center rounded-xl text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/25",
-                page === currentPage
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-primary-tint hover:text-primary-hover",
-              )}
-              key={page}
-              onClick={() => onPageChange(page)}
-              type="button"
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+          <label htmlFor={selectId}>{copy.rowsPerPage}</label>
+          <select
+            id={selectId}
+            className="h-10 rounded-xl border border-input bg-card px-3 text-base font-normal text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+            value={pageSize}
+            onChange={(event) =>
+              onPageSizeChange(Number(event.target.value) as PageSize)
+            }
+          >
+            {PAGE_SIZES.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </div>
+        {totalPages > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <PageArrow
+              disabled={currentPage === 1}
+              label={copy.previous}
+              onClick={() => onPageChange(currentPage - 1)}
             >
-              {page}
-            </button>
-          ) : (
-            <span
-              aria-hidden="true"
-              className="flex size-8 items-center justify-center text-lg font-semibold text-muted-foreground"
-              key={page}
+              <ChevronLeft />
+            </PageArrow>
+            {pages.map((page) =>
+              typeof page === "number" ? (
+                <button
+                  aria-current={page === currentPage ? "page" : undefined}
+                  aria-label={copy.page.replace("{page}", String(page))}
+                  className={cn(
+                    "flex size-11 cursor-pointer items-center justify-center rounded-xl text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/25",
+                    page === currentPage
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:bg-primary-tint hover:text-primary-hover",
+                  )}
+                  key={page}
+                  onClick={() => onPageChange(page)}
+                  type="button"
+                >
+                  {page}
+                </button>
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="flex size-8 items-center justify-center text-lg font-semibold text-muted-foreground"
+                  key={page}
+                >
+                  …
+                </span>
+              ),
+            )}
+            <PageArrow
+              disabled={currentPage === totalPages}
+              label={copy.next}
+              onClick={() => onPageChange(currentPage + 1)}
             >
-              …
-            </span>
-          ),
+              <ChevronRight />
+            </PageArrow>
+          </div>
         )}
-        <PageArrow
-          disabled={currentPage === totalPages}
-          label={copy.next}
-          onClick={() => onPageChange(currentPage + 1)}
-        >
-          <ChevronRight />
-        </PageArrow>
       </div>
     </nav>
   );

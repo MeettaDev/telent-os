@@ -1,6 +1,11 @@
 "use client";
 
-import { Pagination, usePagination } from "@/common/components/Pagination";
+import { useState } from "react";
+import {
+  DEFAULT_PAGE_SIZE,
+  Pagination,
+  type PageSize,
+} from "@/common/components/Pagination";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -32,9 +37,10 @@ export function StaffView({
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.staff;
-  // Prefetched on the server; a background refetch keeps these rows on screen.
-  const { data: staff } = useStaffList();
-  const { pageRows, pagination } = usePagination(staff ?? [], "staff");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  // One server page at a time; the previous page stays on screen while the next one loads.
+  const { data } = useStaffList({ page, pageSize });
   const dateFormat = new Intl.DateTimeFormat(
     locale === "my" ? "my-MM" : "en-US",
     {
@@ -55,9 +61,10 @@ export function StaffView({
         />
         <div className="px-4 pb-10 md:px-6 xl:px-8">
           <Card className="overflow-hidden">
-            <CardContent className="p-4 lg:p-6">
-              {!staff ? (
+            <CardContent className="p-0">
+              {!data ? (
                 <TableSkeleton
+                  rows={pageSize}
                   label={t.title}
                   className="min-w-3xl"
                   compact
@@ -104,7 +111,7 @@ export function StaffView({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {pageRows.map((member) => (
+                      {data.rows.map((member) => (
                         <TableRow
                           key={member.id}
                           className="transition-colors hover:bg-muted/40"
@@ -162,7 +169,18 @@ export function StaffView({
                       ))}
                     </TableBody>
                   </Table>
-                  <Pagination {...pagination} tableLabel={t.title} />
+                  <Pagination
+                    currentPage={page}
+                    onPageChange={setPage}
+                    pageSize={pageSize}
+                    onPageSizeChange={(size) => {
+                      setPageSize(size);
+                      setPage(1);
+                    }}
+                    tableLabel={t.title}
+                    totalRows={data.total}
+                    totalPages={Math.max(1, Math.ceil(data.total / pageSize))}
+                  />
                 </>
               )}
             </CardContent>

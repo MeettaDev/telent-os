@@ -31,7 +31,7 @@ export function StudentsTable({
   const { pageRows, pagination } = usePagination(students, resetKey);
   return (
     <Card>
-      <CardContent className="p-4 lg:p-6">
+      <CardContent className="p-0">
         <Table aria-label={t.title} className="min-w-5xl" compact>
           <TableHeader>
             <TableRow>

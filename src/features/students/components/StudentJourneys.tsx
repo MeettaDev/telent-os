@@ -4,6 +4,7 @@ import { Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
+import { DEFAULT_PAGE_SIZE } from "@/common/components/Pagination";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { Card, CardContent } from "@/components/ui/card";
 import { StudentsTable } from "@/features/students/components/StudentsTable";
@@ -80,9 +81,10 @@ export function StudentJourneys({
           />
         ) : (
           <Card>
-            <CardContent className="p-4 lg:p-6">
+            <CardContent className="p-0">
               <TableSkeleton
                 label={t.title}
+                rows={DEFAULT_PAGE_SIZE}
                 className="min-w-5xl"
                 compact
                 columns={[

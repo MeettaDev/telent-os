@@ -37,7 +37,8 @@
     "label": "{table} pages",
     "page": "Page {page}",
     "previous": "Previous page",
-    "next": "Next page"
+    "next": "Next page",
+    "rowsPerPage": "Rows per page"
   },
   "students": {
     "searching": "Updating student search",

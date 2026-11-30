@@ -60,10 +60,11 @@ export function StudentDocuments({
         </CardTitle>
         <p className="text-xs text-muted-foreground">{t.detail.fromPlan}</p>
       </CardHeader>
-      <CardContent className="px-4 pb-4 lg:px-6 lg:pb-6">
+      <CardContent className="p-0">
         <Table
           aria-label={t.detail.documents}
-          className="min-w-2xl table-fixed text-sm leading-5"
+          className="min-w-2xl table-fixed"
+          compact
         >
           <TableHeader>
             <TableRow>
@@ -84,16 +85,16 @@ export function StudentDocuments({
               if (id === null) {
                 return (
                   <TableRow key={row.key}>
-                    <TableCell className="py-2.5 font-semibold wrap-anywhere">
+                    <TableCell className="font-semibold wrap-anywhere">
                       {row.name}
                     </TableCell>
-                    <TableCell className="py-2.5">
+                    <TableCell>
                       <DocumentBadge status="toSend" />
                     </TableCell>
-                    <TableCell className="py-2.5">
+                    <TableCell>
                       <ActorBadge actor="student" />
                     </TableCell>
-                    <TableCell className="whitespace-nowrap py-2.5 text-sm font-semibold">
+                    <TableCell className="whitespace-nowrap text-sm font-semibold">
                       {dateLabel(due, locale, t.today, t.noDate)}
                     </TableCell>
                     <TableCell />
@@ -107,7 +108,7 @@ export function StudentDocuments({
               )?.action;
               return (
                 <TableRow key={id}>
-                  <TableCell className="py-2.5">
+                  <TableCell>
                     <p className="font-semibold">{t.documents[id].title}</p>
                     <p className="mt-1 text-xs leading-4.5 text-muted-foreground">
                       {status === "toSend"
@@ -115,10 +116,10 @@ export function StudentDocuments({
                         : t.documents[id].detail}
                     </p>
                   </TableCell>
-                  <TableCell className="py-2.5">
+                  <TableCell>
                     <DocumentBadge status={status} />
                   </TableCell>
-                  <TableCell className="py-2.5">
+                  <TableCell>
                     {status === "approved" ? (
                       <Badge variant="secondary">—</Badge>
                     ) : (
@@ -127,14 +128,14 @@ export function StudentDocuments({
                       />
                     )}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap py-2.5 text-sm font-semibold">
+                  <TableCell className="whitespace-nowrap text-sm font-semibold">
                     {request?.kind === "file"
                       ? dateLabel(request.date, locale, t.today, t.noDate)
                       : id === "topik"
                         ? t.detail.december
                         : dateLabel(due, locale, t.today, t.noDate)}
                   </TableCell>
-                  <TableCell className="py-2.5">
+                  <TableCell>
                     {status === "toSend" || status === "fix" ? (
                       <Button
                         variant="app-text"

@@ -19,17 +19,18 @@ async function addUser(email: string, role: string, name: string) {
   return Number(user.id);
 }
 
-test("lists only staff, super admins first, then by name", async () => {
+test("lists only staff, super admins first, then by name, with the staff total", async () => {
   const zaw = await addUser("zaw@meetta.test", "admin", "Zaw");
   await addUser("student@meetta.test", "student", "Aung Student");
   const may = await addUser("may@meetta.test", "super_admin", "May");
-  const aye = await addUser("aye@meetta.test", "admin", "aye");
+  const aye = await addUser("aye@meetta.test", "admin", "Aye");
   const bo = await addUser("bo@meetta.test", "super_admin", "Bo");
 
-  const staff = await listStaff(t.auth);
+  const { rows, total } = await listStaff({ offset: 0, limit: 10 }, t.auth);
 
+  assert.equal(total, 4);
   assert.deepEqual(
-    staff.map((member) => [member.id, member.role]),
+    rows.map((member) => [member.id, member.role]),
     [
       [bo, "super_admin"],
       [may, "super_admin"],
@@ -37,7 +38,7 @@ test("lists only staff, super admins first, then by name", async () => {
       [zaw, "admin"],
     ],
   );
-  assert.deepEqual(staff[0], {
+  assert.deepEqual(rows[0], {
     id: bo,
     name: "Bo",
     email: "bo@meetta.test",
@@ -46,7 +47,33 @@ test("lists only staff, super admins first, then by name", async () => {
   });
 });
 
-test("returns an empty list when there are no staff", async () => {
+test("pages keep the order across the super admin / admin boundary", async () => {
+  for (const [name, role] of [
+    ["Cho", "super_admin"],
+    ["Ali", "super_admin"],
+    ["Bo", "super_admin"],
+    ["Zin", "admin"],
+    ["Hla", "admin"],
+    ["Aye", "admin"],
+    ["Mya", "admin"],
+  ]) {
+    await addUser(`${name.toLowerCase()}@meetta.test`, role, name);
+  }
+  await addUser("student@meetta.test", "student", "Aaa Student");
+  const names = async (offset: number, limit: number) => {
+    const { rows, total } = await listStaff({ offset, limit }, t.auth);
+    assert.equal(total, 7);
+    return rows.map((member) => member.name);
+  };
+
+  assert.deepEqual(await names(0, 2), ["Ali", "Bo"]);
+  assert.deepEqual(await names(2, 2), ["Cho", "Aye"]);
+  assert.deepEqual(await names(4, 2), ["Hla", "Mya"]);
+  assert.deepEqual(await names(6, 2), ["Zin"]);
+  assert.deepEqual(await names(8, 2), []);
+});
+
+test("returns no rows and a zero total when there are no staff", async () => {
   await addUser("student@meetta.test", "student", "Aung Student");
-  assert.deepEqual(await listStaff(t.auth), []);
+  assert.deepEqual(await listStaff({ offset: 0, limit: 10 }, t.auth), { rows: [], total: 0 });
 });
