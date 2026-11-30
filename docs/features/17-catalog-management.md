@@ -116,7 +116,74 @@ ALTER TABLE routes
 
 ### 17.4 University page data
 
-- Intake dates (application window, interview, result, tuition deadline, certificate of admission, orientation and start), documents and legalization, internal contacts, the guideline PDF link and a version history for each university. Needs its own grill (schema, who edits, how history is stored; feature 15's audit table may cover history). The grill starts by asking the user for a screenshot or description of the Intake, Contacts and History sections, and of how staff edit them.
+- Intake dates (application window, interview, result, tuition deadline, certificate of admission, orientation and start), documents and legalization, internal contacts, the guideline PDF link and a before/after history for each university, shown as in the user's layout (`meetta/image.png`).
+
+**Access:** every staff member can view and edit, as in 17.3. Nothing here is sent to students or the mobile app (contacts are internal).
+
+**Schema (additive, `meetta-v3/prisma`, applied by hand after security reviews it):**
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE universities
+  ADD COLUMN intake_label text,
+  ADD COLUMN application_opens date,
+  ADD COLUMN application_closes date,
+  ADD COLUMN interview_note text,
+  ADD COLUMN result_note text,
+  ADD COLUMN tuition_deadline_note text,
+  ADD COLUMN admission_certificate_note text,
+  ADD COLUMN orientation_note text,
+  ADD COLUMN documents text,
+  ADD COLUMN legalization text,
+  ADD COLUMN contact_office text,
+  ADD COLUMN contact_channel text,
+  ADD COLUMN contact_last text,
+  ADD COLUMN guideline_url text,
+  ADD CONSTRAINT universities_guideline_url_https CHECK (guideline_url IS NULL OR guideline_url ~ '^https://'),
+  ADD CONSTRAINT universities_application_window CHECK (application_closes IS NULL OR application_opens IS NULL OR application_closes >= application_opens);
+CREATE TABLE university_histories (
+  id bigserial PRIMARY KEY,
+  university_id bigint NOT NULL REFERENCES universities(id),
+  university_program_id text REFERENCES university_programs(id),
+  before jsonb,
+  after jsonb NOT NULL,
+  changed_by integer NOT NULL REFERENCES users(id),
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX university_histories_university_idx
+  ON university_histories (university_id, changed_at DESC, id DESC);
+COMMIT;
+```
+
+**History (user's call):** every successful save writes one `university_histories` row in the same statement as the change: `before` is the record as it was, `after` is the record as saved. A created record has `before = NULL` and `after` = the new record. University saves store the university's columns; program saves, retire and restore store the program (with its department names and field codes) and set `university_program_id`. Nothing else goes in the row. `changed_by` comes from the session. Changes before 17.4 have no rows (no backfill). `before`/`after` are built from an explicit column list (never `row.*`), and `university_id` on program rows comes from the program row in the same statement. History is permanent, so Contacts hold office-level contacts, not a named person's phone or email (the dialog says so).
+
+**Screens:**
+
+- University page header: "Open guideline PDF" (opens the link in a new tab) when a link is set; Edit opens the university dialog.
+- One compact university dialog (also used by Add university) with sections: University (names, city, region, ownership, regional visa), Intake (label, application opens and closes as dates, interview, result, tuition deadline, certificate of admission, orientation and start as short notes), Requirements (documents, legalization), Contacts (office, channel, last contact; marked internal), Guideline (an https link). Same stale, duplicate-name and error handling as 17.3.
+- Intake card: "<label> intake" with the six rows from the image; dates in the app's format ("1 Nov 2026 – 15 Jan 2027"); a chip "by <closing date>" on the application row (the other rows are text notes, so they get no date chip). The circled checklist-step chips wait for area 06. Empty values show "—"; no intake at all keeps the empty state.
+- Requirements card: Documents and Legalization from the new columns.
+- Contacts card (Internal badge): office, channel, last contact.
+- History card: newest first, 10 at a time with "Show more": "Created" for a row with no `before`; otherwise the changed fields as "<label>: <before> → <after>" (amounts in KRW, dates as elsewhere), with the program name for program rows, the editor and the Myanmar-time date.
+
+**Files (one editor each, fresh team):**
+
+| Owner | Files |
+|---|---|
+| backend (meetta-v3) | the SQL above (after security review) + Prisma models, `docs/database.md` |
+| backend (telent-os) | `npm run db:pull`; `catalog.ts` (new university columns in the detail and `saveUniversity`; history rows written inside every save, retire and restore statement; a paged history reader), `catalog-schemas.ts`, `catalog-routes.ts` + `GET /api/universities/[id]/history?page=`, tests, a local Postgres run |
+| ux | `UniversityDialog.tsx` (all sections, compact), `queries.ts` (history query, invalidation), dictionaries |
+| ui | `UniversityDetail.tsx` (header link, Intake, Requirements, Contacts and History cards), and the visual review of the dialog |
+
+**Acceptance checks:**
+
+- [ ] The SQL is applied in one transaction; both Prisma schemas match.
+- [ ] Editing a university's intake, requirements, contacts or link saves with version + 1 and shows on the page; the guideline button opens the link.
+- [ ] Each save, retire and restore writes exactly one history row with the right `before` and `after`; a new university or program has `before = NULL`; a failed or stale save writes none.
+- [ ] The History card shows the changed fields as before → after, "Created" for new records, and pages with "Show more".
+- [ ] Invalid input (a non-https link, closes before opens, over-long text) is rejected; signed-out and student callers are rejected; nothing new reaches the mobile app.
+- [ ] ui and ux test the page and the dialog with agent-browser in both languages and themes before review.
 
 ### 17.3 University and program editing
 
@@ -236,6 +303,7 @@ Decided (17.2 grill): the preview runs a byte-identical copy of the mobile match
 - 2026-11-30 (17.3 grill, user's calls): add `version`, `updated_by`, `updated_at` to `universities` and `university_programs`, plus `retired_at` and `retired_by` on programs; no delete, only retire and restore; staff can add new universities (Sogang for its language center). Lead's calls: all staff edit (as in 17.2); dialogs on the university page; departments are a free-text list linked to `departments` by name; ticking confirmed fills today's Myanmar date; retired programs are left out of every mobile read and the admin counts.
 - 2026-11-30 (area 17 UAT, user's call): the university page follows the user's layout (`meetta/image.png`): header with name, a verified badge and Edit; main column Programs (name, route · visa, length, seats, student count, Add program), Intake, Requirements; side column Students, Contacts (internal), History. Sections with real data show it now (programs, requirements from the programs, students who saved the university, last change); Intake, Contacts, History and the guideline PDF wait for step 17.4, which adds their schema and editing. Until then those sections show an empty state and the PDF button is hidden.
 - 2026-11-30 (area 17 UAT, user's call): Routes moves out of the Universities tabs into its own sidebar item at `/routes` (route settings at `/routes/[routeId]`); this replaces the 17.1 tab decision. API paths stay under `/api/universities/routes`.
+- 2026-11-30 (17.4 grill, user's calls): one Edit button opens one compact dialog with every section; a `university_histories` table stores `before` and `after` JSON per change (`before` NULL on create). Lead's calls: typed columns for the page data; one upcoming intake per university; window dates as dates and the other intake rows as short notes; the guideline is an https link (uploads come with 07); circled checklist-step chips wait for 06; no history backfill; history covers university and program saves, retire and restore. Security review (user's OK): `changed_by` NOT NULL, plus CHECKs for an https guideline link and closes ≥ opens.
 
 ## Links
 

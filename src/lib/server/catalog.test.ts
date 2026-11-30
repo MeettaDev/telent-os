@@ -52,6 +52,7 @@ const universities = [
     version: 3,
     updatedAt: new Date("2026-11-30T06:38:12.788Z"),
     updatedByName: "Aye Chan",
+    ...busanPageData(),
   },
   {
     id: "1",
@@ -64,8 +65,34 @@ const universities = [
     version: 1,
     updatedAt: null,
     updatedByName: null,
+    ...emptyPageData(),
   },
 ];
+
+// 17.4 page data as the reader's SQL returns it (dates cast to text).
+function busanPageData() {
+  return {
+    intakeLabel: "Spring 2027",
+    applicationOpens: "2026-11-01",
+    applicationCloses: "2027-01-15",
+    interviewNote: "Early February",
+    resultNote: "Late February",
+    tuitionDeadlineNote: "Mid March",
+    admissionCertificateNote: "After tuition",
+    orientationNote: "Late August",
+    documents: "Passport",
+    legalization: "Apostille",
+    contactOffice: "International Office",
+    contactChannel: "intl@example.test",
+    contactLast: "2026-11-20",
+    guidelineUrl: "https://example.test/guide.pdf",
+  };
+}
+function emptyPageData() {
+  return Object.fromEntries(
+    Object.keys(busanPageData()).map((key) => [key, null]),
+  ) as Record<keyof ReturnType<typeof busanPageData>, null>;
+}
 const program = {
   name: "Program",
   visaId: null,
@@ -378,6 +405,16 @@ test("getUniversity returns facts and programs ordered by route sort order, then
     [3, "2026-11-30T06:38:12.788Z", "Aye Chan"],
   );
   assert.deepEqual(university.visas, visas);
+  const { name, nameKo, guidelineUrl, applicationOpens } = university;
+  assert.deepEqual(
+    { name, nameKo, guidelineUrl, applicationOpens },
+    {
+      name: "busan University",
+      nameKo: "부산대학교",
+      guidelineUrl: "https://example.test/guide.pdf",
+      applicationOpens: "2026-11-01",
+    },
+  );
   assert.deepEqual(university.programs[0], {
     id: "p-busan-ba",
     name: "Business Administration",
@@ -927,29 +964,6 @@ test("program ids: a slug of university, route and name, with a suffix when take
   );
 });
 
-test("isUniqueViolation recognises the Prisma adapter and driver shapes only", () => {
-  const known = Object.assign(new Error("dup"), { code: "P2002" });
-  const raw = Object.assign(new Error("Raw query failed"), {
-    code: "P2010",
-    meta: {
-      driverAdapterError: { cause: { kind: "UniqueConstraintViolation" } },
-    },
-  });
-  const rawCode = Object.assign(new Error("Raw query failed"), {
-    code: "P2010",
-    meta: { driverAdapterError: { cause: { originalCode: "23505" } } },
-  });
-  const pg = Object.assign(new Error("duplicate key"), { code: "23505" });
-  for (const error of [known, raw, rawCode, pg])
-    assert.equal(catalog.isUniqueViolation(error), true);
-  const fk = Object.assign(new Error("fk"), {
-    code: "P2010",
-    meta: { driverAdapterError: { cause: { originalCode: "23503" } } },
-  });
-  for (const error of [fk, new Error("x"), null, "23505"])
-    assert.equal(catalog.isUniqueViolation(error), false);
-});
-
 test("listDepartments returns the names in the order SQL gives (A to Z ignoring case)", async () => {
   const names = ["IT", "korean", "Nursing"];
   assert.deepEqual(
@@ -957,4 +971,109 @@ test("listDepartments returns the names in the order SQL gives (A to Z ignoring 
     names,
   );
   await assert.rejects(catalog.listDepartments(async () => [{ name: null }]));
+});
+
+// ---- 17.4: university page data and history ----
+
+test("getUniversity returns the 14 page fields under their detail names", async () => {
+  const busan = await catalog.getUniversity("2", fakeReader());
+  const ajou = await catalog.getUniversity("1", fakeReader());
+  assert.ok(busan && ajou);
+  for (const [key, value] of Object.entries(busanPageData()))
+    assert.equal(busan[key as keyof typeof busan], value, key);
+  for (const key of Object.keys(busanPageData()))
+    assert.equal(ajou[key as keyof typeof ajou], null, key);
+});
+
+test("getUniversity fails loudly on a page date that is not YYYY-MM-DD", async () => {
+  await assert.rejects(
+    catalog.getUniversity("2", {
+      ...fakeReader(),
+      universities: async () => [
+        { ...universities[0], applicationOpens: "Nov 1" },
+      ],
+    }),
+  );
+});
+
+test("every save, retire and restore statement writes its history row in the same SQL, from explicit columns", async () => {
+  const statements: string[] = [];
+  const replies: unknown[][] = [
+    [{ id: "7", version: 2, duplicate: false, current: 1 }],
+    [{ id: "7", version: 1, duplicate: false, current: null }],
+    [{ id: "p1", version: 2, valid: true, current: 1 }],
+    [{ version: 3, found: true }],
+  ];
+  const writer = catalog.createEditWriter(async (query) => {
+    statements.push(query.text);
+    return replies[statements.length - 1] ?? [];
+  });
+  const fields = {
+    ...busanPageData(),
+    name: "Busan University",
+    nameKo: null,
+    city: null,
+    region: null,
+    ownership: null,
+    regionalVisa: false,
+  };
+  await writer.saveUniversity({
+    id: BigInt(7),
+    expectedVersion: 1,
+    fields,
+    userId: 5,
+  });
+  await writer.saveUniversity({
+    id: null,
+    expectedVersion: null,
+    fields,
+    userId: 5,
+  });
+  await writer.saveProgram({
+    id: "p1",
+    universityId: BigInt(7),
+    expectedVersion: 1,
+    program: {
+      name: "Korean",
+      routeId: "d4",
+      visaId: null,
+      degree: null,
+      departments: [],
+      fields: [],
+      topikRequirement: null,
+      minTopik: null,
+      bankProofKrw: null,
+      tuitionKrw: null,
+      applicationFeeKrw: null,
+      deadline: null,
+      rounds: null,
+      selection: null,
+      source: null,
+      note: null,
+      confirmed: false,
+      checkedAt: null,
+    },
+    userId: 5,
+  });
+  await writer.setProgramRetired({
+    id: "p1",
+    expectedVersion: 2,
+    retired: true,
+    userId: 5,
+  });
+  assert.equal(statements.length, 4);
+  for (const text of statements) {
+    assert.equal(
+      text.match(/INSERT INTO university_histories/g)?.length,
+      1,
+      text,
+    );
+    assert.doesNotMatch(text, /to_jsonb|row_to_json|\.\*/);
+  }
+  // A university row snapshots the guideline under its detail name; a new one has no before.
+  assert.match(statements[0], /'guidelineUrl', s\.guideline_url/);
+  assert.match(statements[1], /SELECT s\.id, NULL::jsonb,/);
+  // Program rows take university_id from the program row the statement saved, not from input.
+  for (const text of [statements[2], statements[3]])
+    assert.match(text, /SELECT s\.university_id, s\.id,/);
 });

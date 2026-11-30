@@ -39,7 +39,7 @@ export function DatePicker({
   const minDate = getMinDate ? parseISO(getMinDate()) : undefined;
   const display = date
     ? new Intl.DateTimeFormat(locale, {
-        day: "2-digit",
+        day: "numeric",
         month: "short",
         year: "numeric",
       }).format(date)

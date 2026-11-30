@@ -199,7 +199,7 @@ function ProgramForm({
     reset,
     getValues,
     setValue,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<FormIn, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: toForm(program),
@@ -531,6 +531,7 @@ function ProgramForm({
         stale={stale}
         formError={formError}
         isPending={isPending}
+        canSave={!program || isDirty}
         onCancel={onClose}
         onReload={reload}
       />

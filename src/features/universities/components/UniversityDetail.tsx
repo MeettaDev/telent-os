@@ -3,12 +3,12 @@
 import { useRef, useState, type ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal, Plus } from "lucide-react";
+import { ExternalLink, MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   DropdownMenu,
@@ -22,15 +22,21 @@ import {
   LoadingStatus,
   SkeletonBlock,
 } from "@/common/components/RegionSkeleton";
-import type { CatalogProgram } from "../catalog-schemas";
+import type {
+  CatalogProgram,
+  CatalogUniversityHistoryPage,
+} from "../catalog-schemas";
 import { restoreProgram, retireProgram } from "../actions";
 import { formatDate, formatKrw, formatTimestamp, label } from "../format";
+import { fill, historyLines } from "../history";
 import {
   CatalogNotFoundError,
   invalidateUniversity,
   reloadUniversity,
   useCurrencyRate,
   useUniversity,
+  universityKeys,
+  useUniversityHistory,
 } from "../queries";
 import { ProgramDialog } from "./ProgramDialog";
 import { UniversityDialog } from "./UniversityDialog";
@@ -61,37 +67,51 @@ const EmptyText = ({ children }: { children: ReactNode }) => (
   <p className="py-2 text-sm text-muted-foreground">{children}</p>
 );
 
-// Label / value rows split by thin dividers, as in the design.
+// Label / value rows split by thin dividers, as in the design. `trailing` is a chip at the row's end.
+// `className` styles each row (e.g. its columns) and `labelClassName` its label.
+type RowItem = {
+  label: string;
+  value: ReactNode;
+  trailing?: ReactNode;
+};
+const CAPS = "text-xs font-semibold uppercase tracking-wide";
 function Rows({
   rows,
   muted = false,
+  className,
+  labelClassName = "text-sm",
 }: {
-  rows: { label: string; value: ReactNode; hint?: string }[];
+  rows: RowItem[];
   muted?: boolean;
+  className?: string;
+  labelClassName?: string;
 }) {
+  const withChip = rows.some((r) => r.trailing);
   return (
     <dl className="divide-y">
-      {rows.map(({ label, value, hint }) => (
+      {rows.map(({ label, value, trailing }) => (
         <div
           key={label}
-          className="grid gap-1 py-3 first:pt-1 last:pb-1 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4"
+          className={cn(
+            "grid gap-1 py-3 first:pt-1 last:pb-1 sm:gap-4",
+            withChip
+              ? "sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-center"
+              : "sm:grid-cols-[10rem_minmax(0,1fr)]",
+            className,
+          )}
         >
-          <dt className="text-xs font-semibold leading-5 text-muted-foreground">
+          <dt className={cn("leading-5 text-muted-foreground", labelClassName)}>
             {label}
           </dt>
           <dd
             className={cn(
-              "text-sm leading-5 wrap-anywhere",
+              "whitespace-pre-line text-sm leading-5 wrap-anywhere",
               muted ? "text-muted-foreground" : "font-medium",
             )}
           >
             {value || "—"}
-            {hint && (
-              <span className="ms-2 text-xs font-normal text-muted-foreground">
-                {hint}
-              </span>
-            )}
           </dd>
+          {withChip && <dd className="sm:justify-self-end">{trailing}</dd>}
         </div>
       ))}
     </dl>
@@ -101,6 +121,141 @@ function Rows({
 const distinct = (values: (string | null)[]) => [
   ...new Set(values.filter((v): v is string => !!v)),
 ];
+
+function HistoryPage({
+  id,
+  page,
+  more,
+  onMore,
+  firstIsLatest,
+}: {
+  id: string;
+  page: number;
+  more: boolean;
+  onMore: () => void;
+  firstIsLatest: boolean;
+}) {
+  const { dictionary } = useLocale();
+  const t = dictionary.universityWorkspace;
+  const d = t.detail;
+  const { data, error, refetch } = useUniversityHistory(id, page);
+
+  // Rows already shown on an earlier page (a save in between shifts the pages).
+  const queryClient = useQueryClient();
+  const earlier = new Set<string>();
+  for (let p = 1; p < page; p++)
+    for (const r of queryClient.getQueryData<CatalogUniversityHistoryPage>(
+      universityKeys.history(id, p),
+    )?.rows ?? [])
+      earlier.add(r.id);
+
+  if (error)
+    return (
+      <div className="flex flex-wrap items-center gap-3 py-2">
+        <p className="text-sm text-muted-foreground">{d.historyError}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void refetch()}
+        >
+          {d.historyRetry}
+        </Button>
+      </div>
+    );
+  if (!data)
+    return (
+      <div aria-busy="true" className="space-y-4 pt-1">
+        <LoadingStatus />
+        {[0, 1, 2].map((i) => (
+          <SkeletonBlock key={i} className="h-10 w-full" />
+        ))}
+      </div>
+    );
+  if (data.rows.length === 0 && page === 1)
+    return <EmptyText>{d.historyEmpty}</EmptyText>;
+  return (
+    <>
+      <ul className="space-y-4 pt-1">
+        {data.rows
+          .filter((row) => !earlier.has(row.id))
+          .map((row, i) => {
+            const lines = historyLines(row, dictionary);
+            const version = row.after.version;
+            return (
+              <li key={row.id} className="flex items-start gap-3">
+                {row.programId === null && version !== undefined && (
+                  <Badge
+                    variant={firstIsLatest && i === 0 ? "tint" : "secondary"}
+                    className="min-w-9 shrink-0"
+                  >
+                    {fill(d.historyVersion, { n: String(version) })}
+                  </Badge>
+                )}
+                <div className="min-w-0 text-sm">
+                  {row.programName && (
+                    <p className="font-semibold wrap-anywhere">
+                      {row.programName}
+                    </p>
+                  )}
+                  {lines.length === 0 ? (
+                    <p className="text-muted-foreground">{d.historyNoDetail}</p>
+                  ) : (
+                    lines.map((line) => (
+                      <p
+                        key={line.kind === "text" ? line.text : line.label}
+                        className="mt-1 first:mt-0 wrap-anywhere"
+                      >
+                        {line.kind === "text"
+                          ? line.text
+                          : `${line.label}: ${line.before}\u00A0→\u00A0${line.after}`}
+                      </p>
+                    ))
+                  )}
+                  <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
+                    {fill(row.changedByName ? d.historyBy : d.historyOn, {
+                      name: row.changedByName ?? "",
+                      date: formatTimestamp(row.changedAt),
+                    })}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+      </ul>
+      {more && data.page * data.pageSize < data.total && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-4"
+          onClick={onMore}
+        >
+          {d.showMore}
+        </Button>
+      )}
+    </>
+  );
+}
+
+function HistoryPanel({ id }: { id: string }) {
+  const { dictionary } = useLocale();
+  const [pages, setPages] = useState(1);
+  return (
+    <Panel title={dictionary.universityWorkspace.detail.historyTitle}>
+      {Array.from({ length: pages }, (_, i) => (
+        <HistoryPage
+          key={i}
+          id={id}
+          page={i + 1}
+          more={i + 1 === pages}
+          onMore={() => setPages(i + 2)}
+          firstIsLatest={i === 0}
+        />
+      ))}
+    </Panel>
+  );
+}
 
 function SkeletonPanel({ title, rows }: { title: string; rows: number }) {
   return (
@@ -201,6 +356,38 @@ export function UniversityDetail({ id }: { id: string }) {
     ),
   ];
   const { verified } = university;
+  const guidelineUrl = university.guidelineUrl?.startsWith("https://")
+    ? university.guidelineUrl
+    : null;
+  const range = (from: string | null, to: string | null) =>
+    from || to
+      ? `${from ? formatDate(from) : "—"} – ${to ? formatDate(to) : "—"}`
+      : "";
+  const intakeRows: RowItem[] = [
+    {
+      label: d.intakeRows.window,
+      value: range(university.applicationOpens, university.applicationCloses),
+      trailing: university.applicationCloses && (
+        <Badge variant="tint" className="text-xs">
+          {d.byDate.replace("{date}", formatDate(university.applicationCloses))}
+        </Badge>
+      ),
+    },
+    { label: d.intakeRows.interview, value: university.interviewNote },
+    { label: d.intakeRows.result, value: university.resultNote },
+    {
+      label: d.intakeRows.tuitionDeadline,
+      value: university.tuitionDeadlineNote,
+    },
+    { label: d.intakeRows.coa, value: university.admissionCertificateNote },
+    { label: d.intakeRows.orientation, value: university.orientationNote },
+  ];
+  const hasIntake = intakeRows.some((r) => r.value);
+  const contactRows: RowItem[] = [
+    { label: d.contactRows.office, value: university.contactOffice },
+    { label: d.contactRows.channel, value: university.contactChannel },
+    { label: d.contactRows.last, value: university.contactLast },
+  ];
   const badge =
     verified.status === "verified"
       ? {
@@ -225,12 +412,6 @@ export function UniversityDetail({ id }: { id: string }) {
   ]
     .filter(Boolean)
     .join(" · ");
-  const lastChanged = university.updatedAt
-    ? (university.updatedByName ? t.lastChanged : t.lastChangedNoName)
-        .replace("{name}", university.updatedByName ?? "")
-        .replace("{date}", formatTimestamp(university.updatedAt))
-    : t.neverChanged;
-
   // Retire (after the confirm dialog) or restore; a stale version reloads the page and says so.
   async function setRetired(program: CatalogProgram, retire: boolean) {
     if (busy.current) return;
@@ -313,6 +494,17 @@ export function UniversityDetail({ id }: { id: string }) {
         actions={
           <>
             <Badge variant={badge.variant}>{badge.text}</Badge>
+            {guidelineUrl && (
+              <a
+                href={guidelineUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({ variant: "outline" })}
+              >
+                {d.openGuideline}
+                <ExternalLink aria-hidden="true" />
+              </a>
+            )}
             <Button type="button" onClick={() => setEditingUniversity(true)}>
               {t.edit}
             </Button>
@@ -455,24 +647,28 @@ export function UniversityDetail({ id }: { id: string }) {
               </ul>
             )}
           </Panel>
-          <Panel title={d.intakeTitle}>
-            <EmptyText>{d.intakeEmpty}</EmptyText>
-            <Rows
-              muted
-              rows={(
-                [
-                  "window",
-                  "interview",
-                  "result",
-                  "tuitionDeadline",
-                  "coa",
-                  "orientation",
-                ] as const
-              ).map((key) => ({ label: d.intakeRows[key], value: "—" }))}
-            />
+          <Panel
+            title={
+              university.intakeLabel
+                ? d.intakeNamed.replace("{label}", university.intakeLabel)
+                : d.intakeTitle
+            }
+          >
+            {hasIntake ? (
+              <Rows rows={intakeRows} />
+            ) : (
+              <>
+                <EmptyText>{d.intakeEmpty}</EmptyText>
+                <Rows
+                  muted
+                  rows={intakeRows.map((r) => ({ label: r.label, value: "—" }))}
+                />
+              </>
+            )}
           </Panel>
           <Panel title={d.requirementsTitle}>
             <Rows
+              labelClassName={CAPS}
               rows={[
                 { label: d.req.topik, value: topik.join(" · ") },
                 {
@@ -485,8 +681,8 @@ export function UniversityDetail({ id }: { id: string }) {
                   label: d.req.applicationFee,
                   value: fees.map(formatKrw).join(" · "),
                 },
-                { label: d.req.documents, value: "—", hint: d.addedLater },
-                { label: d.req.legalization, value: "—", hint: d.addedLater },
+                { label: d.req.documents, value: university.documents },
+                { label: d.req.legalization, value: university.legalization },
               ]}
             />
           </Panel>
@@ -529,19 +725,17 @@ export function UniversityDetail({ id }: { id: string }) {
             title={d.contactsTitle}
             action={<Badge variant="secondary">{d.internal}</Badge>}
           >
-            <EmptyText>{d.noContacts}</EmptyText>
+            {contactRows.some((r) => r.value) ? (
+              <Rows
+                className="sm:grid-cols-[5.5rem_minmax(0,1fr)]"
+                labelClassName={CAPS}
+                rows={contactRows}
+              />
+            ) : (
+              <EmptyText>{d.noContacts}</EmptyText>
+            )}
           </Panel>
-          <Panel title={d.historyTitle}>
-            <div className="flex items-start gap-3 pt-1">
-              <Badge variant="tint" className="shrink-0">
-                v{university.version}
-              </Badge>
-              <p className="text-sm wrap-anywhere">{lastChanged}</p>
-            </div>
-            <p className="mt-3 text-xs text-muted-foreground">
-              {d.fullHistoryLater}
-            </p>
-          </Panel>
+          <HistoryPanel id={id} />
         </>,
       )}
       <UniversityDialog

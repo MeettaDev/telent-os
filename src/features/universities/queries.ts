@@ -10,6 +10,7 @@ import {
   routeSettingsSchema,
   catalogUniversityPageSchema,
   catalogUniversitySchema,
+  catalogUniversityHistoryPageSchema,
   departmentListSchema,
   type CatalogUniversity,
   type UniversityFilter,
@@ -32,6 +33,11 @@ export const universityKeys = {
   /** Every page of the universities list. */
   lists: () => [...universityKeys.all, "list"] as const,
   detail: (id: string) => [...universityKeys.all, "detail", id] as const,
+  /** One page of a university's change history. */
+  history: (id: string, page: number) =>
+    [...universityKeys.historyAll(id), page] as const,
+  /** Every page of one university's history. */
+  historyAll: (id: string) => [...universityKeys.all, "history", id] as const,
   routes: (params: RouteListParams) =>
     [...universityKeys.all, "routes", params] as const,
   /** Every page of the routes list. */
@@ -55,6 +61,9 @@ export function invalidateUniversity(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({
     queryKey: universityKeys.departments(),
   });
+  void queryClient.invalidateQueries({
+    queryKey: universityKeys.historyAll(id),
+  });
   // Resolves once the page is refetched, so an immediate re-edit carries the new version.
   return queryClient.invalidateQueries({ queryKey: universityKeys.detail(id) });
 }
@@ -62,6 +71,9 @@ export function invalidateUniversity(queryClient: QueryClient, id: string) {
 /** A stale save: refetch the page and return the latest, or null when the fetch failed. */
 export async function reloadUniversity(queryClient: QueryClient, id: string) {
   const key = universityKeys.detail(id);
+  void queryClient.invalidateQueries({
+    queryKey: universityKeys.historyAll(id),
+  });
   await queryClient.refetchQueries({ queryKey: key, exact: true });
   return queryClient.getQueryState(key)?.status === "error"
     ? null
@@ -138,6 +150,21 @@ export function useUniversity(id: string) {
         queryClient,
         `/api/universities/${encodeURIComponent(id)}`,
         catalogUniversitySchema,
+      ),
+  });
+}
+
+/** GET /api/universities/[id]/history?page=, newest first. */
+export function useUniversityHistory(id: string, page: number) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: universityKeys.history(id, page),
+    queryFn: () =>
+      getJson(
+        queryClient,
+        `/api/universities/${encodeURIComponent(id)}/history?page=${page}`,
+        catalogUniversityHistoryPageSchema,
       ),
   });
 }

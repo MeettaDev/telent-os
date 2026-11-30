@@ -12,12 +12,15 @@ export function EditorActions({
   stale,
   formError,
   isPending,
+  canSave = true,
   onCancel,
   onReload,
 }: {
   stale: boolean;
   formError: string;
   isPending: boolean;
+  /** False while an edit has no changes, so a no-op save writes no history. */
+  canSave?: boolean;
   onCancel: () => void;
   /** Resolves false when the reload failed. */
   onReload: () => Promise<boolean>;
@@ -64,7 +67,7 @@ export function EditorActions({
         >
           {t.cancel}
         </Button>
-        <Button type="submit" disabled={isPending || stale}>
+        <Button type="submit" disabled={isPending || stale || !canSave}>
           {isPending && (
             <LoaderCircle className="animate-spin motion-reduce:animate-none" />
           )}

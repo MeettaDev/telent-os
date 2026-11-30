@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isCheckViolation, isUniqueViolation } from "./pg-errors";
+
+test("isUniqueViolation recognises the Prisma adapter and driver shapes only", () => {
+  const known = Object.assign(new Error("dup"), { code: "P2002" });
+  const raw = Object.assign(new Error("Raw query failed"), {
+    code: "P2010",
+    meta: {
+      driverAdapterError: { cause: { kind: "UniqueConstraintViolation" } },
+    },
+  });
+  const rawCode = Object.assign(new Error("Raw query failed"), {
+    code: "P2010",
+    meta: { driverAdapterError: { cause: { originalCode: "23505" } } },
+  });
+  const pg = Object.assign(new Error("duplicate key"), { code: "23505" });
+  for (const error of [known, raw, rawCode, pg])
+    assert.equal(isUniqueViolation(error), true);
+  const fk = Object.assign(new Error("fk"), {
+    code: "P2010",
+    meta: { driverAdapterError: { cause: { originalCode: "23503" } } },
+  });
+  for (const error of [fk, new Error("x"), null, "23505"])
+    assert.equal(isUniqueViolation(error), false);
+});
+
+test("isCheckViolation recognises a CHECK failure from the adapter or driver only", () => {
+  const adapter = Object.assign(new Error("Raw query failed"), {
+    code: "P2010",
+    meta: {
+      driverAdapterError: {
+        cause: { kind: "postgres", originalCode: "23514" },
+      },
+    },
+  });
+  const pg = Object.assign(new Error("check"), { code: "23514" });
+  for (const error of [adapter, pg])
+    assert.equal(isCheckViolation(error), true);
+  const unique = Object.assign(new Error("dup"), { code: "23505" });
+  for (const error of [unique, new Error("x"), null, "23514"])
+    assert.equal(isCheckViolation(error), false);
+});

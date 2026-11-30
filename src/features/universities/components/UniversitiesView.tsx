@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { LoaderCircle, Plus, Search, X } from "lucide-react";
@@ -78,6 +78,7 @@ export function UniversitiesView() {
   // Keep the pagination row, with the last known total, while a page loads.
   if (data && data.total !== lastTotal) setLastTotal(data.total);
   // Waiting out the debounce, or the request is in flight: the spinner replaces the clear button.
+  const searchId = useId();
   const searching =
     input.trim().normalize("NFC") !== q || (isFetching && !data);
   if (error) throw error;
@@ -89,13 +90,16 @@ export function UniversitiesView() {
         description={t.description}
         actions={
           <>
-            <label className="relative min-w-0 basis-full sm:w-72 sm:flex-1 sm:basis-auto">
+            <div className="relative min-w-0 basis-full sm:w-72 sm:flex-1 sm:basis-auto">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
               />
-              <span className="sr-only">{t.search}</span>
+              <label htmlFor={searchId} className="sr-only">
+                {t.search}
+              </label>
               <Input
+                id={searchId}
                 type="search"
                 className={cn(
                   "pl-10",
@@ -128,7 +132,7 @@ export function UniversitiesView() {
                   />
                 </span>
               )}
-            </label>
+            </div>
             <Button type="button" onClick={() => setAdding(true)}>
               <Plus aria-hidden="true" />
               {t.add}

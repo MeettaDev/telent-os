@@ -1,0 +1,28 @@
+// Postgres errors as the Prisma driver adapter (P2002 / P2010) or a plain driver reports them.
+
+/** A property of an object-like value, else undefined. */
+export const prop = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, key)
+    : undefined;
+/** The Prisma driver adapter's error cause (P2010), if any. */
+const adapterCause = (error: unknown) =>
+  prop(prop(prop(error, "meta"), "driverAdapterError"), "cause");
+/** Whether a Postgres error has this SQLSTATE, from the adapter cause or a plain driver. */
+const hasPgCode = (error: unknown, code: string) =>
+  prop(error, "code") === code ||
+  prop(adapterCause(error), "originalCode") === code;
+
+/** A Postgres unique violation, as the Prisma driver adapter (P2002 / P2010) or a plain driver reports it. */
+export function isUniqueViolation(error: unknown): boolean {
+  return (
+    prop(error, "code") === "P2002" ||
+    prop(adapterCause(error), "kind") === "UniqueConstraintViolation" ||
+    hasPgCode(error, "23505")
+  );
+}
+
+/** A Postgres CHECK violation (23514), from the adapter or a plain driver. */
+export function isCheckViolation(error: unknown): boolean {
+  return hasPgCode(error, "23514");
+}

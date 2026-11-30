@@ -55,6 +55,20 @@ const facts: UniversityFields = {
   region: "capital",
   ownership: "private",
   regionalVisa: false,
+  intakeLabel: null,
+  applicationOpens: null,
+  applicationCloses: null,
+  interviewNote: null,
+  resultNote: null,
+  tuitionDeadlineNote: null,
+  admissionCertificateNote: null,
+  orientationNote: null,
+  documents: null,
+  legalization: null,
+  contactOffice: null,
+  contactChannel: null,
+  contactLast: null,
+  guidelineUrl: null,
 };
 const program: ProgramInput = {
   name: "Korean Language Education Center",
@@ -546,4 +560,79 @@ test("retiring an unknown program is NOT_FOUND; bad input is INVALID", async () 
       ok: false,
       error: "INVALID",
     });
+});
+
+// ---- 17.4: university page data ----
+
+test("the page data saves with the university and its version bump", async () => {
+  await signInAs("admin");
+  const result = await actions.saveUniversity({
+    id: "7",
+    expectedVersion: 1,
+    fields: {
+      ...facts,
+      name: "Yonsei University",
+      intakeLabel: " Spring 2027 ",
+      applicationOpens: "2026-11-01",
+      applicationCloses: "2027-01-15",
+      documents: "Passport",
+      contactOffice: "   ",
+      guidelineUrl: "https://example.test/guide.pdf",
+    },
+  });
+  assert.deepEqual(result, { ok: true, id: "7", version: 2 });
+  const saved = universities.get("7");
+  assert.deepEqual(
+    [
+      saved?.intakeLabel,
+      saved?.applicationCloses,
+      saved?.documents,
+      saved?.contactOffice,
+      saved?.guidelineUrl,
+    ],
+    [
+      "Spring 2027",
+      "2027-01-15",
+      "Passport",
+      null,
+      "https://example.test/guide.pdf",
+    ],
+  );
+});
+
+test("a non-https link, closes before opens or over-long text is INVALID and nothing is written", async () => {
+  await signInAs("admin");
+  for (const patch of [
+    { guidelineUrl: "http://example.test/guide.pdf" },
+    { guidelineUrl: "javascript:alert(1)" },
+    { applicationOpens: "2027-02-01", applicationCloses: "2027-01-15" },
+    { interviewNote: "a".repeat(201) },
+    { documents: "a".repeat(2001) },
+    { intakeLabel: "a".repeat(61) },
+  ])
+    assert.deepEqual(
+      await actions.saveUniversity({
+        id: "7",
+        expectedVersion: 1,
+        fields: { ...facts, name: "Yonsei University", ...patch },
+      }),
+      { ok: false, error: "INVALID" },
+      JSON.stringify(patch).slice(0, 60),
+    );
+  assert.equal(universities.get("7")?.version, 1);
+  assert.deepEqual(logged, []);
+});
+
+test("a database CHECK rejection from the writer comes back as INVALID, unlogged", async () => {
+  await signInAs("admin");
+  const checked = catalog.createCatalogEditActions({
+    requireStaff: async () => ({ userId: 1 }),
+    writer: { ...writer, saveUniversity: async () => "INVALID" },
+    log: (line) => void logged.push(line),
+  });
+  assert.deepEqual(await checked.saveUniversity({ fields: facts }), {
+    ok: false,
+    error: "INVALID",
+  });
+  assert.deepEqual(logged, []);
 });

@@ -30,6 +30,9 @@ import {
   type CatalogUniversity,
   type CatalogUniversityPage,
   type CatalogVerified,
+  PAGE_FIELDS,
+  pageFieldMap,
+  pageValueSchema,
   type CurrencyRate,
   type RouteListQuery,
   type RouteSettings,
@@ -39,8 +42,18 @@ import {
 } from "@/features/universities/catalog-schemas";
 import { educationOptions, goalCodes } from "@/shared/matching/answer-codes";
 import { matchRoutes, type Catalog } from "@/shared/matching/matching";
+import {
+  oneRow,
+  parseId,
+  programSnapshot,
+  runDb,
+  storedProgram,
+  universitySnapshot,
+  type RunSql,
+} from "./catalog-history";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
+import { isCheckViolation, isUniqueViolation } from "./pg-errors";
 
 const sql = Prisma.sql;
 type Sql = Prisma.Sql;
@@ -88,6 +101,7 @@ const universitySchema = z.object({
   ownership: z.enum(["public", "private"]).nullable(),
   regionalVisa: z.boolean().nullable(),
   ...edited,
+  ...pageFieldMap(pageValueSchema),
 });
 const programSchema = z.object({
   id: z.string(),
@@ -152,7 +166,14 @@ const dbReader: CatalogReader = {
   universities: (id) => db.$queryRaw<unknown[]>`
     SELECT u.id::text, u.university_name::text AS name, u.name_ko AS "nameKo", u.city, u.region,
       u.ownership, u.regional_visa_university AS "regionalVisa",
-      u.version, u.updated_at AS "updatedAt", e.name::text AS "updatedByName"
+      u.version, u.updated_at AS "updatedAt", e.name::text AS "updatedByName",
+      ${Prisma.join(
+        PAGE_FIELDS.map(({ key, column, kind }) =>
+          Prisma.raw(
+            `u.${column}${kind === "date" ? "::text" : ""} AS "${key}"`,
+          ),
+        ),
+      )}
     FROM universities u LEFT JOIN users e ON e.id = u.updated_by
     WHERE ${id ?? null}::bigint IS NULL OR u.id = ${id ?? null}::bigint`,
   programs: (universityId) => db.$queryRaw<unknown[]>`
@@ -198,15 +219,6 @@ const dbReader: CatalogReader = {
 };
 
 const STUDENT_LIMIT = 50;
-
-const MAX_BIGINT = BigInt("9223372036854775807");
-
-/** A positive Postgres bigint id, or null for anything else. */
-function parseId(id: string): bigint | null {
-  if (!/^[1-9]\d{0,18}$/.test(id)) return null;
-  const value = BigInt(id);
-  return value <= MAX_BIGINT ? value : null;
-}
 
 /** Routes by sort_order, nulls last, then id. */
 function sortRoutes(routes: Route[]) {
@@ -363,6 +375,7 @@ export async function getUniversity(
     version: university.version,
     updatedAt: university.updatedAt,
     updatedByName: university.updatedByName,
+    ...pageFieldMap(({ key }) => university[key]),
     programs: ordered.map((program) => ({
       id: program.id,
       name: program.name,
@@ -848,38 +861,21 @@ export function freeProgramId(base: string, taken: Iterable<string>): string {
   for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
 }
 
-/** A Postgres unique violation, as the Prisma driver adapter (P2002 / P2010) or a plain driver reports it. */
-export function isUniqueViolation(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const code: unknown = Reflect.get(error, "code");
-  if (code === "P2002" || code === "23505") return true;
-  const meta: unknown = Reflect.get(error, "meta");
-  const adapterError: unknown =
-    typeof meta === "object" && meta !== null
-      ? Reflect.get(meta, "driverAdapterError")
-      : undefined;
-  const cause: unknown =
-    typeof adapterError === "object" && adapterError !== null
-      ? Reflect.get(adapterError, "cause")
-      : undefined;
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    (Reflect.get(cause, "kind") === "UniqueConstraintViolation" ||
-      Reflect.get(cause, "originalCode") === "23505")
-  );
-}
-
 type Saved = { id: string; version: number };
 
 export type CatalogEditWriter = {
-  /** id null: insert at version 1. Else update at expectedVersion. Names compared case-insensitively. */
+  /**
+   * id null: insert at version 1. Else update at expectedVersion. Names compared case-insensitively.
+   * INVALID when a universities CHECK (https link, closes ≥ opens) rejects the row.
+   */
   saveUniversity(input: {
     id: bigint | null;
     expectedVersion: number | null;
     fields: UniversityFields;
     userId: number;
-  }): Promise<Saved | "STALE_VERSION" | "DUPLICATE_NAME" | "NOT_FOUND">;
+  }): Promise<
+    Saved | "STALE_VERSION" | "DUPLICATE_NAME" | "NOT_FOUND" | "INVALID"
+  >;
   /**
    * id null: a new program (new id, programs row, version 1). Else update at expectedVersion.
    * INVALID when the route, visa or a field code is not in the database. Departments and fields
@@ -907,60 +903,116 @@ const editRow = z.object({
   /** The row's version in the statement's snapshot; null when the row does not exist. */
   current: z.number().int().nullable(),
 });
-const oneRow = <T extends z.ZodType>(schema: T, rows: unknown[]) =>
-  schema.parse(z.array(z.unknown()).length(1).parse(rows)[0]);
+/** The 17.3 edit writer on any SQL runner (the database, or a local Postgres in a check). */
+export function createEditWriter(run: RunSql): CatalogEditWriter {
+  return {
+    async saveUniversity({ id, expectedVersion, fields: f, userId }) {
+      // shortcut: two concurrent adds differing only in case can both pass; add a lower() unique index if that ever happens
+      const duplicate = sql`SELECT EXISTS (SELECT 1 FROM universities
+        WHERE lower(university_name) = lower(${f.name}) AND id IS DISTINCT FROM ${id}::bigint) AS taken`;
+      const pageValues = PAGE_FIELDS.map(({ key, kind }) =>
+        kind === "date" ? sql`${f[key]}::date` : sql`${f[key]}::text`,
+      );
+      const save =
+        id === null
+          ? sql`INSERT INTO universities (university_name, name_ko, city, region, ownership,
+              regional_visa_university, ${Prisma.raw(PAGE_FIELDS.map(({ column }) => column).join(", "))},
+              version, updated_by, updated_at)
+            SELECT ${f.name}, ${f.nameKo}, ${f.city}, ${f.region}, ${f.ownership}, ${f.regionalVisa},
+              ${Prisma.join(pageValues)}, 1, ${userId}::int, now()
+            WHERE NOT (SELECT taken FROM dup)
+            RETURNING *`
+          : sql`UPDATE universities SET university_name = ${f.name}, name_ko = ${f.nameKo},
+              city = ${f.city}, region = ${f.region}, ownership = ${f.ownership},
+              regional_visa_university = ${f.regionalVisa},
+              ${Prisma.join(PAGE_FIELDS.map(({ column }, i) => sql`${Prisma.raw(column)} = ${pageValues[i]}`))},
+              version = version + 1, updated_by = ${userId}::int, updated_at = now()
+            WHERE id = ${id}::bigint AND version = ${expectedVersion}::int AND NOT (SELECT taken FROM dup)
+            RETURNING *`;
+      // The old row comes from the statement's snapshot, so it is the row as it was.
+      const before =
+        id === null
+          ? sql`NULL::jsonb`
+          : sql`(SELECT ${universitySnapshot("o")} FROM universities o WHERE o.id = s.id)`;
+      let rows: unknown[];
+      try {
+        rows = await run(sql`
+          WITH dup AS (${duplicate}), saved AS (${save}), history AS (
+            INSERT INTO university_histories (university_id, before, after, changed_by)
+            SELECT s.id, ${before}, ${universitySnapshot("s")}, ${userId}::int FROM saved s
+          )
+          SELECT (SELECT id::text FROM saved) AS id, (SELECT version FROM saved) AS version,
+            (SELECT taken FROM dup) AS duplicate,
+            (SELECT version FROM universities WHERE id = ${id}::bigint) AS current`);
+      } catch (error) {
+        // The exact-case unique index caught a name added since the check.
+        if (isUniqueViolation(error)) return "DUPLICATE_NAME";
+        // Backstop for the link and window CHECKs; zod rejects these first.
+        if (isCheckViolation(error)) return "INVALID";
+        throw error;
+      }
+      const row = oneRow(editRow.extend({ duplicate: z.boolean() }), rows);
+      if (row.id !== null && row.version !== null)
+        return { id: row.id, version: row.version };
+      if (id !== null && row.current === null) return "NOT_FOUND";
+      if (id !== null && row.current !== expectedVersion)
+        return "STALE_VERSION";
+      if (row.duplicate) return "DUPLICATE_NAME";
+      // A concurrent save bumped the version after this statement's snapshot.
+      return "STALE_VERSION";
+    },
 
-export const dbEditWriter: CatalogEditWriter = {
-  async saveUniversity({ id, expectedVersion, fields: f, userId }) {
-    // shortcut: two concurrent adds differing only in case can both pass; add a lower() unique index if that ever happens
-    const duplicate = sql`SELECT EXISTS (SELECT 1 FROM universities
-      WHERE lower(university_name) = lower(${f.name}) AND id IS DISTINCT FROM ${id}::bigint) AS taken`;
-    const save =
-      id === null
-        ? sql`INSERT INTO universities (university_name, name_ko, city, region, ownership,
-            regional_visa_university, version, updated_by, updated_at)
-          SELECT ${f.name}, ${f.nameKo}, ${f.city}, ${f.region}, ${f.ownership}, ${f.regionalVisa},
-            1, ${userId}::int, now()
-          WHERE NOT (SELECT taken FROM dup)
-          RETURNING id::text AS id, version`
-        : sql`UPDATE universities SET university_name = ${f.name}, name_ko = ${f.nameKo},
-            city = ${f.city}, region = ${f.region}, ownership = ${f.ownership},
-            regional_visa_university = ${f.regionalVisa},
-            version = version + 1, updated_by = ${userId}::int, updated_at = now()
-          WHERE id = ${id}::bigint AND version = ${expectedVersion}::int AND NOT (SELECT taken FROM dup)
-          RETURNING id::text AS id, version`;
-    let rows: unknown[];
-    try {
-      rows = await db.$queryRaw<unknown[]>(sql`
-        WITH dup AS (${duplicate}), saved AS (${save})
-        SELECT (SELECT id FROM saved) AS id, (SELECT version FROM saved) AS version,
-          (SELECT taken FROM dup) AS duplicate,
-          (SELECT version FROM universities WHERE id = ${id}::bigint) AS current`);
-    } catch (error) {
-      // The exact-case unique index caught a name added since the check.
-      if (isUniqueViolation(error)) return "DUPLICATE_NAME";
-      throw error;
-    }
-    const row = oneRow(editRow.extend({ duplicate: z.boolean() }), rows);
-    if (row.id !== null && row.version !== null)
-      return { id: row.id, version: row.version };
-    if (id !== null && row.current === null) return "NOT_FOUND";
-    if (id !== null && row.current !== expectedVersion) return "STALE_VERSION";
-    if (row.duplicate) return "DUPLICATE_NAME";
-    // A concurrent save bumped the version after this statement's snapshot.
-    return "STALE_VERSION";
-  },
-
-  async saveProgram({ id, universityId, expectedVersion, program: p, userId }) {
-    if (id !== null) {
-      // A department created by a concurrent save makes the insert fail; the retry links to it.
+    async saveProgram({
+      id,
+      universityId,
+      expectedVersion,
+      program: p,
+      userId,
+    }) {
+      if (id !== null) {
+        // A department created by a concurrent save makes the insert fail; the retry links to it.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await saveProgramRow(run, {
+              id,
+              isNew: false,
+              universityId,
+              expectedVersion,
+              p,
+              userId,
+            });
+          } catch (error) {
+            if (attempt < 2 && isUniqueViolation(error)) continue;
+            throw error;
+          }
+        }
+      }
+      const university = z
+        .array(z.object({ name: z.string() }))
+        .max(1)
+        .parse(
+          await run(sql`
+            SELECT university_name::text AS name FROM universities WHERE id = ${universityId}::bigint`),
+        )[0];
+      if (!university) return "NOT_FOUND";
+      const base = programIdBase(university.name, p.routeId, p.name);
+      // Two staff adding the same program (or department) at once: the loser's insert hits a
+      // unique key; pick again.
       for (let attempt = 0; ; attempt++) {
+        const taken = z
+          .array(z.object({ id: z.string() }))
+          .parse(
+            await run(sql`
+              SELECT id FROM programs WHERE id LIKE ${base + "%"}
+              UNION SELECT id FROM university_programs WHERE id LIKE ${base + "%"}`),
+          )
+          .map((row) => row.id);
         try {
-          return await saveProgramRow({
-            id,
-            isNew: false,
+          return await saveProgramRow(run, {
+            id: freeProgramId(base, taken),
+            isNew: true,
             universityId,
-            expectedVersion,
+            expectedVersion: null,
             p,
             userId,
           });
@@ -969,83 +1021,61 @@ export const dbEditWriter: CatalogEditWriter = {
           throw error;
         }
       }
-    }
-    const university = z
-      .array(z.object({ name: z.string() }))
-      .max(1)
-      .parse(
-        await db.$queryRaw<unknown[]>`
-          SELECT university_name::text AS name FROM universities WHERE id = ${universityId}::bigint`,
-      )[0];
-    if (!university) return "NOT_FOUND";
-    const base = programIdBase(university.name, p.routeId, p.name);
-    // Two staff adding the same program (or department) at once: the loser's insert hits a
-    // unique key; pick again.
-    for (let attempt = 0; ; attempt++) {
-      const taken = z
-        .array(z.object({ id: z.string() }))
-        .parse(
-          await db.$queryRaw<unknown[]>`
-            SELECT id FROM programs WHERE id LIKE ${base + "%"}
-            UNION SELECT id FROM university_programs WHERE id LIKE ${base + "%"}`,
-        )
-        .map((row) => row.id);
-      try {
-        return await saveProgramRow({
-          id: freeProgramId(base, taken),
-          isNew: true,
-          universityId,
-          expectedVersion: null,
-          p,
-          userId,
-        });
-      } catch (error) {
-        if (attempt < 2 && isUniqueViolation(error)) continue;
-        throw error;
-      }
-    }
-  },
+    },
 
-  async setProgramRetired({ id, expectedVersion, retired, userId }) {
-    const rows = await db.$queryRaw<unknown[]>`
-      WITH saved AS (
-        UPDATE university_programs
-        SET retired_at = CASE WHEN ${retired} THEN COALESCE(retired_at, now()) END,
-          retired_by = CASE WHEN ${retired} THEN COALESCE(retired_by, ${userId}::int) END,
-          version = version + 1, updated_by = ${userId}::int, updated_at = now()
-        WHERE id = ${id} AND version = ${expectedVersion}::int
-        RETURNING version
-      )
-      SELECT (SELECT version FROM saved) AS version,
-        EXISTS (SELECT 1 FROM university_programs WHERE id = ${id}) AS found`;
-    const row = oneRow(saveRow, rows);
-    if (row.version !== null) return { version: row.version };
-    return row.found ? "STALE_VERSION" : "NOT_FOUND";
-  },
-};
+    async setProgramRetired({ id, expectedVersion, retired, userId }) {
+      const rows = await run(sql`
+        WITH saved AS (
+          UPDATE university_programs
+          SET retired_at = CASE WHEN ${retired} THEN COALESCE(retired_at, now()) END,
+            retired_by = CASE WHEN ${retired} THEN COALESCE(retired_by, ${userId}::int) END,
+            version = version + 1, updated_by = ${userId}::int, updated_at = now()
+          WHERE id = ${id} AND version = ${expectedVersion}::int
+          RETURNING *
+        ), history AS (
+          INSERT INTO university_histories (university_id, university_program_id, before, after, changed_by)
+          SELECT s.university_id, s.id,
+            (SELECT ${programSnapshot("o", storedProgram("o"))} FROM university_programs o WHERE o.id = s.id),
+            ${programSnapshot("s", storedProgram("s"))}, ${userId}::int
+          FROM saved s
+        )
+        SELECT (SELECT version FROM saved) AS version,
+          EXISTS (SELECT 1 FROM university_programs WHERE id = ${id}) AS found`);
+      const row = oneRow(saveRow, rows);
+      if (row.version !== null) return { version: row.version };
+      return row.found ? "STALE_VERSION" : "NOT_FOUND";
+    },
+  };
+}
+
+export const dbEditWriter: CatalogEditWriter = createEditWriter(runDb);
 
 /**
  * One statement: checks the route, visa and field codes exist, inserts (programs row + offering at
  * version 1) or updates at expectedVersion, then links departments (by name, any case, creating
- * missing ones) and fields, removing the ones no longer listed. Nothing is written unless the
- * offering row is saved. Department and link ids follow the import's scheme (meetta-v3
- * catalog-import-plan.ts): dep-<sha256(name)>, upd-<sha256(program id \0 name)>, 16 hex chars.
+ * missing ones) and fields, removing the ones no longer listed, and writes one history row (17.4).
+ * Nothing is written unless the offering row is saved. Department and link ids follow the import's
+ * scheme (meetta-v3 catalog-import-plan.ts): dep-<sha256(name)>, upd-<sha256(program id \0 name)>,
+ * 16 hex chars.
  */
-async function saveProgramRow({
-  id,
-  isNew,
-  universityId,
-  expectedVersion,
-  p,
-  userId,
-}: {
-  id: string;
-  isNew: boolean;
-  universityId: bigint;
-  expectedVersion: number | null;
-  p: ProgramInput;
-  userId: number;
-}): Promise<Saved | "STALE_VERSION" | "INVALID" | "NOT_FOUND"> {
+async function saveProgramRow(
+  run: RunSql,
+  {
+    id,
+    isNew,
+    universityId,
+    expectedVersion,
+    p,
+    userId,
+  }: {
+    id: string;
+    isNew: boolean;
+    universityId: bigint;
+    expectedVersion: number | null;
+    p: ProgramInput;
+    userId: number;
+  },
+): Promise<Saved | "STALE_VERSION" | "INVALID" | "NOT_FOUND"> {
   const values = sql`${p.routeId}, ${p.visaId}, ${p.degree}, ${p.topikRequirement},
     ${p.minTopik}::numeric, ${p.bankProofKrw}::bigint, ${p.tuitionKrw}::bigint,
     ${p.applicationFeeKrw}::bigint, ${p.deadline}::date, ${p.rounds}, ${p.selection},
@@ -1060,18 +1090,36 @@ async function saveProgramRow({
         INSERT INTO university_programs (id, university_id, program_id, ${columns},
           version, updated_by, updated_at)
         SELECT n.id, ${universityId}::bigint, n.id, ${values}, 1, ${userId}::int, now() FROM named n
-        RETURNING id, version
+        RETURNING *
       )`
     : sql`saved AS (
         UPDATE university_programs SET (${columns}) = (${values}),
           version = version + 1, updated_by = ${userId}::int, updated_at = now()
         WHERE id = ${id} AND university_id = ${universityId}::bigint
           AND version = ${expectedVersion}::int AND (SELECT valid FROM ok)
-        RETURNING id, program_id, version
+        RETURNING *
       ), named AS (
         UPDATE programs SET name = ${p.name} WHERE id IN (SELECT program_id FROM saved)
       )`;
-  const rows = await db.$queryRaw<unknown[]>(sql`
+  // A new program has no before; an edit's before is the row in the statement's snapshot.
+  const before = isNew
+    ? sql`NULL::jsonb`
+    : sql`(SELECT ${programSnapshot("o", storedProgram("o"))} FROM university_programs o WHERE o.id = s.id)`;
+  // After: the saved row, the new name, every department still linked (new links plus in-use
+  // ones the delete kept) and the listed fields. CTE reads see the old snapshot, hence built here.
+  const after = programSnapshot("s", {
+    name: sql`${p.name}::text`,
+    departments: sql`ARRAY(SELECT name FROM (
+        SELECT name::text FROM linked_departments
+        UNION SELECT d.name::text FROM university_program_departments pd
+          JOIN departments d ON d.id = pd.department_id
+        WHERE pd.university_program_id = s.id
+          AND pd.department_id NOT IN (SELECT department_id FROM unlinked)
+      ) kept ORDER BY 1)`,
+    fields: sql`ARRAY(SELECT f.field::text FROM fields f
+      WHERE f.field = ANY(${p.fields}::text[]) ORDER BY 1)`,
+  });
+  const rows = await run(sql`
     WITH ok AS (
       SELECT EXISTS (SELECT 1 FROM routes WHERE id = ${p.routeId})
         AND (${p.visaId}::text IS NULL OR EXISTS (SELECT 1 FROM visas WHERE id = ${p.visaId}))
@@ -1097,6 +1145,7 @@ async function saveProgramRow({
         -- shortcut: a department used by a plan stays linked; 04 decides how staff see that
         AND NOT EXISTS (SELECT 1 FROM university_assignments a
           WHERE a.university_program_department_id = university_program_departments.id)
+      RETURNING department_id
     ), linked AS (
       INSERT INTO university_program_departments (id, university_program_id, department_id)
       SELECT 'upd-' || left(encode(sha256(convert_to(s.id, 'UTF8') || '\\x00'::bytea
@@ -1111,6 +1160,10 @@ async function saveProgramRow({
       INSERT INTO university_program_fields (university_program_id, field_id)
       SELECT s.id, f.id FROM saved s, fields f WHERE f.field = ANY(${p.fields}::text[])
       ON CONFLICT DO NOTHING
+    ), history AS (
+      -- university_id comes from the program row this statement saved.
+      INSERT INTO university_histories (university_id, university_program_id, before, after, changed_by)
+      SELECT s.university_id, s.id, ${before}, ${after}, ${userId}::int FROM saved s
     )
     SELECT (SELECT id FROM saved) AS id, (SELECT version FROM saved) AS version,
       (SELECT valid FROM ok) AS valid,
@@ -1146,7 +1199,7 @@ export function createCatalogEditActions(deps: {
       userId,
     });
     if (typeof saved === "string") return { ok: false, error: saved };
-    // shortcut: last editor only, no history; durable audit table comes with feature 15
+    // The writer stored the history row (17.4); this line is the operational log.
     deps.log(
       `catalog.program_${retired ? "retire" : "restore"} actor=${userId} program=${parsed.data.id} version=${saved.version}`,
     );
@@ -1168,7 +1221,7 @@ export function createCatalogEditActions(deps: {
         userId,
       });
       if (typeof saved === "string") return { ok: false, error: saved };
-      // shortcut: last editor only, no history; durable audit table comes with feature 15
+      // The writer stored the history row (17.4); this line is the operational log.
       deps.log(
         `catalog.university_save actor=${userId} university=${saved.id} version=${saved.version}`,
       );
@@ -1188,7 +1241,7 @@ export function createCatalogEditActions(deps: {
         userId,
       });
       if (typeof saved === "string") return { ok: false, error: saved };
-      // shortcut: last editor only, no history; durable audit table comes with feature 15
+      // The writer stored the history row (17.4); this line is the operational log.
       deps.log(
         `catalog.program_save actor=${userId} program=${saved.id} version=${saved.version}`,
       );

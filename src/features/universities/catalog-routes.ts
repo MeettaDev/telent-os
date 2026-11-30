@@ -1,10 +1,13 @@
 import "server-only";
 import {
+  historyQuerySchema,
   routeListQuerySchema,
   universityListQuerySchema,
   type CatalogRoutePage,
   type CatalogUniversity,
+  type CatalogUniversityHistoryPage,
   type CatalogUniversityPage,
+  type HistoryQuery,
   type CurrencyRate,
   type RouteListQuery,
   type RouteSettings,
@@ -99,4 +102,24 @@ export function departmentsResponse(deps: {
   listDepartments: () => Promise<string[]>;
 }): Promise<Response> {
   return guarded(deps.getStaff, deps.listDepartments);
+}
+
+/** GET /api/universities/[universityId]/history?page: 10 rows a page; a bad page → 1; 404 for a bad or unknown id. */
+export function universityHistoryResponse(
+  id: string,
+  params: URLSearchParams,
+  deps: {
+    getStaff: GetStaff;
+    listUniversityHistory: (
+      id: string,
+      query: HistoryQuery,
+    ) => Promise<CatalogUniversityHistoryPage | null>;
+  },
+): Promise<Response> {
+  return guarded(deps.getStaff, () =>
+    deps.listUniversityHistory(
+      id,
+      historyQuerySchema.parse(Object.fromEntries(params)),
+    ),
+  );
 }

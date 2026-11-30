@@ -82,9 +82,65 @@ export const departmentListSchema = z.array(z.string());
 /** A visa a program can carry (visas, by code). */
 export const visaSchema = z.object({ id: z.string(), code: z.string() });
 
+/**
+ * 17.4 university page data (staff-only; never sent to mobile): detail key, universities column,
+ * kind and input length limit. The input and response schemas and the server's SQL come from it.
+ * text: trimmed, blank = null. date: "YYYY-MM-DD". url: an https link (also a database CHECK).
+ * Contacts are office-level: history keeps every value.
+ */
+export const PAGE_FIELDS = [
+  { key: "intakeLabel", column: "intake_label", kind: "text", max: 60 },
+  { key: "applicationOpens", column: "application_opens", kind: "date" },
+  // On or after applicationOpens when both are set (universityFieldsSchema, and a CHECK).
+  { key: "applicationCloses", column: "application_closes", kind: "date" },
+  { key: "interviewNote", column: "interview_note", kind: "text", max: 200 },
+  { key: "resultNote", column: "result_note", kind: "text", max: 200 },
+  {
+    key: "tuitionDeadlineNote",
+    column: "tuition_deadline_note",
+    kind: "text",
+    max: 200,
+  },
+  {
+    key: "admissionCertificateNote",
+    column: "admission_certificate_note",
+    kind: "text",
+    max: 200,
+  },
+  {
+    key: "orientationNote",
+    column: "orientation_note",
+    kind: "text",
+    max: 200,
+  },
+  { key: "documents", column: "documents", kind: "text", max: 2000 },
+  { key: "legalization", column: "legalization", kind: "text", max: 2000 },
+  { key: "contactOffice", column: "contact_office", kind: "text", max: 200 },
+  { key: "contactChannel", column: "contact_channel", kind: "text", max: 200 },
+  { key: "contactLast", column: "contact_last", kind: "text", max: 200 },
+  { key: "guidelineUrl", column: "guideline_url", kind: "url", max: 2000 },
+] as const;
+export type PageField = (typeof PAGE_FIELDS)[number];
+export type PageKey = PageField["key"];
+
+/** One value per page field, keyed by its detail key. */
+export function pageFieldMap<V>(
+  make: (field: PageField) => V,
+): Record<PageKey, V> {
+  // Every PageKey is in PAGE_FIELDS, so the object has all of them.
+  return Object.fromEntries(
+    PAGE_FIELDS.map((field) => [field.key, make(field)]),
+  ) as Record<PageKey, V>;
+}
+
+/** A page field as stored and returned: text or a "YYYY-MM-DD" date, or null. */
+export const pageValueSchema = (field: PageField): z.ZodType<string | null> =>
+  field.kind === "date" ? z.iso.date().nullable() : z.string().nullable();
+
 export const catalogUniversitySchema = z.object({
   ...facts,
   ownership: z.enum(["public", "private"]).nullable(),
+  ...pageFieldMap(pageValueSchema),
   ...edited,
   /** Ordered by route sort_order, then degree; retired programs included. */
   programs: z.array(catalogProgramSchema),
@@ -348,14 +404,51 @@ const universityId = z
   );
 const version = z.int32().min(1);
 
-export const universityFieldsSchema = z.object({
-  name: name(200),
-  nameKo: name(200).nullable(),
-  city: name(100).nullable(),
-  region: regionSchema.nullable(),
-  ownership: ownershipSchema.nullable(),
-  regionalVisa: z.boolean(),
-});
+// 17.4 page data input (rules on PAGE_FIELDS).
+const trimmed = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((value) => value || null);
+/**
+ * An https link with a host. The regex matches the universities_guideline_url_https CHECK
+ * (case-sensitive "^https://"), which z.url alone would let "HTTPS://" or "https:x" through.
+ */
+const httpsUrl = (max: number) =>
+  trimmed(max).pipe(
+    z
+      .url({ protocol: /^https$/, hostname: z.regexes.domain })
+      .regex(/^https:\/\//)
+      .nullable(),
+  );
+const pageInputSchema = (
+  field: PageField,
+): z.ZodType<string | null, string | null> =>
+  field.kind === "date"
+    ? z.iso.date().nullable()
+    : field.kind === "url"
+      ? httpsUrl(field.max)
+      : trimmed(field.max);
+
+export const universityFieldsSchema = z
+  .object({
+    name: name(200),
+    nameKo: name(200).nullable(),
+    city: name(100).nullable(),
+    region: regionSchema.nullable(),
+    ownership: ownershipSchema.nullable(),
+    regionalVisa: z.boolean(),
+    ...pageFieldMap(pageInputSchema),
+  })
+  .refine(
+    (f) =>
+      f.applicationOpens === null ||
+      f.applicationCloses === null ||
+      f.applicationCloses >= f.applicationOpens, // "YYYY-MM-DD" compares as text
+    { path: ["applicationCloses"] },
+  );
 
 /** No id: a new university (expectedVersion ignored). With id: an edit at expectedVersion. */
 export const saveUniversityInputSchema = z.union([
@@ -426,6 +519,32 @@ export const retireProgramInputSchema = z.object({
   expectedVersion: version,
 });
 
+/** GET /api/universities/[universityId]/history?page: 10 rows a page, bad page → 1. */
+export const HISTORY_PAGE_SIZE = 10;
+export const historyQuerySchema = z.object({ page: pageQuery.page });
+
+const snapshotSchema = z.record(z.string(), z.unknown());
+/**
+ * One save, retire or restore, newest first. before/after hold the record's fields under the
+ * detail's keys (university: name … guidelineUrl, version; program: name, routeId … checkedAt,
+ * departments, fields, retiredAt, version). before is null for a created record.
+ */
+export const catalogHistoryRowSchema = z.object({
+  id: z.string(),
+  /** Set on program rows. */
+  programId: z.string().nullable(),
+  /** The program's current name; null on university rows. */
+  programName: z.string().nullable(),
+  before: snapshotSchema.nullable(),
+  after: snapshotSchema,
+  changedByName: z.string().nullable(),
+  changedAt: z.iso.datetime(),
+});
+export const catalogUniversityHistoryPageSchema = z.object({
+  rows: z.array(catalogHistoryRowSchema),
+  ...pageEnvelope,
+});
+
 export type Ownership = z.infer<typeof ownershipSchema>;
 export type Degree = (typeof degreeCodes)[number];
 export type UniversityFields = z.infer<typeof universityFieldsSchema>;
@@ -447,6 +566,11 @@ export type SaveProgramInput = {
   };
 };
 export type RetireProgramInput = z.input<typeof retireProgramInputSchema>;
+export type HistoryQuery = z.infer<typeof historyQuerySchema>;
+export type CatalogHistoryRow = z.infer<typeof catalogHistoryRowSchema>;
+export type CatalogUniversityHistoryPage = z.infer<
+  typeof catalogUniversityHistoryPageSchema
+>;
 export type SaveUniversityResult =
   | { ok: true; id: string; version: number }
   | {

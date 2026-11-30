@@ -6,9 +6,11 @@ import {
   signIn,
 } from "@/lib/server/auth-test-utils";
 import type { CatalogReader, SettingsReader } from "@/lib/server/catalog";
+import type { HistoryReader } from "@/lib/server/catalog-history";
 import {
   catalogRoutePageSchema,
   catalogUniversityPageSchema,
+  catalogUniversityHistoryPageSchema,
   catalogUniversitySchema,
   currencyRateSchema,
   departmentListSchema,
@@ -22,6 +24,7 @@ let requestHeaders: Headers;
 let routes: typeof import("./catalog-routes");
 let getStaff: () => Promise<{ userId: number } | null>;
 let catalog: typeof import("@/lib/server/catalog");
+let history: typeof import("@/lib/server/catalog-history");
 
 // One university with one program on one route, as the reader's SQL returns them.
 const reader: CatalogReader = {
@@ -56,6 +59,20 @@ const reader: CatalogReader = {
       version: 1,
       updatedAt: null,
       updatedByName: null,
+      intakeLabel: "Spring 2027",
+      applicationOpens: "2026-11-01",
+      applicationCloses: "2027-01-15",
+      interviewNote: null,
+      resultNote: null,
+      tuitionDeadlineNote: null,
+      admissionCertificateNote: null,
+      orientationNote: null,
+      documents: "Passport",
+      legalization: null,
+      contactOffice: "International Office",
+      contactChannel: null,
+      contactLast: null,
+      guidelineUrl: "https://example.test/guide.pdf",
     };
     return id === undefined || id === BigInt(7) ? [row] : [];
   },
@@ -130,6 +147,7 @@ beforeEach(async () => {
   routeQueries = [];
   const { createStaffGuards } = await import("@/lib/server/staff");
   catalog = await import("@/lib/server/catalog");
+  history = await import("@/lib/server/catalog-history");
   routes = await import("./catalog-routes");
   ({ getStaff } = createStaffGuards(() =>
     t.auth.api.getSession({ headers: requestHeaders }),
@@ -235,6 +253,14 @@ test("staff get 200 with the catalog shapes, no-store", async () => {
       [1, 1, 5, { all: 1, needsCheck: 1, noFields: 1 }],
     );
     const university = catalogUniversitySchema.parse(await detail.json());
+    assert.deepEqual(
+      [
+        university.intakeLabel,
+        university.applicationCloses,
+        university.guidelineUrl,
+      ],
+      ["Spring 2027", "2027-01-15", "https://example.test/guide.pdf"],
+    );
     assert.equal(university.programs[0]?.checkedAt, "2026-09-25");
     assert.equal(university.programs[0]?.routeBankProofKrw, 16000000);
     assert.deepEqual(
@@ -487,4 +513,97 @@ test("departments: 401 before any read for signed-out and student sessions; staf
     "IT",
     "korean",
   ]);
+});
+
+// 17.4: GET /api/universities/[universityId]/history?page=
+const historyReads: string[] = [];
+const historyReader: HistoryReader = {
+  async summary(universityId) {
+    historyReads.push(`summary:${universityId}`);
+    return [{ found: universityId === BigInt(7), total: 11 }];
+  },
+  async rows(universityId, limit, offset) {
+    historyReads.push(`rows:${universityId}:${limit}:${offset}`);
+    return universityId === BigInt(7)
+      ? [
+          {
+            id: "5",
+            programId: "p1",
+            programName: "Korean",
+            before: { name: "Korea", version: 1 },
+            after: { name: "Korean", version: 2 },
+            changedByName: "Aye Chan",
+            changedAt: new Date("2026-11-30T08:00:00.000Z"),
+          },
+        ]
+      : [];
+  },
+};
+const getHistory = (id: string, search = "") =>
+  routes.universityHistoryResponse(id, new URLSearchParams(search), {
+    getStaff,
+    listUniversityHistory: (value, query) =>
+      history.listUniversityHistory(value, query, historyReader),
+  });
+
+test("history: 401 JSON for signed-out and student sessions before any read, no-store", async () => {
+  historyReads.length = 0;
+  const signedOut = await getHistory("7");
+  assert.equal(signedOut.status, 401);
+  assert.deepEqual(await signedOut.json(), { error: "unauthorized" });
+  assert.equal(signedOut.headers.get("cache-control"), "no-store");
+  await signInAs("admin@meetta.test");
+  const row = t.store.user.find((u) => u.email === "admin@meetta.test");
+  assert.ok(row);
+  row.role = "student";
+  const student = await getHistory("7");
+  assert.equal(student.status, 401);
+  assert.equal(student.headers.get("cache-control"), "no-store");
+  assert.deepEqual(historyReads, []);
+});
+
+test("history: staff get one page of 10 with the total, no-store", async () => {
+  for (const email of ["admin@meetta.test", "boss@meetta.test"]) {
+    await signInAs(email);
+    historyReads.length = 0;
+    const response = await getHistory("7", "page=2");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = catalogUniversityHistoryPageSchema.parse(
+      await response.json(),
+    );
+    assert.deepEqual([body.total, body.page, body.pageSize], [11, 2, 10]);
+    assert.deepEqual(body.rows[0], {
+      id: "5",
+      programId: "p1",
+      programName: "Korean",
+      before: { name: "Korea", version: 1 },
+      after: { name: "Korean", version: 2 },
+      changedByName: "Aye Chan",
+      changedAt: "2026-11-30T08:00:00.000Z",
+    });
+    assert.deepEqual(historyReads.sort(), ["rows:7:10:10", "summary:7"]);
+  }
+});
+
+test("history: a bad or missing page falls back to 1", async () => {
+  await signInAs("admin@meetta.test");
+  for (const search of ["", "page=0", "page=-3", "page=abc", "page=1.5"]) {
+    historyReads.length = 0;
+    const body = catalogUniversityHistoryPageSchema.parse(
+      await (await getHistory("7", search)).json(),
+    );
+    assert.equal(body.page, 1, search);
+    assert.ok(historyReads.includes("rows:7:10:0"), search);
+  }
+});
+
+test("history: 404 for a bad or unknown university id", async () => {
+  await signInAs("admin@meetta.test");
+  for (const id of ["abc", "-1", "99999999999999999999", "999999"]) {
+    const response = await getHistory(id);
+    assert.equal(response.status, 404, id);
+    assert.deepEqual(await response.json(), { error: "not_found" });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
 });
