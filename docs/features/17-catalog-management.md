@@ -1,12 +1,12 @@
 # 17 — Catalog management
 
-> Draft — confirm in each step's /grill-me before building.
+> Area direction set in the 2026-11-30 area 14 grill; each step still gets its own /grill-me before building.
 
 Platform: Admin (`telent-os`), plus the catalog import script in `meetta-v3` · Other side: [mobile university catalog](../../../meetta-v3/docs/features/00-university-catalog.md)
 
 ## Goal
 
-Staff maintain the university catalog (universities, programs, offerings, visa mapping) in the shared database, so plans (04) and recommendations (14) use staff-maintained data. The fixture import becomes a one-time seed that can no longer overwrite staff edits.
+Staff maintain the university catalog (universities, programs, departments, fields, visa mapping) and the route matching settings in the shared database, so recommendations (14) and plans (04) use staff-maintained data. The one-time sheet import (mobile 14.1) seeds it; after that the admin owns it.
 
 ## Current state (from code)
 
@@ -19,55 +19,67 @@ Staff maintain the university catalog (universities, programs, offerings, visa m
 
 ## Steps
 
-Build one step at a time; each starts with its own grill, which fills in the step's details here.
+Build one step at a time; each starts with its own grill, which fills in the step's details here. Area [14](../../../meetta-v3/docs/features/14-recommendations.md) comes first: it fixes the catalog schema, imports the data sheet once (the old 17.2 "one-time seed"), and makes mobile read the real catalog.
 
 | Step | Platform | Scope |
 |---|---|---|
-| 17.1 | Admin | Universities list and detail read the real catalog (read-only) |
-| 17.2 | Mobile scripts | The fixture import becomes a one-time seed; reruns cannot overwrite or retire staff-edited rows |
-| 17.3 | Admin | Edit universities, programs, and offerings, including visa mapping, with optimistic versions |
+| 17.1 | Admin | Universities, programs and routes from the real catalog (read-only) |
+| 17.2 | Admin | Route matching settings editor with preview and zero-routes warning; MMK rate |
+| 17.3 | Admin | Edit universities and programs (fields, departments, confirmed / needs check) with optimistic versions |
 
-### 17.1 Universities list and detail from the real catalog
+### 17.1 Catalog read-only
 
-_Details at this step's grill._
+- Universities list and detail, each university's programs (route, degree, departments, fields, TOPIK, bank proof, deadline, confirmed / needs check, last checked), and a Routes list. Same rows mobile reads.
+- Programs needing a check, and programs with no fields, are highlighted.
 
-### 17.2 One-time fixture seed
+### 17.2 Route matching settings
 
-_Details at this step's grill._
+- Per route: active, education levels (checkboxes), min TOPIK, boost goals, boost fields, min grades (HS and university), sort order, fixed tags (`route_tags`, EN + MM, tone).
+- **Preview**: staff pick sample answers and see the routes and universities a student would get, from the same server function mobile uses (`meetta-v3`, area 14).
+- **Coverage warning** on save: if any education × Korean combination would get zero routes, warn; staff can still save.
+- Currency rate (`currency_rates`, MMK per 1 KRW), editable with author and date.
+- Answer option codes come from the shared fixed list (UI answer options); they are not edited here.
 
-### 17.3 Catalog editing
+### 17.3 University and program editing
 
-_Details at this step's grill._
+- Edit university facts (names, city, region, public/private, regional visa university), programs (route, visa, degree, departments, fields, TOPIK, bank proof, tuition, deadline, rounds, source, confirmed, checked date, note). Add a program; retire rather than delete a program that a plan or saved university references.
+- Image upload is not part of this step (decided 2026-11-30: placeholder for now, upload later).
 
 ## User flow
 
-1. Staff open Universities and see the real catalog, the same listings mobile shows.
-2. Staff edit a university or add a program or offering, choosing its route and visa; the change saves with a new version and author.
-3. Mobile shows the change after refetch; the plan form (04) offers the new offering.
+1. Staff open Universities and see the real catalog, the same rows mobile shows.
+2. Staff open Routes, change who a route is for, check the preview, and save.
+3. Staff edit a university or program, or mark it confirmed after reading the new guideline; the change saves with a new version and author.
+4. Mobile shows the change on the student's next Finish; the plan form (04) offers only confirmed programs.
 
 ## Data
 
-- `universities` (+ `catalog_details`), `university_programs`, `programs`, `routes`, `visas`, `departments`.
-- Admin-only fields (milestones, requirements, contacts, `checkedOn`, `source`, `guidelineUrl`) need a home. **Open:** extend `catalog_details` jsonb or add admin columns.
-- **Proposed additive:** `universities.version int` and `updated_by`/`updated_at` for optimistic edits; edit history in `activity`.
+Schema comes from [mobile 14](../../../meetta-v3/docs/features/14-recommendations.md#data) (owned by `meetta-v3/prisma`; this repo reads it with `prisma db pull`): `universities`, `university_programs` (+ new columns), `university_program_fields`, `university_program_departments`, `departments`, `routes` (+ matching settings), `route_tags`, `currency_rates`, `visas`, `fields`.
+
+- Admin-only university fields from the old mock store (milestones, requirements, contacts, `guidelineUrl`) are not carried over unless a step grill asks for them.
+- **Proposed additive** (17.3 grill): `version int`, `updated_by`, `updated_at` on `universities`, `university_programs` and `routes` for optimistic edits.
 
 ## API contract
 
-Server Actions in `telent-os`:
+Server Actions in `telent-os`, each behind `requireStaff()`:
 
-| Action | Input | Result / errors |
-|---|---|---|
-| `saveUniversity` | `{ id?, expectedVersion?, fields, note }` | `{ id, version }` · `STALE_VERSION`, `DUPLICATE_NAME`, `INVALID` |
-| `addProgram` | `{ universityId, expectedVersion, program, note }` | `{ version }` · `STALE_VERSION`, `DUPLICATE_PROGRAM` |
+| Action | Step | Input | Result / errors |
+|---|---|---|---|
+| `saveRouteSettings` | 17.2 | `{ routeId, expectedVersion, settings, tags }` | `{ version, warnings }` · `STALE_VERSION`, `INVALID` |
+| `previewRecommendations` | 17.2 | `answers` | routes + universities, as mobile gets them |
+| `saveCurrencyRate` | 17.2 | `{ currency, perKrw }` | `{ updatedAt }` · `INVALID` |
+| `saveUniversity` | 17.3 | `{ id?, expectedVersion?, fields }` | `{ id, version }` · `STALE_VERSION`, `DUPLICATE_NAME`, `INVALID` |
+| `saveProgram` | 17.3 | `{ id?, universityId, expectedVersion?, program }` | `{ id, version }` · `STALE_VERSION`, `INVALID` |
 
-Public catalog read `GET /api/universities`: [mobile catalog](../../../meetta-v3/docs/features/00-university-catalog.md).
+**Open (17.2 grill):** the preview must run the exact mobile matching function. Options: call a mobile endpoint with the service token, or share the pure function as a package or copy kept in sync by tests.
 
 ## Rules and edge cases
 
 - Edits use `expectedVersion`; a stale save is rejected, not merged.
-- Editing keeps stable `catalog_key`s and never breaks plan or assignment references; programs referenced by plans or assignments are retired, not deleted.
-- Every offering a plan can use has a route and a matching visa.
-- **Open:** one catalog shape for both apps: map admin fields onto `catalog_details`, or change the admin form to the mobile fields.
+- Stable keys (`program_id`, route code, `catalog_key`) are never repurposed; referenced programs are retired, not deleted.
+- Rerunning the mobile import never overwrites staff edits.
+- Only confirmed programs can be plan targets; the confirmed flag is never shown to students.
+- Every program a plan can use has a route and a matching visa.
 
 ## Mocks to delete
 
@@ -75,16 +87,16 @@ Public catalog read `GET /api/universities`: [mobile catalog](../../../meetta-v3
 
 ## Acceptance checks
 
-- [ ] The admin Universities screens show the same 12 listings as mobile.
-- [ ] Rerunning the catalog import leaves staff edits in place.
-- [ ] Editing a university shows on mobile after refetch; two staff saving the same version → the second gets `STALE_VERSION`.
-- [ ] Every offering has a visa; Hanyang D-2 has its mapping.
+- [ ] 17.1: Universities show the same rows as mobile; no university appears twice.
+- [ ] 17.2: changing a route's education levels changes the preview and the student's next result; a save that leaves some combination with zero routes shows the warning.
+- [ ] 17.2: two staff saving the same route version → the second gets `STALE_VERSION`.
+- [ ] 17.3: editing a program shows on mobile after the next Finish; rerunning the import leaves the edit in place.
 
 ## Decisions from grilling
 
-_Empty until each step's /grill-me._
+- 2026-11-30 (area 14 grill): staff control matching through per-route settings, not free-form rules; the admin owns catalog data after a one-time sheet import; program confirmation is staff-only; amounts stay in KRW with an editable MMK rate; no images yet; scholarships come with 09. Each step still gets its own grill.
 
 ## Links
 
-- [Mobile 00 catalog](../../../meetta-v3/docs/features/00-university-catalog.md) · [04 Send plan](04-send-plan.md)
+- [Mobile 14 Recommendations](../../../meetta-v3/docs/features/14-recommendations.md) · [Mobile 00 catalog](../../../meetta-v3/docs/features/00-university-catalog.md) · [04 Send plan](04-send-plan.md)
 - `meetta-v3/prisma/import-university-catalog.ts`

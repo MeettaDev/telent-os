@@ -29,3 +29,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - "Add admin" on `/staff` opens a dialog (name, email, password, role). The `createStaff` Server Action runs `requireSuperAdmin()` first, re-validates with the shared rules in `src/lib/staff-schemas.ts`, creates the account, revalidates `/staff`, and returns `staffExists` / `emailUnavailable` / `invalid` instead of throwing. A database duplicate-email race maps to `staffExists`. Each successful create logs `staff.create actor=… target=… role=…` (audit table deferred to feature 15).
 - Validation: typecheck, lint, 67 tests, build. Reviews: no blocking findings; added the audit log line, moved shared field rules out of the feature folder, matched sibling dialog styling, and fixed a stale pending guard. Signed-in checks are part of the area 01 UAT.
 - Next: 01.4 Change own password.
+
+## 2026-11-30 — 17 Catalog management steps rewritten (docs only)
+
+- From the area 14 grill: 17.1 read-only catalog, 17.2 route matching settings editor with preview, zero-routes warning, and MMK rate, 17.3 university and program editing. The one-time seed moved to mobile 14.1.
+- `02-students.md` step 02.2 now includes saved universities (university + route). No code changed.
+- Docs approved by the user. Next: 17 follows mobile 14.

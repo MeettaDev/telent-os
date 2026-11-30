@@ -24,7 +24,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 | Step | Platform | Scope |
 |---|---|---|
 | 02.1 | Admin | Students list from real users and onboarding submissions |
-| 02.2 | Admin | Student detail: profile and onboarding answers |
+| 02.2 | Admin | Student detail: profile, onboarding answers, and saved universities |
 | 02.3 | Admin | Real dashboard shell (starts empty; replaces the mock dashboard); later steps add their own queue items |
 
 ### 02.1 Students list from real users and onboarding submissions
@@ -33,7 +33,10 @@ _Details at this step's grill._
 
 ### 02.2 Student detail
 
-_Details at this step's grill._
+- Includes **Saved universities** (up to 3) from the latest submission's `university_submissions`, each shown as university + route (for example "Kunjang — Root"). `route_id` on that table arrives with mobile [14.3](../../../meetta-v3/docs/features/14-recommendations.md); before 14.3 ships, the section shows an empty state. Decided in the 2026-11-30 area 14 grill.
+- Routes shown to the student are not stored; if the detail needs them, recalculate with the current route settings.
+
+_Other details at this step's grill._
 
 ### 02.3 Real dashboard shell
 
@@ -61,7 +64,7 @@ _Details at this step's grill._
 | `contact` (`viber`, `recent2h`, …) | derived from `contact_channel`, `contact_link_status`, `last_contact_at` |
 | `intake.*` | no table (see Open) |
 
-- Onboarding detail: `goal`, `timing`, `contact_by`, `edu_code`, `korean_level`, `english_level`, `passport`, `field_submissions`, `university_submissions`.
+- Onboarding detail: `goal`, `timing`, `contact_by`, `edu_code`, `korean_level`, `english_level`, `passport`, `field_submissions`, `university_submissions` (+ `route_id` from mobile 14.3, joined to `universities` and `routes`).
 - Active journey: one `status = 'active'` journey per student (partial unique index per old schema notes).
 
 ## API contract
@@ -104,6 +107,6 @@ _Empty until this feature's /grill-me._
 
 ## Links
 - [01 Admin foundation](01-admin-foundation.md)
-- [Mobile onboarding (source of onboarding rows)](../../../meetta-v3/docs/features/00-onboarding.md)
+- [Mobile onboarding (source of onboarding rows)](../../../meetta-v3/docs/features/00-onboarding.md) · [Mobile 14 Recommendations (saved universities)](../../../meetta-v3/docs/features/14-recommendations.md)
 - [Mobile profile](../../../meetta-v3/docs/features/00-profile.md)
 - Code: [students-store.ts](../../src/features/students/stores/students-store.ts) · [students-data.ts](../../src/features/students/mocks/students-data.ts) · [student.ts](../../src/features/students/types/student.ts)
