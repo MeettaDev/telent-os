@@ -5,7 +5,9 @@ import {
   type CatalogRoutePage,
   type CatalogUniversity,
   type CatalogUniversityPage,
+  type CurrencyRate,
   type RouteListQuery,
+  type RouteSettings,
   type UniversityListQuery,
 } from "./catalog-schemas";
 
@@ -68,4 +70,25 @@ export function routesResponse(
   return guarded(deps.getStaff, () =>
     deps.listRoutes(routeListQuerySchema.parse(Object.fromEntries(params))),
   );
+}
+
+/** GET /api/universities/routes/[routeId]: 404 for an unknown route. */
+export function routeSettingsResponse(
+  id: string,
+  deps: {
+    getStaff: GetStaff;
+    getRouteSettings: (id: string) => Promise<RouteSettings | null>;
+  },
+): Promise<Response> {
+  return guarded(deps.getStaff, () => deps.getRouteSettings(id));
+}
+
+/** GET /api/universities/rate: the MMK rate, or 200 with null when none is set. */
+export async function currencyRateResponse(deps: {
+  getStaff: GetStaff;
+  getCurrencyRate: () => Promise<CurrencyRate | null>;
+}): Promise<Response> {
+  if (!(await deps.getStaff()))
+    return Response.json({ error: "unauthorized" }, { status: 401, headers });
+  return Response.json(await deps.getCurrencyRate(), { headers });
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { testEnv } from "./auth-test-utils";
-import type { CatalogReader } from "./catalog";
+import type { CatalogReader, SettingsReader } from "./catalog";
 
 let catalog: typeof import("./catalog");
 
@@ -472,4 +472,189 @@ test("programs with no degree sort after those with one", async () => {
     university?.programs.map((row) => row.id),
     ["master", "no-degree"],
   );
+});
+
+// 17.2: route settings, MMK rate and the matching catalog, rows as the settings reader's SQL returns them.
+const settingsRow = {
+  id: "care",
+  active: true,
+  educationLevels: ["hs_lower", "hs_grad"],
+  minTopik: "2.5",
+  boostGoals: ["job"],
+  boostFields: ["care"],
+  minGradeHs: "hs_400_449",
+  minGradeUni: null,
+  sortOrder: 1,
+  // Already ordered by position in SQL.
+  tags: [
+    {
+      labelEn: "Work while studying",
+      labelMm: "အလုပ်",
+      tone: "green",
+      position: 0,
+    },
+    { labelEn: "Popular", labelMm: "လူကြိုက်များ", tone: "amber", position: 1 },
+  ],
+  version: 3,
+  updatedAt: new Date("2026-11-30T06:38:12.788Z"),
+  updatedByName: "Aye Chan",
+};
+
+function settingsReader(
+  overrides: Partial<SettingsReader> = {},
+): SettingsReader {
+  return {
+    async routeSettings(routeId) {
+      return routeId === "care" ? [settingsRow] : [];
+    },
+    async currencyRate() {
+      return [
+        {
+          perKrw: "3.0000",
+          updatedAt: new Date("2026-11-30T06:38:12.788Z"),
+          updatedByName: null,
+        },
+      ];
+    },
+    async matchingCatalog() {
+      return {
+        routes: [
+          {
+            id: "d4",
+            labelKey: "route.d4",
+            active: true,
+            educationLevels: ["hs_lower"],
+            minGradeHs: null,
+            minGradeUni: null,
+            minTopik: "0.0",
+            boostGoals: ["fast"],
+            boostFields: [],
+            sortOrder: 6,
+            bankProofRegionalKrw: null,
+            tags: [],
+          },
+        ],
+        offerings: [
+          {
+            routeId: "d4",
+            universityId: "7",
+            fields: [],
+            departments: ["Korean"],
+          },
+        ],
+        universities: [
+          {
+            id: "7",
+            name: "Busan University",
+            nameKo: null,
+            city: "Busan",
+            ownership: null,
+            region: "regional",
+          },
+        ],
+        rates: [{ rate: "3.0000" }],
+      };
+    },
+    ...overrides,
+  };
+}
+
+test("getRouteSettings returns the route's settings, ordered tags, version and the updater", async () => {
+  assert.deepEqual(await catalog.getRouteSettings("care", settingsReader()), {
+    id: "care",
+    active: true,
+    educationLevels: ["hs_lower", "hs_grad"],
+    minTopik: 2.5,
+    boostGoals: ["job"],
+    boostFields: ["care"],
+    minGradeHs: "hs_400_449",
+    minGradeUni: null,
+    sortOrder: 1,
+    tags: settingsRow.tags,
+    version: 3,
+    updatedAt: "2026-11-30T06:38:12.788Z",
+    updatedByName: "Aye Chan",
+  });
+});
+
+test("getRouteSettings returns null for an unknown route; never-edited routes have no updater", async () => {
+  assert.equal(await catalog.getRouteSettings("nope", settingsReader()), null);
+  const fresh = await catalog.getRouteSettings(
+    "care",
+    settingsReader({
+      async routeSettings() {
+        return [
+          {
+            ...settingsRow,
+            minTopik: null,
+            educationLevels: null,
+            boostGoals: null,
+            boostFields: null,
+            updatedAt: null,
+            updatedByName: null,
+          },
+        ];
+      },
+    }),
+  );
+  assert.deepEqual(
+    [
+      fresh?.minTopik,
+      fresh?.educationLevels,
+      fresh?.boostGoals,
+      fresh?.boostFields,
+      fresh?.updatedAt,
+      fresh?.updatedByName,
+    ],
+    [null, [], [], [], null, null],
+  );
+});
+
+test("getCurrencyRate returns the MMK rate with its date and author, or null when none is set", async () => {
+  assert.deepEqual(await catalog.getCurrencyRate(settingsReader()), {
+    perKrw: 3,
+    updatedAt: "2026-11-30T06:38:12.788Z",
+    updatedByName: null,
+  });
+  assert.equal(
+    await catalog.getCurrencyRate(
+      settingsReader({ currencyRate: async () => [] }),
+    ),
+    null,
+  );
+});
+
+test("loadMatchingCatalog returns the mobile Catalog shape", async () => {
+  assert.deepEqual(await catalog.loadMatchingCatalog(settingsReader()), {
+    routes: [
+      {
+        id: "d4",
+        labelKey: "route.d4",
+        active: true,
+        educationLevels: ["hs_lower"],
+        minGradeHs: null,
+        minGradeUni: null,
+        minTopik: 0,
+        boostGoals: ["fast"],
+        boostFields: [],
+        sortOrder: 6,
+        bankProofRegionalKrw: null,
+        tags: [],
+      },
+    ],
+    offerings: [
+      { routeId: "d4", universityId: "7", fields: [], departments: ["Korean"] },
+    ],
+    universities: [
+      {
+        id: "7",
+        name: "Busan University",
+        nameKo: null,
+        city: "Busan",
+        ownership: null,
+        region: "regional",
+      },
+    ],
+    mmkPerKrw: 3,
+  });
 });

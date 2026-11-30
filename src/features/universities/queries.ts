@@ -1,5 +1,4 @@
 import {
-  keepPreviousData,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -7,6 +6,8 @@ import {
 import type { z } from "zod";
 import {
   catalogRoutePageSchema,
+  currencyRateSchema,
+  routeSettingsSchema,
   catalogUniversityPageSchema,
   catalogUniversitySchema,
   type UniversityFilter,
@@ -29,7 +30,17 @@ export const universityKeys = {
   detail: (id: string) => [...universityKeys.all, "detail", id] as const,
   routes: (params: RouteListParams) =>
     [...universityKeys.all, "routes", params] as const,
+  /** Every page of the routes list. */
+  routesAll: () => [...universityKeys.all, "routes"] as const,
+  route: (id: string) => [...universityKeys.all, "route", id] as const,
+  rate: () => [...universityKeys.all, "rate"] as const,
 };
+
+/** After a route save: the route and the routes list (active, education, counts). */
+export function invalidateRoute(queryClient: QueryClient, id: string) {
+  void queryClient.invalidateQueries({ queryKey: universityKeys.route(id) });
+  void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
+}
 
 export class CatalogNotFoundError extends Error {}
 export class CatalogSessionError extends Error {}
@@ -69,7 +80,7 @@ async function getJson<T extends z.ZodType>(
   return schema.parse(await response.json());
 }
 
-/** GET /api/universities, one page; the previous page stays on screen while the next loads. */
+/** GET /api/universities, one page; a page not cached yet shows the skeleton. */
 export function useUniversities(params: UniversityListParams) {
   const queryClient = useQueryClient();
   const search = new URLSearchParams({
@@ -81,7 +92,6 @@ export function useUniversities(params: UniversityListParams) {
   return useQuery({
     ...cached,
     queryKey: universityKeys.list(params),
-    placeholderData: keepPreviousData,
     queryFn: () =>
       getJson(
         queryClient,
@@ -116,12 +126,37 @@ export function useCatalogRoutes(params: RouteListParams) {
   return useQuery({
     ...cached,
     queryKey: universityKeys.routes(params),
-    placeholderData: keepPreviousData,
     queryFn: () =>
       getJson(
         queryClient,
         `/api/universities/routes?${search}`,
         catalogRoutePageSchema,
       ),
+  });
+}
+
+/** GET /api/universities/routes/[routeId]; a 404 surfaces as CatalogNotFoundError. */
+export function useRouteSettings(id: string) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: universityKeys.route(id),
+    queryFn: () =>
+      getJson(
+        queryClient,
+        `/api/universities/routes/${encodeURIComponent(id)}`,
+        routeSettingsSchema,
+      ),
+  });
+}
+
+/** GET /api/universities/rate: MMK per 1 KRW. */
+export function useCurrencyRate() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: universityKeys.rate(),
+    queryFn: () =>
+      getJson(queryClient, "/api/universities/rate", currencyRateSchema),
   });
 }

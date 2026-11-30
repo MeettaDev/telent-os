@@ -5,11 +5,13 @@ import {
   insertUser,
   signIn,
 } from "@/lib/server/auth-test-utils";
-import type { CatalogReader } from "@/lib/server/catalog";
+import type { CatalogReader, SettingsReader } from "@/lib/server/catalog";
 import {
   catalogRoutePageSchema,
   catalogUniversityPageSchema,
   catalogUniversitySchema,
+  currencyRateSchema,
+  routeSettingsSchema,
   type RouteListQuery,
   type UniversityListQuery,
 } from "./catalog-schemas";
@@ -199,7 +201,7 @@ test("staff get 200 with the catalog shapes, no-store", async () => {
         universityPage.pageSize,
         universityPage.counts,
       ],
-      [1, 1, 10, { all: 1, needsCheck: 1, noFields: 1 }],
+      [1, 1, 5, { all: 1, needsCheck: 1, noFields: 1 }],
     );
     const university = catalogUniversitySchema.parse(await detail.json());
     assert.equal(university.programs[0]?.checkedAt, "2026-09-25");
@@ -211,7 +213,7 @@ test("staff get 200 with the catalog shapes, no-store", async () => {
     );
     assert.deepEqual(
       [routePage.total, routePage.page, routePage.pageSize],
-      [1, 1, 10],
+      [1, 1, 5],
     );
   }
 });
@@ -236,7 +238,7 @@ test("valid page, page size, search and filter pass through to the catalog", asy
   assert.deepEqual(routeQueries, [{ page: 2, pageSize: 5 }]);
 });
 
-test("missing or invalid query values fall back to page 1, 10 rows, no search, all", async () => {
+test("missing or invalid query values fall back to page 1, 5 rows, no search, all", async () => {
   await signInAs("admin@meetta.test");
   for (const search of [
     "",
@@ -250,9 +252,9 @@ test("missing or invalid query values fall back to page 1, 10 rows, no search, a
     await listRoutes(search);
   }
   for (const query of universityQueries)
-    assert.deepEqual(query, { page: 1, pageSize: 10, q: "", filter: "all" });
+    assert.deepEqual(query, { page: 1, pageSize: 5, q: "", filter: "all" });
   for (const query of routeQueries)
-    assert.deepEqual(query, { page: 1, pageSize: 10 });
+    assert.deepEqual(query, { page: 1, pageSize: 5 });
 });
 
 test("every allowed page size is accepted", async () => {
@@ -280,4 +282,131 @@ test("a search over 100 characters falls back to no search", async () => {
     universityQueries.map((query) => query.q.length),
     [100, 0],
   );
+});
+
+// 17.2: one route's settings and the MMK rate.
+const settingsReader: SettingsReader = {
+  async routeSettings(routeId) {
+    if (routeId !== "care") return [];
+    return [
+      {
+        id: "care",
+        active: true,
+        educationLevels: ["hs_grad"],
+        minTopik: "2.0",
+        boostGoals: [],
+        boostFields: ["care"],
+        minGradeHs: null,
+        minGradeUni: null,
+        sortOrder: 1,
+        tags: [
+          {
+            labelEn: "Popular",
+            labelMm: "လူကြိုက်များ",
+            tone: "amber",
+            position: 0,
+          },
+        ],
+        version: 2,
+        updatedAt: new Date("2026-11-30T06:38:12.788Z"),
+        updatedByName: "Aye Chan",
+      },
+    ];
+  },
+  async currencyRate() {
+    return [
+      {
+        perKrw: "3.0000",
+        updatedAt: new Date("2026-11-30T06:38:12.788Z"),
+        updatedByName: "Aye Chan",
+      },
+    ];
+  },
+  async matchingCatalog() {
+    throw new Error("not used");
+  },
+};
+let settingsReads: string[] = [];
+const getRouteSettings = (id: string) =>
+  routes.routeSettingsResponse(id, {
+    getStaff,
+    getRouteSettings: (value) => {
+      settingsReads.push(value);
+      return catalog.getRouteSettings(value, settingsReader);
+    },
+  });
+const getRate = () =>
+  routes.currencyRateResponse({
+    getStaff,
+    getCurrencyRate: () => {
+      settingsReads.push("rate");
+      return catalog.getCurrencyRate(settingsReader);
+    },
+  });
+
+test("route settings and rate: 401 for signed-out and student sessions before any read, no-store", async () => {
+  settingsReads = [];
+  for (const response of await Promise.all([
+    getRouteSettings("care"),
+    getRate(),
+  ])) {
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "unauthorized" });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  await signInAs("admin@meetta.test");
+  const row = t.store.user.find(
+    (candidate) => candidate.email === "admin@meetta.test",
+  );
+  assert.ok(row);
+  row.role = "student";
+  for (const response of await Promise.all([
+    getRouteSettings("care"),
+    getRate(),
+  ]))
+    assert.equal(response.status, 401);
+  assert.deepEqual(settingsReads, []);
+});
+
+test("staff get the route settings and the rate in their response shapes", async () => {
+  for (const email of ["admin@meetta.test", "boss@meetta.test"]) {
+    await signInAs(email);
+    const settings = await getRouteSettings("care");
+    assert.equal(settings.status, 200);
+    assert.equal(settings.headers.get("cache-control"), "no-store");
+    const body = routeSettingsSchema.parse(await settings.json());
+    assert.deepEqual(
+      [body.version, body.minTopik, body.updatedByName, body.tags[0]?.tone],
+      [2, 2, "Aye Chan", "amber"],
+    );
+    const rate = await getRate();
+    assert.equal(rate.headers.get("cache-control"), "no-store");
+    assert.deepEqual(currencyRateSchema.parse(await rate.json()), {
+      perKrw: 3,
+      updatedAt: "2026-11-30T06:38:12.788Z",
+      updatedByName: "Aye Chan",
+    });
+  }
+});
+
+test("staff get 200 with null when no MMK rate is set", async () => {
+  await signInAs("admin@meetta.test");
+  const response = await routes.currencyRateResponse({
+    getStaff,
+    getCurrencyRate: () =>
+      catalog.getCurrencyRate({
+        ...settingsReader,
+        currencyRate: async () => [],
+      }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(currencyRateSchema.parse(await response.json()), null);
+});
+
+test("staff get 404 for an unknown route", async () => {
+  await signInAs("admin@meetta.test");
+  const response = await getRouteSettings("nope");
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "not_found" });
 });

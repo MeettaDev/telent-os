@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { LoaderCircle, Search, X } from "lucide-react";
 import {
   DEFAULT_PAGE_SIZE,
   Pagination,
@@ -25,7 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import type { UniversityFilter } from "../catalog-schemas";
-import { label } from "../format";
+import { label, skeletonRows } from "../format";
 import { useUniversities } from "../queries";
 import { CatalogTabs } from "./CatalogTabs";
 
@@ -45,19 +45,31 @@ export function UniversitiesView() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<UniversityFilter>("all");
   const [page, setPage] = useState(1);
+  const [lastTotal, setLastTotal] = useState<number | null>(null);
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
-  // The search reaches the query key after a short pause; a new search starts at page 1.
+  // The search reaches the query key after 1.8 s of no typing; a new search starts at page 1.
   useEffect(() => {
     const timer = setTimeout(() => {
       const next = input.trim().normalize("NFC");
       if (next !== q) {
         setQ(next);
         setPage(1);
+        setLastTotal(null); // the total of the old search no longer applies
       }
-    }, 300);
+    }, 1800);
     return () => clearTimeout(timer);
   }, [input, q]);
-  const { data, error } = useUniversities({ page, pageSize, q, filter });
+  const { data, error, isFetching } = useUniversities({
+    page,
+    pageSize,
+    q,
+    filter,
+  });
+  // Keep the pagination row, with the last known total, while a page loads.
+  if (data && data.total !== lastTotal) setLastTotal(data.total);
+  // Waiting out the debounce, or the request is in flight: the spinner replaces the clear button.
+  const searching =
+    input.trim().normalize("NFC") !== q || (isFetching && !data);
   if (error) throw error;
 
   return (
@@ -74,11 +86,37 @@ export function UniversitiesView() {
             <span className="sr-only">{t.search}</span>
             <Input
               type="search"
-              className="pl-10"
+              className={cn(
+                "pl-10",
+                "pr-10 [&::-webkit-search-cancel-button]:hidden",
+              )}
               placeholder={t.search}
               value={input}
               onChange={(event) => setInput(event.target.value)}
+              aria-busy={searching}
             />
+            {!searching && input && (
+              <button
+                type="button"
+                aria-label={t.clearSearch}
+                className="absolute right-2 top-1.5 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() => setInput("")}
+              >
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            )}
+            {searching && (
+              <span
+                role="status"
+                aria-label={t.searching}
+                className="absolute right-3 top-3 text-muted-foreground"
+              >
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="size-4 animate-spin motion-reduce:animate-none"
+                />
+              </span>
+            )}
           </label>
         }
         toolbar={
@@ -97,8 +135,10 @@ export function UniversitiesView() {
                       "border-foreground bg-foreground text-background hover:bg-foreground/90",
                   )}
                   onClick={() => {
+                    if (item === filter) return;
                     setFilter(item);
                     setPage(1);
+                    setLastTotal(null);
                   }}
                 >
                   {t.filters[item]} {data?.counts[item]}
@@ -113,7 +153,7 @@ export function UniversitiesView() {
           <CardContent className="p-0">
             {!data ? (
               <TableSkeleton
-                rows={pageSize}
+                rows={skeletonRows(page, pageSize, lastTotal)}
                 label={dictionary.sidebar.universities}
                 className="min-w-4xl"
                 compact
@@ -225,22 +265,21 @@ export function UniversitiesView() {
                     {t.empty}
                   </p>
                 )}
-                <Pagination
-                  currentPage={page}
-                  totalPages={Math.max(
-                    1,
-                    Math.ceil(data.total / data.pageSize),
-                  )}
-                  totalRows={data.total}
-                  pageSize={pageSize}
-                  onPageChange={setPage}
-                  onPageSizeChange={(size) => {
-                    setPageSize(size);
-                    setPage(1);
-                  }}
-                  tableLabel={dictionary.sidebar.universities}
-                />
               </>
+            )}
+            {lastTotal !== null && (
+              <Pagination
+                currentPage={page}
+                totalPages={Math.max(1, Math.ceil(lastTotal / pageSize))}
+                totalRows={lastTotal}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
+                tableLabel={dictionary.sidebar.universities}
+              />
             )}
           </CardContent>
         </Card>

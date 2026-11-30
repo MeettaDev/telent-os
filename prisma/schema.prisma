@@ -142,7 +142,11 @@ model routes {
   min_grade_hs            String?
   min_grade_uni           String?
   sort_order              Int?
+  version                 Int                      @default(1)
+  updated_by              Int?
+  updated_at              DateTime?                @db.Timestamptz(6)
   route_tags              route_tags[]
+  users                   users?                   @relation(fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   student_checklists      student_checklists[]
   student_plans           student_plans[]
   university_programs     university_programs[]
@@ -498,6 +502,7 @@ model users {
   onboarding_submissions                                          onboarding_submissions[]
   route_change_requests_route_change_requests_requested_byTousers route_change_requests[]  @relation("route_change_requests_requested_byTousers")
   route_change_requests_route_change_requests_resolved_byTousers  route_change_requests[]  @relation("route_change_requests_resolved_byTousers")
+  routes                                                          routes[]
   sessions                                                        sessions[]
   student_checklists                                              student_checklists[]
   student_journeys_student_journeys_owner_idTousers               student_journeys[]       @relation("student_journeys_owner_idTousers")

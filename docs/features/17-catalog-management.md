@@ -81,7 +81,7 @@ ALTER TABLE routes
 
 `currency_rates` already has `updated_at` and `updated_by`. Tags are saved with their route in one transaction and bump the route's version.
 
-**Matching change (both repos, decided 2026-11-30):** Results become dynamic. Every route that fits the student shows, ranked: no top-4 cap, and a route with no programs is no longer hidden. Its school list says "Schools coming soon, ask your counselor". D-4 therefore shows for every student it fits (today: everyone). Steps (3) and (6) of the area 14 matching rules are removed.
+**Matching change (both repos, decided 2026-11-30):** Results become dynamic. Every route that fits the student shows, ranked, with no top-4 cap. A route with no programs at all is no longer hidden; its school list says "Schools coming soon, ask your counselor". D-4 therefore shows for every student it fits (today: everyone). A route that has programs, none of which fit the student's fields, stays hidden.
 
 **Shared matching code:** the pure matching code (`matching.ts` plus the grade list, answer codes and result types it needs) lives in one self-contained folder, byte-identical in both repos: `meetta-v3/shared/matching/` and `telent-os/src/shared/matching/`. A test in each repo compares the two folders and fails when they differ (it skips when the sibling repo is not checked out next to it; `shortcut: only enforced in this workspace, move to a shared package if the repos split`). The mobile handler and the admin preview both call it.
 
@@ -91,7 +91,7 @@ ALTER TABLE routes
 - `/universities/routes/[routeId]`: one form: active, education levels (checkboxes), min TOPIK, boost goals, boost fields (checkboxes from the shared codes and `fields`), min grade HS and university (selects, empty = none), sort order, tags (label EN, label MM, tone; add, remove, reorder). A Preview panel beside it: staff pick sample answers (education, goal, fields, grade, Korean level) and see the routes and universities a student would get **with the unsaved form applied**, plus any coverage warning. Save shows the warnings again; staff can still save. A stale save shows "This route changed. Reload to see the latest" and keeps the form.
 - Mobile Results and the schools screen handle any number of routes and a route with no schools (the empty line above).
 
-**Coverage check:** for every education level × Korean level, with goal and field neutral ("any") and grade "Not sure", run matching with the draft settings. A combination that gets zero routes is listed as a warning.
+**Coverage check:** for every education level the app offers, with field "any" and grade "Not sure", run matching with the draft settings; an education level that gets zero routes is listed as a warning. (Korean level never filters routes, it only changes pills, so it is not part of the check.)
 
 **Files (one editor each):**
 
@@ -108,7 +108,7 @@ ALTER TABLE routes
 - [ ] Both repos' sync tests pass, and editing one copy makes them fail.
 - [ ] Mobile matching returns every fitting route (more than 4 when more fit) and keeps D-4 with no universities; mobile tests cover both.
 - [ ] Changing a route's education levels changes the preview before saving, and the student's next result after saving.
-- [ ] A draft that leaves some education × Korean combination with zero routes shows the warning in the preview and after save; the save still goes through.
+- [ ] A draft that leaves some education level with zero routes shows the warning in the preview and after save; the save still goes through.
 - [ ] Two staff saving the same route version: the second gets `STALE_VERSION`, and nothing is overwritten.
 - [ ] Invalid input (unknown education or field code, TOPIK outside 0–6, empty tag label, rate ≤ 0) is rejected with `INVALID`; a signed-out or student caller is rejected.
 - [ ] Saving the MMK rate changes the bank-proof pill amount on the next mobile result, and the card shows the author and date.
@@ -140,7 +140,7 @@ Server Actions in `telent-os`, each behind `requireStaff()`:
 |---|---|---|---|
 | `saveRouteSettings` | 17.2 | `{ routeId, expectedVersion, settings, tags }` | `{ version, warnings }` · `STALE_VERSION`, `INVALID` |
 | `previewRecommendations` | 17.2 | `answers` | routes + universities, as mobile gets them |
-| `saveCurrencyRate` | 17.2 | `{ currency, perKrw }` | `{ updatedAt }` · `INVALID` |
+| `saveCurrencyRate` | 17.2 | `{ perKrw }` (MMK only) | `{ updatedAt }` · `INVALID` |
 | `saveUniversity` | 17.3 | `{ id?, expectedVersion?, fields }` | `{ id, version }` · `STALE_VERSION`, `DUPLICATE_NAME`, `INVALID` |
 | `saveProgram` | 17.3 | `{ id?, universityId, expectedVersion?, program }` | `{ id, version }` · `STALE_VERSION`, `INVALID` |
 
@@ -178,7 +178,7 @@ Decided (17.2 grill): the preview runs a byte-identical copy of the mobile match
 - 2026-11-30 (17.1 grill): Routes is a tab on Universities (`/universities/routes`), not its own sidebar entry (user's call). Lead's calls: all staff view, nobody edits in 17.1; the mock Add/Edit dialogs and the students panel go away until 17.3 and 04; the list drops the mock intake, window and students columns; pages load data in the Server Component (as `/staffs` does) and filter client-side, since 80 rows need no server paging. Data preview: 80 universities, 144 programs, 9 routes, 49 programs need a check, 2 have no fields; ownership, visa, tags are empty and most fees, tuition and deadlines are blank (shown as "—").
 - 2026-11-30 (17.1 build): `AGENTS.md` changed mid-step to require TanStack Query for server data, so the three screens read from guarded GET handlers (`/api/universities`, `/api/universities/[universityId]`, `/api/universities/routes`), pages run the guard only and the cache is kept across page switches (`staleTime: Infinity`), like `/staffs`. A program without its own bank proof shows the route's regional amount, marked "route, regional" (the only amount mobile uses). Catalog rows are parsed strictly, so one malformed row errors the page (as on mobile); revisit in 17.3 once staff can write. Dates print from the stored string with English month names in both languages. Signed-in browser checks and ui's screenshot review move to the area UAT (the user won't sign agents in).
 - 2026-11-30 (17.1 follow-up, user's request via the other lead session and the new `AGENTS.md` table rules): the Universities and Routes tables page on the server (`?page&pageSize`, 5/10/25/100, default 10; Universities also takes `q` and `filter` and returns the chip counts), sit flush in their card, and use the shared row styles. Highlights move from row tints into badges. The detail programs table stays unpaged (at most 3 rows).
-- 2026-11-30 (17.2 grill, user's calls): add `version`, `updated_by`, `updated_at` to `routes` for stale-save checks; the preview runs a byte-identical copy of the mobile matching code kept in sync by tests; all staff edit route settings, tags and the MMK rate; Results become dynamic: every fitting route shows (no top-4 cap) and a route with no programs (D-4 today) is no longer hidden. Lead's calls: the preview applies the unsaved form; the coverage check runs every education × Korean level with neutral goal, field and grade; the MMK rate card sits on the Routes tab; a route with no schools shows "Schools coming soon, ask your counselor" on mobile.
+- 2026-11-30 (17.2 grill, user's calls): add `version`, `updated_by`, `updated_at` to `routes` for stale-save checks; the preview runs a byte-identical copy of the mobile matching code kept in sync by tests; all staff edit route settings, tags and the MMK rate; Results become dynamic: every fitting route shows (no top-4 cap) and a route with no programs (D-4 today) is no longer hidden. Lead's calls: the preview applies the unsaved form; the coverage check runs every education level with neutral field and grade (changed in review: Korean level never filters routes); the MMK rate card sits on the Routes tab; a route with no schools shows "Schools coming soon, ask your counselor" on mobile.
 
 ## Links
 

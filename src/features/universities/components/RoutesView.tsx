@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   DEFAULT_PAGE_SIZE,
   Pagination,
@@ -19,12 +20,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useLocale } from "@/providers/locale-provider";
-import { formatKrw, label } from "../format";
+import { formatKrw, label, skeletonRows } from "../format";
 import { useCatalogRoutes } from "../queries";
 import { CatalogTabs } from "./CatalogTabs";
+import { RatePanel } from "./RatePanel";
 
-// Mobile hides a route that is inactive or has no programs.
-const hidden = (route: { active: boolean; programCount: number }) =>
+// Mobile hides an inactive route; a route with no programs shows "Schools coming soon".
+const flagged = (route: { active: boolean; programCount: number }) =>
   !route.active || route.programCount === 0;
 
 const columns = [
@@ -44,6 +46,9 @@ export function RoutesView() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const { data, error } = useCatalogRoutes({ page, pageSize });
+  // Keep the pagination row, with the last known total, while a page loads.
+  const [lastTotal, setLastTotal] = useState<number | null>(null);
+  if (data && data.total !== lastTotal) setLastTotal(data.total);
   if (error) throw error;
 
   return (
@@ -53,12 +58,13 @@ export function RoutesView() {
         description={t.routesDescription}
         toolbar={<CatalogTabs active="routes" />}
       />
-      <div className="px-4 pb-10 md:px-6 xl:px-8">
+      <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
+        <RatePanel />
         <Card className="overflow-hidden">
           <CardContent className="p-0">
             {!data ? (
               <TableSkeleton
-                rows={pageSize}
+                rows={skeletonRows(page, pageSize, lastTotal)}
                 label={t.routesLabel}
                 className="min-w-5xl"
                 compact
@@ -119,10 +125,13 @@ export function RoutesView() {
                     {data.rows.map((route) => (
                       <TableRow key={route.id}>
                         <TableCell className="w-64">
-                          <p className="font-semibold wrap-anywhere">
+                          <Link
+                            href={`/universities/routes/${encodeURIComponent(route.id)}`}
+                            className="font-semibold text-primary-hover wrap-anywhere hover:underline"
+                          >
                             {label(t.routes, route.id)}
-                          </p>
-                          {hidden(route) && (
+                          </Link>
+                          {flagged(route) && (
                             <Badge
                               variant="destructive"
                               className="mt-1 whitespace-normal text-xs"
@@ -191,22 +200,21 @@ export function RoutesView() {
                     {t.routesEmpty}
                   </p>
                 )}
-                <Pagination
-                  currentPage={page}
-                  totalPages={Math.max(
-                    1,
-                    Math.ceil(data.total / data.pageSize),
-                  )}
-                  totalRows={data.total}
-                  pageSize={pageSize}
-                  onPageChange={setPage}
-                  onPageSizeChange={(size) => {
-                    setPageSize(size);
-                    setPage(1);
-                  }}
-                  tableLabel={t.routesLabel}
-                />
               </>
+            )}
+            {lastTotal !== null && (
+              <Pagination
+                currentPage={page}
+                totalPages={Math.max(1, Math.ceil(lastTotal / pageSize))}
+                totalRows={lastTotal}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
+                tableLabel={t.routesLabel}
+              />
             )}
           </CardContent>
         </Card>

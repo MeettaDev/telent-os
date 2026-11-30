@@ -3,3 +3,5 @@ node_modules
 coverage
 dist
 public
+# Byte-identical copy of meetta-v3/shared/matching (sync test); never reformat.
+src/shared/matching
