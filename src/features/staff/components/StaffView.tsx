@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { AddStaffDialog } from "@/features/staff/components/AddStaffDialog";
 import { StudentWorkspace } from "@/features/students/components/StudentWorkspace";
 import type { StaffMember } from "@/lib/server/staff-directory";
 import { useLocale } from "@/providers/locale-provider";
@@ -42,7 +43,7 @@ export function StaffView({
         <WorkspacePageHeader
           title={t.title}
           description={t.description}
-          // 01.3: the "Add admin" button goes here.
+          actions={<AddStaffDialog />}
         />
         <div className="px-4 pb-10 md:px-6 xl:px-8">
           <Card className="overflow-hidden">

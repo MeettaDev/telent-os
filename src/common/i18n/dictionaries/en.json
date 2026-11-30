@@ -492,7 +492,32 @@
       "role": "Role",
       "added": "Added"
     },
-    "you": "You"
+    "you": "You",
+    "add": {
+      "trigger": "Add admin",
+      "title": "Add staff member",
+      "description": "They can sign in to Talent OS with this email and password.",
+      "name": "Name",
+      "email": "Email address",
+      "password": "Password",
+      "role": "Role",
+      "submit": "Add staff member",
+      "submitting": "Adding",
+      "cancel": "Cancel",
+      "close": "Close",
+      "success": "Staff member added",
+      "errors": {
+        "required": "This field is required.",
+        "invalidEmail": "Enter a valid email address.",
+        "nameLength": "Name must be 100 characters or fewer.",
+        "passwordLength": "Use 8 to 128 characters.",
+        "invalidCharacters": "Remove control characters.",
+        "staffExists": "This email already belongs to a staff member.",
+        "emailUnavailable": "This email can't be used for a staff account.",
+        "invalid": "Check the details and try again.",
+        "failed": "Couldn't add staff member. Try again."
+      }
+    }
   },
   "systemStates": {
     "notFound": {

@@ -82,12 +82,12 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
 
 ### 01.3 Add staff
 
-No separate grill: decisions 2, 5, 6, 11.
+Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No separate grill: decisions 2, 5, 6, 11.
 
 - **Add admin** button on `/staff` opens a dialog: name, email, password (min 8), role (Admin default, or Super admin). No confirm-password field (*lead*).
 - Server Action `createStaff` in `src/features/staff/actions.ts`: zod (`src/features/staff/schemas.ts`), `requireSuperAdmin()` first, then `createStaffAccount`, then `revalidatePath("/staff")`. Returns `{ ok: true }` or `{ ok: false, error }` with error codes `staffExists`, `emailUnavailable`, `invalid` — never a thrown 500 for these.
 - Dialog shows field errors inline, disables submit while pending, closes and toasts "Staff member added" on success; the new row appears.
-- Files: telent-os `src/features/staff/actions.ts`, `schemas.ts` (+ tests), `src/features/staff/components/AddStaffDialog.tsx`, `StaffView.tsx`, `en.json`, `my.json`.
+- Files: telent-os `src/lib/staff-schemas.ts` (shared field rules), `src/features/staff/actions.ts`, `create-staff.ts`, `schemas.ts` (+ tests), `src/features/staff/components/AddStaffDialog.tsx`, `StaffView.tsx`, `src/lib/server/staff-accounts.ts`, `scripts/create-staff.ts`, `en.json`, `my.json`. A successful create logs `staff.create actor= target= role=` (no email or password).
 - Acceptance:
   - [ ] Tests: schema validation; `createStaff` denies an admin and a signed-out caller; maps existing staff / student emails to the agreed messages.
   - [ ] A super admin adds an admin; that admin can sign in, sees no Staff item, and is refused at `/staff`.
@@ -180,6 +180,7 @@ No HTTP endpoints for staff besides the Better Auth handler. All server modules 
 - Super admin reset of another person ends all that person's sessions; their next request redirects to `/login`.
 - Login failures use one message for wrong password, unknown email, and non-staff role. Better Auth's built-in rate limit stays on.
 - `next` redirect accepts only same-origin relative paths.
+- Staff creation and super admin resets write one server log line each (actor ID, target ID, role; never email or password). A proper audit table comes with feature 15.
 - Role changes, deactivation, and student assignment are feature 15.
 
 ## Mocks to delete

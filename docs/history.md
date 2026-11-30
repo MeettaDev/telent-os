@@ -23,3 +23,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - The guard test now requires `requireSuperAdmin` on every page under `staff/`.
 - Validation: typecheck, lint, 54 tests, build. Security and edge-case reviews: no blocking findings; fixed a time-zone hydration mismatch, a sidebar flash while loading, and the guard-test gap. Signed-in checks are part of the area 01 UAT.
 - Next: 01.3 Add staff.
+
+## 2026-11-30 — 01.3 Add staff
+
+- "Add admin" on `/staff` opens a dialog (name, email, password, role). The `createStaff` Server Action runs `requireSuperAdmin()` first, re-validates with the shared rules in `src/lib/staff-schemas.ts`, creates the account, revalidates `/staff`, and returns `staffExists` / `emailUnavailable` / `invalid` instead of throwing. A database duplicate-email race maps to `staffExists`. Each successful create logs `staff.create actor=… target=… role=…` (audit table deferred to feature 15).
+- Validation: typecheck, lint, 67 tests, build. Reviews: no blocking findings; added the audit log line, moved shared field rules out of the feature folder, matched sibling dialog styling, and fixed a stale pending guard. Signed-in checks are part of the area 01 UAT.
+- Next: 01.4 Change own password.

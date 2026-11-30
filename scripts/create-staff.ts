@@ -12,6 +12,15 @@ import {
   StaffAccountError,
 } from "../src/lib/server/staff-accounts";
 
+// English for the copy keys in src/lib/staff-schemas.ts.
+const COPY: Record<string, string> = {
+  required: "Name is required.",
+  nameLength: "Name must be at most 100 characters.",
+  invalidEmail: "Enter a valid email address.",
+  passwordLength: "Password must be 8 to 128 characters.",
+  invalidCharacters: "Password can't contain control characters.",
+};
+
 function promptHidden(question: string): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!stdin.isTTY) return reject(new StaffAccountError("Run this in a terminal: the password prompt needs a TTY."));
@@ -52,7 +61,6 @@ async function main() {
 
   const password = await promptHidden("Password (8 to 128 characters): ");
   if ((await promptHidden("Repeat password: ")) !== password) throw new StaffAccountError("Passwords don't match.");
-  if (/[\u0000-\u001f\u007f]/.test(password)) throw new StaffAccountError("Password can't contain control characters.");
 
   if (existing?.staffRole) {
     await resetStaffPassword(existing.id, password);
@@ -71,7 +79,7 @@ main()
     process.exitCode = 1;
     // Only our own and validation messages are printed; other errors may carry input.
     if (error instanceof StaffAccountError) console.error(error.message);
-    else if (error instanceof ZodError) console.error(error.issues.map((issue) => `${issue.path.join(".") || "value"}: ${issue.message}`).join("\n"));
+    else if (error instanceof ZodError) console.error(error.issues.map((issue) => COPY[issue.message] ?? issue.message).join("\n"));
     else console.error(`Failed: ${error instanceof Error ? error.name : "unknown error"}`);
     if (!(error instanceof StaffAccountError) && process.env.DEBUG_STAFF_CREATE && error instanceof Error) {
       // Message and code only: a full database error can carry query args such as the password hash.

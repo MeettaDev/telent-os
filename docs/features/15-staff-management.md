@@ -63,6 +63,8 @@ Server Actions only (no mobile endpoint): `changeStaffRole`, `deactivateStaff`, 
 - Reassigning while a staff member has the student open: their next action re-checks access.
 - **Open:** what else Settings holds beyond My account (language default, notification preferences).
 
+- Audit: feature 01 only logs staff creation and password resets to the server log. Add an audit record (who, what, when) for creation, resets, role changes, and deactivation.
+
 ## Mocks to delete
 
 - `intakeOwners` and other hardcoded owner lists
