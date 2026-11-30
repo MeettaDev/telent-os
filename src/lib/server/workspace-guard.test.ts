@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import test from "node:test";
 
 // RSC navigations can render a page or nested layout without re-running the (workspace) layout,
@@ -28,8 +28,8 @@ test("every server layout under (workspace) awaits requireStaff or requireSuperA
   assert.deepEqual(unguarded, []);
 });
 
-test("every page under (workspace)/staff is for super admins only", () => {
-  const staffPages = files.filter((file) => file.startsWith(join(root, "staff")) && file.endsWith("page.tsx"));
+test("every page under (workspace)/staffs is for super admins only", () => {
+  const staffPages = files.filter((file) => file.startsWith(join(root, "staffs") + sep) && file.endsWith("page.tsx"));
   assert.ok(staffPages.length > 0);
   assert.deepEqual(staffPages.filter((file) => !/await requireSuperAdmin\(\)/.test(readFileSync(file, "utf8"))), []);
 });

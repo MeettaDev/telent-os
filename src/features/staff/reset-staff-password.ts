@@ -28,7 +28,7 @@ export function resetStaffPasswordWith(deps: Deps) {
     }
     // shortcut: a server log line is the only audit record; a durable audit table comes with feature 15.
     deps.log(`staff.password_reset actor=${actor.userId} target=${userId}`);
-    deps.revalidatePath("/staff");
+    deps.revalidatePath("/staffs");
     return { ok: true };
   };
 }

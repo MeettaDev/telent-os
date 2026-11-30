@@ -44,7 +44,7 @@ const items = [
 
 const staffItem = {
   key: "staff",
-  href: "/staff",
+  href: "/staffs",
   icon: ShieldCheck,
   count: undefined,
 } as const;

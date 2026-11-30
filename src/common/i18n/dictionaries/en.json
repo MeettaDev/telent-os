@@ -18,7 +18,7 @@
     "admissions": "Admissions",
     "adminRole": "Admin",
     "superAdminRole": "Super admin",
-    "staff": "Staff",
+    "staff": "Staffs",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
     "open": "Open navigation",
@@ -510,7 +510,7 @@
     }
   },
   "staff": {
-    "title": "Staff",
+    "title": "Staffs",
     "description": "Everyone who can sign in to Talent OS.",
     "columns": {
       "name": "Name",

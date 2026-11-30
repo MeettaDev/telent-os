@@ -31,7 +31,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 | Step | Platform | Scope |
 |---|---|---|
 | 01.1 | Admin | Admin sign-in and server layer: Prisma client, Better Auth, `super_admin` role (additive SQL), `staff:create` script, route guard, sign-out, `test` script |
-| 01.2 | Admin | Staff list at `/staff` (super admins only) |
+| 01.2 | Admin | Staff list at `/staffs` (super admins only) |
 | 01.3 | Admin | Add staff (admin or super admin) |
 | 01.4 | Admin | Change own password (My account at `/settings`) |
 | 01.5 | Admin | Super admin resets a staff password |
@@ -51,7 +51,7 @@ Status: committed on `dev` 2026-11-30 (UAT passed). No separate grill: every dec
 - `package.json`: new packages, `test`, `postinstall`, `staff:create`.
 
 **Not in this step**
-- The Staff sidebar item and `/staff` (01.2), Add admin (01.3), My account and change password (01.4), reset from the UI (01.5). `/settings` stays a placeholder until 01.4.
+- The Staff sidebar item and `/staffs` (01.2), Add admin (01.3), My account and change password (01.4), reset from the UI (01.5). `/settings` stays a placeholder until 01.4.
 
 **Files**
 - telent-os: `package.json`, `package-lock.json`, `.gitignore`, `.env.example`, `prisma.config.ts`, `prisma/schema.prisma` (pulled); `src/lib/server/env.ts`, `db.ts`, `auth.ts`, `staff.ts`, `staff-accounts.ts` and their `*.test.ts`; `src/app/api/auth/[...all]/route.ts`; `src/proxy.ts`; `scripts/create-staff.ts`; `scripts/fix-pulled-schema.ts`; `scripts/test-hooks.mjs`; `src/lib/server/auth-test-utils.ts`; `src/lib/auth-client.ts`; `src/lib/safe-next-path.ts` (+ test); `src/lib/staff-role.ts`; `src/lib/server/workspace-guard.test.ts`; every `src/app/(workspace)/**/page.tsx` (guard call only); `src/app/(workspace)/not-found.tsx`, `error.tsx` (new); `src/app/(workspace)/layout.tsx` (new); `src/common/auth/staff-session.tsx` (new); `src/common/auth/mock-auth.ts` (deleted); `src/features/auth/components/LoginForm.tsx`, `LoginPage.tsx`; `src/app/(auth)/login/page.tsx`; `src/common/components/UserProfileMenu.tsx`; `src/features/inbox/components/InboxView.tsx`; `src/features/students/components/StudentActionDialog.tsx`, `DocumentReviewView.tsx`; `src/features/universities/components/UniversityDialogs.tsx`; `src/common/i18n/dictionaries/en.json`, `my.json`; `src/app/not-found.tsx`, `src/app/error.tsx`, `src/features/navigation/components/SystemStatePage.tsx` (root 404 and error pages show the state panel without the sidebar and header, since they can be hit signed out); `src/app/loading.tsx` (deleted; the group loading screens remain); `docs/history.md`, this doc.
@@ -67,16 +67,16 @@ Status: committed on `dev` 2026-11-30 (UAT passed). No separate grill: every dec
 - [x] `rg mock-auth src` is empty, and no demo credential buttons remain.
 - [x] `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` pass in telent-os; login copy works in en and my.
 
-### 01.2 Staff list at `/staff`
+### 01.2 Staff list at `/staffs`
 
 Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No separate grill: decisions 2, 5, 9. Lead decisions while running the area (2026-11-30) are marked *lead*.
 
-- `/staff` page: `requireSuperAdmin()` first (admins go to `/`). A server read `listStaff()` returns every `super_admin` and `admin` (`id`, `name`, `email`, `role`, `createdAt`); never students. Rows: super admins first, then by name (*lead*). Columns: name (with a "You" badge on your own row, *lead*), email, role, added date in the active locale.
-- The list is rendered from the Server Component (no TanStack Query for this table); later mutations call `revalidatePath("/staff")` (*lead*).
-- Sidebar: a **Staff** item after Universities, shown only when the session role is `super_admin`.
-- Files: telent-os `src/lib/server/staff-directory.ts` (+ test), `src/app/(workspace)/staff/page.tsx` (the group loading screen covers it), `src/features/staff/components/StaffView.tsx`, `src/common/components/AppSidebar.tsx`, `src/lib/server/workspace-guard.test.ts` (pages under `staff/` must call `requireSuperAdmin`), `en.json`, `my.json`. Dates render in `Asia/Yangon` like sibling pages.
+- `/staffs` page: `requireSuperAdmin()` first (admins go to `/`). A server read `listStaff()` returns every `super_admin` and `admin` (`id`, `name`, `email`, `role`, `createdAt`); never students. Rows: super admins first, then by name (*lead*). Columns: name (with a "You" badge on your own row, *lead*), email, role, added date in the active locale.
+- The list is rendered from the Server Component (no TanStack Query for this table); later mutations call `revalidatePath("/staffs")` (*lead*).
+- Sidebar: a **Staffs** item after Universities, shown only when the session role is `super_admin`.
+- Files: telent-os `src/lib/server/staff-directory.ts` (+ test), `src/app/(workspace)/staffs/page.tsx` (the group loading screen covers it), `src/features/staff/components/StaffView.tsx`, `src/common/components/AppSidebar.tsx`, `src/lib/server/workspace-guard.test.ts` (pages under `staffs/` must call `requireSuperAdmin`), `en.json`, `my.json`. Dates render in `Asia/Yangon` like sibling pages.
 - Acceptance:
-  - [ ] `listStaff` returns only staff, ordered as above (test); `/staff` as an admin redirects to `/` and is covered by the workspace guard test.
+  - [ ] `listStaff` returns only staff, ordered as above (test); `/staffs` as an admin redirects to `/` and is covered by the workspace guard test.
   - [ ] A super admin sees the Staff item and the table; an admin sees no Staff item.
   - [ ] Copy works in en and my; checks pass.
 
@@ -84,13 +84,13 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
 
 Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No separate grill: decisions 2, 5, 6, 11.
 
-- **Add admin** button on `/staff` opens a dialog: name, email, password (min 8), role (Admin default, or Super admin). No confirm-password field (*lead*).
-- Server Action `createStaff` in `src/features/staff/actions.ts`: zod (`src/features/staff/schemas.ts`), `requireSuperAdmin()` first, then `createStaffAccount`, then `revalidatePath("/staff")`. Returns `{ ok: true }` or `{ ok: false, error }` with error codes `staffExists`, `emailUnavailable`, `invalid` — never a thrown 500 for these.
+- **Add admin** button on `/staffs` opens a dialog: name, email, password (min 8), role (Admin default, or Super admin). No confirm-password field (*lead*).
+- Server Action `createStaff` in `src/features/staff/actions.ts`: zod (`src/features/staff/schemas.ts`), `requireSuperAdmin()` first, then `createStaffAccount`, then `revalidatePath("/staffs")`. Returns `{ ok: true }` or `{ ok: false, error }` with error codes `staffExists`, `emailUnavailable`, `invalid` — never a thrown 500 for these.
 - Dialog shows field errors inline, disables submit while pending, closes and toasts "Staff member added" on success; the new row appears.
 - Files: telent-os `src/lib/staff-schemas.ts` (shared field rules), `src/features/staff/actions.ts`, `create-staff.ts`, `schemas.ts` (+ tests), `src/features/staff/components/AddStaffDialog.tsx`, `StaffView.tsx`, `src/lib/server/staff-accounts.ts`, `scripts/create-staff.ts`, `en.json`, `my.json`. A successful create logs `staff.create actor= target= role=` (no email or password).
 - Acceptance:
   - [ ] Tests: schema validation; `createStaff` denies an admin and a signed-out caller; maps existing staff / student emails to the agreed messages.
-  - [ ] A super admin adds an admin; that admin can sign in, sees no Staff item, and is refused at `/staff`.
+  - [ ] A super admin adds an admin; that admin can sign in, sees no Staff item, and is refused at `/staffs`.
   - [ ] Existing staff email and student email show the agreed messages; copy in en and my; checks pass.
 
 ### 01.4 Change own password
@@ -109,7 +109,7 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
 
 Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No separate grill: decisions 3, 6.
 
-- Each row on `/staff` other than your own has **Reset password**; your own row has **Change password**, which opens the 01.4 dialog.
+- Each row on `/staffs` other than your own has **Reset password**; your own row has **Change password**, which opens the 01.4 dialog.
 - Reset dialog: new password + confirm. Server Action `resetStaffPassword` in `src/features/staff/actions.ts`: zod, `requireSuperAdmin()` first, target must be staff and not the caller (`self` error), then `resetStaffPassword` (replaces the hash, deletes all of that person's sessions). Success toasts "Password reset. They'll need to sign in again."
 - Files: telent-os `src/features/staff/actions.ts`, `reset-staff-password.ts`, `schemas.ts` (+ tests; `userId` capped at the int4 maximum), `src/features/staff/components/ResetPasswordDialog.tsx`, `StaffView.tsx`, `src/common/components/FormField.tsx` (shared field markup, now used by all three staff dialogs), `AddStaffDialog.tsx`, `ChangePasswordDialog.tsx`, `en.json`, `my.json`. A successful reset logs `staff.password_reset actor=… target=…`.
 - Acceptance:
@@ -123,10 +123,10 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
 3. A non-staff user (student) gets no session and sees the same "Invalid email or password" message as a wrong password or unknown email.
 4. On success staff lands on `next` (same-origin paths only) or `/`. `UserProfileMenu` shows the real name and role. Sign-out ends the session, clears the TanStack Query cache, and returns to `/login`. A signed-in staff member opening `/login` goes to `/`.
 5. `/settings` is **My account**: name, email, role, and a **Change password** button that opens a dialog (current password, new password, confirm). Success ends the user's other sessions and keeps the current one.
-6. Super admins see a **Staff** sidebar item at `/staff`: a table of every `super_admin` and `admin` (name, email, role, created date).
+6. Super admins see a **Staffs** sidebar item at `/staffs`: a table of every `super_admin` and `admin` (name, email, role, created date).
    - **Add admin** opens a modal: name, email, password, role (admin or super admin). Creates the account immediately; the new person signs in with that password.
    - **Reset password** on each row opens a dialog with a new password. Ends all of that person's sessions. On the super admin's own row it uses the change-own-password dialog instead (current password required).
-   - Admins never see the Staff item; `/staff` and its actions are refused on the server.
+   - Admins never see the Staff item; `/staffs` and its actions are refused on the server.
 7. The first super admin is created by the owner with `npm run staff:create` (hidden password prompt). The script is kept as the recovery path if every super admin is locked out.
 
 ## Data
@@ -199,7 +199,7 @@ No HTTP endpoints for staff besides the Better Auth handler. All server modules 
 - Session in UI: `src/lib/auth-client.ts`, `src/app/(workspace)/layout.tsx` (new; `requireStaff()` + session provider), `src/common/auth/staff-session.tsx` (new; replaces `mock-auth.ts`)
 - Login: `src/features/auth/components/LoginForm.tsx`, `LoginPage.tsx`, `src/app/(auth)/login/page.tsx`
 - Shell: `src/common/components/AppSidebar.tsx`, `UserProfileMenu.tsx`
-- Staff page: `src/app/(workspace)/staff/page.tsx`, `loading.tsx`, `src/features/staff/actions.ts`, `schemas.ts` (+ test), `components/StaffView.tsx`, `AddStaffDialog.tsx`, `ResetPasswordDialog.tsx`
+- Staff page: `src/app/(workspace)/staffs/page.tsx`, `loading.tsx`, `src/features/staff/actions.ts`, `schemas.ts` (+ test), `components/StaffView.tsx`, `AddStaffDialog.tsx`, `ResetPasswordDialog.tsx`
 - My account: `src/app/(workspace)/settings/page.tsx`, `src/features/settings/components/MyAccountView.tsx`, `ChangePasswordDialog.tsx`
 - Mock consumers: `InboxView.tsx`, `StudentActionDialog.tsx`, `DocumentReviewView.tsx`, `UniversityDialogs.tsx`
 - Copy: `src/common/i18n/dictionaries/en.json`, `my.json`
@@ -212,9 +212,9 @@ No HTTP endpoints for staff besides the Better Auth handler. All server modules 
 - [ ] `npm test` runs `node --test` with tsx; env validation, `requireStaff`, `requireSuperAdmin`, staff-account create/reset, and the Staff action schemas are covered test-first, including permission denial.
 - [ ] `super_admin` exists in Neon's `account_role` and in both Prisma schemas; mobile typecheck and tests still pass.
 - [ ] `npm run staff:create` creates the first super admin from `UAT_SUPER_ADMIN_EMAIL`; rerunning it for that email resets the password; a student email is refused.
-- [ ] Visiting `/`, `/students`, `/inbox`, `/staff`, `/settings` signed out redirects to `/login`, and back to the page after sign-in.
+- [ ] Visiting `/`, `/students`, `/inbox`, `/staffs`, `/settings` signed out redirects to `/login`, and back to the page after sign-in.
 - [ ] Staff signs in, sees real name/role, signs out; a student account is refused with the generic message.
-- [ ] A super admin adds an admin from the Staff modal; that admin signs in, sees no Staff item, and gets refused at `/staff` and when calling the Staff actions directly.
+- [ ] A super admin adds an admin from the Staff modal; that admin signs in, sees no Staff item, and gets refused at `/staffs` and when calling the Staff actions directly.
 - [ ] A super admin resets an admin's password; the admin's open session is ended and the new password works.
 - [ ] Any staff member changes their own password from `/settings`; a wrong current password is refused; their other sessions end.
 - [ ] Adding an existing staff email or a student email is refused with the agreed messages.
@@ -233,9 +233,10 @@ Grilled 2026-11-30.
 6. **Password behavior:** own change needs the current password and ends other sessions; super admin reset needs no old password and ends all the person's sessions; minimum 8 characters.
 7. **Scoping:** all staff see all students (follows from 1).
 8. **Packages and client:** same packages and versions as `meetta-v3`; generated client git-ignored, rebuilt on `postinstall`.
-9. **Placement:** Staff is a sidebar item at `/staff` (super admins only); `/settings` is My account with a Change password dialog; no DB-counts smoke screen.
+9. **Placement:** Staff is a sidebar item at `/staffs` (super admins only); `/settings` is My account with a Change password dialog; no DB-counts smoke screen.
 10. **Sign-in and sessions:** email + password only, one generic error, return to the requested page, Better Auth default 7-day refreshed session, sign-out clears the query cache, no forgot-password link.
 11. **Existing emails:** refused; specific message for staff emails, generic message for student emails; student rows never change.
+12. **Route and label (area UAT, 2026-11-30):** the staff page is `/staffs` and the sidebar item and page title read "Staffs". No redirect from `/staff`.
 
 ## Links
 - [Mobile auth (shared users/sessions)](../../../meetta-v3/docs/features/00-auth.md)

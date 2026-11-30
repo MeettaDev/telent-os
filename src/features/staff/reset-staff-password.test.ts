@@ -68,7 +68,7 @@ test("a super admin resets a staff password: new hash, target's sessions ended, 
   assert.equal(await signInStatus("target@meetta.test", "old-password"), 401);
   assert.equal(await signInStatus("target@meetta.test", newPassword), 200);
   assert.deepEqual(logged, [`staff.password_reset actor=${actor.id} target=${target.id}`]);
-  assert.deepEqual(revalidated, ["/staff"]);
+  assert.deepEqual(revalidated, ["/staffs"]);
 });
 
 test("a signed-out caller is redirected to /login and nothing is written", async () => {

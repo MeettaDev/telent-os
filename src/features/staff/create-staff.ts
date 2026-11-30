@@ -30,7 +30,7 @@ export function createStaffWith(deps: Deps) {
     // shortcut: a server log line is the only audit record; a durable audit table comes with feature 15.
     // IDs and role only: never the email or password.
     deps.log(`staff.create actor=${actor.userId} target=${created.id} role=${parsed.data.role}`);
-    deps.revalidatePath("/staff");
+    deps.revalidatePath("/staffs");
     return { ok: true };
   };
 }

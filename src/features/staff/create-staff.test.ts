@@ -49,7 +49,7 @@ test("a super admin adds staff and the list is revalidated", async () => {
   await signInAs("super_admin");
   assert.deepEqual(await createStaff(input), { ok: true });
   assert.ok(t.store.user.some((row) => row.email === "aye.chan@meetta.test" && row.role === "admin"));
-  assert.deepEqual(revalidated, ["/staff"]);
+  assert.deepEqual(revalidated, ["/staffs"]);
 });
 
 test("a successful create logs one audit line with actor, target and role, and no secrets", async () => {
