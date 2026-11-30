@@ -1,19 +1,16 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
-import { DEFAULT_PAGE_SIZE } from "@/common/components/Pagination";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { Card, CardContent } from "@/components/ui/card";
 import { StudentsTable } from "@/features/students/components/StudentsTable";
 import { StudentsToolbar } from "@/features/students/components/StudentsToolbar";
 import { AddStudentDialog } from "@/features/students/components/AddStudentDialog";
-import {
-  filterStudents,
-  type StudentFilter,
-} from "@/features/students/lib/student-workflow";
+import { filterStudents } from "@/features/students/lib/student-workflow";
+import { useStudentsListParams } from "@/features/students/lib/students-list-params";
 import { useStudentsStore } from "@/features/students/stores/students-store";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -26,8 +23,16 @@ export function StudentJourneys({
   const t = dictionary.studentWorkspace;
   const students = useStudentsStore((state) => state.students);
   const hydrated = useStudentsStore((state) => state.hydrated);
-  const [query, setQuery] = useState(initialQuery);
-  const [filter, setFilter] = useState<StudentFilter>("all");
+  const list = useStudentsListParams();
+  // Typing filters at once; the URL is written once, after a short pause.
+  const [query, setQuery] = useState(list.q || initialQuery);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   return (
@@ -46,7 +51,15 @@ export function StudentJourneys({
               <Input
                 type="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setQuery(value);
+                  if (searchTimer.current) clearTimeout(searchTimer.current);
+                  searchTimer.current = setTimeout(
+                    () => list.update({ q: value }),
+                    300,
+                  );
+                }}
                 placeholder={t.search}
                 className="pl-10"
               />
@@ -66,8 +79,8 @@ export function StudentJourneys({
         }
         toolbar={
           <StudentsToolbar
-            filter={filter}
-            onFilterChange={setFilter}
+            filter={list.filter}
+            onFilterChange={(filter) => list.update({ filter })}
             students={students}
             loading={!hydrated}
           />
@@ -76,15 +89,18 @@ export function StudentJourneys({
       <div className="px-4 pb-10 md:px-6 xl:px-8">
         {hydrated ? (
           <StudentsTable
-            students={filterStudents(students, query, filter)}
-            resetKey={filter + ":" + query.trim().toLowerCase()}
+            students={filterStudents(students, query, list.filter)}
+            page={list.page}
+            pageSize={list.pageSize}
+            onPageChange={(page) => list.update({ page })}
+            onPageSizeChange={(pageSize) => list.update({ pageSize })}
           />
         ) : (
           <Card>
             <CardContent className="p-0">
               <TableSkeleton
                 label={t.title}
-                rows={DEFAULT_PAGE_SIZE}
+                rows={list.pageSize}
                 className="min-w-5xl"
                 compact
                 columns={[

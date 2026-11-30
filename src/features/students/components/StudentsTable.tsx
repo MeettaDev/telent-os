@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Pagination, usePagination } from "@/common/components/Pagination";
+import { Pagination, type PageSize } from "@/common/components/Pagination";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -21,14 +21,25 @@ import { cn } from "@/lib/utils";
 
 export function StudentsTable({
   students,
-  resetKey,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
 }: {
   students: Student[];
-  resetKey: string;
+  page: number;
+  pageSize: PageSize;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: PageSize) => void;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
-  const { pageRows, pagination } = usePagination(students, resetKey);
+  const totalPages = Math.max(1, Math.ceil(students.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = students.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
   return (
     <Card>
       <CardContent className="p-0">
@@ -128,7 +139,15 @@ export function StudentsTable({
             ))}
           </TableBody>
         </Table>
-        <Pagination {...pagination} tableLabel={t.title} />
+        <Pagination
+          currentPage={currentPage}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+          pageSize={pageSize}
+          tableLabel={t.title}
+          totalPages={totalPages}
+          totalRows={students.length}
+        />
         {students.length === 0 && (
           <p className="py-12 text-center text-sm text-muted-foreground">
             {t.empty}
