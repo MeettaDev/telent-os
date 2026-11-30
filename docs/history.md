@@ -142,3 +142,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Also: Save stays disabled until a dialog has changes (no empty history rows); the date picker shows "1 Nov 2026" app-wide; the Universities search label no longer includes the spinner text.
 - Validation: typecheck, lint, 201 tests, build. Security approved (https-only link, text-only history rendering). Edge cases: blocking https mismatch between zod and the CHECK fixed; the real save SQL ran against a throwaway local Postgres (9 groups) and real university and program history rows exist on Ajou Motor College from the agents' signed-in tests. ui and ux tested signed in with agent-browser in both languages and themes before review.
 - Open: the dialog still lists the 14 fields itself (not from `PAGE_FIELDS`); "Show more" across two real pages is untested (no university has 11 rows yet).
+
+## 2026-11-30 — University dialog uses PAGE_FIELDS (small fix, 17.4 retro)
+
+- `UniversityDialog.tsx` builds its 14 page fields' rules, defaults and save mapping from the server's `PAGE_FIELDS` (`pageFieldMap`), so limits can't drift from the server again (the cause of the 17.4 https bug). Net 35 lines fewer. The https rule and its message stay in the form (the server's schema isn't exported). Validation: typecheck, lint, 201 tests, build; tested signed in on Ajou Motor College (values put back).
+- Area 17 retro (17.4): security reviews SQL during the grill; one rule source per validation rule; backend posts response shapes first; one editor per file; screenshots on real data only; agents test on one named record and put values back. Applied to the build command and the ui and ux definitions.

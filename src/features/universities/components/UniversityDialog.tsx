@@ -21,15 +21,21 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocale } from "@/providers/locale-provider";
 import { saveUniversity } from "../actions";
-import type { CatalogUniversity } from "../catalog-schemas";
+import {
+  pageFieldMap,
+  type CatalogUniversity,
+  type PageField,
+} from "../catalog-schemas";
 import { invalidateUniversity, reloadUniversity } from "../queries";
 import { EditorActions } from "./EditorActions";
 
-// Length limits of the server schema (catalog-schemas.ts).
-const NOTE_MAX = 200;
-const LONG_MAX = 2000;
-const URL_MAX = 2000;
-const LABEL_MAX = 60;
+// Page fields (limits, kinds, keys) come from the server's PAGE_FIELDS (catalog-schemas.ts).
+const MAX = {
+  name: 200,
+  nameKo: 200,
+  city: 100,
+  ...pageFieldMap((field) => ("max" in field ? field.max : 0)),
+};
 
 // Client checks mirror the server's; the messages are dictionary keys under editor.errors.
 const text = (max: number) => z.string().trim().max(max, "tooLong");
@@ -38,31 +44,21 @@ const orNull = (v: string) => v || null;
 const httpsUrl = z.url({ protocol: /^https$/, hostname: z.regexes.domain });
 const httpsLink = (v: string) =>
   /^https:\/\//.test(v) && httpsUrl.safeParse(v).success;
+const pageRule = (field: PageField) =>
+  field.kind === "date"
+    ? z.string()
+    : field.kind === "url"
+      ? text(field.max).refine((v) => v === "" || httpsLink(v), "https")
+      : text(field.max);
 const schema = z
   .object({
-    name: z.string().trim().min(1, "required").max(200, "tooLong"),
-    nameKo: text(200),
-    city: text(100),
+    name: z.string().trim().min(1, "required").max(MAX.name, "tooLong"),
+    nameKo: text(MAX.nameKo),
+    city: text(MAX.city),
     region: z.enum(["", "capital", "regional"]),
     ownership: z.enum(["", "public", "private"]),
     regionalVisa: z.boolean(),
-    intakeLabel: text(LABEL_MAX),
-    applicationOpens: z.string(),
-    applicationCloses: z.string(),
-    interviewNote: text(NOTE_MAX),
-    resultNote: text(NOTE_MAX),
-    tuitionDeadlineNote: text(NOTE_MAX),
-    admissionCertificateNote: text(NOTE_MAX),
-    orientationNote: text(NOTE_MAX),
-    documents: text(LONG_MAX),
-    legalization: text(LONG_MAX),
-    contactOffice: text(NOTE_MAX),
-    contactChannel: text(NOTE_MAX),
-    contactLast: text(NOTE_MAX),
-    guidelineUrl: text(URL_MAX).refine(
-      (v) => v === "" || httpsLink(v),
-      "https",
-    ),
+    ...pageFieldMap(pageRule),
   })
   .refine(
     (v) =>
@@ -72,26 +68,12 @@ const schema = z
     { path: ["applicationCloses"], message: "closeBeforeOpen" },
   )
   .transform((v) => ({
-    name: v.name,
+    ...v,
     nameKo: orNull(v.nameKo),
     city: orNull(v.city),
     region: orNull(v.region),
     ownership: orNull(v.ownership),
-    regionalVisa: v.regionalVisa,
-    intakeLabel: orNull(v.intakeLabel),
-    applicationOpens: orNull(v.applicationOpens),
-    applicationCloses: orNull(v.applicationCloses),
-    interviewNote: orNull(v.interviewNote),
-    resultNote: orNull(v.resultNote),
-    tuitionDeadlineNote: orNull(v.tuitionDeadlineNote),
-    admissionCertificateNote: orNull(v.admissionCertificateNote),
-    orientationNote: orNull(v.orientationNote),
-    documents: orNull(v.documents),
-    legalization: orNull(v.legalization),
-    contactOffice: orNull(v.contactOffice),
-    contactChannel: orNull(v.contactChannel),
-    contactLast: orNull(v.contactLast),
-    guidelineUrl: orNull(v.guidelineUrl),
+    ...pageFieldMap((field) => orNull(v[field.key])),
   }));
 type FormIn = z.input<typeof schema>;
 type TextKey = Exclude<
@@ -110,20 +92,7 @@ const toForm = (u?: CatalogUniversity): FormIn => ({
   region: u?.region ?? "",
   ownership: u?.ownership ?? "",
   regionalVisa: u?.regionalVisa ?? false,
-  intakeLabel: u?.intakeLabel ?? "",
-  applicationOpens: u?.applicationOpens ?? "",
-  applicationCloses: u?.applicationCloses ?? "",
-  interviewNote: u?.interviewNote ?? "",
-  resultNote: u?.resultNote ?? "",
-  tuitionDeadlineNote: u?.tuitionDeadlineNote ?? "",
-  admissionCertificateNote: u?.admissionCertificateNote ?? "",
-  orientationNote: u?.orientationNote ?? "",
-  documents: u?.documents ?? "",
-  legalization: u?.legalization ?? "",
-  contactOffice: u?.contactOffice ?? "",
-  contactChannel: u?.contactChannel ?? "",
-  contactLast: u?.contactLast ?? "",
-  guidelineUrl: u?.guidelineUrl ?? "",
+  ...pageFieldMap((field) => u?.[field.key] ?? ""),
 });
 
 /** Add (no `university`) or edit the university facts. A new university opens its page after saving. */
@@ -244,12 +213,12 @@ function UniversityForm({
   }
 
   const u = t.university;
-  const input = (key: TextKey, label: string, max: number) => (
+  const input = (key: TextKey, label: string) => (
     <FormField id={prefix + key} label={label} error={message(key)}>
       <Input
         id={prefix + key}
         autoComplete="off"
-        maxLength={max}
+        maxLength={MAX[key]}
         aria-invalid={!!errors[key]}
         aria-describedby={errors[key] ? `${prefix + key}-error` : undefined}
         {...register(key)}
@@ -262,7 +231,7 @@ function UniversityForm({
         id={prefix + key}
         rows={3}
         className="min-h-16 py-2"
-        maxLength={LONG_MAX}
+        maxLength={MAX[key]}
         aria-invalid={!!errors[key]}
         aria-describedby={errors[key] ? `${prefix + key}-error` : undefined}
         {...register(key)}
@@ -317,9 +286,9 @@ function UniversityForm({
         <fieldset disabled={isPending} className="min-w-0 space-y-4">
           <Section title={u.sectionUniversity}>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {input("name", u.name, 200)}
-              {input("nameKo", t.facts.nameKo, 200)}
-              {input("city", t.facts.city, 100)}
+              {input("name", u.name)}
+              {input("nameKo", t.facts.nameKo)}
+              {input("city", t.facts.city)}
               <label className="block space-y-1.5 text-sm font-semibold">
                 <span>{t.facts.region}</span>
                 <NativeSelect {...register("region")}>
@@ -348,18 +317,14 @@ function UniversityForm({
           </Section>
           <Section title={u.sectionIntake}>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {input("intakeLabel", u.intakeLabel, LABEL_MAX)}
+              {input("intakeLabel", u.intakeLabel)}
               {datePicker("applicationOpens", u.applicationOpens)}
               {datePicker("applicationCloses", u.applicationCloses)}
-              {input("interviewNote", u.interviewNote, NOTE_MAX)}
-              {input("resultNote", u.resultNote, NOTE_MAX)}
-              {input("tuitionDeadlineNote", u.tuitionDeadlineNote, NOTE_MAX)}
-              {input(
-                "admissionCertificateNote",
-                u.admissionCertificateNote,
-                NOTE_MAX,
-              )}
-              {input("orientationNote", u.orientationNote, NOTE_MAX)}
+              {input("interviewNote", u.interviewNote)}
+              {input("resultNote", u.resultNote)}
+              {input("tuitionDeadlineNote", u.tuitionDeadlineNote)}
+              {input("admissionCertificateNote", u.admissionCertificateNote)}
+              {input("orientationNote", u.orientationNote)}
             </div>
           </Section>
           <Section title={u.sectionRequirements}>
@@ -370,9 +335,9 @@ function UniversityForm({
           </Section>
           <Section title={u.sectionContacts} badge={u.internal}>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {input("contactOffice", u.contactOffice, NOTE_MAX)}
-              {input("contactChannel", u.contactChannel, NOTE_MAX)}
-              {input("contactLast", u.contactLast, NOTE_MAX)}
+              {input("contactOffice", u.contactOffice)}
+              {input("contactChannel", u.contactChannel)}
+              {input("contactLast", u.contactLast)}
             </div>
             <p className="text-xs text-muted-foreground">{u.contactsHint}</p>
           </Section>
@@ -387,7 +352,7 @@ function UniversityForm({
                 type="url"
                 inputMode="url"
                 autoComplete="off"
-                maxLength={URL_MAX}
+                maxLength={MAX.guidelineUrl}
                 placeholder="https://"
                 aria-invalid={!!errors.guidelineUrl}
                 aria-describedby={
