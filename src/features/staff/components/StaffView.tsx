@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   DEFAULT_PAGE_SIZE,
+  PAGE_SIZES,
   Pagination,
   type PageSize,
 } from "@/common/components/Pagination";
@@ -37,8 +39,23 @@ export function StaffView({
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.staff;
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  // Page and size live in the URL (?page=&pageSize=) so Back restores them; defaults are omitted.
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const page = parsePage(searchParams.get("page"));
+  const pageSize = parsePageSize(searchParams.get("pageSize"));
+  function setTableState(next: { page: number; pageSize: PageSize }) {
+    const params = new URLSearchParams(searchParams);
+    if (next.page === 1) params.delete("page");
+    else params.set("page", String(next.page));
+    if (next.pageSize === DEFAULT_PAGE_SIZE) params.delete("pageSize");
+    else params.set("pageSize", String(next.pageSize));
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, {
+      scroll: false,
+    });
+  }
   // One server page at a time. An uncached page shows the skeleton while it loads; cached pages
   // show instantly.
   const { data } = useStaffList({ page, pageSize });
@@ -178,12 +195,13 @@ export function StaffView({
               {lastTotal !== null && (
                 <Pagination
                   currentPage={page}
-                  onPageChange={setPage}
+                  onPageChange={(next) =>
+                    setTableState({ page: next, pageSize })
+                  }
                   pageSize={pageSize}
-                  onPageSizeChange={(size) => {
-                    setPageSize(size);
-                    setPage(1);
-                  }}
+                  onPageSizeChange={(size) =>
+                    setTableState({ page: 1, pageSize: size })
+                  }
                   tableLabel={t.title}
                   totalRows={lastTotal}
                   totalPages={Math.max(1, Math.ceil(lastTotal / pageSize))}
@@ -195,4 +213,16 @@ export function StaffView({
       </main>
     </StudentWorkspace>
   );
+}
+
+// Invalid or missing values fall back to the defaults.
+function parsePage(value: string | null): number {
+  const page = Number(value);
+  return /^\d+$/.test(value ?? "") && page >= 1 && Number.isSafeInteger(page)
+    ? page
+    : 1;
+}
+
+function parsePageSize(value: string | null): PageSize {
+  return PAGE_SIZES.find((size) => String(size) === value) ?? DEFAULT_PAGE_SIZE;
 }
