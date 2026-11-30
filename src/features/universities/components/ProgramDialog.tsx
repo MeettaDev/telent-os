@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
+import { cn } from "@/lib/utils";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
@@ -153,7 +154,7 @@ export function ProgramDialog({
     >
       <DialogContent
         closeLabel={t.editor.close}
-        className="flex max-w-3xl flex-col overflow-hidden"
+        className="flex max-w-4xl flex-col overflow-hidden"
       >
         <DialogTitle>
           {program ? t.program.editTitle : t.program.addTitle}
@@ -351,13 +352,11 @@ function ProgramForm({
     >
       <fieldset
         disabled={isPending}
-        className="-mx-6 min-h-0 min-w-0 flex-1 space-y-7 overflow-y-auto px-6 pb-1"
+        className="-mx-6 min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-6 pb-1"
       >
         <Section title={p.sectionProgram}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              {input("name", p.name, { maxLength: 120 })}
-            </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_1fr]">
+            {input("name", p.name, { maxLength: 120 })}
             {select("routeId", p.route, entries(t.routes), p.choose)}
             {select(
               "degree",
@@ -374,7 +373,7 @@ function ProgramForm({
           </div>
         </Section>
         <Section title={p.sectionDepartments}>
-          <fieldset className="min-w-0 space-y-2">
+          <fieldset className="min-w-0 space-y-1.5">
             <legend className="mb-2 text-sm font-semibold">
               {p.departments}
             </legend>
@@ -440,14 +439,27 @@ function ProgramForm({
             )}
           />
         </Section>
-        <Section title={p.sectionRequirements}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {input("topikRequirement", p.topikRequirement, { maxLength: 200 })}
-            {input("minTopik", p.minTopik, { inputMode: "decimal" })}
-          </div>
-        </Section>
+        <div className="grid gap-5 md:grid-cols-5">
+          <Section className="md:col-span-2" title={p.sectionRequirements}>
+            <div className="grid gap-3">
+              {input("topikRequirement", p.topikRequirement, {
+                maxLength: 200,
+              })}
+              {input("minTopik", p.minTopik, { inputMode: "decimal" })}
+            </div>
+          </Section>
+          <Section className="md:col-span-3" title={p.sectionApplication}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {datePicker("deadline", p.deadline)}
+              {input("rounds", p.rounds, { maxLength: 200 })}
+              <div className="sm:col-span-2">
+                {input("selection", p.selection, { maxLength: 200 })}
+              </div>
+            </div>
+          </Section>
+        </div>
         <Section title={p.sectionCosts}>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-3">
             {input(
               "bankProofKrw",
               p.bankProof,
@@ -470,19 +482,10 @@ function ProgramForm({
               "₩",
             )}
           </div>
-          <p className="text-sm text-muted-foreground">{p.bankProofHelp}</p>
-        </Section>
-        <Section title={p.sectionApplication}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {datePicker("deadline", p.deadline)}
-            {input("rounds", p.rounds, { maxLength: 200 })}
-            <div className="sm:col-span-2">
-              {input("selection", p.selection, { maxLength: 200 })}
-            </div>
-          </div>
+          <p className="text-xs text-muted-foreground">{p.bankProofHelp}</p>
         </Section>
         <Section title={p.sectionCheck}>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex items-center gap-2.5 self-end pb-2.5 text-sm font-semibold">
               <input
                 type="checkbox"
@@ -520,6 +523,8 @@ function ProgramForm({
               >
                 <Textarea
                   id={prefix + "note"}
+                  rows={2}
+                  className="min-h-16 py-2"
                   maxLength={2000}
                   {...register("note")}
                 />
@@ -539,9 +544,17 @@ function ProgramForm({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  className,
+  children,
+}: {
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="space-y-4">
+    <section className={cn("space-y-3", className)}>
       <h3 className="border-b pb-2 text-sm font-semibold text-muted-foreground">
         {title}
       </h3>

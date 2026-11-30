@@ -17,14 +17,14 @@ export function CheckboxGroup({
   disabled?: boolean;
 }) {
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-2">
+    <fieldset disabled={disabled} className="min-w-0 space-y-1.5">
       <legend className="text-sm font-semibold">{legend}</legend>
-      {help && <p className="text-sm text-muted-foreground">{help}</p>}
-      <div className="flex flex-wrap gap-2">
+      {help && <p className="text-xs text-muted-foreground">{help}</p>}
+      <div className="flex flex-wrap gap-1.5">
         {options.map(({ code, label }) => (
           <label
             key={code}
-            className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-input bg-card px-3 text-sm transition-colors hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-primary-tint has-[:checked]:font-semibold has-[:checked]:text-primary-hover has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
+            className="inline-flex min-h-7 cursor-pointer items-center rounded-full border border-input bg-card px-2.5 text-[13px] transition-colors hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-primary-tint has-[:checked]:font-semibold has-[:checked]:text-primary-hover has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
           >
             <input
               type="checkbox"
