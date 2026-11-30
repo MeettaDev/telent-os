@@ -47,3 +47,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Each Staff row except your own has Reset password; your own row opens Change password. The `resetStaffPassword` Server Action runs `requireSuperAdmin()` first, refuses your own ID (`self`) and non-staff or unknown targets (`notFound`), replaces the hash, ends all of the target's sessions (the actor's stay), and logs `staff.password_reset actor=… target=…`. A shared `FormField` now renders the fields of all three staff dialogs. Unused copy keys removed.
 - Validation: typecheck, lint, 79 tests, build. Security found nothing; edge-case fixes: user ID upper bound, safe name interpolation, toast plus refresh when the target no longer exists. Signed-in checks are part of the area 01 UAT.
 - Area 01 is built; next: area 01 UAT, then the retro.
+
+## 2026-11-30 — Area 01 Admin foundation: UAT and retro
+
+- UAT changes: the staff page moved to `/staffs` ("Staffs"); every staff member can view the list (admins read-only); Add admin and Reset stay super-admin only; super admin passwords can't be reset from the app (`protected`, checked inside the reset transaction; the `staff:create` CLI is the recovery path); the table paginates with the shared `Pagination`.
+- Works: real staff sign-in and sign-out, Staffs list, Add admin, My account with Change password, Reset password, audit log lines for create/reset/change. All admin mocks for auth and Settings are gone.
+- Validation: typecheck, lint, 80 tests, build; security and edge-case reviews on every step; owner UAT passed.
+- Retro: keep the area-wide grill, back-to-back steps, one UAT per area, and per-step security review. The grill now always asks list screens about per-role access, route and label, pagination/search/filters, and protected rows. ux owns new screens end to end; ui owns shared components and reviews visuals.
+- Next: area 02 Students.
