@@ -38,7 +38,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 
 ### 01.1 Admin sign-in and server layer
 
-No separate grill: every decision this step needs is in "Decisions from grilling" (1, 2, 4, 6, 8, 10). Repos: `telent-os`, plus `meetta-v3` for the enum value only.
+Status: committed on `dev` 2026-11-30 (UAT passed). No separate grill: every decision this step needs is in "Decisions from grilling" (1, 2, 4, 6, 8, 10). Repos: `telent-os`, plus `meetta-v3` for the enum value only.
 
 **In scope**
 - Schema: `super_admin` added to `account_role` in Neon (the SQL under Data, applied alone after review) and to `meetta-v3/prisma/schema.prisma`; `prisma db pull` + generate in telent-os.
@@ -54,18 +54,18 @@ No separate grill: every decision this step needs is in "Decisions from grilling
 - The Staff sidebar item and `/staff` (01.2), Add admin (01.3), My account and change password (01.4), reset from the UI (01.5). `/settings` stays a placeholder until 01.4.
 
 **Files**
-- telent-os: `package.json`, `package-lock.json`, `.gitignore`, `.env.example`, `prisma.config.ts`, `prisma/schema.prisma` (pulled); `src/lib/server/env.ts`, `db.ts`, `auth.ts`, `staff.ts`, `staff-accounts.ts` and their `*.test.ts`; `src/app/api/auth/[...all]/route.ts`; `src/proxy.ts`; `scripts/create-staff.ts`; `src/lib/auth-client.ts`; `src/app/(workspace)/layout.tsx` (new); `src/common/auth/staff-session.tsx` (new); `src/common/auth/mock-auth.ts` (deleted); `src/features/auth/components/LoginForm.tsx`, `LoginPage.tsx`; `src/app/(auth)/login/page.tsx`; `src/common/components/UserProfileMenu.tsx`; `src/features/inbox/components/InboxView.tsx`; `src/features/students/components/StudentActionDialog.tsx`, `DocumentReviewView.tsx`; `src/features/universities/components/UniversityDialogs.tsx`; `src/common/i18n/dictionaries/en.json`, `my.json`; `docs/history.md`, this doc.
+- telent-os: `package.json`, `package-lock.json`, `.gitignore`, `.env.example`, `prisma.config.ts`, `prisma/schema.prisma` (pulled); `src/lib/server/env.ts`, `db.ts`, `auth.ts`, `staff.ts`, `staff-accounts.ts` and their `*.test.ts`; `src/app/api/auth/[...all]/route.ts`; `src/proxy.ts`; `scripts/create-staff.ts`; `scripts/fix-pulled-schema.ts`; `scripts/test-hooks.mjs`; `src/lib/server/auth-test-utils.ts`; `src/lib/auth-client.ts`; `src/lib/safe-next-path.ts` (+ test); `src/lib/staff-role.ts`; `src/lib/server/workspace-guard.test.ts`; every `src/app/(workspace)/**/page.tsx` (guard call only); `src/app/(workspace)/not-found.tsx`, `error.tsx` (new); `src/app/(workspace)/layout.tsx` (new); `src/common/auth/staff-session.tsx` (new); `src/common/auth/mock-auth.ts` (deleted); `src/features/auth/components/LoginForm.tsx`, `LoginPage.tsx`; `src/app/(auth)/login/page.tsx`; `src/common/components/UserProfileMenu.tsx`; `src/features/inbox/components/InboxView.tsx`; `src/features/students/components/StudentActionDialog.tsx`, `DocumentReviewView.tsx`; `src/features/universities/components/UniversityDialogs.tsx`; `src/common/i18n/dictionaries/en.json`, `my.json`; `src/app/not-found.tsx`, `src/app/error.tsx`, `src/features/navigation/components/SystemStatePage.tsx` (root 404 and error pages show the state panel without the sidebar and header, since they can be hit signed out); `src/app/loading.tsx` (deleted; the group loading screens remain); `docs/history.md`, this doc.
 - meetta-v3: `prisma/schema.prisma`, `docs/database.md`, `docs/history.md`.
 
 **Acceptance checks**
-- [ ] `npm test` runs `node --import tsx --test` over `src/**/*.test.ts` and the three existing `*.test.mjs`. Written test-first: env validation; `requireStaff` and `requireSuperAdmin` refuse no session, a revoked session, and a student; the session-create hook refuses a student (mobile students have no passwords, so this is covered by tests, not UAT); `createStaffAccount` refuses existing staff and student emails with the agreed messages; `resetStaffPassword` replaces the hash and deletes the user's sessions.
-- [ ] `super_admin` exists in Neon's `account_role` and in both Prisma schemas; `meetta-v3` typecheck, lint, and tests still pass.
-- [ ] `npm run staff:create` creates the first super admin from `UAT_SUPER_ADMIN_EMAIL`; rerunning it resets the password without changing the role; a student email is refused.
-- [ ] Signed out, `/`, `/students`, `/inbox`, `/universities`, and `/settings` redirect to `/login?next=…`; after sign-in staff lands on that page. `next` values pointing off-site go to `/`.
-- [ ] The UAT super admin signs in and sees their real name and "Super admin"; a wrong password and an unknown email show the same message.
-- [ ] Sign-out ends the session; reopening a workspace URL redirects to `/login`. Deleting the user's `sessions` row makes the next request redirect too.
-- [ ] `rg mock-auth src` is empty, and no demo credential buttons remain.
-- [ ] `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` pass in telent-os; login copy works in en and my.
+- [x] `npm test` runs `node --import tsx --test` over `src/**/*.test.ts` and the three existing `*.test.mjs`. Written test-first: env validation; `requireStaff` and `requireSuperAdmin` refuse no session, a revoked session, and a student; the session-create hook refuses a student (mobile students have no passwords, so this is covered by tests, not UAT); `createStaffAccount` refuses existing staff and student emails with the agreed messages; `resetStaffPassword` replaces the hash and deletes the user's sessions.
+- [x] `super_admin` exists in Neon's `account_role` and in both Prisma schemas; `meetta-v3` typecheck, lint, and tests still pass.
+- [x] `npm run staff:create` creates the first super admin from `UAT_SUPER_ADMIN_EMAIL`; rerunning it resets the password without changing the role; a student email is refused.
+- [x] Signed out, `/`, `/students`, `/inbox`, `/universities`, and `/settings` redirect to `/login?next=…`; after sign-in staff lands on that page. `next` values pointing off-site go to `/`.
+- [x] The UAT super admin signs in and sees their real name and "Super admin"; a wrong password and an unknown email show the same message.
+- [x] Sign-out ends the session; reopening a workspace URL redirects to `/login`. Deleting the user's `sessions` row makes the next request redirect too.
+- [x] `rg mock-auth src` is empty, and no demo credential buttons remain.
+- [x] `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` pass in telent-os; login copy works in en and my.
 
 ### 01.2 Staff list at `/staff`
 
@@ -99,7 +99,7 @@ _Details at this step's grill._
 | Table | Use |
 | --- | --- |
 | `users` | Staff identity (`id`, `name`, `email`, `role`, `created_at`). Shared with mobile students. |
-| `accounts` | Staff credential row: `provider_id = 'credential'`, `account_id = users.id`, `password` = Better Auth hash. |
+| `accounts` | Staff credential row: `"providerId" = 'credential'`, `"accountId"` = `users.id` as text (live auth columns are camelCase), `password` = Better Auth hash. |
 | `sessions`, `verifications` | Better Auth tables, same as mobile. |
 
 **Schema change (in `meetta-v3/prisma`, reviewed additive SQL applied by hand):**
@@ -110,7 +110,8 @@ ALTER TYPE account_role ADD VALUE IF NOT EXISTS 'super_admin';
 
 Then add `super_admin` to `enum AccountRole` in `meetta-v3/prisma/schema.prisma`, run `npm run db:generate` there, and `prisma db pull` + `prisma generate` in telent-os. The new value cannot be used in the same transaction that adds it, so apply it alone, before the first super admin is created.
 
-- Prisma in telent-os: `prisma/schema.prisma` produced by `prisma db pull` from the shared Neon DB. Never `migrate`, `db push`, or edit the schema here. Re-pull after `meetta-v3/prisma` changes.
+- Prisma in telent-os: `prisma/schema.prisma` produced by `npm run db:pull` from the shared Neon DB. No migration files in either repo; never `migrate`, `db push`, or hand-edit the schema here. Re-pull after `meetta-v3/prisma` changes.
+- `db:pull` runs `prisma db pull` and then `scripts/fix-pulled-schema.ts`, which changes three back-relation fields from `?` to `[]` (`booking.student_plans`, and the two `student_checklists` back-references from `student_journeys`). Prisma misreads those composite foreign keys as one-to-one; the fix matches `meetta-v3`'s one-to-many models. No database change. (Decided during 01.1 building, 2026-11-30.)
 - Generated client: `src/lib/server/generated/`, git-ignored, rebuilt by `"postinstall": "prisma generate"` (same convention as `meetta-v3/server/generated/prisma/`).
 
 ## API contract
@@ -136,6 +137,8 @@ No HTTP endpoints for staff besides the Better Auth handler. All server modules 
 
 ## Rules and edge cases
 - Authorization lives in `requireStaff()` / `requireSuperAdmin()`, never in the proxy or UI. Hiding the Staff item is cosmetic.
+- Every `page.tsx` and every server `layout.tsx` under `(workspace)` calls the guard itself (client layouts read no server data); the group layout's check alone is not enough, because Next can skip a layout on client navigation requests. A test fails when any of them has no guard call.
+- The admin's `BETTER_AUTH_SECRET` must differ from `meetta-v3`'s, so a mobile session cookie is never valid on admin auth endpoints.
 - Staff audit fields (`completed_by`, `sent_by`, `resolved_by`, …) always use the session `users.id`.
 - Students share the `users` table; a student session or credentials never open the admin, even if a student row has a credential account.
 - Admin and mobile share `sessions`; the admin cookie has its own prefix so a mobile web cookie on the same host (e.g. `localhost`) is never read as an admin session, and `requireStaff()` re-checks the role anyway.

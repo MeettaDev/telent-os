@@ -1,0 +1,16 @@
+import { getSessionCookie } from "better-auth/cookies";
+import { NextResponse, type NextRequest } from "next/server";
+
+// Optimistic check only: no cookie means no session. Authorization is requireStaff() on the server.
+export function proxy(request: NextRequest) {
+  if (getSessionCookie(request, { cookiePrefix: "meetta-admin" })) return NextResponse.next();
+  const login = new URL("/login", request.url);
+  login.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
+  return NextResponse.redirect(login);
+}
+
+export const config = {
+  // Everything except sign-in, the auth API, and Next internals. Dotted paths are not skipped:
+  // there is no public/ folder, and a dot in a route segment must not bypass the check.
+  matcher: ["/((?!login(?:/|$)|api/auth(?:/|$)|_next/|favicon\\.ico$).*)"],
+};

@@ -1,0 +1,602 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/lib/server/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model accounts {
+  id                    String    @id(map: "account_pkey")
+  accountId             String
+  providerId            String
+  userId                Int
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now())
+  users                 users     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "account_userId_fkey")
+
+  @@index([userId], map: "account_userId_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model booking {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id         String               @unique(map: "booking_one_open_per_journey", where: raw("(status = ANY (ARRAY['scheduled'::booking_status, 'delayed'::booking_status]))"))
+  mode               String
+  meeting_link       String?
+  starts_at          DateTime             @unique(map: "booking_one_open_per_slot", where: raw("(status = ANY (ARRAY['scheduled'::booking_status, 'delayed'::booking_status]))")) @db.Timestamptz(6)
+  timezone           String               @default("Asia/Yangon")
+  status             booking_status       @default(scheduled)
+  completed_at       DateTime?            @db.Timestamptz(6)
+  completed_by       Int?
+  users              users?               @relation(fields: [completed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  student_journeys   student_journeys     @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  student_checklists student_checklists[]
+  student_plans      student_plans[]
+
+  @@unique([id, journey_id])
+  @@index([journey_id, starts_at])
+  @@index([starts_at, id])
+}
+
+model departments {
+  id                             String                           @id(map: "department_pkey")
+  name                           String                           @unique(map: "department_name_key") @db.VarChar(160)
+  university_program_departments university_program_departments[]
+}
+
+model field_submissions {
+  id                     Int                    @id(map: "field_submission_pkey") @default(autoincrement())
+  submission_id          BigInt
+  field_id               BigInt
+  fields                 fields                 @relation(fields: [field_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "field_submission_field_id_fkey")
+  onboarding_submissions onboarding_submissions @relation(fields: [submission_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "field_submission_submission_id_fkey")
+
+  @@unique([submission_id, field_id], map: "field_submission_submission_id_field_id_key")
+  @@index([field_id], map: "field_submission_field_id_idx")
+}
+
+model fields {
+  id                BigInt              @id @default(autoincrement())
+  field             String              @unique @db.VarChar(50)
+  field_submissions field_submissions[]
+}
+
+model onboarding_submissions {
+  id                          BigInt                   @id @default(autoincrement())
+  birth_year                  Int?                     @db.SmallInt
+  goal                        String                   @db.VarChar(255)
+  timing                      String                   @db.VarChar(50)
+  created_at                  DateTime                 @default(now()) @db.Timestamptz(3)
+  contact_by                  String                   @db.VarChar(255)
+  edu_code                    edu_code
+  english_level               String?                  @db.VarChar(50)
+  grade                       String?                  @db.VarChar(255)
+  korean_level                String                   @db.VarChar(255)
+  phone                       String                   @db.VarChar(255)
+  user_id                     Int
+  passport                    passport
+  country_code                String?                  @db.VarChar(5)
+  high_school_graduation_year Int?                     @db.SmallInt
+  field_submissions           field_submissions[]
+  users                       users                    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  university_submissions      university_submissions[]
+
+  @@index([phone])
+  @@index([user_id])
+}
+
+model programs {
+  id                  String                @id(map: "program_pkey")
+  name                String                @db.VarChar(120)
+  university_programs university_programs[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model route_change_requests {
+  id                                              String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id                                      String                      @unique(map: "route_change_requests_one_pending_per_journey", where: raw("(status = 'pending'::route_change_request_status)"))
+  source_plan_version                             Int
+  category                                        String
+  message                                         String
+  backup_option_key                               String?
+  requested_option                                Json?
+  requested_by                                    Int
+  requested_at                                    DateTime                    @default(now()) @db.Timestamptz(6)
+  status                                          route_change_request_status @default(pending)
+  resolved_by                                     Int?
+  resolved_at                                     DateTime?                   @db.Timestamptz(6)
+  resolution_note                                 String?
+  promoted_plan_version                           Int?
+  student_journeys                                student_journeys            @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_route_change_requests_requested_byTousers users                       @relation("route_change_requests_requested_byTousers", fields: [requested_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_route_change_requests_resolved_byTousers  users?                      @relation("route_change_requests_resolved_byTousers", fields: [resolved_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([journey_id, requested_at, id])
+}
+
+model routes {
+  id                      String                @id(map: "route_pkey")
+  code                    String                @unique(map: "route_code_key") @db.VarChar(30)
+  label_key               String
+  program_type            String
+  degrees                 Json
+  min_topik               Decimal?              @db.Decimal(3, 1)
+  bank_proof_regional_krw BigInt?
+  bank_proof_capital_krw  BigInt?
+  matching_rule           Json
+  active                  Boolean               @default(true)
+  student_checklists      student_checklists[]
+  student_plans           student_plans[]
+  university_programs     university_programs[]
+}
+
+model sessions {
+  id        String   @id(map: "session_pkey")
+  expiresAt DateTime
+  token     String   @unique(map: "session_token_key")
+  createdAt DateTime @default(now())
+  updatedAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    Int
+  users     users    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "session_userId_fkey")
+
+  @@index([userId], map: "session_userId_idx")
+}
+
+model student_checklist_tasks {
+  checklist_id       String             @db.Uuid
+  journey_id         String
+  task_key           String
+  task_id            String             @db.Uuid
+  student_checklists student_checklists @relation(fields: [checklist_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  tasks              tasks              @relation(fields: [task_id, journey_id, task_key], references: [id, journey_id, task_key], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([checklist_id, task_key])
+  @@index([task_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model student_checklists {
+  id                                                                             String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id                                                                     String
+  booking_id                                                                     String                    @db.Uuid
+  plan_version                                                                   Int
+  route_id                                                                       String
+  visa_id                                                                        String?
+  university_program_id                                                          String?
+  template_revision                                                              Int
+  plan_snapshot                                                                  Json
+  assigned_by                                                                    Int
+  assigned_at                                                                    DateTime                  @default(now()) @db.Timestamptz(6)
+  assignment_reason                                                              String
+  student_checklist_tasks                                                        student_checklist_tasks[]
+  users                                                                          users                     @relation(fields: [assigned_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  booking                                                                        booking                   @relation(fields: [booking_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  student_journeys_student_checklists_journey_idTostudent_journeys               student_journeys          @relation("student_checklists_journey_idTostudent_journeys", fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  routes                                                                         routes                    @relation(fields: [route_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  university_programs                                                            university_programs?      @relation(fields: [university_program_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  visas                                                                          visas?                    @relation(fields: [visa_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  student_journeys_student_journeys_active_checklist_id_idTostudent_checklists   student_journeys[]         @relation("student_journeys_active_checklist_id_idTostudent_checklists")
+  student_journeys_student_journeys_previous_checklist_id_idTostudent_checklists student_journeys[]         @relation("student_journeys_previous_checklist_id_idTostudent_checklists")
+
+  @@unique([id, journey_id])
+  @@unique([journey_id, plan_version])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model student_journeys {
+  id                                                                               String                   @id(map: "student_journey_pkey")
+  student_id                                                                       Int                      @unique(map: "student_journeys_one_active_per_student", where: raw("(status = 'active'::text)"))
+  owner_id                                                                         Int?
+  nrc                                                                              String?
+  school_label                                                                     String?
+  start_date                                                                       DateTime?                @db.Date
+  current_stage                                                                    journey_stage            @default(consultation)
+  status                                                                           String                   @default("active")
+  current_action_key                                                               String                   @default("none")
+  custom_action                                                                    String?
+  next_actor                                                                       next_actor               @default(noOne)
+  next_check                                                                       DateTime?                @db.Date
+  contact_channel                                                                  String?
+  contact_link_status                                                              String?
+  last_contact_at                                                                  DateTime?                @db.Timestamptz(6)
+  created_at                                                                       DateTime                 @default(now()) @db.Timestamptz(6)
+  active_checklist_id                                                              String?                  @db.Uuid
+  previous_checklist_id                                                            String?                  @db.Uuid
+  revision                                                                         Int                      @default(0)
+  booking                                                                          booking?
+  route_change_requests                                                            route_change_requests?
+  student_checklists_student_checklists_journey_idTostudent_journeys               student_checklists[]     @relation("student_checklists_journey_idTostudent_journeys")
+  users_student_journeys_owner_idTousers                                           users?                   @relation("student_journeys_owner_idTousers", fields: [owner_id], references: [id], map: "student_journey_owner_id_fkey")
+  users_student_journeys_student_idTousers                                         users                    @relation("student_journeys_student_idTousers", fields: [student_id], references: [id], map: "student_journey_student_id_fkey")
+  student_checklists_student_journeys_active_checklist_id_idTostudent_checklists   student_checklists?      @relation("student_journeys_active_checklist_id_idTostudent_checklists", fields: [active_checklist_id, id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  student_checklists_student_journeys_previous_checklist_id_idTostudent_checklists student_checklists?      @relation("student_journeys_previous_checklist_id_idTostudent_checklists", fields: [previous_checklist_id, id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  student_plans                                                                    student_plans?
+  tasks                                                                            tasks[]
+  university_assignments                                                           university_assignments[]
+
+  @@index([student_id], map: "student_journey_student_id_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model student_plans {
+  journey_id                              String               @id(map: "student_plan_pkey")
+  university                              String
+  program                                 String
+  schedule                                String
+  topik                                   String
+  why                                     String
+  backup                                  String
+  switch_if                               String
+  note                                    String
+  version                                 Int                  @default(1)
+  status                                  plan_status          @default(draft)
+  change_reason                           String?
+  updated_at                              DateTime             @default(now()) @db.Timestamptz(6)
+  booking_id                              String?              @db.Uuid
+  confirmation_method                     String?
+  confirmed_at                            DateTime?            @db.Timestamptz(6)
+  confirmed_by                            Int?
+  plan_details                            Json?
+  route_id                                String?
+  sent_at                                 DateTime?            @db.Timestamptz(6)
+  sent_by                                 Int?
+  university_program_id                   String?
+  visa_id                                 String?
+  student_journeys                        student_journeys     @relation(fields: [journey_id], references: [id], map: "student_plan_journey_id_fkey")
+  booking                                 booking?             @relation(fields: [booking_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  users_student_plans_confirmed_byTousers users?               @relation("student_plans_confirmed_byTousers", fields: [confirmed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  routes                                  routes?              @relation(fields: [route_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_student_plans_sent_byTousers      users?               @relation("student_plans_sent_byTousers", fields: [sent_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  university_programs                     university_programs? @relation(fields: [university_program_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  visas                                   visas?               @relation(fields: [visa_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model task_papers {
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id            String            @db.Uuid
+  task_step_id       String            @db.Uuid
+  paper_code         String
+  requirement        paper_requirement @default(required)
+  requirement_reason String?
+  config             Json
+  task_steps         task_steps        @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([id, task_step_id, task_id])
+  @@unique([task_step_id, paper_code])
+}
+
+model task_papers_template {
+  step_key            String
+  paper_code          String
+  requirement         paper_requirement   @default(required)
+  config              Json
+  applicability       Json                @default("[]")
+  task_steps_template task_steps_template @relation(fields: [step_key], references: [step_key], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([step_key, paper_code])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_steps {
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id          String          @db.Uuid
+  step_key         String
+  parent_step_id   String?         @db.Uuid
+  sort_order       Int
+  kind             workflow_kind
+  actor            workflow_actor
+  completion       completion_mode
+  required         Boolean
+  content          Json
+  config           Json
+  prerequisites    Json            @default("[]")
+  status           workflow_status @default(locked)
+  due_at           DateTime?       @db.Timestamptz(6)
+  submitted_at     DateTime?       @db.Timestamptz(6)
+  completed_at     DateTime?       @db.Timestamptz(6)
+  progress         Json?
+  recorded_by      Int?
+  task_papers      task_papers[]
+  task_steps       task_steps?     @relation("task_stepsTotask_steps", fields: [parent_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  other_task_steps task_steps[]    @relation("task_stepsTotask_steps")
+  users            users?          @relation(fields: [recorded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tasks            tasks           @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([id, task_id])
+  @@unique([task_id, step_key])
+  @@index([task_id, parent_step_id, sort_order, step_key])
+}
+
+model task_steps_template {
+  step_key                  String                 @id
+  task_key                  String
+  parent_step_key           String?
+  kind                      workflow_kind
+  sort_order                Int
+  actor                     workflow_actor
+  completion                completion_mode
+  required                  Boolean                @default(true)
+  content                   Json
+  config                    Json
+  prerequisites             Json                   @default("[]")
+  applicability             Json                   @default("[]")
+  task_papers_template      task_papers_template[]
+  task_steps_template       task_steps_template?   @relation("task_steps_templateTotask_steps_template", fields: [parent_step_key, task_key], references: [step_key, task_key], onDelete: NoAction, onUpdate: NoAction)
+  other_task_steps_template task_steps_template[]  @relation("task_steps_templateTotask_steps_template")
+  tasks_template            tasks_template         @relation(fields: [task_key], references: [task_key], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([step_key, task_key])
+  @@index([task_key, parent_step_key, sort_order, step_key])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_template_master {
+  id         Int      @id @default(1)
+  revision   Int      @default(1)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model tasks {
+  id                      String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id              String
+  task_key                String
+  template_revision       Int
+  stage                   journey_stage
+  sort_order              Int
+  actor                   workflow_actor
+  completion              completion_mode
+  required                Boolean
+  content                 Json
+  config                  Json
+  prerequisites           Json                      @default("[]")
+  status                  workflow_status           @default(locked)
+  due_at                  DateTime?                 @db.Timestamptz(6)
+  completed_at            DateTime?                 @db.Timestamptz(6)
+  progress                Json?
+  student_checklist_tasks student_checklist_tasks[]
+  task_steps              task_steps[]
+  student_journeys        student_journeys          @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([id, journey_id])
+  @@unique([id, journey_id, task_key])
+}
+
+model tasks_template {
+  task_key            String                @id
+  stage               journey_stage
+  sort_order          Int
+  actor               workflow_actor
+  completion          completion_mode
+  required            Boolean               @default(true)
+  content             Json
+  config              Json
+  prerequisites       Json                  @default("[]")
+  task_steps_template task_steps_template[]
+}
+
+model universities {
+  id                     BigInt                   @id @default(autoincrement())
+  university_name        String                   @db.VarChar(255)
+  route                  String                   @db.VarChar(255)
+  catalog_key            String?                  @unique
+  catalog_details        Json?
+  university_programs    university_programs[]
+  university_submissions university_submissions[]
+
+  @@unique([university_name, route])
+}
+
+model university_assignments {
+  journey_id                       String
+  university_program_department_id String
+  backup                           Boolean                        @default(false)
+  student_journeys                 student_journeys               @relation(fields: [journey_id], references: [id], map: "university_assignment_journey_id_fkey")
+  university_program_departments   university_program_departments @relation(fields: [university_program_department_id], references: [id], map: "university_assignment_university_program_department_id_fkey")
+
+  @@id([journey_id, university_program_department_id], map: "university_assignment_pkey")
+}
+
+model university_program_departments {
+  id                     String                   @id(map: "university_program_department_pkey")
+  university_program_id  String
+  department_id          String
+  university_assignments university_assignments[]
+  departments            departments              @relation(fields: [department_id], references: [id], map: "university_program_department_department_id_fkey")
+  university_programs    university_programs      @relation(fields: [university_program_id], references: [id], map: "university_program_department_university_program_id_fkey")
+
+  @@unique([university_program_id, department_id], map: "university_program_department_university_program_id_departm_key")
+}
+
+model university_programs {
+  id                             String                           @id(map: "university_program_pkey")
+  university_id                  BigInt
+  program_id                     String
+  route_id                       String?
+  track                          String?
+  visa_id                        String?
+  length                         String?
+  seats                          Int?
+  career                         String?
+  student_checklists             student_checklists[]
+  student_plans                  student_plans[]
+  university_program_departments university_program_departments[]
+  programs                       programs                         @relation(fields: [program_id], references: [id], map: "university_program_program_id_fkey")
+  routes                         routes?                          @relation(fields: [route_id], references: [id], map: "university_program_route_id_fkey")
+  universities                   universities                     @relation(fields: [university_id], references: [id], map: "university_program_university_id_fkey")
+  visas                          visas?                           @relation(fields: [visa_id], references: [id], map: "university_program_visa_id_fkey")
+
+  @@unique([university_id, program_id], map: "university_program_university_id_program_id_key")
+}
+
+model university_submissions {
+  id                     Int                    @id(map: "university_submission_pkey") @default(autoincrement())
+  submission_id          BigInt
+  university_id          BigInt
+  onboarding_submissions onboarding_submissions @relation(fields: [submission_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "university_submission_submission_id_fkey")
+  universities           universities           @relation(fields: [university_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "university_submission_university_id_fkey")
+
+  @@unique([submission_id, university_id], map: "university_submission_submission_id_university_id_key")
+  @@index([university_id], map: "university_submission_university_id_idx")
+}
+
+model users {
+  id                                                              Int                      @id @default(autoincrement())
+  name                                                            String                   @db.VarChar(255)
+  email                                                           String?                  @unique
+  emailVerified                                                   Boolean                  @default(false)
+  image                                                           String?
+  createdAt                                                       DateTime                 @default(now())
+  updatedAt                                                       DateTime                 @default(now())
+  role                                                            account_role             @default(student)
+  profile                                                         Json?
+  accounts                                                        accounts[]
+  booking                                                         booking[]
+  onboarding_submissions                                          onboarding_submissions[]
+  route_change_requests_route_change_requests_requested_byTousers route_change_requests[]  @relation("route_change_requests_requested_byTousers")
+  route_change_requests_route_change_requests_resolved_byTousers  route_change_requests[]  @relation("route_change_requests_resolved_byTousers")
+  sessions                                                        sessions[]
+  student_checklists                                              student_checklists[]
+  student_journeys_student_journeys_owner_idTousers               student_journeys[]       @relation("student_journeys_owner_idTousers")
+  student_journeys_student_journeys_student_idTousers             student_journeys?        @relation("student_journeys_student_idTousers")
+  student_plans_student_plans_confirmed_byTousers                 student_plans[]          @relation("student_plans_confirmed_byTousers")
+  student_plans_student_plans_sent_byTousers                      student_plans[]          @relation("student_plans_sent_byTousers")
+  task_steps                                                      task_steps[]
+}
+
+model verifications {
+  id         String    @id(map: "verification_pkey")
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime? @default(now())
+  updatedAt  DateTime?
+
+  @@index([identifier], map: "verification_identifier_idx")
+}
+
+model visas {
+  id                  String                @id(map: "visa_pkey")
+  code                String                @unique(map: "visa_code_key") @db.VarChar(20)
+  label_key           String
+  active              Boolean               @default(true)
+  student_checklists  student_checklists[]
+  student_plans       student_plans[]
+  university_programs university_programs[]
+}
+
+enum account_role {
+  admin
+  student
+  super_admin
+}
+
+enum booking_status {
+  scheduled
+  delayed
+  completed
+  cancelled
+  no_show
+}
+
+enum completion_mode {
+  none
+  manual
+  submission
+  review
+  children
+  recorded_outcome
+}
+
+enum edu_code {
+  hs_lower
+  hs_final
+  hs_grad
+  diploma
+  bachelor
+  master
+}
+
+enum journey_stage {
+  consultation
+  documents
+  application
+  visa
+  arrival
+  study
+}
+
+enum next_actor {
+  meetta
+  student
+  office
+  noOne
+}
+
+enum paper_requirement {
+  required
+  optional
+  not_required
+  pending_decision
+}
+
+enum passport {
+  pe
+  pj
+  pv
+  no
+  unk
+}
+
+enum plan_status {
+  draft
+  sent
+  confirmed
+  changeRequested
+}
+
+enum route_change_request_status {
+  pending
+  approved
+  declined
+  superseded
+}
+
+enum workflow_actor {
+  student
+  meetta
+  university
+  embassy
+  system
+}
+
+enum workflow_kind {
+  task
+  information
+  checklist
+  choice
+  confirmation
+  upload
+  appointment
+  goal_check_in
+  external_milestone
+}
+
+enum workflow_status {
+  locked
+  current
+  submitted
+  changes_requested
+  completed
+}

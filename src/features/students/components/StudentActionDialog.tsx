@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useMockUser } from "@/common/auth/mock-auth";
+import { useStaffSession } from "@/common/auth/staff-session";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,7 +38,7 @@ export function StudentActionDialog({
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
-  const user = useMockUser();
+  const user = useStaffSession();
   const store = useStudentsStore();
   const [error, setError] = useState("");
   const messages = store.messages[student.id] ?? [];
@@ -60,7 +60,7 @@ export function StudentActionDialog({
           setError(t.required);
           return;
         }
-        store.sendMessage(student.id, value("message"), user.username);
+        store.sendMessage(student.id, value("message"), user.name);
       }
       if (kind === "file")
         store.requestFile(

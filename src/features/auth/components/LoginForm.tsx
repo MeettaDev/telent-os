@@ -4,14 +4,11 @@ import { useState } from "react";
 import { Eye, EyeOff, LoaderCircle, LockKeyhole, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 
-import {
-  findMockUser,
-  mockUsers,
-  setActiveMockUser,
-} from "@/common/auth/mock-auth";
 import { setSuccessFlashToast } from "@/common/toasts/flash-toast";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/typography";
+import { authClient } from "@/lib/auth-client";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { useLocale } from "@/providers/locale-provider";
 
 export function LoginForm() {
@@ -27,17 +24,30 @@ export function LoginForm() {
     event.preventDefault();
     setError("");
 
-    const user = findMockUser(email, password);
-    if (!user) {
-      setError(dictionary.auth.invalidCredentials);
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+    const { error: signInError } = await authClient.signIn
+      .email({ email: email.trim(), password })
+      .catch(() => ({ error: { status: 0 } }));
+    if (signInError) {
+      const status = signInError.status ?? 0;
+      setError(
+        status === 401
+          ? dictionary.auth.invalidCredentials
+          : status === 429
+            ? dictionary.auth.tooManyAttempts
+            : dictionary.auth.signInFailed,
+      );
+      setIsSubmitting(false);
       return;
     }
 
-    setIsSubmitting(true);
-    await new Promise((resolve) => window.setTimeout(resolve, 700));
-    setActiveMockUser(user);
     setSuccessFlashToast(dictionary.auth.loginSuccess);
-    router.replace("/");
+    router.replace(
+      safeNextPath(new URLSearchParams(window.location.search).get("next")),
+    );
+    router.refresh();
   }
 
   return (
@@ -68,21 +78,12 @@ export function LoginForm() {
         </div>
       </div>
       <div>
-        <div className="flex items-center justify-between gap-4">
-          <label
-            className="text-sm font-semibold leading-[1.5] text-foreground"
-            htmlFor="password"
-          >
-            {dictionary.auth.password}
-          </label>
-          <button
-            className="cursor-pointer text-xs font-semibold text-primary-hover hover:underline"
-            disabled={isSubmitting}
-            type="button"
-          >
-            {dictionary.auth.forgotPassword}
-          </button>
-        </div>
+        <label
+          className="text-sm font-semibold leading-[1.5] text-foreground"
+          htmlFor="password"
+        >
+          {dictionary.auth.password}
+        </label>
         <div className="mt-2 flex h-12 items-center gap-3 rounded-xl border border-input bg-card px-4 transition-colors focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15">
           <LockKeyhole
             aria-hidden="true"
@@ -119,7 +120,7 @@ export function LoginForm() {
         </div>
       </div>
       {error && (
-        <Text aria-live="polite" variant="error">
+        <Text role="alert" variant="error">
           {error}
         </Text>
       )}
@@ -134,25 +135,6 @@ export function LoginForm() {
         )}
         {isSubmitting ? dictionary.auth.signingIn : dictionary.auth.signIn}
       </Button>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {mockUsers.map((user) => (
-          <button
-            className="cursor-pointer rounded-xl border border-border px-3 py-2.5 text-sm font-semibold text-primary-hover transition-colors hover:bg-primary-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            disabled={isSubmitting}
-            key={user.id}
-            onClick={() => {
-              setEmail(user.email);
-              setPassword(user.password);
-              setError("");
-            }}
-            type="button"
-          >
-            {user.role === "admin"
-              ? dictionary.auth.useAdminDemo
-              : dictionary.auth.useCounselorDemo}
-          </button>
-        ))}
-      </div>
     </form>
   );
 }

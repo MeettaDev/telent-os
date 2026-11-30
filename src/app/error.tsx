@@ -14,5 +14,5 @@ export default function ErrorPage({ error, retry }: ErrorPageProps) {
     console.error(error);
   }, [error]);
 
-  return <SystemStatePage kind="error" onRetry={retry} />;
+  return <SystemStatePage kind="error" onRetry={retry} withShell={false} />;
 }

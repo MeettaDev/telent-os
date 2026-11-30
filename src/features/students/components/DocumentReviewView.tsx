@@ -3,7 +3,7 @@ import { useState } from "react";
 import { notFound } from "next/navigation";
 import { Check, RotateCcw, ZoomIn } from "lucide-react";
 import { toast } from "sonner";
-import { useMockUser } from "@/common/auth/mock-auth";
+import { useStaffSession } from "@/common/auth/staff-session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -68,7 +68,7 @@ function ReviewWorkspace({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
-  const user = useMockUser();
+  const user = useStaffSession();
   const store = useStudentsStore();
   const papers = store.reviews[student.id + ":" + group] ?? [];
   const documentStatus = store.documents[student.id + ":" + group];
@@ -216,7 +216,7 @@ function ReviewWorkspace({
               className="gap-2"
             >
               <span className="flex size-6 items-center justify-center rounded-full bg-violet-600 text-xs text-white">
-                {user.initials}
+                {user.name.charAt(0).toUpperCase()}
               </span>
               {awaitingUpload
                 ? t.statuses.toSend
@@ -478,7 +478,7 @@ function ReviewWorkspace({
                               "fix",
                               label(fixDraft.paper.id),
                               {
-                                author: user.username,
+                                author: user.name,
                                 version: fixDraft.paper.version,
                                 reason,
                                 message,

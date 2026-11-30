@@ -8,3 +8,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - The app is fully mock: zustand store persisted to `localStorage` (`students-store.ts`, `universities-store.ts`) plus `mocks/` fixtures; mock login in `src/common/auth/mock-auth.ts`. No server code, database client, env, or route guard.
 - Validation: docs checked against the code and `meetta-v3/prisma`. No tests run.
 - Next: feature 01 admin foundation + staff login (grill first).
+
+## 2026-11-30 — 01.1 Admin sign-in and server layer
+
+- Real server layer: zod-validated env, Prisma client on the shared Neon DB (Neon adapter, one client per dev process), Better Auth email/password with sign-up disabled, `meetta-admin` cookie prefix, and a session-create hook that refuses non-staff users. `requireStaff()` / `requireSuperAdmin()` re-read the role on every call and run in the workspace layout, every workspace page, and every server layout; a test fails if one is missing. `src/proxy.ts` redirects signed-out requests to `/login?next=…`.
+- Works: sign-in with one generic error (separate messages for rate limit and network/server failures), return to the requested page (off-site `next` values go to `/`), real name and role in the profile menu, sign-out that clears the query cache, and `npm run staff:create` for the first super admin and password recovery (rerun resets the password and ends sessions; student emails refused). Root 404/error pages render without the shell; workspace 404/error keep it. `npm run db:pull` = `prisma db pull` + a fix for three misread composite relations.
+- Mocks removed: `mock-auth.ts`, demo credential buttons, forgot-password button, root `loading.tsx`. The Inbox "Mine" chip is hidden until the inbox feature. Everything else still runs on the zustand mock store.
+- Validation: typecheck, lint, 51 tests (`npm test`), build. Security and edge-case reviews closed 2 blocking findings (open redirect through `next`; pages rendering without the guard on client navigation) and the non-blocking ones. UAT passed with the owner's super admin account.
+- Next: 01.2 Staff list at `/staff`. Before hosting: trusted client-IP header and database rate-limit storage (see ROADMAP reminders).

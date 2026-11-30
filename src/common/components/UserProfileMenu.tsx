@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Languages, LogOut, Moon, MoreHorizontal, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
-import { clearActiveMockUser, useMockUser } from "@/common/auth/mock-auth";
+import { useStaffSession } from "@/common/auth/staff-session";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { setSuccessFlashToast } from "@/common/toasts/flash-toast";
+import { authClient } from "@/lib/auth-client";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -31,7 +34,9 @@ export function UserProfileMenu({
   trigger = "avatar",
 }: UserProfileMenuProps) {
   const router = useRouter();
-  const user = useMockUser();
+  const user = useStaffSession();
+  const queryClient = useQueryClient();
+  const initials = user.name.charAt(0).toUpperCase();
   const { dictionary, locale, setLocale } = useLocale();
   const { theme, toggleTheme } = useTheme();
   const [isLogoutOpen, setIsLogoutOpen] = useState(false);
@@ -39,10 +44,16 @@ export function UserProfileMenu({
 
   async function handleLogout() {
     setIsLoggingOut(true);
-    await new Promise((resolve) => window.setTimeout(resolve, 700));
-    clearActiveMockUser();
+    const { error } = await authClient.signOut().catch(() => ({ error: true }));
+    if (error) {
+      toast.error(dictionary.auth.signOutFailed);
+      setIsLoggingOut(false);
+      return;
+    }
+    queryClient.clear();
     setSuccessFlashToast(dictionary.auth.logoutSuccess);
     router.replace("/login");
+    router.refresh();
   }
 
   return (
@@ -56,11 +67,11 @@ export function UserProfileMenu({
               type="button"
             >
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-base font-semibold text-primary-foreground">
-                {user.initials}
+                {initials}
               </span>
               <span className="min-w-0">
                 <span className="block break-words text-sm font-semibold">
-                  {user.username}
+                  {user.name}
                 </span>
                 <span className="block text-xs leading-relaxed text-muted-foreground">
                   {dictionary.sidebar.yangon} ·{" "}
@@ -75,7 +86,7 @@ export function UserProfileMenu({
               type="button"
             >
               <span className="flex size-9 items-center justify-center rounded-full text-xs font-bold text-primary-hover">
-                {user.initials}
+                {initials}
               </span>
             </button>
           ) : (
@@ -90,11 +101,12 @@ export function UserProfileMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align} className="w-64">
           <DropdownMenuLabel>
-            <Text className="font-semibold">{user.username}</Text>
+            <Text className="font-semibold">{user.name}</Text>
+            <Text variant="caption">{user.email}</Text>
             <Text variant="caption">
-              {user.role === "admin"
-                ? dictionary.sidebar.adminRole
-                : dictionary.sidebar.counselorRole}
+              {user.role === "super_admin"
+                ? dictionary.sidebar.superAdminRole
+                : dictionary.sidebar.adminRole}
             </Text>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />

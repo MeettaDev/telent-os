@@ -35,7 +35,7 @@ import {
 import { journeyStages } from "@/features/students/mocks/students-data";
 import { useStudentsStore } from "@/features/students/stores/students-store";
 import type { Student } from "@/features/students/types/student";
-import { useMockUser } from "@/common/auth/mock-auth";
+import { useStaffSession } from "@/common/auth/staff-session";
 import { useLocale } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
 import { inboxThreads, isWaiting, waitingCount } from "../mocks/inbox-data";
@@ -43,7 +43,8 @@ import { InboxActionDialog } from "./InboxActionDialog";
 import { InboxCallSheet } from "./InboxCallSheet";
 import { InboxFileSheet } from "./InboxFileSheet";
 
-const filters = ["waiting", "all", "mine"] as const;
+// shortcut: "mine" chip hidden until the inbox has real owner data (feature 13)
+const filters = ["waiting", "all"] as const;
 const actions = ["file", "call", "guide"] as const;
 
 function Avatar({ initials }: { initials: string }) {
@@ -120,7 +121,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
   const s = dictionary.studentWorkspace;
-  const user = useMockUser();
+  const user = useStaffSession();
   const students = useStudentsStore((state) => state.students);
   const plans = useStudentsStore((state) => state.plans);
   const messages = useStudentsStore((state) => state.messages);
@@ -158,13 +159,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
       },
     ];
   });
-  const visible = threads.filter(
-    ({ student, waiting }) =>
-      filter === "all" ||
-      (filter === "waiting"
-        ? waiting
-        : user.role === "counselor" && student.owner === "H"),
-  );
+  const visible = threads.filter(({ waiting }) => filter === "all" || waiting);
   const current =
     threads.find(({ student }) => student.id === selectedId) ?? visible[0];
   const id = current?.student.id;
@@ -202,7 +197,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
     event.preventDefault();
     if (!id || !hydrated || !draft.trim()) return;
     try {
-      send(id, draft, user.username);
+      send(id, draft, user.name);
       setSelectedId(id);
       setDrafts((previous) => ({ ...previous, [id]: "" }));
       setError("");
@@ -664,7 +659,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
                       id,
                       file,
                       message,
-                      user.username,
+                      user.name,
                       seededOpen,
                     );
                     setSelectedId(id);
@@ -696,12 +691,12 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
                       ? "Hsu Wai"
                       : student.owner === "N"
                         ? "Nway Nway"
-                        : user.username
+                        : user.name
                   }
                   onClose={() => setAction(null)}
                   onRestoreFocus={() => drawerTrigger.current?.focus()}
                   onSend={(booking) => {
-                    send(id, t.callBooking.booked, user.username, booking);
+                    send(id, t.callBooking.booked, user.name, booking);
                     setSelectedId(id);
                     setError("");
                     toast.success(
@@ -719,7 +714,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
                   student={student.name}
                   onClose={() => setAction(null)}
                   onSend={(text, item) => {
-                    send(id, text, user.username, item);
+                    send(id, text, user.name, item);
                     setSelectedId(id);
                     setError("");
                   }}

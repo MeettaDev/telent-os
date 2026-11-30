@@ -9,11 +9,20 @@
     "format:check": "prettier --check .",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --import ./scripts/test-hooks.mjs --test \"src/**/*.test.ts\" \"src/**/*.test.mjs\"",
+    "postinstall": "prisma generate",
+    "staff:create": "node --env-file=.env.local --conditions=react-server --import tsx scripts/create-staff.ts",
+    "db:pull": "(prisma db pull || true) && node --import tsx scripts/fix-pulled-schema.ts && prisma generate"
   },
   "dependencies": {
+    "@better-auth/prisma-adapter": "^1.7.21",
     "@hookform/resolvers": "^5.2.2",
+    "@neondatabase/serverless": "^1.2.0",
+    "@prisma/adapter-neon": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@tanstack/react-query": "^5.101.4",
+    "better-auth": "^1.7.21",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
@@ -25,6 +34,7 @@
     "react-dom": "19.2.8",
     "react-hook-form": "^7.84.0",
     "recharts": "^3.10.1",
+    "server-only": "^0.0.1",
     "shadcn": "^4.16.1",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.6.0",
@@ -40,7 +50,9 @@
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
     "prettier": "^3.9.6",
+    "prisma": "^7.10.1",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

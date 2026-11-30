@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useMockUser } from "@/common/auth/mock-auth";
+import { useStaffSession } from "@/common/auth/staff-session";
 import { useLocale } from "@/providers/locale-provider";
 import {
   contactKeys,
@@ -70,7 +70,7 @@ export function UniversityDialog({
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
   const s = dictionary.studentWorkspace;
-  const { username } = useMockUser();
+  const { name: username } = useStaffSession();
   const save = useUniversitiesStore((state) => state.save);
   const [draft, setDraft] = useState<UniversityFields>(
     record ?? emptyUniversity,
@@ -356,7 +356,7 @@ export function AddProgramDialog({
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
   const s = dictionary.studentWorkspace;
-  const { username } = useMockUser();
+  const { name: username } = useStaffSession();
   const addProgram = useUniversitiesStore((state) => state.addProgram);
   const [error, setError] = useState("");
   function submit(event: FormEvent<HTMLFormElement>) {

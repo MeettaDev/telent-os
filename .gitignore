@@ -6,3 +6,6 @@
 !.env.example
 *.tsbuildinfo
 .DS_Store
+
+# Prisma client (rebuilt by postinstall)
+/src/lib/server/generated/
