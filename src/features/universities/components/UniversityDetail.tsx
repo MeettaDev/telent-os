@@ -19,6 +19,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useLocale } from "@/providers/locale-provider";
+import {
+  LoadingStatus,
+  SkeletonBlock,
+} from "@/common/components/RegionSkeleton";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import type { CatalogProgram } from "../catalog-schemas";
 import { restoreProgram, retireProgram } from "../actions";
@@ -109,39 +113,69 @@ export function UniversityDetail({ id }: { id: string }) {
     return (
       <main id="main-content">
         <WorkspacePageHeader
-          title={
-            <span
-              aria-hidden="true"
-              className="block h-8 w-56 rounded bg-muted motion-safe:animate-pulse"
-            />
-          }
+          title={<SkeletonBlock className="h-8 w-56" />}
           breadcrumbLabel={dictionary.sidebar.universities}
           breadcrumbs={[
             { label: dictionary.sidebar.universities, href: "/universities" },
           ]}
         />
-        <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
-          <Panel title={t.facts.title}>
-            <div
-              aria-hidden="true"
-              className="space-y-4 motion-safe:animate-pulse"
-            >
-              {columns.slice(0, 5).map((key) => (
+        <div aria-busy="true" className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
+          <LoadingStatus />
+          <Panel
+            title={t.facts.title}
+            action={
+              <Button type="button" variant="outline" size="sm" disabled>
+                <Pencil aria-hidden="true" />
+                {t.edit}
+              </Button>
+            }
+          >
+            <dl className="divide-y">
+              {(
+                [
+                  "nameKo",
+                  "city",
+                  "region",
+                  "ownership",
+                  "regionalVisa",
+                ] as const
+              ).map((key) => (
                 <div
                   key={key}
-                  className="h-5 w-full max-w-md rounded bg-muted"
-                />
+                  className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-4 sm:gap-3"
+                >
+                  <dt className="text-xs font-semibold leading-5 text-primary-hover">
+                    {t.facts[key]}
+                  </dt>
+                  <dd className="sm:col-span-3">
+                    <SkeletonBlock className="h-5 w-full max-w-md" />
+                  </dd>
+                </div>
               ))}
-            </div>
+            </dl>
           </Panel>
-          <Panel title={t.programsLabel} flush>
+          <Panel
+            title={t.programsLabel}
+            flush
+            action={
+              <Button type="button" size="sm" disabled>
+                <Plus aria-hidden="true" />
+                {t.addProgram}
+              </Button>
+            }
+          >
             <TableSkeleton
               label={t.programsLabel}
               className="min-w-5xl text-sm leading-5"
               columns={columns.map((key) => ({
                 label: t.programColumns[key],
-                placeholder: key === "status" ? "badge" : "text",
-                width: "w-24",
+                placeholder:
+                  key === "status"
+                    ? "badge"
+                    : key === "actions"
+                      ? "button"
+                      : "text",
+                width: key === "actions" ? "w-32" : "w-24",
               }))}
             />
           </Panel>

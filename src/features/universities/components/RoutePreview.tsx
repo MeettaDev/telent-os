@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
+import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { selectClassName } from "@/features/students/components/StudentActionDialog";
@@ -177,7 +178,10 @@ export function RoutePreview({
         />
         <div aria-live="polite" className="space-y-3 border-t pt-4">
           {loading && (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <p
+              role="status"
+              className="flex items-center gap-2 text-sm text-muted-foreground"
+            >
               <LoaderCircle
                 aria-hidden="true"
                 className="size-4 animate-spin motion-reduce:animate-none"
@@ -213,7 +217,24 @@ export function RoutePreview({
               {t.preview.empty}
             </p>
           )}
-          <ol className="space-y-3">
+          {loading && !result && (
+            <ul aria-hidden="true" className="space-y-3">
+              {[0, 1, 2].map((row) => (
+                <li key={row} className="space-y-2 rounded-xl border p-3">
+                  <SkeletonBlock className="h-5 w-2/3" />
+                  <div className="flex gap-1.5">
+                    <SkeletonBlock className="h-5 w-20 rounded-full" />
+                    <SkeletonBlock className="h-5 w-28 rounded-full" />
+                  </div>
+                  <SkeletonBlock className="h-4 w-1/2" />
+                </li>
+              ))}
+            </ul>
+          )}
+          <ol
+            aria-busy={loading}
+            className={`space-y-3 transition-opacity ${loading ? "opacity-50" : ""}`}
+          >
             {result?.routes.map((route, index) => (
               <li key={route.id} className="rounded-xl border bg-card p-3">
                 <p className="font-semibold wrap-anywhere">

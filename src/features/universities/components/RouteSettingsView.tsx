@@ -11,6 +11,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  LoadingStatus,
+  SkeletonBlock,
+} from "@/common/components/RegionSkeleton";
 import { FormField } from "@/common/components/FormField";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -527,6 +531,87 @@ function RouteForm({
   );
 }
 
+// Shape of one CheckboxGroup: its real legend, then placeholder checkboxes.
+function GroupSkeleton({ legend, count }: { legend: string; count: number }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-semibold">{legend}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {Array.from({ length: count }, (_, n) => (
+          <SkeletonBlock key={n} className="h-[38px] rounded-xl" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FieldSkeleton({ text }: { text: string }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-semibold">{text}</p>
+      <SkeletonBlock className="h-10 rounded-xl" />
+    </div>
+  );
+}
+
+/** The form and the preview card with their real titles and labels; only the values are placeholders. */
+function RouteSkeleton() {
+  const t = useLocale().dictionary.universityWorkspace;
+  const s = t.routeSettings;
+  return (
+    <div
+      aria-busy="true"
+      className="grid items-start gap-5 px-4 pb-10 md:px-6 xl:grid-cols-2 xl:px-8"
+    >
+      <LoadingStatus />
+      <Card className="min-w-0">
+        <CardHeader className="pb-4">
+          <CardTitle>{s.settingsTitle}</CardTitle>
+          <SkeletonBlock className="h-5 w-56 max-w-full" />
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <SkeletonBlock className="h-10 w-72 max-w-full" />
+          <GroupSkeleton legend={s.educationLevelsLabel} count={5} />
+          <FieldSkeleton text={s.minTopik} />
+          <GroupSkeleton legend={s.boostGoals} count={5} />
+          <GroupSkeleton legend={s.boostFields} count={13} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FieldSkeleton text={s.minGradeHs} />
+            <FieldSkeleton text={s.minGradeUni} />
+          </div>
+          <FieldSkeleton text={s.sortOrder} />
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">{s.tagsTitle}</p>
+            <SkeletonBlock className="h-24 rounded-xl" />
+          </div>
+        </CardContent>
+      </Card>
+      <Card className="min-w-0">
+        <CardHeader className="pb-4">
+          <CardTitle>{t.preview.title}</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            {t.preview.description}
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FieldSkeleton text={t.preview.education} />
+            <FieldSkeleton text={t.preview.goal} />
+            <FieldSkeleton text={t.preview.grade} />
+            <FieldSkeleton text={t.preview.topik} />
+          </div>
+          <GroupSkeleton legend={t.preview.fields} count={13} />
+          <div className="space-y-3 border-t pt-4">
+            {[0, 1, 2].map((row) => (
+              <SkeletonBlock key={row} className="h-20 rounded-xl" />
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 export function RouteSettingsView({ id }: { id: string }) {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
@@ -549,24 +634,7 @@ export function RouteSettingsView({ id }: { id: string }) {
         ]}
       />
       {!route ? (
-        <div
-          aria-busy="true"
-          className="grid gap-5 px-4 pb-10 md:px-6 xl:grid-cols-2 xl:px-8"
-        >
-          {[0, 1].map((n) => (
-            <Card key={n}>
-              <CardContent className="space-y-4 pt-6 motion-safe:animate-pulse">
-                {[0, 1, 2, 3, 4].map((row) => (
-                  <div
-                    key={row}
-                    aria-hidden="true"
-                    className="h-5 w-full max-w-md rounded bg-muted"
-                  />
-                ))}
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <RouteSkeleton />
       ) : (
         <RouteForm
           key={resetKey}
