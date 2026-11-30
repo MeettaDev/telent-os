@@ -16,7 +16,6 @@
     "referenceRules": "Reference rules",
     "activityLog": "Activity log",
     "admissions": "Admissions",
-    "role": "Admissions counselor",
     "adminRole": "Admin",
     "superAdminRole": "Super admin",
     "staff": "Staff",
@@ -222,9 +221,6 @@
     "signInFailed": "Couldn't sign in. Try again.",
     "tooManyAttempts": "Too many attempts. Try again in a minute.",
     "signOutFailed": "Couldn't sign out. Try again.",
-    "adminPendingTitle": "Admin workspace is coming next",
-    "adminPendingDescription": "The admin account is working. This route is ready for the admin UI you will provide later.",
-    "backToLogin": "Back to login",
     "sideTitle": "Every student journey, clearly coordinated.",
     "sideDescription": "A focused workspace for counselors to move cases forward, resolve blockers and keep every deadline visible.",
     "secureWorkspace": "Staff access"
@@ -520,9 +516,33 @@
       "name": "Name",
       "email": "Email",
       "role": "Role",
-      "added": "Added"
+      "added": "Added",
+      "actions": "Actions"
     },
     "you": "You",
+    "reset": {
+      "trigger": "Reset password",
+      "changeOwn": "Change password",
+      "title": "Reset password for {name}",
+      "description": "They will be signed out everywhere and need the new password to sign in.",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm new password",
+      "submit": "Reset password",
+      "submitting": "Resetting",
+      "cancel": "Cancel",
+      "close": "Close",
+      "success": "Password reset. They'll need to sign in again.",
+      "errors": {
+        "required": "This field is required.",
+        "passwordLength": "Use 8 to 128 characters.",
+        "invalidCharacters": "Remove control characters.",
+        "passwordMismatch": "Passwords don't match.",
+        "invalid": "Check the details and try again.",
+        "notFound": "This staff member no longer exists.",
+        "self": "Use Change password for your own account.",
+        "failed": "Couldn't reset password. Try again."
+      }
+    },
     "add": {
       "trigger": "Add admin",
       "title": "Add staff member",

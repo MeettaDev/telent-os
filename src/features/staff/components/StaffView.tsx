@@ -2,6 +2,7 @@
 
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -12,6 +13,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { AddStaffDialog } from "@/features/staff/components/AddStaffDialog";
+import { ResetPasswordDialog } from "@/features/staff/components/ResetPasswordDialog";
+import { ChangePasswordDialog } from "@/features/settings/components/ChangePasswordDialog";
 import { StudentWorkspace } from "@/features/students/components/StudentWorkspace";
 import type { StaffMember } from "@/lib/server/staff-directory";
 import { useLocale } from "@/providers/locale-provider";
@@ -54,6 +57,9 @@ export function StaffView({
                     {columns.map((key) => (
                       <TableHead key={key}>{t.columns[key]}</TableHead>
                     ))}
+                    <TableHead>
+                      <span className="sr-only">{t.columns.actions}</span>
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -88,6 +94,21 @@ export function StaffView({
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         {dateFormat.format(new Date(member.createdAt))}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {member.id === currentUserId ? (
+                          <ChangePasswordDialog
+                            trigger={
+                              <Button type="button" variant="outline" size="sm">
+                                {t.reset.changeOwn}
+                              </Button>
+                            }
+                          />
+                        ) : (
+                          <ResetPasswordDialog
+                            staffMember={{ id: member.id, name: member.name }}
+                          />
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

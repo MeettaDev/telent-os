@@ -5,7 +5,7 @@ Platform: Admin (`telent-os`) · Other side: `meetta-v3` schema only (one enum v
 ## Goal
 Give the admin a real server layer: a server-only Prisma client on the shared Neon DB, Better Auth staff login on the same `users` table, role checks in every read and write, and route protection. Super admins manage staff accounts from a Staff page. Every later admin feature builds on this.
 
-## Current state (from code)
+## Current state (before feature 01)
 - 100% client-side. No route handlers, Server Actions, Prisma, or `process.env` reads anywhere in `src/`. No `.env*` files, no `proxy.ts`/`middleware.ts`.
 - Mock auth: `src/common/auth/mock-auth.ts` holds two `mockUsers` (one `admin`, one `counselor`) with plaintext passwords. `findMockUser` compares in the browser; the active user ID lives in `localStorage` (`meetta-mock-user-id`).
 - `src/features/auth/components/LoginForm.tsx` fakes a 700 ms delay, stores the mock user, sets a flash toast, and `router.replace("/")`. It renders one-click demo credential buttons from `mockUsers`.
@@ -107,11 +107,11 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
 
 ### 01.5 Super admin resets a staff password
 
-No separate grill: decisions 3, 6.
+Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No separate grill: decisions 3, 6.
 
 - Each row on `/staff` other than your own has **Reset password**; your own row has **Change password**, which opens the 01.4 dialog.
 - Reset dialog: new password + confirm. Server Action `resetStaffPassword` in `src/features/staff/actions.ts`: zod, `requireSuperAdmin()` first, target must be staff and not the caller (`self` error), then `resetStaffPassword` (replaces the hash, deletes all of that person's sessions). Success toasts "Password reset. They'll need to sign in again."
-- Files: telent-os `src/features/staff/actions.ts`, `schemas.ts` (+ tests), `src/features/staff/components/ResetPasswordDialog.tsx`, `StaffView.tsx`, `en.json`, `my.json`.
+- Files: telent-os `src/features/staff/actions.ts`, `reset-staff-password.ts`, `schemas.ts` (+ tests; `userId` capped at the int4 maximum), `src/features/staff/components/ResetPasswordDialog.tsx`, `StaffView.tsx`, `src/common/components/FormField.tsx` (shared field markup, now used by all three staff dialogs), `AddStaffDialog.tsx`, `ChangePasswordDialog.tsx`, `en.json`, `my.json`. A successful reset logs `staff.password_reset actor=… target=…`.
 - Acceptance:
   - [ ] Tests: action denies an admin and a signed-out caller, refuses a student target and the caller's own ID, and ends the target's sessions.
   - [ ] A super admin resets an admin's password; the admin's open session goes to `/login` on the next click; the new password works.
@@ -185,7 +185,7 @@ No HTTP endpoints for staff besides the Better Auth handler. All server modules 
 - The admin's Better Auth handler answers only the endpoints the admin uses (email sign-in, sign-out, get-session, change-password); everything else returns 404. Changing your own password always signs out your other sessions; the server refuses a request that doesn't.
 - Role changes, deactivation, and student assignment are feature 15.
 
-## Mocks to delete
+## Mocks to delete (all removed in 01.1–01.4)
 - `src/common/auth/mock-auth.ts`
 - Demo credential buttons and `findMockUser`/`setActiveMockUser` use in `LoginForm.tsx`
 - `useMockUser` / `clearActiveMockUser` in `UserProfileMenu.tsx`, `InboxView.tsx`, `StudentActionDialog.tsx`, `DocumentReviewView.tsx`, `UniversityDialogs.tsx` (replaced by the session user from the server)

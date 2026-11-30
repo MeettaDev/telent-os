@@ -47,3 +47,18 @@ test("password is 8 to 128 characters without control characters", () => {
 test("role must be a staff role", () => {
   assert.deepEqual(issueCodes({ ...valid, role: "student" }).map((issue) => issue.path), ["role"]);
 });
+
+test("reset password input: a positive integer user ID and a valid password", async () => {
+  const { resetStaffPasswordSchema } = await import("./schemas");
+  assert.deepEqual(resetStaffPasswordSchema.parse({ userId: 7, password: "new-password" }), {
+    userId: 7,
+    password: "new-password",
+  });
+  for (const userId of [0, -1, 1.5, "7", null, 2_147_483_648]) {
+    assert.equal(resetStaffPasswordSchema.safeParse({ userId, password: "new-password" }).success, false, String(userId));
+  }
+  const issues = (password: string) =>
+    resetStaffPasswordSchema.safeParse({ userId: 7, password }).error?.issues.map((issue) => issue.message);
+  assert.deepEqual(issues("short"), ["passwordLength"]);
+  assert.deepEqual(issues("new-pass\u0004word"), ["invalidCharacters"]);
+});

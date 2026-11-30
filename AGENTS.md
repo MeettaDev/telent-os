@@ -2,13 +2,13 @@
 
 Next.js 16 admin app, Meetta Talent OS, for staff (admin and counselor). Stack: shadcn/ui (Radix), Tailwind v4, TanStack Query, zustand, react-hook-form, and zod, with English and Myanmar dictionaries. Workspace rules (roadmap, git, data, security) live in `../AGENTS.md`.
 
-**Current state:** every screen still runs on mock data. `src/features/students/stores/students-store.ts`, a zustand store persisted to localStorage, acts as the backend, and login is a mock (`src/common/auth/mock-auth.ts`). Feature 01 adds the real server layer and staff login; each later feature replaces its slice of the mock store.
+**Current state:** staff login, roles (`super_admin`, `admin`), the Staff page, and My account are real (feature 01: Better Auth on the shared Neon `users` table, server layer in `src/lib/server/`). The other screens still run on mock data: `src/features/students/stores/students-store.ts`, a zustand store persisted to localStorage, acts as their backend. Each later feature replaces its slice of the mock store.
 
 ## Every session
 
 1. Follow `../AGENTS.md`.
 2. Read the feature doc for your task (table below) before changing code.
-3. Before reporting done, run `npm run typecheck`, `npm run lint`, `npm run build`, and `npm test` once feature 01 adds it. Fix failures your change caused; report unrelated ones.
+3. Before reporting done, run `npm run typecheck`, `npm run lint`, `npm run build`, and `npm test`. Fix failures your change caused; report unrelated ones.
 
 ## Feature docs
 
@@ -75,13 +75,13 @@ The current redesigned code is the design. New screens reuse its page layouts, c
 
 ## Testing
 
-- `node --test` with tsx (the `test` script arrives in feature 01); tests sit next to code.
+- `npm test` runs `node --test` with tsx; tests sit next to code.
 - Server logic is written test-first with `mattpocock-skills:tdd`: zod schemas, Server Actions and route handlers including permission denial, retries and stale versions.
 - UI is verified in a real browser with `agent-browser` (start with `agent-browser skills get core`).
 
 ## Dev environment and test data
 
-- `.env.local` holds the shared dev Neon database URL and server secrets (added in feature 01).
+- `.env.local` holds the shared dev Neon database URL and server secrets; `.env.example` lists the names.
 - `npm run dev` starts the app.
 - Staff test logins come from `UAT_*` variables.
 

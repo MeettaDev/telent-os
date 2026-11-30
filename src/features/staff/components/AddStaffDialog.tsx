@@ -6,6 +6,7 @@ import { LoaderCircle, Plus } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 
+import { FormField } from "@/common/components/FormField";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -95,37 +96,6 @@ export function AddStaffDialog() {
     setIsPending(false);
   }
 
-  function field(
-    name: "name" | "email" | "password",
-    label: string,
-    props: React.ComponentProps<typeof Input>,
-  ) {
-    const message = errors[name]?.message;
-    const text = message
-      ? (t.errors[message as keyof typeof t.errors] ??
-        t.errors[fallbackError[name]])
-      : null;
-    return (
-      <div className="space-y-1.5">
-        <label htmlFor={prefix + name} className="block text-sm font-semibold">
-          {label}
-        </label>
-        <Input
-          id={prefix + name}
-          aria-invalid={!!message}
-          aria-describedby={message ? prefix + name + "-error" : undefined}
-          {...register(name)}
-          {...props}
-        />
-        {text && (
-          <p id={prefix + name + "-error"} className="text-sm text-destructive">
-            {text}
-          </p>
-        )}
-      </div>
-    );
-  }
-
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogTrigger asChild>
@@ -147,22 +117,49 @@ export function AddStaffDialog() {
           onSubmit={(event) => handleSubmit(onSubmit)(event)}
         >
           <fieldset disabled={isPending} className="min-w-0 space-y-4">
-            {field("name", t.name, {
-              autoComplete: "off",
-              maxLength: 100,
-              required: true,
-            })}
-            {field("email", t.email, {
-              autoComplete: "off",
-              maxLength: 254,
-              required: true,
-              type: "email",
-            })}
-            {field("password", t.password, {
-              autoComplete: "new-password",
-              maxLength: 128,
-              required: true,
-              type: "password",
+            {(
+              [
+                ["name", t.name, { autoComplete: "off", maxLength: 100 }],
+                [
+                  "email",
+                  t.email,
+                  { autoComplete: "off", maxLength: 254, type: "email" },
+                ],
+                [
+                  "password",
+                  t.password,
+                  {
+                    autoComplete: "new-password",
+                    maxLength: 128,
+                    type: "password",
+                  },
+                ],
+              ] as const
+            ).map(([name, label, props]) => {
+              const message = errors[name]?.message;
+              const id = prefix + name;
+              return (
+                <FormField
+                  key={name}
+                  id={id}
+                  label={label}
+                  error={
+                    message
+                      ? (t.errors[message as keyof typeof t.errors] ??
+                        t.errors[fallbackError[name]])
+                      : undefined
+                  }
+                >
+                  <Input
+                    id={id}
+                    aria-invalid={!!message}
+                    aria-describedby={message ? id + "-error" : undefined}
+                    required
+                    {...props}
+                    {...register(name)}
+                  />
+                </FormField>
+              );
             })}
             <label className="block space-y-1.5 text-sm font-semibold">
               <span>{t.role}</span>

@@ -9,6 +9,7 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { FormField } from "@/common/components/FormField";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -115,39 +116,6 @@ export function ChangePasswordDialog({ trigger }: { trigger?: ReactNode }) {
     setIsPending(false);
   }
 
-  function field(
-    name: keyof Values,
-    label: string,
-    autoComplete: "current-password" | "new-password",
-  ) {
-    const message = errors[name]?.message;
-    const text = message
-      ? (t.errors[message as keyof typeof t.errors] ?? t.errors.required)
-      : null;
-    return (
-      <div className="space-y-1.5">
-        <label htmlFor={prefix + name} className="block text-sm font-semibold">
-          {label}
-        </label>
-        <Input
-          id={prefix + name}
-          aria-invalid={!!message}
-          aria-describedby={message ? prefix + name + "-error" : undefined}
-          autoComplete={autoComplete}
-          maxLength={128}
-          required
-          type="password"
-          {...register(name)}
-        />
-        {text && (
-          <p id={prefix + name + "-error"} className="text-sm text-destructive">
-            {text}
-          </p>
-        )}
-      </div>
-    );
-  }
-
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogTrigger asChild>
@@ -170,9 +138,40 @@ export function ChangePasswordDialog({ trigger }: { trigger?: ReactNode }) {
           onSubmit={(event) => handleSubmit(onSubmit)(event)}
         >
           <fieldset disabled={isPending} className="min-w-0 space-y-4">
-            {field("currentPassword", t.currentPassword, "current-password")}
-            {field("newPassword", t.newPassword, "new-password")}
-            {field("confirmPassword", t.confirmPassword, "new-password")}
+            {(
+              [
+                ["currentPassword", t.currentPassword, "current-password"],
+                ["newPassword", t.newPassword, "new-password"],
+                ["confirmPassword", t.confirmPassword, "new-password"],
+              ] as const
+            ).map(([name, label, autoComplete]) => {
+              const message = errors[name]?.message;
+              const id = prefix + name;
+              return (
+                <FormField
+                  key={name}
+                  id={id}
+                  label={label}
+                  error={
+                    message
+                      ? (t.errors[message as keyof typeof t.errors] ??
+                        t.errors.required)
+                      : undefined
+                  }
+                >
+                  <Input
+                    id={id}
+                    aria-invalid={!!message}
+                    aria-describedby={message ? id + "-error" : undefined}
+                    autoComplete={autoComplete}
+                    maxLength={128}
+                    required
+                    type="password"
+                    {...register(name)}
+                  />
+                </FormField>
+              );
+            })}
           </fieldset>
           {formError && (
             <p role="alert" className="text-sm text-destructive">

@@ -41,3 +41,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - `/settings` is My account (name, email, role) with a Change password dialog (current, new, confirm). The server requires a staff session, the current password, `revokeOtherSessions: true`, and the shared password rules; the caller keeps a fresh session and other devices are signed out. Each change logs `staff.password_change actor=…`. The Better Auth handler now serves only email sign-in, sign-out, get-session and change-password; everything else is 404. `PlaceholderPage` is removed.
 - Validation: typecheck, lint, 72 tests, build. Reviews: no blocking findings; added the forced session revocation and the endpoint allowlist, cleared the cache on a revoked session, and removed unused copy. Signed-in checks are part of the area 01 UAT.
 - Next: 01.5 Super admin resets a staff password.
+
+## 2026-11-30 — 01.5 Super admin resets a staff password
+
+- Each Staff row except your own has Reset password; your own row opens Change password. The `resetStaffPassword` Server Action runs `requireSuperAdmin()` first, refuses your own ID (`self`) and non-staff or unknown targets (`notFound`), replaces the hash, ends all of the target's sessions (the actor's stay), and logs `staff.password_reset actor=… target=…`. A shared `FormField` now renders the fields of all three staff dialogs. Unused copy keys removed.
+- Validation: typecheck, lint, 79 tests, build. Security found nothing; edge-case fixes: user ID upper bound, safe name interpolation, toast plus refresh when the target no longer exists. Signed-in checks are part of the area 01 UAT.
+- Area 01 is built; next: area 01 UAT, then the retro.
