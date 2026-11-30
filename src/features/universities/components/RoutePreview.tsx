@@ -5,7 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { selectClassName } from "@/features/students/components/StudentActionDialog";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useLocale } from "@/providers/locale-provider";
 import {
   educationOptions,
@@ -110,8 +110,7 @@ export function RoutePreview({
   const pick = (name: keyof typeof answers, text: string) => (
     <label className="block space-y-1.5 text-sm font-semibold">
       <span>{text}</span>
-      <select
-        className={selectClassName}
+      <NativeSelect
         value={answers[name] as string}
         onChange={(event) => {
           // Options come from the shared codes, so this always parses.
@@ -145,7 +144,7 @@ export function RoutePreview({
             )}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   );
 

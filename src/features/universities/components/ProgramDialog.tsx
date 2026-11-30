@@ -3,8 +3,9 @@
 import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus, X } from "lucide-react";
-import { Controller, useFieldArray, useForm } from "react-hook-form";
+import { Plus } from "lucide-react";
+import type { ReactNode } from "react";
+import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { FormField } from "@/common/components/FormField";
@@ -17,8 +18,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { selectClassName } from "@/features/students/components/StudentActionDialog";
 import { yangonToday } from "@/features/students/lib/student-workflow";
 import { useLocale } from "@/providers/locale-provider";
 import { fieldCodes } from "@/shared/matching/answer-codes";
@@ -26,6 +27,7 @@ import { saveProgram } from "../actions";
 import type { CatalogProgram, CatalogUniversity } from "../catalog-schemas";
 import { invalidateUniversity, reloadUniversity } from "../queries";
 import { CheckboxGroup } from "./CheckboxGroup";
+import { DepartmentCombobox } from "./DepartmentCombobox";
 import { EditorActions } from "./EditorActions";
 
 // Client checks mirror the server's; the messages are dictionary keys under editor.errors.
@@ -149,7 +151,10 @@ export function ProgramDialog({
         if (!pendingRef.current) onOpenChange(next);
       }}
     >
-      <DialogContent closeLabel={t.editor.close} className="max-w-2xl">
+      <DialogContent
+        closeLabel={t.editor.close}
+        className="flex max-w-3xl flex-col overflow-hidden"
+      >
         <DialogTitle>
           {program ? t.program.editTitle : t.program.addTitle}
         </DialogTitle>
@@ -199,6 +204,7 @@ function ProgramForm({
     defaultValues: toForm(program),
   });
   const departments = useFieldArray({ control, name: "departments" });
+  const watched = useWatch({ control, name: "departments" });
   const message = (m?: string) =>
     m ? (e[m as keyof typeof e] ?? e.invalid) : undefined;
   // Fields staff set earlier stay offered even if the list changes.
@@ -238,21 +244,33 @@ function ProgramForm({
     label: string,
     props?: object,
     help?: string,
+    adornment?: string,
   ) => (
     <FormField
       id={prefix + key}
       label={label}
       error={message(errors[key]?.message)}
     >
-      <Input
-        id={prefix + key}
-        autoComplete="off"
-        aria-invalid={!!errors[key]}
-        aria-describedby={errors[key] ? `${prefix + key}-error` : undefined}
-        {...props}
-        {...register(key)}
-      />
-      {help && <p className="text-xs text-muted-foreground">{help}</p>}
+      <div className="relative">
+        {adornment && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-sm text-muted-foreground"
+          >
+            {adornment}
+          </span>
+        )}
+        <Input
+          id={prefix + key}
+          autoComplete="off"
+          aria-invalid={!!errors[key]}
+          aria-describedby={errors[key] ? `${prefix + key}-error` : undefined}
+          className={adornment ? "ps-8" : undefined}
+          {...props}
+          {...register(key)}
+        />
+      </div>
+      {help && <p className="text-sm text-muted-foreground">{help}</p>}
     </FormField>
   );
   const select = (
@@ -266,9 +284,8 @@ function ProgramForm({
       label={label}
       error={message(errors[key]?.message)}
     >
-      <select
+      <NativeSelect
         id={prefix + key}
-        className={selectClassName}
         aria-invalid={!!errors[key]}
         aria-describedby={errors[key] ? `${prefix + key}-error` : undefined}
         {...register(key)}
@@ -279,7 +296,7 @@ function ProgramForm({
             {text}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </FormField>
   );
   const entries = (map: object): [string, string][] => Object.entries(map);
@@ -329,133 +346,187 @@ function ProgramForm({
   return (
     <form
       noValidate
-      className="mt-5 space-y-4"
+      className="mt-5 flex min-h-0 flex-1 flex-col"
       onSubmit={(event) => handleSubmit(onSubmit)(event)}
     >
-      <fieldset disabled={isPending} className="min-w-0 space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          {input("name", p.name, { maxLength: 120 })}
-          {select("routeId", p.route, entries(t.routes), p.choose)}
-          {select("degree", p.degree, entries(t.degrees), t.university.notSet)}
-          {select(
-            "visaId",
-            p.visa,
-            university.visas.map((v) => [v.id, v.code]),
-            p.noVisa,
-          )}
-        </div>
-        <fieldset className="min-w-0 space-y-2">
-          <legend className="text-sm font-semibold">{p.departments}</legend>
-          {errors.departments?.root?.message || errors.departments?.message ? (
-            <p role="alert" className="text-sm text-destructive">
-              {message(
-                errors.departments?.root?.message ??
-                  errors.departments?.message,
-              )}
-            </p>
-          ) : null}
-          {departments.fields.map((item, index) => (
-            <div key={item.id} className="flex items-center gap-2">
-              <Input
-                aria-label={p.departmentN.replace("{n}", String(index + 1))}
-                autoComplete="off"
-                maxLength={120}
-                {...register(`departments.${index}.value`)}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={p.removeDepartment.replace(
-                  "{n}",
-                  String(index + 1),
-                )}
-                onClick={() => departments.remove(index)}
-              >
-                <X aria-hidden="true" />
-              </Button>
+      <fieldset
+        disabled={isPending}
+        className="-mx-6 min-h-0 min-w-0 flex-1 space-y-7 overflow-y-auto px-6 pb-1"
+      >
+        <Section title={p.sectionProgram}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              {input("name", p.name, { maxLength: 120 })}
             </div>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => departments.append({ value: "" })}
-          >
-            <Plus aria-hidden="true" />
-            {p.addDepartment}
-          </Button>
-        </fieldset>
-        <Controller
-          control={control}
-          name="fields"
-          render={({ field }) => (
-            <CheckboxGroup
-              legend={p.fields}
-              help={p.fieldsHelp}
-              options={fieldOptions}
-              value={field.value}
-              onChange={field.onChange}
-            />
-          )}
-        />
-        <div className="grid gap-4 sm:grid-cols-2">
-          {input("topikRequirement", p.topikRequirement, { maxLength: 200 })}
-          {input("minTopik", p.minTopik, { inputMode: "decimal" })}
-          {input(
-            "bankProofKrw",
-            p.bankProof,
-            { inputMode: "numeric" },
-            p.bankProofHelp,
-          )}
-          {input("tuitionKrw", p.tuition, { inputMode: "numeric" })}
-          {input("applicationFeeKrw", p.applicationFee, {
-            inputMode: "numeric",
-          })}
-          {datePicker("deadline", p.deadline)}
-          {input("rounds", p.rounds, { maxLength: 200 })}
-          {input("selection", p.selection, { maxLength: 200 })}
-        </div>
-        <FormField
-          id={prefix + "source"}
-          label={t.source}
-          error={message(errors.source?.message)}
-        >
-          <Input
-            id={prefix + "source"}
-            autoComplete="off"
-            maxLength={500}
-            {...register("source")}
+            {select("routeId", p.route, entries(t.routes), p.choose)}
+            {select(
+              "degree",
+              p.degree,
+              entries(t.degrees),
+              t.university.notSet,
+            )}
+            {select(
+              "visaId",
+              p.visa,
+              university.visas.map((v) => [v.id, v.code]),
+              p.noVisa,
+            )}
+          </div>
+        </Section>
+        <Section title={p.sectionDepartments}>
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="mb-2 text-sm font-semibold">
+              {p.departments}
+            </legend>
+            {errors.departments?.root?.message ||
+            errors.departments?.message ? (
+              <p role="alert" className="text-sm text-destructive">
+                {message(
+                  errors.departments?.root?.message ??
+                    errors.departments?.message,
+                )}
+              </p>
+            ) : null}
+            {departments.fields.map((item, index) => (
+              <Controller
+                key={item.id}
+                control={control}
+                name={`departments.${index}.value`}
+                render={({ field }) => (
+                  <>
+                    <label
+                      htmlFor={`${prefix}department${index}`}
+                      className="sr-only"
+                    >
+                      {p.departmentN.replace("{n}", String(index + 1))}
+                    </label>
+                    <DepartmentCombobox
+                      id={`${prefix}department${index}`}
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onRemove={() => departments.remove(index)}
+                      exclude={watched
+                        .filter((_, i) => i !== index)
+                        .map((d) => d.value)
+                        .filter(Boolean)}
+                      invalid={!!errors.departments?.[index]?.value}
+                    />
+                  </>
+                )}
+              />
+            ))}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => departments.append({ value: "" })}
+            >
+              <Plus aria-hidden="true" />
+              {p.addDepartment}
+            </Button>
+          </fieldset>
+          <Controller
+            control={control}
+            name="fields"
+            render={({ field }) => (
+              <CheckboxGroup
+                legend={p.fields}
+                help={p.fieldsHelp}
+                options={fieldOptions}
+                value={field.value}
+                onChange={field.onChange}
+              />
+            )}
           />
-        </FormField>
-        <FormField
-          id={prefix + "note"}
-          label={t.note}
-          error={message(errors.note?.message)}
-        >
-          <Textarea
-            id={prefix + "note"}
-            maxLength={2000}
-            {...register("note")}
-          />
-        </FormField>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="flex items-center gap-2.5 text-sm font-semibold">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
-              {...register("confirmed", {
-                // Confirming without a checked date stamps today (Myanmar time); staff can change it.
-                onChange: (event) => {
-                  if (event.target.checked && !getValues("checkedAt"))
-                    setValue("checkedAt", yangonToday());
-                },
-              })}
-            />
-            {t.confirmed}
-          </label>
-          {datePicker("checkedAt", p.checkedAt)}
-        </div>
+        </Section>
+        <Section title={p.sectionRequirements}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {input("topikRequirement", p.topikRequirement, { maxLength: 200 })}
+            {input("minTopik", p.minTopik, { inputMode: "decimal" })}
+          </div>
+        </Section>
+        <Section title={p.sectionCosts}>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {input(
+              "bankProofKrw",
+              p.bankProof,
+              { inputMode: "numeric" },
+              undefined,
+              "₩",
+            )}
+            {input(
+              "tuitionKrw",
+              p.tuition,
+              { inputMode: "numeric" },
+              undefined,
+              "₩",
+            )}
+            {input(
+              "applicationFeeKrw",
+              p.applicationFee,
+              { inputMode: "numeric" },
+              undefined,
+              "₩",
+            )}
+          </div>
+          <p className="text-sm text-muted-foreground">{p.bankProofHelp}</p>
+        </Section>
+        <Section title={p.sectionApplication}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {datePicker("deadline", p.deadline)}
+            {input("rounds", p.rounds, { maxLength: 200 })}
+            <div className="sm:col-span-2">
+              {input("selection", p.selection, { maxLength: 200 })}
+            </div>
+          </div>
+        </Section>
+        <Section title={p.sectionCheck}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex items-center gap-2.5 self-end pb-2.5 text-sm font-semibold">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                {...register("confirmed", {
+                  // Confirming without a checked date stamps today (Myanmar time); staff can change it.
+                  onChange: (event) => {
+                    if (event.target.checked && !getValues("checkedAt"))
+                      setValue("checkedAt", yangonToday());
+                  },
+                })}
+              />
+              {t.confirmed}
+            </label>
+            {datePicker("checkedAt", p.checkedAt)}
+            <div className="sm:col-span-2">
+              <FormField
+                id={prefix + "source"}
+                label={t.source}
+                error={message(errors.source?.message)}
+              >
+                <Input
+                  id={prefix + "source"}
+                  autoComplete="off"
+                  maxLength={500}
+                  {...register("source")}
+                />
+              </FormField>
+            </div>
+            <div className="sm:col-span-2">
+              <FormField
+                id={prefix + "note"}
+                label={t.note}
+                error={message(errors.note?.message)}
+              >
+                <Textarea
+                  id={prefix + "note"}
+                  maxLength={2000}
+                  {...register("note")}
+                />
+              </FormField>
+            </div>
+          </div>
+        </Section>
       </fieldset>
       <EditorActions
         stale={stale}
@@ -465,5 +536,16 @@ function ProgramForm({
         onReload={reload}
       />
     </form>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4">
+      <h3 className="border-b pb-2 text-sm font-semibold text-muted-foreground">
+        {title}
+      </h3>
+      {children}
+    </section>
   );
 }

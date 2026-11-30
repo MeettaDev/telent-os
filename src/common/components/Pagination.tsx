@@ -1,5 +1,6 @@
 "use client";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { useId, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -78,9 +79,9 @@ export function Pagination({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
           <label htmlFor={selectId}>{copy.rowsPerPage}</label>
-          <select
+          <NativeSelect
             id={selectId}
-            className="h-10 rounded-xl border border-input bg-card px-3 text-base font-normal text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+            wrapperClassName="w-auto"
             value={pageSize}
             onChange={(event) =>
               onPageSizeChange(Number(event.target.value) as PageSize)
@@ -91,7 +92,7 @@ export function Pagination({
                 {size}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
         {totalPages > 1 && (
           <div className="flex flex-wrap items-center gap-1.5">

@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { selectClassName } from "@/features/students/components/StudentActionDialog";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   findIntakeMatches,
   intakeOwners,
@@ -228,17 +228,14 @@ export function AddStudentDialog({
     return (
       <label className="block min-w-0 space-y-1.5 text-sm font-semibold text-muted-foreground">
         <span>{label}</span>
-        <select
-          className={cn(selectClassName, "h-11 text-foreground")}
-          {...register(field)}
-        >
+        <NativeSelect className="h-11" {...register(field)}>
           {placeholder && <option value="">{placeholder}</option>}
           {options.map((option) => (
             <option key={option} value={option}>
               {labels[option]}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
     );
   }

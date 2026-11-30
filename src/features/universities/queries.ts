@@ -3,13 +3,14 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   catalogRoutePageSchema,
   currencyRateSchema,
   routeSettingsSchema,
   catalogUniversityPageSchema,
   catalogUniversitySchema,
+  departmentListSchema,
   type CatalogUniversity,
   type UniversityFilter,
 } from "./catalog-schemas";
@@ -37,6 +38,7 @@ export const universityKeys = {
   routesAll: () => [...universityKeys.all, "routes"] as const,
   route: (id: string) => [...universityKeys.all, "route", id] as const,
   rate: () => [...universityKeys.all, "rate"] as const,
+  departments: () => [...universityKeys.all, "departments"] as const,
 };
 
 /** After a route save: the route and the routes list (active, education, counts). */
@@ -49,6 +51,10 @@ export function invalidateRoute(queryClient: QueryClient, id: string) {
 export function invalidateUniversity(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({ queryKey: universityKeys.lists() });
   void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
+  // A program save may add department names.
+  void queryClient.invalidateQueries({
+    queryKey: universityKeys.departments(),
+  });
   // Resolves once the page is refetched, so an immediate re-edit carries the new version.
   return queryClient.invalidateQueries({ queryKey: universityKeys.detail(id) });
 }
@@ -178,5 +184,20 @@ export function useCurrencyRate() {
     queryKey: universityKeys.rate(),
     queryFn: () =>
       getJson(queryClient, "/api/universities/rate", currencyRateSchema),
+  });
+}
+
+/** GET /api/universities/departments: every department name, for the program dialog's suggestions. */
+export function useDepartments() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: universityKeys.departments(),
+    queryFn: () =>
+      getJson(
+        queryClient,
+        "/api/universities/departments",
+        departmentListSchema,
+      ),
   });
 }

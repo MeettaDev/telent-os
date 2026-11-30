@@ -1,4 +1,5 @@
 "use client";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useStaffSession } from "@/common/auth/staff-session";
@@ -23,9 +24,6 @@ import type {
 import { useLocale } from "@/providers/locale-provider";
 
 export type StudentAction = "message" | "file" | "next";
-export const selectClassName =
-  "h-10 w-full rounded-xl border border-input bg-card px-3 text-base font-normal outline-none focus:ring-2 focus:ring-primary/20";
-
 export function StudentActionDialog({
   student,
   kind,
@@ -152,17 +150,13 @@ export function StudentActionDialog({
             <>
               <label className="block space-y-2 text-sm font-semibold">
                 <span>{t.forms.file}</span>
-                <select
-                  name="file"
-                  defaultValue={documentId}
-                  className={selectClassName}
-                >
+                <NativeSelect name="file" defaultValue={documentId}>
                   {documentRows.map(({ id }) => (
                     <option key={id} value={id}>
                       {t.documents[id].title}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
               <label className="block space-y-2 text-sm font-semibold">
                 <span>
@@ -187,11 +181,7 @@ export function StudentActionDialog({
               </label>
               <label className="block space-y-2 text-sm font-semibold">
                 <span>{t.forms.turn}</span>
-                <select
-                  name="turn"
-                  defaultValue={student.turn}
-                  className={selectClassName}
-                >
+                <NativeSelect name="turn" defaultValue={student.turn}>
                   {(["meetta", "student", "office", "noOne"] as const).map(
                     (actor) => (
                       <option key={actor} value={actor}>
@@ -199,7 +189,7 @@ export function StudentActionDialog({
                       </option>
                     ),
                   )}
-                </select>
+                </NativeSelect>
               </label>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block space-y-2 text-sm font-semibold">
@@ -213,15 +203,14 @@ export function StudentActionDialog({
                 </label>
                 <label className="block space-y-2 text-sm font-semibold">
                   <span>{t.owner}</span>
-                  <select
+                  <NativeSelect
                     name="owner"
                     defaultValue={student.owner ?? "none"}
-                    className={selectClassName}
                   >
                     <option value="none">{t.forms.noOwner}</option>
                     <option value="H">Hsu Wai</option>
                     <option value="N">Nway Nway</option>
-                  </select>
+                  </NativeSelect>
                 </label>
               </div>
             </>

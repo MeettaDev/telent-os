@@ -11,6 +11,7 @@ import {
   catalogUniversityPageSchema,
   catalogUniversitySchema,
   currencyRateSchema,
+  departmentListSchema,
   routeSettingsSchema,
   type RouteListQuery,
   type UniversityListQuery,
@@ -424,4 +425,36 @@ test("staff get 404 for an unknown route", async () => {
   const response = await getRouteSettings("nope");
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "not_found" });
+});
+
+test("departments: 401 before any read for signed-out and student sessions; staff get the names, no-store", async () => {
+  const reads: string[] = [];
+  const get = () =>
+    routes.departmentsResponse({
+      getStaff,
+      listDepartments: () => {
+        reads.push("departments");
+        return catalog.listDepartments(async () => [
+          { name: "IT" },
+          { name: "korean" },
+        ]);
+      },
+    });
+  const signedOut = await get();
+  assert.equal(signedOut.status, 401);
+  assert.equal(signedOut.headers.get("cache-control"), "no-store");
+  await signInAs("admin@meetta.test");
+  const row = t.store.user.find((u) => u.email === "admin@meetta.test");
+  assert.ok(row);
+  row.role = "student";
+  assert.equal((await get()).status, 401);
+  assert.deepEqual(reads, []);
+  row.role = "admin";
+  const ok = await get();
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("cache-control"), "no-store");
+  assert.deepEqual(departmentListSchema.parse(await ok.json()), [
+    "IT",
+    "korean",
+  ]);
 });

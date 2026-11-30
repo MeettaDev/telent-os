@@ -110,3 +110,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-11-30 — Area 17 UAT fix: detail-page and preview loading
 
 - University and route pages render their shell at once and show skeletons shaped like the loaded content (facts rows, programs `TableSkeleton` with real column titles, route form fields and preview card), with `aria-busy` and loading text. The route preview shows route-row skeletons on first load and keeps the last result dimmed with an "Updating preview" spinner while a new one loads. Validation: typecheck, lint, 159 tests, build; not checked in a browser.
+
+## 2026-11-30 — Area 17 UAT fix: program dialog, department suggestions, select arrows
+
+- New shared `src/components/ui/native-select.tsx` (native select with a lucide chevron, Input-matched look); every select in the admin uses it (catalog, Staffs, Students, Inbox, Pagination, the latter four handed over by the other lead for this change) and `selectClassName` is gone.
+- The program dialog is wider with a fixed header and footer, sections (Program, Departments and fields, Requirements, Costs, Application, Check and source), ₩ prefixes and field toggle chips (`CheckboxGroup`, also used by route settings and the preview).
+- Department rows use `DepartmentCombobox`: suggestions from `GET /api/universities/departments` as staff type (case-insensitive, up to 8, matches in bold, rows already chosen excluded), keyboard support, and "Add … as new".
+- Validation: typecheck, lint, 164 tests, build. Not checked in a browser; the user checks it in the UAT.

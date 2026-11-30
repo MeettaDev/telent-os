@@ -9,7 +9,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { selectClassName } from "@/features/students/components/StudentActionDialog";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   messageActionSchema,
   type MessageAction,
@@ -62,13 +62,13 @@ export function InboxActionDialog({
         <form className="mt-5 space-y-4" onSubmit={submit}>
           <label className="flex flex-col gap-2 text-sm font-semibold">
             {t.guide}
-            <select name="guide" className={selectClassName}>
+            <NativeSelect name="guide">
               {Object.entries(t.guides).map(([id, guide]) => (
                 <option key={id} value={id}>
                   {guide.title}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           {error && (
             <p role="alert" className="text-sm text-destructive">

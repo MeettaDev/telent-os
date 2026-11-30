@@ -13,6 +13,7 @@ shadcn (`components.json`: style `base-nova`, RSC on, lucide icons, CSS variable
 | `typography.tsx` | `Text` with variants `page-title`, `section-title`, `card-title`, `body`, `description`, `caption`, `error`. |
 | `dialog.tsx`, `sheet.tsx`, `popover.tsx`, `dropdown-menu.tsx` | Overlays. `DialogContent` takes a localized `closeLabel`. Put dialog actions in `DialogFooter` (tinted band; assumes the default `p-6`). Side panels use `Sheet`. |
 | `input.tsx`, `textarea.tsx`, `calendar.tsx`, `date-picker.tsx` | Form controls. |
+| `native-select.tsx` | `NativeSelect`: a native `<select>` with the `Input` look and a chevron; use it for every dropdown (works with `register`; `wrapperClassName` sizes the box). Never style a bare `<select>`. |
 | `table.tsx`, `alert.tsx` | Lists and inline notices. |
 
 `cn()` from `src/lib/utils.ts` merges classes.

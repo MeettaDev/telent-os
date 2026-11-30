@@ -387,6 +387,18 @@ export async function listRoutes(
   };
 }
 
+/** Every departments.name, A to Z ignoring case, for the program dialog's suggestions. */
+export async function listDepartments(
+  read: () => Promise<unknown[]> = () =>
+    db.$queryRaw<unknown[]>`
+      SELECT name::text FROM departments ORDER BY lower(name), name`,
+): Promise<string[]> {
+  return z
+    .array(z.object({ name: z.string() }))
+    .parse(await read())
+    .map((row) => row.name);
+}
+
 // ---- 17.2: route matching settings, the MMK rate, and the matching catalog ----
 
 /** Raw rows for the route settings screens and the preview. */

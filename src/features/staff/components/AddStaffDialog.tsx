@@ -23,7 +23,7 @@ import {
   createStaffSchema,
   type CreateStaffInput,
 } from "@/features/staff/schemas";
-import { selectClassName } from "@/features/students/components/StudentActionDialog";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useLocale } from "@/providers/locale-provider";
 
 const defaults: CreateStaffInput = {
@@ -167,12 +167,12 @@ export function AddStaffDialog() {
             })}
             <label className="block space-y-1.5 text-sm font-semibold">
               <span>{t.role}</span>
-              <select className={selectClassName} {...register("role")}>
+              <NativeSelect {...register("role")}>
                 <option value="admin">{dictionary.sidebar.adminRole}</option>
                 <option value="super_admin">
                   {dictionary.sidebar.superAdminRole}
                 </option>
-              </select>
+              </NativeSelect>
             </label>
           </fieldset>
           {formError && (

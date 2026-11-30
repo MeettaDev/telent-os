@@ -813,3 +813,12 @@ test("isUniqueViolation recognises the Prisma adapter and driver shapes only", (
   for (const error of [fk, new Error("x"), null, "23505"])
     assert.equal(catalog.isUniqueViolation(error), false);
 });
+
+test("listDepartments returns the names in the order SQL gives (A to Z ignoring case)", async () => {
+  const names = ["IT", "korean", "Nursing"];
+  assert.deepEqual(
+    await catalog.listDepartments(async () => names.map((name) => ({ name }))),
+    names,
+  );
+  await assert.rejects(catalog.listDepartments(async () => [{ name: null }]));
+});

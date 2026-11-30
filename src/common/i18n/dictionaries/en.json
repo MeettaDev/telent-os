@@ -1147,7 +1147,18 @@
       "clearDate": "Clear date",
       "added": "Program added.",
       "saved": "Program saved.",
-      "bankProofHelp": "Empty uses the route's regional amount. 0 means no bank proof is needed."
+      "bankProofHelp": "Empty uses the route's regional amount. 0 means no bank proof is needed.",
+      "sectionProgram": "Program",
+      "sectionDepartments": "Departments and fields",
+      "sectionRequirements": "Requirements",
+      "sectionCosts": "Costs",
+      "sectionApplication": "Application",
+      "sectionCheck": "Check and source"
+    },
+    "departmentPicker": {
+      "listLabel": "Matching departments",
+      "addNew": "Add \"{name}\" as new",
+      "remove": "Remove department"
     }
   },
   "studentWorkspace": {

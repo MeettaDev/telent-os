@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { selectClassName } from "@/features/students/components/StudentActionDialog";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useLocale } from "@/providers/locale-provider";
 import { saveUniversity } from "../actions";
 import type { CatalogUniversity } from "../catalog-schemas";
@@ -192,19 +192,19 @@ function UniversityForm({
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block space-y-1.5 text-sm font-semibold">
             <span>{t.facts.region}</span>
-            <select className={selectClassName} {...register("region")}>
+            <NativeSelect {...register("region")}>
               <option value="">{t.university.notSet}</option>
               <option value="capital">{t.region.capital}</option>
               <option value="regional">{t.region.regional}</option>
-            </select>
+            </NativeSelect>
           </label>
           <label className="block space-y-1.5 text-sm font-semibold">
             <span>{t.facts.ownership}</span>
-            <select className={selectClassName} {...register("ownership")}>
+            <NativeSelect {...register("ownership")}>
               <option value="">{t.university.notSet}</option>
               <option value="public">{t.ownership.public}</option>
               <option value="private">{t.ownership.private}</option>
-            </select>
+            </NativeSelect>
           </label>
         </div>
         <label className="flex items-center gap-2.5 text-sm font-semibold">

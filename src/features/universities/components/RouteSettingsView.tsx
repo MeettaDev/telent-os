@@ -21,7 +21,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { selectClassName } from "@/features/students/components/StudentActionDialog";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useLocale } from "@/providers/locale-provider";
 import {
   educationOptions,
@@ -305,9 +305,8 @@ function RouteForm({
                   ] as const
                 ).map(([name, text, codes]) => (
                   <FormField key={name} id={field(name)} label={text}>
-                    <select
+                    <NativeSelect
                       id={field(name)}
-                      className={selectClassName}
                       value={draft[name]}
                       onChange={(event) => edit({ [name]: event.target.value })}
                     >
@@ -319,7 +318,7 @@ function RouteForm({
                             {label(t.grades, code)}
                           </option>
                         ))}
-                    </select>
+                    </NativeSelect>
                   </FormField>
                 ))}
               </div>
@@ -386,9 +385,8 @@ function RouteForm({
                     </div>
                     <div className="flex flex-wrap items-end justify-between gap-3">
                       <FormField id={field(`tone${tag.key}`)} label={s.tagTone}>
-                        <select
+                        <NativeSelect
                           id={field(`tone${tag.key}`)}
-                          className={selectClassName}
                           value={tag.tone}
                           onChange={(event) =>
                             editTag(index, {
@@ -401,7 +399,7 @@ function RouteForm({
                               {s.tones[tone]}
                             </option>
                           ))}
-                        </select>
+                        </NativeSelect>
                       </FormField>
                       <div className="flex gap-1">
                         <Button

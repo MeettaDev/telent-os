@@ -71,6 +71,9 @@ export const catalogProgramSchema = z.object({
   ...edited,
 });
 
+/** GET /api/universities/departments: every department name, A to Z ignoring case. */
+export const departmentListSchema = z.array(z.string());
+
 /** A visa a program can carry (visas, by code). */
 export const visaSchema = z.object({ id: z.string(), code: z.string() });
 

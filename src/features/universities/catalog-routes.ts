@@ -92,3 +92,11 @@ export async function currencyRateResponse(deps: {
     return Response.json({ error: "unauthorized" }, { status: 401, headers });
   return Response.json(await deps.getCurrencyRate(), { headers });
 }
+
+/** GET /api/universities/departments: every department name, for suggestions. */
+export function departmentsResponse(deps: {
+  getStaff: GetStaff;
+  listDepartments: () => Promise<string[]>;
+}): Promise<Response> {
+  return guarded(deps.getStaff, deps.listDepartments);
+}
