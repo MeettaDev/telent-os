@@ -116,7 +116,7 @@ ALTER TABLE routes
 
 ### 17.4 University page data
 
-- Intake dates (application window, interview, result, tuition deadline, certificate of admission, orientation and start), documents and legalization, internal contacts, the guideline PDF link and a version history for each university. Needs its own grill (schema, who edits, how history is stored; feature 15's audit table may cover history).
+- Intake dates (application window, interview, result, tuition deadline, certificate of admission, orientation and start), documents and legalization, internal contacts, the guideline PDF link and a version history for each university. Needs its own grill (schema, who edits, how history is stored; feature 15's audit table may cover history). The grill starts by asking the user for a screenshot or description of the Intake, Contacts and History sections, and of how staff edit them.
 
 ### 17.3 University and program editing
 

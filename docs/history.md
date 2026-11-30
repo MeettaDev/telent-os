@@ -128,3 +128,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-11-30 — Catalog table state in the URL (UAT)
 
 - Universities and Routes keep page, page size, search text and filter in the URL (`?page=&pageSize=&q=&filter=`, parsed with the list API schemas, defaults omitted, `router.replace`), so Back after opening a university restores the list. New `src/features/universities/table-params.ts` + test. Validation: typecheck, lint, 172 tests, build; not checked in a browser.
+
+## 2026-11-30 — Area 17 UAT and retro (17.1–17.3)
+
+- UAT passed after fixes: detail and preview skeletons, a shared `NativeSelect`, the program dialog redesign (three rounds), department suggestions, the university page in the user's layout, Routes at `/routes`, and table state in the URL. Step 17.4 (university page data) was added from the layout.
+- Retro lessons: grills ask only what needs the user, one at a time, and always get a screenshot or description of each screen before building, a search-with-suggestions input for anything that adds data, and a worked example for every rule change. ui and ux sign in with agent-browser and test after building, before review (the `UAT_*` logins must be filled; the build stops if they're empty). Each step gets a fresh team. Commit only your own paths and never format files you don't own.
+- Applied to `.claude/commands/build-feature.md`, `.claude/agents/ui.md`, `.claude/agents/ux.md`, the workspace `AGENTS.md` (Git), `ROADMAP.md` reminders and the 17.4 doc.
