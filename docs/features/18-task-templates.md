@@ -46,6 +46,7 @@ _Details at this step's grill._
 - A draft never affects students until it is published. Published revisions are never changed afterwards.
 - Students' existing tasks keep the revision they copied (`template_revision`); a new revision applies only to checklists copied after it.
 - Publish refuses a draft the mobile app can't run (for example an unknown step type, a task with no steps); the exact checks are settled in 18.3/18.4's grills.
+- Tasks and steps that app code or later areas reference by key (for example `passport-copy:upload` for 07, `university-application` for 10) can be edited but not removed or have their key, type, or completion changed; Publish refuses a draft that drops or changes one. The protected list is read from the mobile template code (`meetta-v3/server/task-templates/`) at 18.3's grill.
 - **Open:** how a draft is stored (draft rows in the same tables with a `draft` revision, or separate draft tables) — a schema change in `meetta-v3`, decided at 18.2's grill.
 
 ## Decisions from grilling
