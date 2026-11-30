@@ -20,7 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useLocale } from "@/providers/locale-provider";
-import { formatKrw, label, skeletonRows } from "../format";
+import { formatKrw, label } from "../format";
 import { useCatalogRoutes } from "../queries";
 import { CatalogTabs } from "./CatalogTabs";
 import { RatePanel } from "./RatePanel";
@@ -64,7 +64,7 @@ export function RoutesView() {
           <CardContent className="p-0">
             {!data ? (
               <TableSkeleton
-                rows={skeletonRows(page, pageSize, lastTotal)}
+                rows={pageSize}
                 label={t.routesLabel}
                 className="min-w-5xl"
                 compact

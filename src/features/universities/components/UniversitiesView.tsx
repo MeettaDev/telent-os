@@ -25,7 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import type { UniversityFilter } from "../catalog-schemas";
-import { label, skeletonRows } from "../format";
+import { label } from "../format";
 import { useUniversities } from "../queries";
 import { CatalogTabs } from "./CatalogTabs";
 
@@ -153,7 +153,7 @@ export function UniversitiesView() {
           <CardContent className="p-0">
             {!data ? (
               <TableSkeleton
-                rows={skeletonRows(page, pageSize, lastTotal)}
+                rows={pageSize}
                 label={dictionary.sidebar.universities}
                 className="min-w-4xl"
                 compact

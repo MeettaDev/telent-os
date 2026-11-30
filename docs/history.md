@@ -95,3 +95,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Also folded in from the user's table rules: default page size 5, skeleton on uncached pages with the exact row count, 1.8 s search debounce with a spinner in the search box.
 - Validation: typecheck, lint, 138 tests, build. Security: nothing blocking (added the save log and a rate minimum). Edge cases: one blocking matching bug fixed (routes whose programs all miss the student stayed visible), plus small fixes (Myanmar-day timestamps, grade options per education, no-rate state). The save SQL ran against a throwaway local Postgres (stale save, unknown route, empty arrays, rollback) and was only planned on Neon; the first real save happens at UAT. Not checked in a browser.
 - Next: 17.3 University and program editing.
+
+## 2026-11-30 — Catalog table skeleton rows (small fix)
+
+- Universities and Routes skeletons draw `rows={pageSize}` on every page, per the updated table rule; `skeletonRows` removed from `format.ts`. Validation: typecheck, lint, 138 tests, build.

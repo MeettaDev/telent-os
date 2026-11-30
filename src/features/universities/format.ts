@@ -30,16 +30,6 @@ export function label(map: object, code: string | null) {
   return (map as Record<string, string>)[code] ?? code;
 }
 
-// Skeleton rows match what the page will show: fewer on the last page once the total is known.
-export function skeletonRows(
-  page: number,
-  pageSize: number,
-  total: number | null,
-) {
-  if (total === null) return pageSize;
-  return Math.max(1, Math.min(pageSize, total - (page - 1) * pageSize));
-}
-
 // A stored timestamp shows as its Myanmar (Asia/Yangon) calendar day.
 const yangonDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Yangon" });
 export function formatTimestamp(iso: string | null) {
