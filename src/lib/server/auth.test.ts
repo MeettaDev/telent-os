@@ -37,13 +37,42 @@ test("a student with valid credentials is refused like a wrong password, and no 
   assert.equal(t.store.session.length, 0);
 });
 
-test("public sign-up is disabled", async () => {
-  const response = await t.auth.api.signUpEmail({
-    body: { name: "Intruder", email: "new@meetta.test", password: "correct-horse" },
-    asResponse: true,
-  });
-  assert.notEqual(response.status, 200);
-  assert.equal(t.store.user.length, 0);
+// Over HTTP, as the browser calls it. Each request gets its own client IP so the (enabled)
+// rate limiter doesn't pool test requests into one bucket.
+let nextIp = 1;
+function request(path: string, init: { method?: string; cookie?: string; body?: unknown } = {}) {
+  return t.auth.handler(
+    new Request(`http://localhost:3000/api/auth${path}`, {
+      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+      headers: {
+        cookie: init.cookie ?? "",
+        origin: "http://localhost:3000",
+        "content-type": "application/json",
+        "x-forwarded-for": `10.0.${Math.floor(nextIp / 250)}.${nextIp++ % 250}`,
+      },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    }),
+  );
+}
+
+test("only the endpoints the admin uses are served; everything else is 404", async () => {
+  await insertUser(t.auth, { email: "admin@meetta.test", role: "admin", password: "correct-horse" });
+  const signInResponse = await request("/sign-in/email", { body: { email: "admin@meetta.test", password: "correct-horse" } });
+  assert.equal(signInResponse.status, 200);
+  const cookie = signInResponse.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+
+  assert.equal((await request("/sign-up/email", { body: { name: "X", email: "new@meetta.test", password: "correct-horse" } })).status, 404);
+  assert.equal((await request("/update-user", { cookie, body: { name: "Renamed" } })).status, 404);
+  assert.equal((await request("/list-sessions", { cookie })).status, 404);
+  assert.equal((await request("/revoke-sessions", { cookie, body: {} })).status, 404);
+  assert.equal(t.store.user.length, 1);
+  assert.equal(t.store.user[0].name, "Test User");
+
+  const session = await request("/get-session", { cookie });
+  assert.equal(session.status, 200);
+  assert.equal((await session.json())?.user.email, "admin@meetta.test");
+  assert.equal((await request("/sign-out", { cookie, body: {} })).status, 200);
+  assert.equal(t.store.session.length, 0);
 });
 
 describe("change own password", () => {
@@ -60,27 +89,16 @@ describe("change own password", () => {
     secondTab = await signIn(t.auth, "admin@meetta.test", "old-password");
   });
 
-  // Over HTTP, as the browser calls it, so request hooks answer with a response. Each request
-  // gets its own client IP so the (enabled) rate limiter doesn't pool them into one bucket.
-  let nextIp = 1;
   function change(
     headers: Headers,
     currentPassword: string,
     newPassword: string,
     options: { revokeOtherSessions?: boolean } = { revokeOtherSessions: true },
   ) {
-    return t.auth.handler(
-      new Request("http://localhost:3000/api/auth/change-password", {
-        method: "POST",
-        headers: {
-          cookie: headers.get("cookie") ?? "",
-          origin: "http://localhost:3000",
-          "content-type": "application/json",
-          "x-forwarded-for": `10.0.0.${nextIp++}`,
-        },
-        body: JSON.stringify({ currentPassword, newPassword, ...options }),
-      }),
-    );
+    return request("/change-password", {
+      cookie: headers.get("cookie") ?? "",
+      body: { currentPassword, newPassword, ...options },
+    });
   }
 
   test("a wrong current password is refused with 400 INVALID_PASSWORD and changes nothing", async () => {

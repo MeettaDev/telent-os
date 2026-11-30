@@ -35,3 +35,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - From the area 14 grill: 17.1 read-only catalog, 17.2 route matching settings editor with preview, zero-routes warning, and MMK rate, 17.3 university and program editing. The one-time seed moved to mobile 14.1.
 - `02-students.md` step 02.2 now includes saved universities (university + route). No code changed.
 - Docs approved by the user. Next: 17 follows mobile 14.
+
+## 2026-11-30 — 01.4 Change own password
+
+- `/settings` is My account (name, email, role) with a Change password dialog (current, new, confirm). The server requires a staff session, the current password, `revokeOtherSessions: true`, and the shared password rules; the caller keeps a fresh session and other devices are signed out. Each change logs `staff.password_change actor=…`. The Better Auth handler now serves only email sign-in, sign-out, get-session and change-password; everything else is 404. `PlaceholderPage` is removed.
+- Validation: typecheck, lint, 72 tests, build. Reviews: no blocking findings; added the forced session revocation and the endpoint allowlist, cleared the cache on a revoked session, and removed unused copy. Signed-in checks are part of the area 01 UAT.
+- Next: 01.5 Super admin resets a staff password.

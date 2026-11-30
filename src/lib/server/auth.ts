@@ -9,6 +9,11 @@ import { env } from "./env";
 
 type AuthDeps = { log: (line: string) => void };
 
+// The only Better Auth endpoints the admin uses (sign-in form, sign-out, session reads,
+// change own password). Every other built-in endpoint (sign-up, update-user, list/revoke
+// sessions, ...) answers 404 so a staff session can't reach features we never reviewed.
+const ALLOWED_PATHS = new Set(["/sign-in/email", "/sign-out", "/get-session", "/change-password"]);
+
 export function createAuth(
   database: BetterAuthOptions["database"],
   { log }: AuthDeps = { log: (line) => console.info(line) },
@@ -43,6 +48,7 @@ export function createAuth(
     rateLimit: { enabled: true },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (!ALLOWED_PATHS.has(ctx.path)) throw new APIError("NOT_FOUND", { code: "NOT_FOUND", message: "Not found" });
         if (ctx.path !== "/change-password") return;
         // Staff only, and the new password follows the shared rules (Better Auth checks length only).
         const session = await getSessionFromCtx<{ role?: unknown }>(ctx);

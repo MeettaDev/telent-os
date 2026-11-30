@@ -95,11 +95,12 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
 
 ### 01.4 Change own password
 
-No separate grill: decisions 3, 6, 9.
+Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No separate grill: decisions 3, 6, 9.
 
 - `/settings` becomes **My account** (`requireStaff()`): name, email, role, and a **Change password** button.
 - Dialog: current password, new password, confirm new password. Calls `authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })`. Wrong current password → "Current password is incorrect."; mismatch and min length checked before sending; success closes the dialog and toasts "Password changed".
-- Files: telent-os `src/app/(workspace)/settings/page.tsx`, `src/features/settings/components/MyAccountView.tsx`, `ChangePasswordDialog.tsx`, `en.json`, `my.json`.
+- Server (`src/lib/server/auth.ts`): `/change-password` requires a staff session, `revokeOtherSessions: true`, and the shared password rules (`INVALID_NEW_PASSWORD`); success logs `staff.password_change actor=…`. Only four auth endpoints are served (see Rules).
+- Files: telent-os `src/app/(workspace)/settings/page.tsx`, `src/features/settings/components/MyAccountView.tsx`, `ChangePasswordDialog.tsx`, `src/lib/server/auth.ts` (+ test), `auth-test-utils.ts`, `en.json`, `my.json`, `docs/design-system.md`; `PlaceholderPage.tsx` deleted.
 - Acceptance:
   - [ ] Any staff member changes their password; the old one stops working, the new one works; their other sessions end and the current one stays.
   - [ ] Wrong current password and mismatched confirmation are refused with clear messages; copy in en and my; checks pass.
@@ -181,6 +182,7 @@ No HTTP endpoints for staff besides the Better Auth handler. All server modules 
 - Login failures use one message for wrong password, unknown email, and non-staff role. Better Auth's built-in rate limit stays on.
 - `next` redirect accepts only same-origin relative paths.
 - Staff creation and super admin resets write one server log line each (actor ID, target ID, role; never email or password). A proper audit table comes with feature 15.
+- The admin's Better Auth handler answers only the endpoints the admin uses (email sign-in, sign-out, get-session, change-password); everything else returns 404. Changing your own password always signs out your other sessions; the server refuses a request that doesn't.
 - Role changes, deactivation, and student assignment are feature 15.
 
 ## Mocks to delete
