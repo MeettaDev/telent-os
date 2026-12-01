@@ -6,7 +6,7 @@ import type { ImportColumnKey } from "./columns";
 /** Largest upload, in bytes (2 MB). */
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 /** Most data rows a file may hold (blank rows are not counted). */
-export const IMPORT_MAX_ROWS = 500;
+export const IMPORT_MAX_ROWS = 1000;
 /** Most columns a file may have. */
 export const IMPORT_MAX_COLUMNS = 100;
 /** Longest cell or list item, in characters; longer is INVALID_VALUE. */

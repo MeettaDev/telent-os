@@ -7,7 +7,10 @@ import type {
 } from "@/features/universities/import/check";
 import type { ImportStore } from "./catalog-import";
 import { Prisma } from "./generated/prisma/client";
-import { IMPORT_MAX_BYTES } from "@/features/universities/import/types";
+import {
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_ROWS,
+} from "@/features/universities/import/types";
 
 // 17.5 upload actions bound to a real Better Auth session and a fake store; plus the store's
 // all-or-nothing write on a fake SQL runner that only commits when the transaction returns.
@@ -157,7 +160,7 @@ test("readColumns returns each header with a sample and a guess", async () => {
   });
 });
 
-test("file limits: missing file, over 2 MB, wrong type, over 500 rows", async () => {
+test("file limits: missing file, over 2 MB, wrong type, over IMPORT_MAX_ROWS rows", async () => {
   await signInAs("admin");
   assert.deepEqual(await actions.preview(new FormData()), {
     ok: false,
@@ -176,7 +179,7 @@ test("file limits: missing file, over 2 MB, wrong type, over 500 rows", async ()
   });
   const many = [
     "University name,Region",
-    ...Array.from({ length: 501 }, (_, i) => `U${i},capital`),
+    ...Array.from({ length: IMPORT_MAX_ROWS + 1 }, (_, i) => `U${i},capital`),
   ].join("\n");
   assert.deepEqual(
     await actions.preview(form(many, "u.csv", ["universityName", "region"])),
@@ -187,7 +190,7 @@ test("file limits: missing file, over 2 MB, wrong type, over 500 rows", async ()
   );
   const fine = [
     "University name,Region",
-    ...Array.from({ length: 500 }, (_, i) => `U${i},capital`),
+    ...Array.from({ length: IMPORT_MAX_ROWS }, (_, i) => `U${i},capital`),
   ].join("\n");
   assert.equal(
     (await actions.preview(form(fine, "u.csv", ["universityName", "region"])))

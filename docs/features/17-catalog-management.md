@@ -274,7 +274,7 @@ COMMIT;
 - The same university + route + program + department appears twice in the file.
 - The same university has different university facts on two rows.
 - An unknown route, visa or field; a missing required value; anything the 17.3 checks reject.
-- More than 500 rows, a file over 2 MB, a file that is not `.csv`, `.xlsx` or `.json` (or JSON that is not an array of objects), or a required field left unmapped.
+- More than 1,000 non-blank rows, a file over 2 MB, a file that is not `.csv`, `.xlsx` or `.json` (or JSON that is not an array of objects), or a required field left unmapped.
 
 **Screens:**
 
@@ -320,7 +320,7 @@ The template's visa code is checked against the live `visas` table when building
 - [ ] A JSON file with arrays for Departments and Fields and one with text cells give the same preview.
 - [ ] A file with its own headers maps by guess or by hand; the same headers next time need no clicks.
 - [ ] One-row-per-program and one-department-per-row files give the same preview and the same rows.
-- [ ] Each blocking error shows on its row and keeps Upload disabled: existing university name (any case), duplicate university + route + program + department, conflicting university facts, unknown route, visa or field, missing required value, over 500 rows.
+- [ ] Each blocking error shows on its row and keeps Upload disabled: existing university name (any case), duplicate university + route + program + department, conflicting university facts, unknown route, visa or field, missing required value, over 1,000 rows.
 - [ ] A new department shows a "new" badge but does not block.
 - [ ] A failure during the write leaves nothing behind (no university, program, department or history row).
 - [ ] Uploaded programs show as Needs check; each created record has one "Created" history row.
@@ -396,6 +396,7 @@ Decided (17.2 grill): the preview runs a byte-identical copy of the mobile match
 - 2026-12-01 (17.5 backend build, lead's calls): a third action `readUniversityImportColumns` feeds the Map stage; `CONFLICTING_PROGRAM` blocks two rows of one program with different program values; Length and Seats are saved after the 17.3 writer and are not in the history snapshot; reading is lenient (any case for region, ownership and degree; yes/y/true/1 for regional visa, blank = no; commas in amounts); a university-only row is dropped when the same university has program rows; the Server Action body limit is raised to 3 MB (`next.config.ts`) so 2 MB files arrive. `shortcut:` 500-row writes on Neon are untimed until UAT.
 - 2026-12-01 (17.5 edge-cases review, lead's calls): only non-blank rows count toward 500 and a parser cap never returns a short file; the write is set-based (8 statements) so 500 programs commit in about 1–2 s, inside the 60 s transaction timeout; the csv formula prefix is stripped on read; lists split on new line and `;` only, JSON array items never; names have internal spaces collapsed; program names merge case-insensitively, university case differences stay CONFLICTING_FACTS; a repeated program row is `DUPLICATE_PROGRAM`; the client checks size and type before sending; the task-template picker refreshes after upload. `shortcut:` a department or program id created by another save during an upload fails the whole upload (WRITE_FAILED, retry by hand). Not done: tying preview and upload to a file hash (Chrome refuses a changed file; Safari risk accepted).
 - 2026-12-01 (17.5 security review): blocking B1 (fix: caps before parsing (100 columns, 500 rows, ~5,000 characters per cell, first xlsx sheet only, no "did you mean" for long items) and csv/xlsx parsing in a child process (`node --max-old-space-size=128`, 10 s kill, env without secrets; a worker thread's heap limit crashed the whole server), since a small file could exhaust server memory). Accepted: the 3 MB Server Action body limit applies to every action (Next reads the body before `requireStaff()`); `shortcut:` the parse child loads `exceljs` from the app's `node_modules`, so a standalone or serverless deploy must ship it; exceljs's `uuid@8.3.2` advisory is not reachable (v4 only).
+- 2026-12-01 (17.5 after review, user's call): the row limit is 1,000 non-blank rows per file (was 500); the 2 MB, 100-column and 5,000-line caps stay, and the set-based write takes the same 8 statements.
 - 2026-12-01 (17.5 build start, user's calls): ExcelJS from npm (SheetJS tarball blocked by npm `allow-remote`); formats are csv, xlsx and json for both upload and export; export downloads the whole catalog in the import shape. Lead's calls: built in parallel with 18.5 in the same checkout (own files only, dictionary keys under `universityWorkspace.import.*` / `universityWorkspace.export.*`); all staff export; formula-like cells prefixed with `'`; 2 MB file cap; full-screen dialog on phones; tested with `UAT_SUPER_ADMIN_*` only (`UAT_ADMIN_*` not set).
 
 ## Links

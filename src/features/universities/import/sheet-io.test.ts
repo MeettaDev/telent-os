@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readImportFile, writeCsv, writeXlsx } from "./sheet-io";
+import { IMPORT_MAX_ROWS } from "./types";
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
@@ -148,11 +149,11 @@ test("a csv with 16,000 columns and 60,000 lines is TOO_MANY_COLUMNS", async () 
   await refusedFast("wide.csv", utf8(csv), "TOO_MANY_COLUMNS");
 });
 
-test("a csv with 501 data rows is TOO_MANY_ROWS; 500 is fine", async () => {
+test("a csv over IMPORT_MAX_ROWS data rows is TOO_MANY_ROWS; exactly the max is fine", async () => {
   const rows = (n: number) => "University name\n" + "U\n".repeat(n);
-  await refusedFast("long.csv", utf8(rows(501)), "TOO_MANY_ROWS");
-  const ok = await readImportFile("ok.csv", utf8(rows(500)));
-  assert.ok(ok.ok && ok.sheet.rows.length === 500);
+  await refusedFast("long.csv", utf8(rows(IMPORT_MAX_ROWS + 1)), "TOO_MANY_ROWS");
+  const ok = await readImportFile("ok.csv", utf8(rows(IMPORT_MAX_ROWS)));
+  assert.ok(ok.ok && ok.sheet.rows.length === IMPORT_MAX_ROWS);
 });
 
 test("an xlsx with one cell at XFD1048576 is TOO_MANY_COLUMNS", async () => {
