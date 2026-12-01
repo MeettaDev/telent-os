@@ -1,6 +1,6 @@
 # 02 — Students list & detail from real data
 
-> Draft — confirm in this feature's /grill-me before building.
+> Grilled 2026-12-01 (area 02, area-level grill). Build from the decisions below.
 
 Platform: Admin (`telent-os`) · Other side: none
 
@@ -15,95 +15,130 @@ Show real students in the students list and student detail, read on the server f
 - Detail: `StudentDetailView.tsx` → `StudentDetailHeader`, `JourneyProgress` (6 stages), "now" card, `StudentDocuments`, `StudentGoals` (hard-coded TOPIK/bank copy), `StudentDetailSidebar` (intake details, timeline), `StudentActionDialog` (set next action, message, file request).
 - Intake: `AddStudentDialog.tsx` (641 lines, react-hook-form + `studentIntakeFormSchema` in `lib/student-intake.ts`) lets staff create a student by phone/office/Viber/etc. with duplicate-contact detection (`findIntakeMatches`) and a consultation status (inquiry/scheduled/completed). Creates `STU-<uuid>` IDs. Owners are hard-coded `intakeOwners = { H, N }`.
 - `AppSidebar.tsx` reads `useStudentsStore` for nav counts.
-- DB: no admin code reads the DB. No mobile code creates `student_journeys` rows yet (only Prisma models exist).
+- DB: no admin code reads students yet. Since 03.1 the mobile onboarding save creates the student's `student_journeys` row; 03.4–03.6 read `booking` and `consultation_blocks`.
 
 ## Steps
 
-Build one step at a time; each starts with its own grill, which fills in the step's details here.
+Build one step at a time, back to back; one UAT after 02.4.
 
 | Step | Platform | Scope |
 |---|---|---|
-| 02.1 | Admin | Students list from real users and onboarding submissions |
-| 02.2 | Admin | Student detail: profile, onboarding answers, and saved universities |
-| 02.3 | Admin | Real dashboard shell (starts empty; replaces the mock dashboard); later steps add their own queue items |
+| 02.1 | Admin | Students list from real users, onboarding and journeys |
+| 02.2 | Both | Add student (staff-created row + journey) and claim on Google sign-in; schema SQL; closes the implicit email-linking gap |
+| 02.3 | Admin | Student detail: profile, onboarding answers, saved universities, journey, real next-action dialog |
+| 02.4 | Admin | Real dashboard shell (mock tiles removed; real consultations and "no next action" counts) |
 
-### 02.1 Students list from real users and onboarding submissions
+### 02.1 Students list
 
-_Details at this step's grill._
+**Scope.** `/students` (sidebar "Students", all staff) lists every `role = 'student'` user from the database with the existing `StudentsTable` design: name, sign-up status, journey stage dots (from `current_stage`), now/next action, next check, owner, whose turn. Server paging (`GET /api/students?page=&pageSize=&q=&turn=`, page sizes 5/10/25/100, default per the repo rule), search by name or email (debounced, server), the existing whose-turn filter, table state in the URL, skeletons per `AGENTS.md`. Missing values show "—". Rows open `/students/<users.id>`.
 
-### 02.2 Student detail
+**Files.** `src/lib/server/students.ts` (+ test), `src/app/api/students/route.ts`, `src/features/students/queries.ts`, `StudentJourneys.tsx`, `StudentsToolbar.tsx`, `StudentsTable.tsx`, dictionaries; remove the `students` list slice of the mock store and its tests; `AppSidebar.tsx` stops reading the store for counts.
 
-- Includes **Saved universities** (up to 3) from the latest submission's `university_submissions`, each shown as university + route (for example "Kunjang — Root"). `route_id` on that table arrives with mobile [14.3](../../../meetta-v3/docs/features/14-recommendations.md); before 14.3 ships, the section shows an empty state. Decided in the 2026-11-30 area 14 grill.
-- Routes shown to the student are not stored; if the detail needs them, recalculate with the current route settings.
+**Acceptance.**
+- [ ] The 3 real students show (2 onboarded students + the test student); staff never appear.
+- [ ] Search, whose-turn filter and paging run on the server and survive reload and Back.
+- [ ] Non-staff get 401 from the route.
 
-_Other details at this step's grill._
+### 02.2 Add student and claim on Google sign-in
 
-### 02.3 Real dashboard shell
+**Scope.** The existing **Add student** dialog keeps its look with fewer fields: **name** (required), **Gmail** (required, typed twice, compared on the server), **owner** (search input with suggestions from real staff), **contact channel**, **next action**, **due date**. Saving creates, in one transaction, a `users` row (`role = 'student'`, email trimmed and lowercased, `emailVerified = false`, `createdById` = session staff) and its active `student_journeys` row (owner, `custom_action`, `next_check`, `contact_channel`, `next_actor = meetta` when an owner is set). An email that already exists → "This student already uses the app" with a link to open them (a staff email → generic "email in use"). While unclaimed, staff can edit the name and Gmail; there is no delete in 02.
 
-_Details at this step's grill._
+**Claim (mobile, `server/auth/firebase-plugin.ts`).** Where today's sign-in throws `409 FIREBASE_ACCOUNT_LINK_REQUIRED` (no Firebase account, no Google subject match, but an email match), one atomic step claims the row only if it is unclaimed — `role = 'student' AND "createdById" IS NOT NULL AND "claimedAt" IS NULL AND` no `accounts` row — setting `claimedAt = now()`, `emailVerified = true`, then inserting the Firebase account and creating the session. Any other email match keeps the 409. Emails match exactly after lowercasing (no Gmail dot/plus rewriting). The staff-entered name is kept; Google fills only the image. Log `student.claimed user=<id>` (no email, no token).
+
+**Also (security, existing gap).** `account.accountLinking.disableImplicitLinking = true` in `meetta-v3/server/auth.ts`, so Better Auth never merges by email on its own (today an Apple sign-in with the same real email would silently merge into a Google student). `verify-firebase-token.ts` also requires the token email to appear in `firebase.identities.email`.
+
+**SQL D (additive; applied by hand after approval, as in 03):**
+```sql
+ALTER TABLE users ADD COLUMN IF NOT EXISTS "createdById" integer REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS "claimedAt" timestamptz;
+ALTER TABLE users ADD CONSTRAINT users_email_lower CHECK (email = lower(email)) NOT VALID;
+ALTER TABLE users VALIDATE CONSTRAINT users_email_lower;
+-- separately (cannot run inside a transaction):
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS accounts_provider_account_key ON accounts ("providerId", "accountId");
+```
+Checked read-only on 2026-12-01: no mixed-case emails, no duplicate (`providerId`, `accountId`) pairs.
+
+**Files.** Admin: `src/lib/server/students.ts` (`createStudent`, `updateUnclaimedStudent`), actions, `AddStudentDialog.tsx`, `lib/student-intake.ts` (slimmed schema, `intakeOwners` removed), dictionaries. Mobile: `server/auth.ts`, `server/auth/firebase-plugin.ts` (+ tests), `server/auth/verify-firebase-token.ts` (+ test), `prisma/schema.prisma` (`User.createdById`, `claimedAt`), `docs/features/00-auth.md` (linking rule names the claim exception and the implicit-linking setting), `docs/database.md`.
+
+**Acceptance.**
+- [ ] Staff add Aye Aye with her Gmail; she shows as **Not signed up yet** with owner and next action.
+- [ ] She signs in with Google using that Gmail → same `users.id`; onboarding continues on the same journey (no second journey); the list shows **Signed up <date>**.
+- [ ] A second concurrent claim, a staff email, an already-claimed student, and a row without `createdById` all keep the 409.
+- [ ] An Apple or web-Google sign-in matching an existing email is refused, not merged.
+- [ ] Uppercase input is stored lowercase; an existing email shows "already uses the app".
+
+### 02.3 Student detail
+
+**Scope.** `/students/<users.id>` (all staff) with the existing detail design: header (name, sign-up status, initials or Google image), journey progress (6 stages from `current_stage`), the now/next card, **onboarding answers** from the latest submission (goal, timing, education, fields, Korean, English, passport, birth year, phone; "—" when empty), **saved universities** (up to 3, university + route, from `university_submissions`), and the existing next-action dialog writing for real (`setNextAction`: custom action, next check, whose turn, owner; `turn = meetta` needs an owner; bumps `revision`, stale → `STALE`). Panels not real yet (documents, reviews, messages, history, the plan link and the review routes) are hidden until their areas (04, 07–11, 13). Non-numeric or unknown id → 404.
+
+**Files.** `src/lib/server/students.ts` (`getStudent`, `setNextAction`), `src/app/api/students/[id]/route.ts`, actions, `StudentDetailView.tsx` and its sections, `StudentActionDialog.tsx`, `students/[studentId]/page.tsx` (no `generateStaticParams`), dictionaries; mock detail slices removed.
+
+**Acceptance.**
+- [ ] `/students/<id>` shows real onboarding, saved universities and journey; `/students/MM-2026-0150` is 404.
+- [ ] Setting a next action persists across reload and another browser; a stale save gets a clear message.
+- [ ] Hidden panels leave no gaps; phone width and Myanmar look right.
+
+### 02.4 Real dashboard shell
+
+**Scope.** My Work (`/today`) keeps its layout; the mock summary tiles, action queue and panels go. Real content: the consultations tile (03.5) and a **No next action** tile (active journeys with no custom action or a past next check), linking to `/students?turn=…` as fits. The action queue and waiting/app-activity panels show an honest empty state until later areas add items.
+
+**Files.** `src/features/dashboard/**`, `src/app/api/dashboard/route.ts` (or extend the 03.5 today route), dictionaries; dashboard mocks and their tests removed.
+
+**Acceptance.**
+- [ ] No mock numbers or rows remain on My Work.
+- [ ] Both tiles match the database and link to the filtered lists.
 
 ## User flow
-1. Staff opens `/students`. A Server Component calls `listStudents` and renders the existing table.
-2. Staff searches/filters (URL params → server query) and paginates.
-3. Staff opens `/students/[id]` where `id` is `users.id`. The detail shows profile, onboarding answers, journey stage, current action, next check, owner.
-4. Staff sets the next action (`setNextAction` Server Action) — existing dialog, real write to `student_journeys`.
-5. Students without a journey row show "onboarding only" state and no stage progress.
+1. Staff open **Students**: every student, with sign-up status, stage, next action, owner and whose turn; search and filter.
+2. **Add student** for someone who hasn't signed up: name, Gmail (twice), owner, contact channel, next action, due date. They appear as **Not signed up yet**.
+3. The student signs in to the app with Google using that Gmail → their sign-up attaches to that record; onboarding continues there.
+4. Staff open a student: profile, onboarding answers, saved universities, journey; set the next action.
+5. My Work shows today's consultations and students with no next action.
 
 ## Data
-| Mock field (`Student`) | Real source |
+| Shown | Source |
 | --- | --- |
-| `id` (`MM-2026-0150`, `STU-…`) | `users.id` (Int), role `student` |
-| `name`, `initials` | `users.name` (initials derived) |
-| `phone` | latest `onboarding_submissions.phone` |
-| `nrc`, `school`, `start` | `student_journeys.nrc`, `school_label`, `start_date` |
-| `journeyStep` 1–6 | `student_journeys.current_stage` (`consultation`…`study`, same order) |
-| `now`, `customAction` | `current_action_key`, `custom_action` |
-| `turn` | `next_actor` (`meetta | student | office | noOne`) |
-| `nextCheck` | `next_check` |
-| `owner` (`H`/`N`) | `owner_id` → `users` (staff) |
-| `contact` (`viber`, `recent2h`, …) | derived from `contact_channel`, `contact_link_status`, `last_contact_at` |
-| `intake.*` | no table (see Open) |
-
-- Onboarding detail: `goal`, `timing`, `contact_by`, `edu_code`, `korean_level`, `english_level`, `passport`, `field_submissions`, `university_submissions` (+ `route_id` from mobile 14.3, joined to `universities` and `routes`).
-- Active journey: one `status = 'active'` journey per student (partial unique index per old schema notes).
+| id | `users.id` (Int), `role = 'student'` |
+| name, image | `users.name`, `users.image` |
+| email, sign-up status | `users.email`; `createdById` + `claimedAt` (staff-created: unclaimed until `claimedAt`); app sign-ups: `users.createdAt` |
+| phone and onboarding answers | latest `onboarding_submissions` (+ `field_submissions`) |
+| saved universities | that submission's `university_submissions` → `universities`, `routes` |
+| stage, now, turn, next check, owner, contact channel | active `student_journeys`: `current_stage`, `custom_action`, `next_actor`, `next_check`, `owner_id` → staff `users`, `contact_channel` |
 
 ## API contract
-Staff-only server functions (each calls `requireStaff()` from feature 01):
+Staff-only (`requireStaff()`-equivalent first; reads are guarded route handlers with `no-store`, writes are Server Actions; errors are codes):
 
 | Function | Kind | Input | Output |
 | --- | --- | --- | --- |
-| `listStudents` | Server read | `query?`, `turn?`, `cursor?` | rows for the table + `nextCursor` |
-| `getStudent` | Server read | `studentId: number` | profile, latest onboarding, active journey summary, owner |
-| `setNextAction` | Server Action | `studentId`, `journeyId`, `customAction`, `nextCheck`, `turn`, `ownerId?`, `expectedRevision` | updated journey or `{ code: "STALE" }` |
+| `GET /api/students` | Read | `page`, `pageSize`, `q?`, `turn?` | `{ rows, total, page, pageSize }` |
+| `GET /api/students/[id]` | Read | `id` (int) | profile, sign-up status, latest onboarding, saved universities, active journey, owner |
+| `createStudent` | Action | `name`, `email`, `emailConfirm`, `ownerId?`, `contactChannel?`, `customAction?`, `nextCheck?` | `{ ok, studentId }` or `{ code: INVALID | EMAIL_IN_USE | STUDENT_EXISTS }` |
+| `updateUnclaimedStudent` | Action | `studentId`, `name`, `email`, `emailConfirm` | `{ ok }` or `{ code: CLAIMED | EMAIL_IN_USE | NOT_FOUND | INVALID }` |
+| `setNextAction` | Action | `studentId`, `journeyId`, `customAction`, `nextCheck`, `turn`, `ownerId?`, `expectedRevision` | `{ ok, journey }` or `{ code: STALE | INVALID | NOT_FOUND }` |
 
 ## Rules and edge cases
-- Only `role = 'student'` users are listed; staff never appear.
-- Invalid or non-numeric `[studentId]` → `notFound()`.
-- `setNextAction` validates with zod; `turn = meetta` requires an owner (current store rule); bumps `student_journeys.revision` and rejects a stale revision.
-- Owner choices come from staff users, not `intakeOwners`.
-- Staff free text stored as typed.
-- **Open:** staff-created intake (`AddStudentDialog`) — keep as "lead" records (needs new tables in `meetta-v3`), create a placeholder `users` row, or remove until a student signs up in the app? No table holds intake channel, referral, guardian contact, or pre-signup consultation status today.
-- **Open:** who creates the `student_journeys` row — mobile onboarding completion (feature 03 mobile) or admin on first view?
-- **Open:** documents, reviews, messages, and history panels on detail stay keyed by mock string IDs until features 07+/13. Hide them, or show an empty "not connected" state, during 02–06?
-- Scope: all staff see all students (decided in 01; "counselor" is a label for `admin`). Assignment and the "Mine" filter come in [15](15-staff-management.md).
+- Only `role = 'student'` users are listed; staff never appear. All staff see and edit every student (01); assignment and "Mine" come in 15.
+- `createdById` and the acting staff always come from the session; the email is lowercased and compared on the server; edits re-check `"claimedAt" IS NULL` in the same statement.
+- Claim rules as in 02.2; the journey created by Add student is the one onboarding continues (03.1 never creates a second).
+- Staff free text is stored as typed. English required, Myanmar optional with English fallback.
+- Staff-only data (owner notes, who created the row) stays out of every mobile student response.
 
 ## Mocks to delete
-- `students` fixtures and `createWorkspace` student seeding in `src/features/students/mocks/students-data.ts` (keep only what later features still need, then delete there)
-- `students`, `addStudent`, `createIntakeStudent`, `setNextAction` slices of `students-store.ts` and their tests in `students-store.test.mjs` / `students-data.test.mjs`
-- `generateStaticParams` in `students/[studentId]/page.tsx`
-- `intakeOwners` in `lib/student-intake.ts`
-- Hard-coded sidebar counts in `AppSidebar.tsx` that read the store
+- `students` fixtures and seeding in `src/features/students/mocks/students-data.ts`; the `students`, `addStudent`, `createIntakeStudent`, `setNextAction` slices of `students-store.ts` and their tests (keep only what later areas still read, then delete there).
+- `generateStaticParams` in `students/[studentId]/page.tsx`; `intakeOwners` and the dropped intake fields in `lib/student-intake.ts`; store-driven sidebar counts; dashboard mocks (02.4).
 
 ## Acceptance checks
-- [ ] `listStudents` / `getStudent` / `setNextAction` tested first with `node --test` (permission denial, bad ID, stale revision).
-- [ ] `/students` lists real student users; search and turn filter work server-side.
-- [ ] `/students/42` shows real onboarding and journey data; `/students/MM-2026-0150` is 404.
-- [ ] Setting a next action persists across reload and another browser.
-- [ ] Student without a journey renders without errors.
-- [ ] en and my copy unchanged; lint, typecheck, build pass.
+- [ ] Server reads and actions tested first with `node --test` (permission denial, bad id, stale revision, claim conditions).
+- [ ] Every step's checks above; en and my; light and dark; phone width; lint, typecheck, test, build in telent-os and typecheck, lint, test in meetta-v3.
 
 ## Decisions from grilling
-_Empty until this feature's /grill-me._
+Area grill 2026-12-01 (user's answers Q1–Q3; the rest decided by the lead and listed so the user can veto).
+
+1. **Journey creator (was Open).** The mobile onboarding save creates it (03.1); a staff-added student gets theirs at Add student, and onboarding continues on it.
+2. **Q1 Staff-created students.** Staff create a `users` row with the student's Gmail; a later Google sign-in with that Gmail attaches to it instead of creating a new account, only while the row is unclaimed. Worked example: staff add Aye Aye (`aye.aye@gmail.com`) → "Not signed up yet"; a week later she signs in with Google as that Gmail → same record, onboarding and bookings attach there; with another Gmail she becomes a separate student; adding an email that already uses the app shows "already uses the app". Security reviewed it (guards in 02.2) and found the existing implicit email-linking gap, closed in 02.2. Apple's hidden email won't match; staff tell these students to use Google.
+3. **Q2 What Add student saves.** Only what fits existing tables: name, Gmail (twice), owner, contact channel, next action, due date (as the student's journey). Channel, referral, contact person, consultation status, goal, note and phone are dropped from the dialog.
+4. **Q3 Design.** The existing list, detail and Add student dialog are the design, with the slimmer dialog, a sign-up status badge, and hidden not-yet-real panels.
+5. **Lead decisions.** Four steps as above; all staff can add, edit (unclaimed only) and set next actions; no delete in 02; owner picker from real staff with suggestions; staff name kept at claim, Google fills the image; not-yet-real detail panels hidden; empty fields "—"; My Work keeps only real tiles.
 
 ## Links
 - [01 Admin foundation](01-admin-foundation.md)
