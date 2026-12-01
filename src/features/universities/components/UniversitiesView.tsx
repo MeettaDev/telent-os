@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { LoaderCircle, Plus, Search, X } from "lucide-react";
+import { LoaderCircle, Plus, Search, Upload, X } from "lucide-react";
 import { Pagination } from "@/common/components/Pagination";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
@@ -25,7 +25,9 @@ import type { UniversityFilter } from "../catalog-schemas";
 import { label } from "../format";
 import { useUniversities, type UniversityListParams } from "../queries";
 import { listHref, parseUniversityParams } from "../table-params";
+import { ExportUniversitiesMenu } from "./ExportUniversitiesMenu";
 import { UniversityDialog } from "./UniversityDialog";
+import { UploadUniversitiesDialog } from "./UploadUniversitiesDialog";
 
 const filters: UniversityFilter[] = ["all", "needsCheck", "noFields"];
 const columns = [
@@ -51,6 +53,7 @@ export function UniversitiesView() {
     );
   const [input, setInput] = useState(q);
   const [adding, setAdding] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [lastTotal, setLastTotal] = useState<number | null>(null);
   // A search that changed from outside (a sidebar link, Back) replaces the typed text.
   const [seenQ, setSeenQ] = useState(q);
@@ -90,7 +93,51 @@ export function UniversitiesView() {
         description={t.description}
         actions={
           <>
-            <div className="relative min-w-0 basis-full sm:w-72 sm:flex-1 sm:basis-auto">
+            <ExportUniversitiesMenu />
+            <Button
+              type="button"
+              variant="outline"
+              className="grow sm:grow-0"
+              onClick={() => setUploading(true)}
+            >
+              <Upload aria-hidden="true" />
+              {t.import.button}
+            </Button>
+            <Button
+              type="button"
+              className="grow sm:grow-0"
+              onClick={() => setAdding(true)}
+            >
+              <Plus aria-hidden="true" />
+              {t.add}
+            </Button>
+          </>
+        }
+        toolbar={
+          <div className="flex flex-wrap items-center gap-3">
+            <nav aria-label={t.filterLabel} className="flex flex-wrap gap-2">
+              {filters.map((item) => (
+                <Button
+                  key={item}
+                  type="button"
+                  variant="outline"
+                  aria-pressed={filter === item}
+                  className={cn(
+                    "h-auto min-h-9 whitespace-normal rounded-full px-4 py-1 text-sm",
+                    item === filter &&
+                      "border-foreground bg-foreground text-background hover:bg-foreground/90",
+                  )}
+                  onClick={() => {
+                    if (item === filter) return;
+                    go({ filter: item, page: 1 });
+                    setLastTotal(null);
+                  }}
+                >
+                  {t.filters[item]} {data?.counts[item]}
+                </Button>
+              ))}
+            </nav>
+            <div className="relative w-full min-w-0 sm:ms-auto sm:w-96">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
@@ -133,36 +180,6 @@ export function UniversitiesView() {
                 </span>
               )}
             </div>
-            <Button type="button" onClick={() => setAdding(true)}>
-              <Plus aria-hidden="true" />
-              {t.add}
-            </Button>
-          </>
-        }
-        toolbar={
-          <div className="space-y-3">
-            <nav aria-label={t.filterLabel} className="flex flex-wrap gap-2">
-              {filters.map((item) => (
-                <Button
-                  key={item}
-                  type="button"
-                  variant="outline"
-                  aria-pressed={filter === item}
-                  className={cn(
-                    "h-auto min-h-9 whitespace-normal rounded-full px-4 py-1 text-sm",
-                    item === filter &&
-                      "border-foreground bg-foreground text-background hover:bg-foreground/90",
-                  )}
-                  onClick={() => {
-                    if (item === filter) return;
-                    go({ filter: item, page: 1 });
-                    setLastTotal(null);
-                  }}
-                >
-                  {t.filters[item]} {data?.counts[item]}
-                </Button>
-              ))}
-            </nav>
           </div>
         }
       />
@@ -302,6 +319,7 @@ export function UniversitiesView() {
         </Card>
       </div>
       <UniversityDialog open={adding} onOpenChange={setAdding} />
+      <UploadUniversitiesDialog open={uploading} onOpenChange={setUploading} />
     </main>
   );
 }

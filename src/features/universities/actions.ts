@@ -7,6 +7,7 @@ import {
   dbWriter,
   loadMatchingCatalog,
 } from "@/lib/server/catalog";
+import { createImportActions, dbImportStore } from "@/lib/server/catalog-import";
 import { requireStaff } from "@/lib/server/staff";
 import type {
   PreviewInput,
@@ -22,11 +23,21 @@ import type {
   SaveRouteSettingsInput,
   SaveRouteSettingsResult,
 } from "./catalog-schemas";
+import type {
+  ImportColumnsResult,
+  ImportUniversitiesResult,
+  PreviewUniversityImportResult,
+} from "./import/types";
 
 const run = createRouteSettingsActions({
   requireStaff,
   loadCatalog: () => loadMatchingCatalog(),
   writer: dbWriter,
+  log: (line) => console.info(line),
+});
+const bulk = createImportActions({
+  requireStaff,
+  store: dbImportStore,
   log: (line) => console.info(line),
 });
 const edit = createCatalogEditActions({
@@ -82,4 +93,25 @@ export async function restoreProgram(
   input: RetireProgramInput,
 ): Promise<RetireProgramResult> {
   return edit.restoreProgram(input);
+}
+
+/** Any staff member. FormData: file (.csv, .xlsx, .json; 2 MB, 500 rows). The Map stage's columns. */
+export async function readUniversityImportColumns(
+  formData: FormData,
+): Promise<ImportColumnsResult> {
+  return bulk.readColumns(formData);
+}
+
+/** Any staff member. FormData: file + mapping (JSON, one column key or null per file column). Writes nothing. */
+export async function previewUniversityImport(
+  formData: FormData,
+): Promise<PreviewUniversityImportResult> {
+  return bulk.preview(formData);
+}
+
+/** Any staff member. Same input as the preview; checks again, then adds everything or nothing. */
+export async function importUniversities(
+  formData: FormData,
+): Promise<ImportUniversitiesResult> {
+  return bulk.importUniversities(formData);
 }

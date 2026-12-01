@@ -27,6 +27,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 | 17.2 | Admin | Route matching settings editor with preview and zero-routes warning; MMK rate |
 | 17.3 | Admin | Edit universities and programs (fields, departments, confirmed / needs check) with optimistic versions |
 | 17.4 | Admin | University page data: intake dates, documents and legalization, internal contacts, guideline PDF link, version history (schema + editing) |
+| 17.5 | Admin | Bulk upload of new universities and their programs from a CSV, Excel or JSON file (column mapping, preview, duplicate checks, all or nothing), and export of the whole catalog in the same three formats |
 
 ### 17.1 Catalog read-only
 
@@ -239,6 +240,93 @@ COMMIT;
 - [ ] Invalid input (empty name, unknown route, visa or field code, negative amounts, TOPIK outside 0–6) is rejected with `INVALID`; signed-out and student callers are rejected.
 - [ ] Rerunning the import (`npm run db:catalog`) still refuses to write, so staff edits stay.
 
+### 17.5 Bulk university upload and export
+
+- Staff upload a CSV, Excel (`.xlsx`) or JSON file they prepare themselves to add **new** universities with their programs, departments and fields in one go. The upload never updates existing rows and never creates routes; a program points to an existing route by code.
+- Staff export the whole catalog in the same three formats and the same column shape.
+- No schema change; `telent-os` only.
+
+**Formats (user's call): csv, xlsx, json, both ways.** A JSON file is an array of objects, one per program row, keyed by column name; Departments and Fields may be an array or a text cell. JSON keys go through the same mapping step as headers.
+
+**Export (user's call: whole catalog, import shape):** an "Export" button next to "Upload universities" with a format choice (csv, xlsx, json). One row per live program with the university columns repeated; departments and fields joined with `; ` (arrays in JSON); a university with no live programs gets one row with blank program columns; retired programs are left out. Every staff member can export (`GET /api/universities/export?format=csv|xlsx|json`, staff guard, `Cache-Control: no-store`, `Content-Disposition: attachment; filename="meetta-universities-YYYY-MM-DD.<ext>"`). Text cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` in csv so a spreadsheet never runs them as formulas (xlsx string cells never run, so no prefix); the reader strips that one `'` again, so an export round-trips unchanged. Re-uploading an export fails by design (every name exists): upload only adds.
+
+**Access:** every staff member (`admin`, `super_admin`) can upload, as with Add university in 17.3. Both Server Actions check `requireStaff()`. Each created university and program writes one `university_histories` row (`before = NULL`), as a single save does.
+
+**File shape:** one row per program; the university columns repeat on each of its rows. A row whose program columns are all blank adds the university with no programs. Columns are the 17.3 dialog fields:
+
+| Group | Columns (✱ = required) |
+|---|---|
+| University | University name ✱, Korean name, City, Region ✱ (`capital` / `regional`), Ownership (`public` / `private`), Regional visa (yes / no) |
+| Program | Program, Route (route code: `care`, `care_ba`, `e7m`, `root`, `metro`, `d4`, `d2`, `gks_g`, `gks_u`), Visa (`visas.code`), Degree, Departments, Fields, TOPIK requirement, Min TOPIK, Bank proof (KRW), Tuition (KRW), Application fee (KRW), Deadline (`YYYY-MM-DD`), Rounds, Selection, Length, Seats, Source, Note |
+
+**Reader rules:**
+
+- **Column mapping (user's call):** staff's own headers map to these fields. The dialog pre-guesses from the header names (case, spaces and punctuation ignored, plus common aliases), and the last mapping is remembered in this browser (`localStorage`, convenience only). Any column can be set to Ignore. Departments and Fields can each map to one or more columns (for example `Dept 1`, `Dept 2`).
+- **Lists:** a Departments or Fields cell splits on new line or `;` only (department names may hold `,` or `/`, e.g. "Department of Smart CAD/CAM"); a JSON array item is never split.
+- **Merging:** rows with the same university + route + program merge their departments and fields, so a file with one department per row works too (every row stays complete, so sorting the sheet is safe).
+- **Fields:** by code or English label, any case (`nurse`, `Nursing`). An unknown value is an error with a "did you mean" hint.
+- **Departments:** linked by name case-insensitively to `departments`, created when new (as in the 17.3 dialog). A new department is a warning ("new" badge), not an error, so typos are visible before upload.
+- Values pass the same zod rules as the 17.3 dialogs. Uploaded programs start `confirmed = false` (Needs check).
+
+**Errors that block the upload** (all or nothing: one error left means nothing is written):
+
+- The university name already exists in the database (case-insensitive), user's call: no duplicate university rows.
+- The same university + route + program + department appears twice in the file.
+- The same university has different university facts on two rows.
+- An unknown route, visa or field; a missing required value; anything the 17.3 checks reject.
+- More than 500 rows, a file over 2 MB, a file that is not `.csv`, `.xlsx` or `.json` (or JSON that is not an array of objects), or a required field left unmapped.
+
+**Screens:**
+
+- Universities tab: an "Upload universities" button next to "Add university".
+- One wide dialog in the `UniversityDialog` style with three stages:
+  1. **File:** a drop zone or file picker (`.csv`, `.xlsx`, `.json`), plus "example.csv", "example.xlsx" and "example.json" download links, each with the two example rows below.
+  2. **Map:** one line per column in the file: its header, a sample value, and a dropdown of our fields (or Ignore). Next stays disabled until University name and Region are mapped.
+  3. **Preview:** counts (universities, programs, errors, warnings), then one line per program with its merged departments and fields as chips. Error lines come first, in red, with the reason; new departments carry a "new" badge. Upload stays disabled while any error remains. Back returns to Map without losing the file.
+- After upload: a toast with the counts, the dialog closes, and the list refreshes.
+- Phone width (lead's call): the dialog fills the screen; the mapping lines stack (header and sample above the dropdown); the preview table scrolls sideways inside the dialog.
+
+**Server:**
+
+- `readUniversityImportColumns(formData)`: file → `{ rowCount, columns: { header, sample, guess }[] }` for the Map stage (the browser never parses the file).
+- `previewUniversityImport(formData)`: file + mapping → `{ counts, lines }`; reads only. Reason codes live in `src/features/universities/import/types.ts`.
+- `importUniversities(formData)`: parses and checks the same file and mapping again, then writes everything in one transaction through the 17.3 writer (`programIdBase` / `freeProgramId`, department linking, history rows). The name check runs again inside the transaction; the `university_name` unique key backs it.
+- `GET /api/universities/import-template?format=csv|xlsx|json`: builds the example files from the same column list as the reader and the export. The CSV starts with a UTF-8 BOM so Excel shows Korean correctly (export too).
+- ExcelJS from npm (user's call, 2026-12-01) reads and writes csv and xlsx, wrapped in `src/features/universities/import/sheet-io.ts`; JSON uses `JSON.parse`/`JSON.stringify`. Not the npm `xlsx` package (stuck on 0.18.5 with known parsing vulnerabilities); the SheetJS tarball was dropped because npm `allow-remote` is off. Files are parsed on the server; the client sends the file, never trusted rows.
+- **One rule source:** the column list (header, aliases, kind) lives once in `src/features/universities/import/columns.ts` and drives the template, the reader, the mapping guess and the export; value rules are the 17.3 zod schemas in `catalog-schemas.ts`.
+
+**Example (made-up universities; also the shape of `example.csv`):**
+
+```csv
+University name,Korean name,City,Region,Ownership,Regional visa,Program,Route,Visa,Degree,Departments,Fields,TOPIK requirement,Min TOPIK,Bank proof (KRW),Tuition (KRW),Application fee (KRW),Deadline,Rounds,Selection,Length,Seats,Source,Note
+Hanbit University,한빛대학교,Gwangju,regional,private,yes,Caregiver Associate Degree,care,D-2-1,Associate,Elderly Care; Social Welfare,care; nurse,TOPIK 2 or school test,2,10000000,3200000,100000,2027-01-15,"1st, 2nd",Document + interview,2 yrs,30,2027 guideline p.4,Dorm required 1st year
+Daeyang Polytechnic College,대양폴리텍대학,Ulsan,regional,public,no,Industrial Technology Track,e7m,D-2-1,Associate,Automotive Engineering; Electrical Engineering; Shipbuilding,auto; elec; ship,TOPIK 3,3,12000000,2800000,80000,2027-02-10,1st,Document + interview,2 yrs,45,2027 guideline p.7,
+```
+
+The template's visa code is checked against the live `visas` table when building.
+
+**Files (one editor each):**
+
+| Owner | Files |
+|---|---|
+| backend (telent-os) | ExcelJS dependency (`package.json`, lockfile); new `src/features/universities/import/` (column list, header guessing, list splitting, merging, checks, export rows) + tests; `actions.ts` (`previewUniversityImport`, `importUniversities`); `src/lib/server/catalog-import.ts` + test (bulk create inside one transaction, reusing the 17.3 writer; export read); route handlers `src/app/api/universities/import-template/route.ts` and `src/app/api/universities/export/route.ts` + tests |
+| ux | `UploadUniversitiesDialog.tsx` (File, Map, Preview stages, mapping memory), `ExportUniversitiesMenu.tsx`, the buttons on `UniversitiesView.tsx`, `queries.ts` invalidation, dictionaries (`en.json`, `my.json`, keys under `universityWorkspace.import.*` and `universityWorkspace.export.*` only) |
+| ui | visual review of the dialog in both languages and themes |
+
+**Acceptance checks:**
+
+- [ ] All three example files download, open (csv and xlsx in Excel with Korean intact), and upload without errors (after renaming the made-up universities if they already exist).
+- [ ] Export in each format holds every university once or more and every live program exactly once (row count = live programs + universities with none), no retired program, Korean intact; a name starting with `=` exports as text.
+- [ ] A JSON file with arrays for Departments and Fields and one with text cells give the same preview.
+- [ ] A file with its own headers maps by guess or by hand; the same headers next time need no clicks.
+- [ ] One-row-per-program and one-department-per-row files give the same preview and the same rows.
+- [ ] Each blocking error shows on its row and keeps Upload disabled: existing university name (any case), duplicate university + route + program + department, conflicting university facts, unknown route, visa or field, missing required value, over 500 rows.
+- [ ] A new department shows a "new" badge but does not block.
+- [ ] A failure during the write leaves nothing behind (no university, program, department or history row).
+- [ ] Uploaded programs show as Needs check; each created record has one "Created" history row.
+- [ ] Signed-out and student callers are rejected by both actions and the template route.
+- [ ] typecheck, lint, test, build pass.
+
 ## User flow
 
 1. Staff open Universities and see the real catalog, the same rows mobile shows.
@@ -304,6 +392,11 @@ Decided (17.2 grill): the preview runs a byte-identical copy of the mobile match
 - 2026-11-30 (area 17 UAT, user's call): the university page follows the user's layout (`meetta/image.png`): header with name, a verified badge and Edit; main column Programs (name, route · visa, length, seats, student count, Add program), Intake, Requirements; side column Students, Contacts (internal), History. Sections with real data show it now (programs, requirements from the programs, students who saved the university, last change); Intake, Contacts, History and the guideline PDF wait for step 17.4, which adds their schema and editing. Until then those sections show an empty state and the PDF button is hidden.
 - 2026-11-30 (area 17 UAT, user's call): Routes moves out of the Universities tabs into its own sidebar item at `/routes` (route settings at `/routes/[routeId]`); this replaces the 17.1 tab decision. API paths stay under `/api/universities/routes`.
 - 2026-11-30 (17.4 grill, user's calls): one Edit button opens one compact dialog with every section; a `university_histories` table stores `before` and `after` JSON per change (`before` NULL on create). Lead's calls: typed columns for the page data; one upcoming intake per university; window dates as dates and the other intake rows as short notes; the guideline is an https link (uploads come with 07); circled checklist-step chips wait for 06; no history backfill; history covers university and program saves, retire and restore. Security review (user's OK): `changed_by` NOT NULL, plus CHECKs for an https guideline link and closes ≥ opens.
+- 2026-12-01 (17.5 grill, user's calls): bulk upload adds new universities and their programs; one row per program with the dialog fields; a university name already in the database (any case) or a duplicate row blocks the whole upload; staff prepare their own file, so the dialog has a column-mapping step; the dialog copies the `UniversityDialog` style. Lead's calls: all staff upload; at most 500 rows; lists split on new line or `;` (changed in edge-cases review), and rows of the same program merge; fields by code or label; new departments are a warning; programs start as Needs check; one Created history row per record; the mapping is remembered per browser; the upload never creates routes or updates existing rows.
+- 2026-12-01 (17.5 backend build, lead's calls): a third action `readUniversityImportColumns` feeds the Map stage; `CONFLICTING_PROGRAM` blocks two rows of one program with different program values; Length and Seats are saved after the 17.3 writer and are not in the history snapshot; reading is lenient (any case for region, ownership and degree; yes/y/true/1 for regional visa, blank = no; commas in amounts); a university-only row is dropped when the same university has program rows; the Server Action body limit is raised to 3 MB (`next.config.ts`) so 2 MB files arrive. `shortcut:` 500-row writes on Neon are untimed until UAT.
+- 2026-12-01 (17.5 edge-cases review, lead's calls): only non-blank rows count toward 500 and a parser cap never returns a short file; the write is set-based (8 statements) so 500 programs commit in about 1–2 s, inside the 60 s transaction timeout; the csv formula prefix is stripped on read; lists split on new line and `;` only, JSON array items never; names have internal spaces collapsed; program names merge case-insensitively, university case differences stay CONFLICTING_FACTS; a repeated program row is `DUPLICATE_PROGRAM`; the client checks size and type before sending; the task-template picker refreshes after upload. `shortcut:` a department or program id created by another save during an upload fails the whole upload (WRITE_FAILED, retry by hand). Not done: tying preview and upload to a file hash (Chrome refuses a changed file; Safari risk accepted).
+- 2026-12-01 (17.5 security review): blocking B1 (fix: caps before parsing (100 columns, 500 rows, ~5,000 characters per cell, first xlsx sheet only, no "did you mean" for long items) and csv/xlsx parsing in a child process (`node --max-old-space-size=128`, 10 s kill, env without secrets; a worker thread's heap limit crashed the whole server), since a small file could exhaust server memory). Accepted: the 3 MB Server Action body limit applies to every action (Next reads the body before `requireStaff()`); `shortcut:` the parse child loads `exceljs` from the app's `node_modules`, so a standalone or serverless deploy must ship it; exceljs's `uuid@8.3.2` advisory is not reachable (v4 only).
+- 2026-12-01 (17.5 build start, user's calls): ExcelJS from npm (SheetJS tarball blocked by npm `allow-remote`); formats are csv, xlsx and json for both upload and export; export downloads the whole catalog in the import shape. Lead's calls: built in parallel with 18.5 in the same checkout (own files only, dictionary keys under `universityWorkspace.import.*` / `universityWorkspace.export.*`); all staff export; formula-like cells prefixed with `'`; 2 MB file cap; full-screen dialog on phones; tested with `UAT_SUPER_ADMIN_*` only (`UAT_ADMIN_*` not set).
 
 ## Links
 
