@@ -6,6 +6,16 @@ import {
   dbDraftWriter,
 } from "@/lib/server/task-template-draft";
 import type {
+  AddItemInput,
+  AddNodeResult,
+  AddPaperInput,
+  AddPaperResult,
+  AddSubItemInput,
+  DeleteNodeInput,
+  DeletePaperInput,
+  MoveNodeInput,
+  MovePaperInput,
+  UpdatePaperInput,
   DiscardDraftInput,
   DiscardDraftResult,
   DraftResult,
@@ -34,4 +44,52 @@ export async function discardDraft(
 /** Any staff member. Replaces one item's or sub-item's text in the draft; INVALID if a {{placeholder}} is added or dropped. */
 export async function saveText(input: SaveTextInput): Promise<DraftResult> {
   return draft.saveText(input);
+}
+
+// ---- 18.3: add, delete, reorder. Any staff member; version-checked; codes only. ----
+
+/** Documents: a new task with its first step (a single item); elsewhere a last top-level step of the stage's task. */
+export async function addItem(input: AddItemInput): Promise<AddNodeResult> {
+  return draft.addItem(input);
+}
+
+/** Documents: a new step of the item's task; elsewhere a child step of the item's step. */
+export async function addSubItem(
+  input: AddSubItemInput,
+): Promise<AddNodeResult> {
+  return draft.addSubItem(input);
+}
+
+/** Removes the item or sub-item with its children and papers. PROTECTED for a locked node. */
+export async function deleteNode(input: DeleteNodeInput): Promise<DraftResult> {
+  return draft.deleteNode(input);
+}
+
+/** Swaps with the neighbour among its own siblings; INVALID at either end. */
+export async function moveNode(input: MoveNodeInput): Promise<DraftResult> {
+  return draft.moveNode(input);
+}
+
+/** Adds a paper to an upload step; returns its new code. */
+export async function addPaper(input: AddPaperInput): Promise<AddPaperResult> {
+  return draft.addPaper(input);
+}
+
+/** Replaces a paper's editable fields (the code never changes). */
+export async function updatePaper(
+  input: UpdatePaperInput,
+): Promise<DraftResult> {
+  return draft.updatePaper(input);
+}
+
+/** PROTECTED for a locked paper. */
+export async function deletePaper(
+  input: DeletePaperInput,
+): Promise<DraftResult> {
+  return draft.deletePaper(input);
+}
+
+/** Swaps with the neighbouring paper of the same step; INVALID at either end. */
+export async function movePaper(input: MovePaperInput): Promise<DraftResult> {
+  return draft.movePaper(input);
 }

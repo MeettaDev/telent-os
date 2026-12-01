@@ -586,6 +586,59 @@
         "slots": "Slots",
         "minimumFiles": "Minimum files",
         "appliesTo": "Applies to"
+      },
+      "columnActions": "Actions",
+      "addPaper": "Add paper",
+      "noPapers": "No papers yet.",
+      "rowActions": "Actions for {title}",
+      "edit": "Edit",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "delete": "Delete",
+      "locked": "Protected: the app depends on this paper, so it can’t be deleted.",
+      "deleteTitle": "Delete this paper?",
+      "deleteDescription": "“{title}” is removed from the draft. Nothing changes for students until the draft is published.",
+      "deleteCancel": "Cancel",
+      "deleteConfirm": "Delete",
+      "deleting": "Deleting…",
+      "toast": {
+        "deleted": "Paper deleted from the draft.",
+        "moved": "Paper moved."
+      }
+    },
+    "paper": {
+      "addTitle": "Add paper",
+      "editTitle": "Edit paper",
+      "close": "Close",
+      "cancel": "Cancel",
+      "add": "Add paper",
+      "save": "Save",
+      "saving": "Saving…",
+      "added": "Paper added to the draft.",
+      "saved": "Paper saved to the draft.",
+      "titleField": "Title",
+      "english": "English",
+      "myanmar": "Myanmar",
+      "myanmarHint": "Leave Myanmar empty to show the English text.",
+      "group": "Group",
+      "groupNone": "No group",
+      "groupNew": "New group…",
+      "groupKey": "New group key",
+      "groupKeyHint": "Letters, numbers and dashes, for example group-travel. It is shown as typed.",
+      "requirement": "Requirement",
+      "slots": "Slots",
+      "slotsHint": "Tick the sides the student must photograph. None means a single file.",
+      "minimumFiles": "Minimum files",
+      "minimumFilesHint": "At least {n}.",
+      "requiresFreshIssueDate": "Needs a recent issue date",
+      "reuseEarlierEvidence": "Can reuse earlier evidence",
+      "reload": "Reload",
+      "reloadFailed": "Could not reload. Try again.",
+      "errors": {
+        "required": "Required.",
+        "tooLong": "Too long.",
+        "key": "Use letters, numbers and dashes.",
+        "minimumFiles": "Must be at least {n}."
       }
     },
     "edit": {
@@ -611,13 +664,8 @@
       "save": "Save",
       "saving": "Saving…",
       "saved": "Text saved to the draft.",
-      "stale": "This draft changed. Reload to see the latest. Reload replaces your unsaved text.",
       "reload": "Reload",
       "reloadFailed": "Could not reload. Try again.",
-      "invalid": "Some values are not valid. Check the fields, and keep every {{name}} placeholder as it was.",
-      "noDraft": "The draft was discarded by someone else.",
-      "notFound": "This item is no longer in the draft. Close this dialog and reload the page.",
-      "failed": "Could not save. Try again.",
       "errors": {
         "required": "Required.",
         "tooLong": "Too long."
@@ -682,6 +730,17 @@
       "slot": {
         "front": "Front",
         "back": "Back"
+      },
+      "draftError": {
+        "STALE_VERSION": "This draft changed. Reload to see the latest version.",
+        "INVALID": "Some values aren’t valid. Check the fields.",
+        "NOT_FOUND": "This item is no longer in the draft. Reload the page.",
+        "NO_DRAFT": "The draft was discarded by someone else.",
+        "PROTECTED": "The app depends on this, so this change isn’t allowed.",
+        "TOO_LARGE": "The template is too large. Remove something before adding more.",
+        "REFERENCED": "Another item depends on this, so it can’t be deleted.",
+        "LAST_ITEM": "Each stage needs at least one item, so the last one can’t be deleted.",
+        "FAILED": "Could not save. Try again."
       }
     },
     "list": {
@@ -704,20 +763,29 @@
       "description": "Every item a student can get, by stage. Changes go into a draft first.",
       "revisionBadge": "Revision {revision} · published {date}",
       "draftBadge": "Draft",
-      "stages": { "title": "Stages", "label": "Stages of the journey" },
+      "stages": {
+        "title": "Stages",
+        "label": "Stages of the journey"
+      },
       "items": {
         "title": "Items",
         "label": "Items in {stage}",
-        "empty": "No items in this stage yet."
+        "empty": "No items in {stage} yet. Add the first one.",
+        "add": "Add item",
+        "countOne": "{count} item",
+        "countMany": "{count} items"
       },
-      "subItems": { "label": "Sub-items of {item}" },
+      "subItems": {
+        "label": "Sub-items of {item}"
+      },
       "columns": {
         "item": "Item",
         "kind": "Kind",
         "who": "Who",
         "completion": "Completion",
         "subItems": "Sub-items",
-        "appliesTo": "Applies to"
+        "appliesTo": "Applies to",
+        "actions": "Actions"
       },
       "revisionCard": {
         "title": "Revision",
@@ -741,17 +809,63 @@
         "cancel": "Cancel"
       },
       "toast": {
-        "existing": "You’re editing the existing draft.",
         "gone": "The draft was discarded.",
         "alreadyGone": "The draft was already gone.",
         "started": "Draft started.",
         "discarded": "Draft discarded.",
-        "stale": "Someone changed the draft. The page was refreshed.",
-        "failed": "That didn’t work. Try again."
+        "failed": "That didn’t work. Try again.",
+        "itemAdded": "Item added to the draft.",
+        "subItemAdded": "Sub-item added to the draft.",
+        "deleted": "Deleted from the draft.",
+        "movedUp": "Moved up.",
+        "movedDown": "Moved down.",
+        "joined": "Someone else has a draft open. Review it and try again."
       },
       "history": {
         "title": "History",
         "empty": "Revisions appear here after the first publish."
+      },
+      "liveBanner": "You are viewing the live revision (read only). Any change starts a draft first; students are not affected until it is published.",
+      "subItemsOne": "{count} sub-item",
+      "subItemsMany": "{count} sub-items",
+      "protected": "Later steps depend on this",
+      "row": {
+        "actions": "Actions for {title}",
+        "addSubItem": "Add sub-item",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "delete": "Delete",
+        "openDetails": "Open details"
+      },
+      "delete": {
+        "title": "Delete “{title}”?",
+        "description": "It is removed from the draft. Students are not affected until a draft is published.",
+        "children": "Its sub-items are removed too: {list}.",
+        "papers": "{count} papers go with it.",
+        "confirm": "Delete",
+        "pending": "Deleting…"
+      }
+    },
+    "add": {
+      "itemTitle": "Add item",
+      "subItemTitle": "Add sub-item",
+      "itemDescription": "A new item in {parent}.",
+      "subItemDescription": "A new sub-item under {parent}.",
+      "kind": "Kind",
+      "milestone": "Milestone",
+      "actor": "Who",
+      "titleField": "Title",
+      "english": "English",
+      "myanmar": "Myanmar",
+      "myanmarHint": "Leave Myanmar empty to show the English title. Where it is used comes later.",
+      "required": "Students must complete this",
+      "cancel": "Cancel",
+      "add": "Add",
+      "adding": "Adding…",
+      "close": "Close",
+      "errors": {
+        "required": "Required.",
+        "tooLong": "Too long."
       }
     }
   },

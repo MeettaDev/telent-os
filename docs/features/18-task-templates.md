@@ -20,7 +20,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 |---|---|---|
 | 18.1 | Admin | "Task templates" sidebar item and list (one row: the master); read-only detail: tasks → steps → papers, en/my |
 | 18.2 | Admin | New master layout (stage list → items → sub-items → dialog), the draft (one `task_template_revisions` table), editing text (titles, descriptions, guidance en/my) in pencil dialogs |
-| 18.3 | Admin | Add, delete and reorder items, sub-items and papers; move Documents items between stages; papers' requirement and slots |
+| 18.3 | Admin | Add, delete and reorder items, sub-items and papers; papers' requirement and slots; sub-items expand inline |
 | 18.4 | Admin | "Applies to" on items and papers: routes and visas, universities and programs for exceptions |
 | 18.5 | Admin | Publish with validation (the app can run it), revision history |
 
@@ -202,6 +202,7 @@ Area 18 grill (18.2–18.5) 2026-12-01:
 4. Applies-to rule (user confirmed with a worked example): all parts of one condition must match (route and visa and university/program, whichever are set); any one condition is enough; empty = all students; papers only narrow their item; a university covers all its programs, including future ones.
 5. Lead's calls: one shared draft that any staff member can edit or discard (with a confirm); keys generated from the English title and never edited; protected items (keys used by app code or later areas, read from `meetta-v3/server/task-templates/` at build time) keep key, kind and completion and can't be deleted; deleting an item removes its sub-items and papers after a confirm; paper fields: title en/my, group, requirement, slots, minimum files, fresh-issue-date and reuse-earlier-evidence flags; publish validates (every task has a step, no cycles, completion = children needs required children, upload papers need enough files, protected items intact, every Applies-to id exists and is active), lists problems with links, and shows a change summary; the mobile seed becomes "create revision 1 only if missing" in 18.5 so it never fights an admin publish.
 6. Students see template changes only after area 05 copies them and area 06 draws checklists from the copies; the mobile app shows built-in mock tasks until then.
+7. 18.3 (user's calls): every current task and step (11 tasks, 46 steps) and the 5 visa papers the app branches on are protected (`PROTECTED_KEYS`): they can be renamed, reordered and have papers edited, but not deleted, and their key, kind and completion are fixed; staff delete only items they added. Sub-items expand inline under their item row instead of a separate table; the page gets a UX pass; the pencil icon bug is fixed. Lead's calls: new nodes start with no prerequisites and no applicability; new uploads get the standard upload config; adding a sub-item doesn't change the parent's completion (publish checks it); a node still referenced by another is refused for deletion; tree limits 40 tasks, 400 steps, 1000 papers, 800 KB.
 
 ## Links
 

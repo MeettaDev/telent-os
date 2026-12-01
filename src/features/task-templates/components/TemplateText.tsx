@@ -15,7 +15,7 @@ export function TemplateText({ text }: { text: Text }) {
       i % 2 ? (
         <span
           key={i}
-          className="mx-0.5 inline-block rounded-md bg-muted px-1.5 py-0.5 align-baseline text-[0.8em] font-medium leading-none text-muted-foreground"
+          className="mx-0.5 inline-block whitespace-nowrap rounded-md bg-muted px-1.5 py-0.5 align-baseline text-[0.8em] font-medium leading-none text-muted-foreground"
         >
           {part}
         </span>

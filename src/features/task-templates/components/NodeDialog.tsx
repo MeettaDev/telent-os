@@ -1,8 +1,20 @@
 "use client";
 
-import { Pencil } from "lucide-react";
+import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowDown,
+  ArrowUp,
+  EllipsisVertical,
+  Lock,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
 import { AppliesTo } from "./AppliesTo";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +24,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Table,
   TableBody,
   TableCell,
@@ -20,27 +38,105 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useLocale } from "@/providers/locale-provider";
-import { kindIcon, requirementVariant, useTemplateLabels } from "../labels";
+import { deletePaper, movePaper } from "../actions";
+import { taskTemplateKeys } from "../queries";
+import {
+  draftErrorMessage,
+  kindIcon,
+  requirementVariant,
+  useTemplateLabels,
+} from "../labels";
 import type { PageNode } from "../schemas";
+import { PaperDialog } from "./PaperDialog";
 import { TemplateText } from "./TemplateText";
 import { TemplateTextCard } from "./TemplateTextCard";
 
-/** An item or sub-item, read only, with its papers. "Edit text" calls `onEdit`; the caller owns the editor. */
+type Paper = PageNode["papers"][number];
+
+/**
+ * An item or sub-item with its papers. "Edit text" calls `onEdit`; the caller owns the text editor.
+ * Papers of an upload step are added, edited, moved and deleted here, in the draft.
+ */
 export function NodeDialog({
   node,
   open,
   onOpenChange,
   onEdit,
+  version,
+  onEnsureDraft,
+  onSaved,
+  onDraftGone,
 }: {
   node: PageNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onEdit: () => void;
+  /** The draft's version; null while there is no draft (paper controls then start it first). */
+  version: number | null;
+  /** Starts (or joins) the draft and returns its version; null when it could not. */
+  onEnsureDraft: () => Promise<number | null>;
+  /** Called once after each successful paper change; the caller invalidates the page. Return the refetch promise: the controls stay busy until it settles. */
+  onSaved: (version: number) => void | Promise<unknown>;
+  /** The draft was discarded by someone else. */
+  onDraftGone?: () => void;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.taskTemplates.dialog;
   const l = dictionary.taskTemplates.labels;
   const label = useTemplateLabels();
+  const queryClient = useQueryClient();
+  const busyRef = useRef(false);
+  const [paperEditor, setPaperEditor] = useState<
+    { paper: Paper | null } | undefined
+  >();
+  const [deleting, setDeleting] = useState<Paper | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canEditPapers = node.kind === "upload" && node.stepKey !== null;
+  const groups = [
+    ...new Set(node.papers.flatMap((p) => (p.group ? [p.group] : []))),
+  ];
+
+  /** Runs one paper action on the draft; shows the outcome as a toast. */
+  async function runPaper(
+    act: (
+      v: number,
+      target: { taskKey: string; stepKey: string; code: string },
+    ) => Promise<{ ok: true; version: number } | { ok: false; error: string }>,
+    paper: Paper,
+    success: string,
+  ) {
+    if (busyRef.current || node.stepKey === null) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const v = version ?? (await onEnsureDraft());
+      if (v === null)
+        return void toast.error(draftErrorMessage("FAILED", dictionary));
+      const result = await act(v, {
+        taskKey: node.taskKey,
+        stepKey: node.stepKey,
+        code: paper.code,
+      });
+      if (result.ok) {
+        toast.success(success);
+        // Stay busy until the page has refetched, so the next action acts on the new order.
+        await Promise.resolve(onSaved(result.version)).catch(() => undefined);
+        return;
+      }
+      if (result.error === "NO_DRAFT") onDraftGone?.();
+      else if (result.error === "STALE_VERSION" || result.error === "NOT_FOUND")
+        await queryClient
+          .refetchQueries({ queryKey: taskTemplateKeys.all, type: "active" })
+          .catch(() => undefined);
+      toast.error(draftErrorMessage(result.error, dictionary));
+    } catch {
+      toast.error(draftErrorMessage("FAILED", dictionary));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   const Icon = node.kind ? kindIcon[node.kind] : null;
   const columns = [
     t.columns.paper,
@@ -50,6 +146,8 @@ export function NodeDialog({
     t.columns.minimumFiles,
     t.columns.appliesTo,
   ];
+  const plain = (p: Paper) =>
+    label.text(p.title).replace(/\{\{(\w+)\}\}/g, "$1");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -90,59 +188,172 @@ export function NodeDialog({
               guidance: node.text.guidance,
             }}
           />
-          {node.papers.length > 0 && (
+          {(node.papers.length > 0 || canEditPapers) && (
             <section className="space-y-2">
-              <h3 className="text-base font-semibold">{t.papersTitle}</h3>
-              <div className="overflow-hidden rounded-xl border">
-                <Table className="min-w-3xl" aria-label={t.papersLabel} compact>
-                  <TableHeader>
-                    <TableRow>
-                      {columns.map((c) => (
-                        <TableHead key={c}>{c}</TableHead>
-                      ))}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {node.papers.map((paper) => (
-                      <TableRow key={paper.code}>
-                        <TableCell className="min-w-52">
-                          <span className="font-semibold wrap-anywhere">
-                            <TemplateText text={paper.title} />
-                          </span>
-                          <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
-                            {paper.code}
-                          </p>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {paper.group ? (
-                            label.group(paper.group)
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={requirementVariant[paper.requirement]}
-                          >
-                            {label.requirement(paper.requirement)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {paper.slots.length ? (
-                            paper.slots.map(label.slot).join(" · ")
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell>{paper.minimumFiles}</TableCell>
-                        <TableCell>
-                          <AppliesTo applies={paper.applies} />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-base font-semibold">{t.papersTitle}</h3>
+                {canEditPapers && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setPaperEditor({ paper: null })}
+                  >
+                    <Plus aria-hidden="true" />
+                    {t.addPaper}
+                  </Button>
+                )}
               </div>
+              {node.papers.length === 0 && (
+                <p className="text-sm text-muted-foreground">{t.noPapers}</p>
+              )}
+              {node.papers.length > 0 && (
+                <div className="overflow-hidden rounded-xl border">
+                  <Table
+                    className="min-w-3xl"
+                    aria-label={t.papersLabel}
+                    compact
+                  >
+                    <TableHeader>
+                      <TableRow>
+                        {columns.map((c) => (
+                          <TableHead key={c}>{c}</TableHead>
+                        ))}
+                        {canEditPapers && (
+                          <TableHead className="sticky end-0 w-12 bg-muted">
+                            <span className="sr-only">{t.columnActions}</span>
+                          </TableHead>
+                        )}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {node.papers.map((paper, index) => (
+                        <TableRow key={paper.code}>
+                          <TableCell className="min-w-52">
+                            <span className="font-semibold wrap-anywhere">
+                              <TemplateText text={paper.title} />
+                            </span>
+                            {paper.protected && (
+                              <Lock
+                                role="img"
+                                aria-label={t.locked}
+                                className="ms-1.5 inline size-3.5 align-[-1px] text-muted-foreground"
+                              >
+                                <title>{t.locked}</title>
+                              </Lock>
+                            )}
+                            <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
+                              {paper.code}
+                            </p>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {paper.group ? (
+                              label.group(paper.group)
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={requirementVariant[paper.requirement]}
+                            >
+                              {label.requirement(paper.requirement)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {paper.slots.length ? (
+                              paper.slots.map(label.slot).join(" · ")
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell>{paper.minimumFiles}</TableCell>
+                          <TableCell>
+                            <AppliesTo applies={paper.applies} />
+                          </TableCell>
+                          {canEditPapers && (
+                            <TableCell className="sticky end-0 bg-card text-end">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    disabled={busy}
+                                    className="size-8 rounded-lg p-0"
+                                    aria-label={t.rowActions.replace(
+                                      "{title}",
+                                      () => plain(paper),
+                                    )}
+                                  >
+                                    <EllipsisVertical aria-hidden="true" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                  align="end"
+                                  className="min-w-44"
+                                >
+                                  <DropdownMenuItem
+                                    onSelect={() => setPaperEditor({ paper })}
+                                  >
+                                    <Pencil aria-hidden="true" />
+                                    {t.edit}
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    disabled={index === 0}
+                                    onSelect={() =>
+                                      void runPaper(
+                                        (v, target) =>
+                                          movePaper({
+                                            version: v,
+                                            target,
+                                            direction: "up",
+                                          }),
+                                        paper,
+                                        t.toast.moved,
+                                      )
+                                    }
+                                  >
+                                    <ArrowUp aria-hidden="true" />
+                                    {t.moveUp}
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    disabled={index === node.papers.length - 1}
+                                    onSelect={() =>
+                                      void runPaper(
+                                        (v, target) =>
+                                          movePaper({
+                                            version: v,
+                                            target,
+                                            direction: "down",
+                                          }),
+                                        paper,
+                                        t.toast.moved,
+                                      )
+                                    }
+                                  >
+                                    <ArrowDown aria-hidden="true" />
+                                    {t.moveDown}
+                                  </DropdownMenuItem>
+                                  {!paper.protected && (
+                                    <DropdownMenuItem
+                                      variant="destructive"
+                                      onSelect={() => setDeleting(paper)}
+                                    >
+                                      <Trash2 aria-hidden="true" />
+                                      {t.delete}
+                                    </DropdownMenuItem>
+                                  )}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
             </section>
           )}
         </div>
@@ -160,6 +371,39 @@ export function NodeDialog({
           </Button>
         </DialogFooter>
       </DialogContent>
+      {paperEditor && (
+        <PaperDialog
+          node={node}
+          paper={paperEditor.paper}
+          version={version}
+          groups={groups}
+          open
+          onOpenChange={(next) => !next && setPaperEditor(undefined)}
+          onEnsureDraft={onEnsureDraft}
+          onSaved={onSaved}
+          onDraftGone={onDraftGone}
+        />
+      )}
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(next) => !next && setDeleting(null)}
+        title={t.deleteTitle}
+        description={t.deleteDescription.replace("{title}", () =>
+          deleting ? plain(deleting) : "",
+        )}
+        cancelLabel={t.deleteCancel}
+        confirmLabel={t.deleteConfirm}
+        pendingLabel={t.deleting}
+        isPending={busy}
+        onConfirm={() =>
+          deleting &&
+          void runPaper(
+            (v, target) => deletePaper({ version: v, target }),
+            deleting,
+            t.toast.deleted,
+          ).then(() => setDeleting(null))
+        }
+      />
     </Dialog>
   );
 }

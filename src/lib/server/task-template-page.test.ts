@@ -116,7 +116,10 @@ test("page: a single-step Documents task has no sub-items and carries its step's
       requirement: "required",
       slots: ["front", "back"],
       minimumFiles: 1,
+      requiresFreshIssueDate: false,
+      reuseEarlierEvidence: false,
       applies: [],
+      protected: false,
     },
   ]);
 });
@@ -327,4 +330,67 @@ test("page: a Documents task applies where its top-level steps do (all students 
     reader([{ ...live, tree: t }], catalogRows),
   );
   assert.deepEqual(all!.stages[1].items[0].applies, []);
+});
+
+test("page: protected marks nodes and papers in PROTECTED_KEYS; paper flags default to false", async () => {
+  const t = tree();
+  t.tasks.push({
+    ...structuredClone(t.tasks[0]),
+    key: "new-item",
+    steps: [
+      { ...structuredClone(t.tasks[0].steps[0]), key: "new-item:upload" },
+    ],
+  });
+  const visa = t.tasks[1].steps[0];
+  visa.key = "visa-papers";
+  t.tasks[1].steps[1].parentKey = "visa-papers";
+  visa.kind = "upload";
+  visa.papers = [
+    {
+      ...structuredClone(t.tasks[0].steps[0].papers[0]),
+      code: "tb",
+      config: {
+        title: text("TB"),
+        order: 1,
+        minimumFiles: 1,
+        requiresFreshIssueDate: true,
+        reuseEarlierEvidence: true,
+      },
+    },
+    {
+      ...structuredClone(t.tasks[0].steps[0].papers[0]),
+      code: "extra",
+      config: { title: text("Extra"), order: 2, minimumFiles: 1 },
+    },
+  ];
+  const page = await templates.getTemplatePage(reader([{ ...live, tree: t }]));
+  assert.ok(page);
+  templatePageSchema.parse(page);
+  const documents = page.stages[1].items;
+  const byId = (id: string) => documents.find((item) => item.id === id);
+  assert.equal(byId("passport-copy")?.protected, true);
+  assert.equal(byId("new-item")?.protected, false);
+  // topik is protected; topik:take isn't, topik:register is.
+  assert.deepEqual(
+    byId("topik")?.subItems.map((s) => [s.id, s.protected]),
+    [
+      ["topik:register", true],
+      ["topik:take", false],
+    ],
+  );
+  const [visaItem] = page.stages[2].items;
+  assert.equal(visaItem.protected, true);
+  assert.equal(visaItem.subItems[0].protected, true);
+  assert.deepEqual(
+    visaItem.papers.map((p) => [
+      p.code,
+      p.protected,
+      p.requiresFreshIssueDate,
+      p.reuseEarlierEvidence,
+    ]),
+    [
+      ["tb", true, true, true],
+      ["extra", false, false, false],
+    ],
+  );
 });

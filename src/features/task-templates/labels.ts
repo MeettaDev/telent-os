@@ -10,7 +10,7 @@ import {
   Upload,
   type LucideIcon,
 } from "lucide-react";
-import type { Locale } from "@/common/i18n/dictionaries";
+import type { Dictionary, Locale } from "@/common/i18n/dictionaries";
 import { useLocale } from "@/providers/locale-provider";
 import { label } from "@/features/universities/format";
 import type { z } from "zod";
@@ -51,6 +51,13 @@ export const requirementVariant = {
 /** Admin `my` shows the Myanmar text; a missing one falls back to English. */
 export const localized = (text: Text, locale: Locale) =>
   (locale === "my" ? text.mm?.trim() : null) || text.en;
+
+/** The one message for a failed draft action's error code (an unknown code reads as a plain failure). */
+export function draftErrorMessage(code: string, dictionary: Dictionary) {
+  const messages: Record<string, string> =
+    dictionary.taskTemplates.labels.draftError;
+  return messages[code] ?? messages.FAILED;
+}
 
 /** Dictionary-backed labels for the template enums. */
 export function useTemplateLabels() {

@@ -108,7 +108,11 @@ export const pagePaperSchema = z.object({
   requirement: requirementSchema,
   slots: z.array(z.string()),
   minimumFiles: z.number().int(),
+  requiresFreshIssueDate: z.boolean(),
+  reuseEarlierEvidence: z.boolean(),
   applies: appliesSchema,
+  /** In PROTECTED_KEYS: can't be deleted (show a lock). */
+  protected: z.boolean(),
 });
 
 /** An item or sub-item. `taskKey` + `stepKey` are the save target (saveText). */
@@ -126,6 +130,8 @@ export const pageNodeSchema = z.object({
   applies: appliesSchema,
   /** By `order`; [] unless an upload step. */
   papers: z.array(pagePaperSchema),
+  /** In PROTECTED_KEYS: can't be deleted; key, kind and completion fixed (show a lock). */
+  protected: z.boolean(),
 });
 
 export const pageItemSchema = pageNodeSchema.extend({

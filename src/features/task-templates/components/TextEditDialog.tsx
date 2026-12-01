@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocale } from "@/providers/locale-provider";
 import { saveText } from "../actions";
+import { draftErrorMessage } from "../labels";
 import { taskTemplateKeys } from "../queries";
 import type { PageNode } from "../schemas";
 import { TEXT_LIMITS, textInputSchema, type TextInput } from "../tree-schema";
@@ -125,7 +126,8 @@ function TextForm({
   onSaved: (version: number) => void;
   onDraftGone?: () => void;
 }) {
-  const t = useLocale().dictionary.taskTemplates.edit;
+  const { dictionary } = useLocale();
+  const t = dictionary.taskTemplates.edit;
   const queryClient = useQueryClient();
   const [isPending, setIsPending] = useState(false);
   const [stale, setStale] = useState(false);
@@ -167,22 +169,15 @@ function TextForm({
       }
       if (result.error === "NO_DRAFT") {
         pendingRef.current = false;
-        toast.error(t.noDraft);
+        toast.error(draftErrorMessage(result.error, dictionary));
         onDraftGone?.();
         onClose();
         return;
       }
       if (result.error === "STALE_VERSION") setStale(true);
-      else
-        setFormError(
-          result.error === "INVALID"
-            ? t.invalid
-            : result.error === "NOT_FOUND"
-              ? t.notFound
-              : t.failed,
-        );
+      else setFormError(draftErrorMessage(result.error, dictionary));
     } catch {
-      setFormError(t.failed);
+      setFormError(draftErrorMessage("FAILED", dictionary));
     }
     pendingRef.current = false;
     setIsPending(false);
@@ -328,7 +323,9 @@ function TextForm({
       {stale && (
         <Alert role="alert">
           <AlertDescription className="flex flex-wrap items-center gap-3">
-            {reloadFailed ? t.reloadFailed : t.stale}
+            {reloadFailed
+              ? t.reloadFailed
+              : draftErrorMessage("STALE_VERSION", dictionary)}
             <Button
               type="button"
               variant="outline"
@@ -465,7 +462,7 @@ function IconButton({
       aria-label={label}
       title={label}
       disabled={disabled}
-      className="size-8 rounded-lg"
+      className="size-8 rounded-lg p-0"
       onClick={onClick}
     >
       {children}

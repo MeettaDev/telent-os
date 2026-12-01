@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import {
+  TREE_LIMITS,
   templateTreeSchema,
+  type AddItemInput,
+  type AddSubItemInput,
+  type PaperFields,
   type SaveTextInput,
   type TemplateTree,
   type TextInput,
@@ -176,6 +180,51 @@ const formText = (): TextInput => {
   return { title, description: description ?? null, guidance: guidance ?? [] };
 };
 const draftTree = () => draftRow()?.tree;
+const item = (input: Partial<AddItemInput> = {}): AddItemInput => ({
+  version: V,
+  stage: "documents",
+  kind: "upload",
+  required: true,
+  title: text("Medical check"),
+  ...input,
+});
+const sub = (
+  input: Partial<AddSubItemInput> = {},
+): Omit<AddSubItemInput, "itemId"> => ({
+  version: V,
+  kind: "confirmation",
+  required: false,
+  title: text("Book a clinic"),
+  ...input,
+});
+const nrc = (input: Partial<PaperFields> = {}): PaperFields => ({
+  title: text("Your NRC"),
+  group: "identity",
+  requirement: "required",
+  slots: ["front", "back"],
+  minimumFiles: 2,
+  requiresFreshIssueDate: false,
+  reuseEarlierEvidence: false,
+  ...input,
+});
+const passportStep = {
+  taskKey: "passport-copy",
+  stepKey: "passport-copy:upload",
+};
+const passportPaper = { ...passportStep, code: "passport" };
+const draftTask = (key: string) =>
+  draftTree()?.tasks.find((task) => task.key === key);
+const draftStep = (key: string) =>
+  draftTree()
+    ?.tasks.flatMap((task) => task.steps)
+    .find((step) => step.key === key);
+/** Changes revision 1 before a draft is started from it. */
+const editPublished = (change: (tree: TemplateTree) => void) => {
+  const row = rows.find((r) => r.revision === 1);
+  assert.ok(row);
+  change(row.tree);
+  row.tree = templateTreeSchema.parse(row.tree);
+};
 const published = () => rows.find((row) => row.revision === 1)?.tree;
 const invalid = { ok: false, error: "INVALID" };
 
@@ -203,6 +252,29 @@ test("signed-out and student callers are sent to /login and nothing is written",
       () => actions.startDraft(),
       () => actions.discardDraft({ version: V }),
       () => save(),
+      () => actions.addItem(item()),
+      () => actions.addSubItem({ ...sub(), itemId: "topik" }),
+      () => actions.deleteNode({ version: V, target: { taskKey: "topik" } }),
+      () =>
+        actions.moveNode({
+          version: V,
+          target: { taskKey: "topik" },
+          direction: "up",
+        }),
+      () => actions.addPaper({ version: V, step: passportStep, paper: nrc() }),
+      () =>
+        actions.updatePaper({
+          version: V,
+          target: passportPaper,
+          paper: nrc(),
+        }),
+      () => actions.deletePaper({ version: V, target: passportPaper }),
+      () =>
+        actions.movePaper({
+          version: V,
+          target: passportPaper,
+          direction: "up",
+        }),
     ])
       assert.equal(await redirectTarget(run), "/login", String(role));
   }
@@ -585,4 +657,604 @@ test("writer: a CHECK violation (23514) on save is INVALID; start retries once, 
     { version: null, published: false },
   ]);
   assert.equal(await empty.start(1), "NOT_FOUND");
+});
+
+// ---- 18.3: add, delete, reorder ----
+
+test("addItem in Documents creates a single item: a task and its first step sharing the title, defaults by kind", async () => {
+  const userId = await startedDraft();
+  assert.deepEqual(await actions.addItem(item()), {
+    ok: true,
+    version: V + 1,
+    id: "medical-check",
+  });
+  const task = draftTask("medical-check");
+  assert.deepEqual(task, {
+    key: "medical-check",
+    stage: "documents",
+    sortOrder: 4,
+    actor: "student",
+    completion: "children",
+    required: true,
+    content: { title: text("Medical check") },
+    config: {},
+    prerequisites: [],
+    steps: [
+      {
+        key: "medical-check:upload",
+        parentKey: null,
+        kind: "upload",
+        sortOrder: 0,
+        actor: "student",
+        completion: "review",
+        required: true,
+        content: { title: text("Medical check") },
+        config: {
+          formats: ["image", "pdf"],
+          maxFileBytes: 10 * 1024 * 1024,
+          minimumFiles: 1,
+          reviewer: "meetta",
+          reviewScope: "attempt",
+        },
+        prerequisites: [],
+        applicability: [],
+        papers: [],
+      },
+    ],
+  });
+  assert.equal(draftRow()?.updatedBy, userId);
+  assert.deepEqual(logged, [
+    `task_template.add_item actor=${userId} stage=documents id=medical-check version=${V + 1}`,
+  ]);
+});
+
+test("addItem elsewhere adds a last top-level step to the stage's task; NOT_FOUND for a stage without a task", async () => {
+  await startedDraft();
+  const added = await actions.addItem(
+    item({
+      stage: "application",
+      kind: "external_milestone",
+      actor: "university",
+      required: false,
+      title: text("Portfolio review"),
+    }),
+  );
+  assert.deepEqual(added, { ok: true, version: V + 1, id: "portfolio-review" });
+  const step = draftStep("portfolio-review");
+  assert.equal(draftTask("university-application")?.steps.at(-1), step);
+  assert.deepEqual(
+    step && [
+      step.parentKey,
+      step.sortOrder,
+      step.kind,
+      step.actor,
+      step.completion,
+      step.required,
+      step.config,
+    ],
+    [
+      null,
+      3,
+      "external_milestone",
+      "university",
+      "recorded_outcome",
+      false,
+      {},
+    ],
+  );
+  assert.deepEqual(
+    await actions.addItem(item({ version: V + 1, stage: "visa" })),
+    { ok: false, error: "NOT_FOUND" },
+  );
+});
+
+test("add: completion follows the kind; a non-milestone for someone other than the student is INVALID", async () => {
+  await startedDraft();
+  const kinds = {
+    information: "none",
+    confirmation: "manual",
+    appointment: "recorded_outcome",
+  } as const;
+  let version = V;
+  for (const [kind, completion] of Object.entries(kinds)) {
+    const added = await actions.addItem(
+      item({
+        version,
+        stage: "application",
+        kind: kind as keyof typeof kinds,
+        title: text(kind),
+      }),
+    );
+    assert.ok(added.ok);
+    version = added.version;
+    assert.equal(draftStep(kind)?.completion, completion);
+    assert.deepEqual(draftStep(kind)?.config, {});
+  }
+  assert.deepEqual(
+    await actions.addItem(item({ version, actor: "meetta" })),
+    invalid,
+  );
+  assert.deepEqual(
+    await actions.addItem({
+      ...item({ version }),
+      kind: "goal_check_in",
+    } as unknown as AddItemInput),
+    invalid,
+  );
+});
+
+test("add: keys are slugs of the English title, unique across tasks and steps", async () => {
+  await startedDraft();
+  const first = await actions.addItem(item({ title: text("Passport copy") }));
+  assert.deepEqual(first, { ok: true, version: V + 1, id: "passport-copy-2" });
+  assert.ok(draftStep("passport-copy-2:upload"));
+  const second = await actions.addItem(
+    item({
+      version: V + 1,
+      stage: "application",
+      title: text("School Interview!"),
+    }),
+  );
+  assert.deepEqual(second, {
+    ok: true,
+    version: V + 2,
+    id: "school-interview-2",
+  });
+  const third = await actions.addItem(
+    item({ version: V + 2, title: { en: "!!!", mm: "မြန်မာ" } }),
+  );
+  assert.deepEqual(third, { ok: true, version: V + 3, id: "item" });
+  const long = await actions.addItem(
+    item({ version: V + 3, title: text("A very long title ".repeat(10)) }),
+  );
+  assert.ok(long.ok && long.id.length <= 60 && !long.id.endsWith("-"));
+});
+
+test("addSubItem: a single item's step becomes its first sub-item; elsewhere a child step of the item's step", async () => {
+  await startedDraft();
+  await actions.addItem(item());
+  const added = await actions.addSubItem({
+    ...sub({ version: V + 1 }),
+    itemId: "medical-check",
+  });
+  assert.deepEqual(added, {
+    ok: true,
+    version: V + 2,
+    id: "medical-check:book-a-clinic",
+  });
+  assert.deepEqual(
+    draftTask("medical-check")?.steps.map((s) => [
+      s.key,
+      s.parentKey,
+      s.sortOrder,
+      s.kind,
+      s.completion,
+      s.required,
+    ]),
+    [
+      ["medical-check:upload", null, 0, "upload", "review", true],
+      ["medical-check:book-a-clinic", null, 1, "confirmation", "manual", false],
+    ],
+  );
+  await actions.addItem(
+    item({ version: V + 2, stage: "application", title: text("Portfolio") }),
+  );
+  const child = await actions.addSubItem({
+    ...sub({ version: V + 3, kind: "information" }),
+    itemId: "portfolio",
+  });
+  assert.deepEqual(child, { ok: true, version: V + 4, id: "book-a-clinic" });
+  const step = draftStep("book-a-clinic");
+  assert.deepEqual(step && [step.parentKey, step.sortOrder], ["portfolio", 0]);
+  const notFound = { ok: false, error: "NOT_FOUND" };
+  // Only one level: a sub-item, a Documents step and an unknown key aren't items.
+  for (const itemId of ["book-a-clinic", "medical-check:upload", "nope"])
+    assert.deepEqual(
+      await actions.addSubItem({ ...sub({ version: V + 4 }), itemId }),
+      notFound,
+    );
+});
+
+test("addSubItem: protected items keep their structure (a protected single item stays single)", async () => {
+  await startedDraft();
+  for (const itemId of ["passport-copy", "topik", "application-submit"])
+    assert.deepEqual(
+      await actions.addSubItem({ ...sub(), itemId }),
+      { ok: false, error: "PROTECTED" },
+      itemId,
+    );
+  assert.equal(draftTask("passport-copy")?.steps.length, 1);
+  assert.equal(draftRow()?.version, V);
+});
+
+test("deleteNode: protected items and sub-items are refused; nothing changes", async () => {
+  await startedDraft();
+  const protectedCode = { ok: false, error: "PROTECTED" };
+  for (const target of [
+    { taskKey: "passport-copy" },
+    { taskKey: "passport-copy", stepKey: "passport-copy:upload" },
+    { taskKey: "topik" },
+    { taskKey: "topik", stepKey: "topik:study" },
+    { taskKey: "university-application", stepKey: "application-submit" },
+    { taskKey: "university-application", stepKey: "school-interview" },
+  ])
+    assert.deepEqual(
+      await actions.deleteNode({ version: V, target }),
+      protectedCode,
+      JSON.stringify(target),
+    );
+  // A stage's task is never an item outside Documents.
+  assert.deepEqual(
+    await actions.deleteNode({
+      version: V,
+      target: { taskKey: "university-application" },
+    }),
+    invalid,
+  );
+  assert.equal(draftRow()?.version, V);
+});
+
+test("deleteNode: a new single item deletes its task; the last sub-item of a Documents item deletes the task", async () => {
+  await startedDraft();
+  await actions.addItem(item());
+  const single = await actions.deleteNode({
+    version: V + 1,
+    target: { taskKey: "medical-check", stepKey: "medical-check:upload" },
+  });
+  assert.deepEqual(single, { ok: true, version: V + 2 });
+  assert.equal(draftTask("medical-check"), undefined);
+  await actions.addItem(item({ version: V + 2 }));
+  await actions.addSubItem({
+    ...sub({ version: V + 3 }),
+    itemId: "medical-check",
+  });
+  for (const [version, stepKey] of [
+    [V + 4, "medical-check:upload"],
+    [V + 5, "medical-check:book-a-clinic"],
+  ] as const)
+    assert.deepEqual(
+      await actions.deleteNode({
+        version,
+        target: { taskKey: "medical-check", stepKey },
+      }),
+      { ok: true, version: version + 1 },
+    );
+  assert.equal(draftTask("medical-check"), undefined);
+  // An unprotected sub-item of a protected task goes on its own.
+  assert.deepEqual(
+    await actions.deleteNode({
+      version: V + 6,
+      target: { taskKey: "topik", stepKey: "topik:take" },
+    }),
+    { ok: true, version: V + 7 },
+  );
+  assert.deepEqual(
+    draftTask("topik")?.steps.map((s) => s.key),
+    ["topik:study"],
+  );
+});
+
+test("deleteNode elsewhere: an item takes its sub-items and papers; a stage's last item is LAST_ITEM; NOT_FOUND for unknown", async () => {
+  editPublished((tree) => {
+    tree.tasks.push({
+      ...structuredClone(tree.tasks[1]),
+      key: "study-x",
+      stage: "study",
+      prerequisites: [],
+      steps: [{ ...structuredClone(tree.tasks[1].steps[0]), key: "only-step" }],
+    });
+  });
+  await startedDraft();
+  await actions.addItem(
+    item({ stage: "application", title: text("Portfolio") }),
+  );
+  await actions.addSubItem({ ...sub({ version: V + 1 }), itemId: "portfolio" });
+  assert.deepEqual(
+    await actions.deleteNode({
+      version: V + 2,
+      target: { taskKey: "university-application", stepKey: "portfolio" },
+    }),
+    { ok: true, version: V + 3 },
+  );
+  assert.equal(draftStep("portfolio"), undefined);
+  assert.equal(draftStep("book-a-clinic"), undefined);
+  assert.deepEqual(
+    await actions.deleteNode({
+      version: V + 3,
+      target: { taskKey: "study-x", stepKey: "only-step" },
+    }),
+    { ok: false, error: "LAST_ITEM" },
+  );
+  assert.deepEqual(
+    await actions.deleteNode({
+      version: V + 3,
+      target: { taskKey: "topik", stepKey: "nope" },
+    }),
+    { ok: false, error: "NOT_FOUND" },
+  );
+});
+
+test("deleteNode: a step another node still points at (prerequisite, opensAtStep) is REFERENCED", async () => {
+  editPublished((tree) => {
+    const topik = tree.tasks[2];
+    topik.steps[0].prerequisites = [{ key: "topik:take", state: "completed" }];
+  });
+  await startedDraft();
+  assert.deepEqual(
+    await actions.deleteNode({
+      version: V,
+      target: { taskKey: "topik", stepKey: "topik:take" },
+    }),
+    { ok: false, error: "REFERENCED" },
+  );
+});
+
+test("moveNode swaps with the neighbour among its own siblings; edges are INVALID and save nothing", async () => {
+  const userId = await startedDraft();
+  const documents = () =>
+    draftTree()
+      ?.tasks.filter((task) => task.stage === "documents")
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((task) => task.key);
+  assert.deepEqual(
+    await actions.moveNode({
+      version: V,
+      target: { taskKey: "topik" },
+      direction: "up",
+    }),
+    { ok: true, version: V + 1 },
+  );
+  assert.deepEqual(documents(), ["topik", "passport-copy", "application-form"]);
+  // A single item moves as its task, with or without its step key.
+  await actions.moveNode({
+    version: V + 1,
+    target: { taskKey: "application-form", stepKey: "application-form:upload" },
+    direction: "up",
+  });
+  assert.deepEqual(documents(), ["topik", "application-form", "passport-copy"]);
+  assert.deepEqual(
+    await actions.moveNode({
+      version: V + 2,
+      target: { taskKey: "topik" },
+      direction: "up",
+    }),
+    invalid,
+  );
+  await actions.moveNode({
+    version: V + 2,
+    target: { taskKey: "topik", stepKey: "topik:take" },
+    direction: "up",
+  });
+  assert.deepEqual(
+    draftTask("topik")
+      ?.steps.sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((s) => s.key),
+    ["topik:take", "topik:study"],
+  );
+  // The only child of its parent has no neighbour; moving never crosses parents or stages.
+  assert.deepEqual(
+    await actions.moveNode({
+      version: V + 3,
+      target: {
+        taskKey: "university-application",
+        stepKey: "school-interview",
+      },
+      direction: "down",
+    }),
+    invalid,
+  );
+  assert.equal(draftRow()?.version, V + 3);
+  assert.equal(
+    logged.at(-1),
+    `task_template.move_node actor=${userId} task=topik step=topik:take direction=up version=${V + 3}`,
+  );
+});
+
+test("addPaper: an upload step only; code from the title, unique in the step; order last; flags stored when set", async () => {
+  await startedDraft();
+  const added = await actions.addPaper({
+    version: V,
+    step: passportStep,
+    paper: nrc({ group: null, requiresFreshIssueDate: true }),
+  });
+  assert.deepEqual(added, { ok: true, version: V + 1, code: "your-nrc" });
+  assert.deepEqual(draftStep("passport-copy:upload")?.papers[1], {
+    code: "your-nrc",
+    requirement: "required",
+    config: {
+      title: text("Your NRC"),
+      order: 2,
+      minimumFiles: 2,
+      slots: ["front", "back"],
+      requiresFreshIssueDate: true,
+    },
+    applicability: [],
+  });
+  const again = await actions.addPaper({
+    version: V + 1,
+    step: passportStep,
+    paper: nrc({ slots: [], minimumFiles: 1 }),
+  });
+  assert.deepEqual(again, { ok: true, version: V + 2, code: "your-nrc-2" });
+  assert.deepEqual(draftStep("passport-copy:upload")?.papers[2].config, {
+    title: text("Your NRC"),
+    order: 3,
+    minimumFiles: 1,
+    group: "identity",
+  });
+  assert.deepEqual(
+    await actions.addPaper({
+      version: V + 2,
+      step: {
+        taskKey: "university-application",
+        stepKey: "application-submit",
+      },
+      paper: nrc(),
+    }),
+    invalid,
+  );
+  assert.deepEqual(
+    await actions.addPaper({
+      version: V + 2,
+      step: passportStep,
+      paper: nrc({ minimumFiles: 1 }),
+    }),
+    invalid,
+  );
+  assert.deepEqual(
+    await actions.addPaper({
+      version: V + 2,
+      step: { ...passportStep, stepKey: "nope" },
+      paper: nrc(),
+    }),
+    { ok: false, error: "NOT_FOUND" },
+  );
+});
+
+test("updatePaper replaces the editable fields and keeps code, order and applicability", async () => {
+  editPublished((tree) => {
+    tree.tasks[0].steps[0].papers[0].applicability = [{ routeId: "care" }];
+    tree.tasks[0].steps[0].papers[0].config.minimumFiles = 2;
+  });
+  await startedDraft();
+  const updated = await actions.updatePaper({
+    version: V,
+    target: passportPaper,
+    paper: nrc({
+      title: text("Passport photo page"),
+      group: null,
+      slots: [],
+      minimumFiles: 1,
+      requirement: "optional",
+      reuseEarlierEvidence: true,
+    }),
+  });
+  assert.deepEqual(updated, { ok: true, version: V + 1 });
+  assert.deepEqual(draftStep("passport-copy:upload")?.papers[0], {
+    code: "passport",
+    requirement: "optional",
+    config: {
+      title: text("Passport photo page"),
+      order: 1,
+      minimumFiles: 1,
+      reuseEarlierEvidence: true,
+    },
+    applicability: [{ routeId: "care" }],
+  });
+  assert.deepEqual(
+    await actions.updatePaper({
+      version: V + 1,
+      target: { ...passportPaper, code: "nope" },
+      paper: nrc(),
+    }),
+    { ok: false, error: "NOT_FOUND" },
+  );
+});
+
+test("deletePaper and movePaper: protected papers stay; others go; order swaps within the step", async () => {
+  editPublished((tree) => {
+    const step = tree.tasks[2].steps[1];
+    step.key = "visa-papers";
+    step.papers = [
+      {
+        ...structuredClone(tree.tasks[0].steps[0].papers[0]),
+        code: "tb",
+        config: { title: text("TB"), order: 1, minimumFiles: 1 },
+      },
+    ];
+  });
+  await startedDraft();
+  const visa = { taskKey: "topik", stepKey: "visa-papers" };
+  assert.deepEqual(
+    await actions.deletePaper({ version: V, target: { ...visa, code: "tb" } }),
+    { ok: false, error: "PROTECTED" },
+  );
+  await actions.addPaper({ version: V, step: visa, paper: nrc() });
+  assert.deepEqual(
+    await actions.movePaper({
+      version: V + 1,
+      target: { ...visa, code: "your-nrc" },
+      direction: "up",
+    }),
+    { ok: true, version: V + 2 },
+  );
+  const order = () =>
+    draftStep("visa-papers")
+      ?.papers.sort((a, b) => a.config.order - b.config.order)
+      .map((p) => p.code);
+  assert.deepEqual(order(), ["your-nrc", "tb"]);
+  assert.deepEqual(
+    await actions.movePaper({
+      version: V + 2,
+      target: { ...visa, code: "your-nrc" },
+      direction: "up",
+    }),
+    invalid,
+  );
+  assert.deepEqual(
+    await actions.deletePaper({
+      version: V + 2,
+      target: { ...visa, code: "your-nrc" },
+    }),
+    { ok: true, version: V + 3 },
+  );
+  assert.deepEqual(order(), ["tb"]);
+});
+
+test("structure actions: NO_DRAFT, STALE_VERSION, a retried add never adds twice, bad input INVALID", async () => {
+  await signInAs("admin");
+  assert.deepEqual(await actions.addItem(item()), {
+    ok: false,
+    error: "NO_DRAFT",
+  });
+  await actions.startDraft();
+  assert.ok((await actions.addItem(item())).ok);
+  assert.deepEqual(await actions.addItem(item()), {
+    ok: false,
+    error: "STALE_VERSION",
+  });
+  assert.equal(
+    draftTree()?.tasks.filter((task) => task.key.startsWith("medical-check"))
+      .length,
+    1,
+  );
+  assert.deepEqual(
+    await actions.addItem({
+      ...item({ version: V + 1 }),
+      extra: 1,
+    } as AddItemInput),
+    invalid,
+  );
+  assert.deepEqual(
+    await actions.moveNode({
+      version: V + 1,
+      target: { taskKey: "topik" },
+      direction: "left",
+    } as unknown as Parameters<typeof actions.moveNode>[0]),
+    invalid,
+  );
+  const row = draftRow();
+  assert.ok(row);
+  Object.assign(row.tree, { extra: true });
+  assert.deepEqual(await actions.addItem(item({ version: V + 1 })), invalid);
+});
+
+test("size guard: an add that would pass the total caps is TOO_LARGE", async () => {
+  editPublished((tree) => {
+    const [task] = tree.tasks;
+    for (let i = tree.tasks.length; i < TREE_LIMITS.tasks; i++)
+      tree.tasks.push({
+        ...structuredClone(task),
+        key: `filler-${i}`,
+        steps: [
+          { ...structuredClone(task.steps[0]), key: `filler-${i}:upload` },
+        ],
+      });
+  });
+  await startedDraft();
+  assert.deepEqual(await actions.addItem(item()), {
+    ok: false,
+    error: "TOO_LARGE",
+  });
+  assert.equal(draftRow()?.version, V);
 });

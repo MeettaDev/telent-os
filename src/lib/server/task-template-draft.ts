@@ -1,20 +1,38 @@
 import "server-only";
 import { z } from "zod";
 import {
+  addItemInputSchema,
+  addPaperInputSchema,
+  addSubItemInputSchema,
+  deleteNodeInputSchema,
+  deletePaperInputSchema,
   discardDraftInputSchema,
+  moveNodeInputSchema,
+  movePaperInputSchema,
   saveTextInputSchema,
-  isSingleItem,
-  placeholdersKept,
   templateTreeSchema,
-  type Content,
+  updatePaperInputSchema,
+  withinLimits,
+  type AddItemInput,
+  type AddNodeResult,
+  type AddPaperInput,
+  type AddPaperResult,
+  type AddSubItemInput,
+  type DeleteNodeInput,
+  type DeletePaperInput,
   type DiscardDraftInput,
   type DiscardDraftResult,
+  type DraftError,
   type DraftResult,
+  type MoveNodeInput,
+  type MovePaperInput,
+  type NodeTarget,
   type SaveTextInput,
   type StartDraftResult,
   type TemplateTree,
-  type TextInput,
+  type UpdatePaperInput,
 } from "@/features/task-templates/tree-schema";
+import * as edits from "./task-template-edits";
 import { oneRow, runDb, type RunSql } from "./catalog-history";
 import { Prisma } from "./generated/prisma/client";
 import { isCheckViolation } from "./pg-errors";
@@ -149,20 +167,145 @@ export function createDraftWriter(run: RunSql): DraftWriter {
 
 export const dbDraftWriter: DraftWriter = createDraftWriter(runDb);
 
-// Myanmar may be empty in a draft; 18.5's publish must require it.
-const toContent = ({ title, description, guidance }: TextInput): Content => ({
-  title,
-  ...(description && { description }),
-  ...(guidance.length > 0 && { guidance }),
-});
-
 /** The 18.2 Server Actions' logic; actions.ts binds requireStaff, dbDraftWriter and the log. */
 export function createTemplateDraftActions(deps: {
   requireStaff: () => Promise<{ userId: number }>;
   writer: DraftWriter;
   log: (line: string) => void;
 }) {
+  /**
+   * Loads the draft at `version`, applies one tree edit to it, re-validates the whole tree
+   * (strict schema and size caps) and saves it at that version. A retry of the same call
+   * meets STALE_VERSION, so an add never happens twice.
+   */
+  async function edit<T extends object>(
+    version: number,
+    userId: number,
+    change: (tree: TemplateTree) => T | DraftError,
+  ): Promise<
+    ({ ok: true; version: number } & T) | { ok: false; error: DraftError }
+  > {
+    const draft = await deps.writer.draft();
+    if (!draft) return { ok: false, error: "NO_DRAFT" };
+    if (draft.version !== version) return { ok: false, error: "STALE_VERSION" };
+    const stored = templateTreeSchema.safeParse(draft.tree);
+    if (!stored.success) return { ok: false, error: "INVALID" };
+    const result = change(stored.data);
+    if (typeof result === "string") return { ok: false, error: result };
+    if (!withinLimits(stored.data)) return { ok: false, error: "TOO_LARGE" };
+    const checked = templateTreeSchema.safeParse(stored.data);
+    if (!checked.success) return { ok: false, error: "INVALID" };
+    const saved = await deps.writer.saveTree({
+      expectedVersion: version,
+      tree: checked.data,
+      userId,
+    });
+    if (typeof saved === "string") return { ok: false, error: saved };
+    return { ok: true, version: saved.version, ...result };
+  }
+
+  /** Staff check first, then the input schema; logs one line after a save. */
+  async function run<I extends { version: number }, T extends object>(
+    name: string,
+    schema: z.ZodType<I>,
+    input: unknown,
+    change: (tree: TemplateTree, input: I) => T | DraftError,
+    detail: (input: I, result: T) => string,
+  ) {
+    const { userId } = await deps.requireStaff();
+    const parsed = schema.safeParse(input);
+    if (!parsed.success)
+      return { ok: false as const, error: "INVALID" as const };
+    const outcome = await edit(parsed.data.version, userId, (tree) =>
+      change(tree, parsed.data),
+    );
+    if (outcome.ok)
+      deps.log(
+        `task_template.${name} actor=${userId} ${detail(parsed.data, outcome)} version=${outcome.version}`,
+      );
+    return outcome;
+  }
+
+  const node = ({ target }: { target: NodeTarget }) =>
+    `task=${target.taskKey} step=${target.stepKey ?? "-"}`;
+  const paper = ({ target }: { target: DeletePaperInput["target"] }) =>
+    `task=${target.taskKey} step=${target.stepKey} paper=${target.code}`;
+
   return {
+    async addItem(input: AddItemInput): Promise<AddNodeResult> {
+      return run(
+        "add_item",
+        addItemInputSchema,
+        input,
+        edits.addItem,
+        (i, r) => `stage=${i.stage} id=${r.id}`,
+      );
+    },
+    async addSubItem(input: AddSubItemInput): Promise<AddNodeResult> {
+      return run(
+        "add_sub_item",
+        addSubItemInputSchema,
+        input,
+        edits.addSubItem,
+        (i, r) => `item=${i.itemId} id=${r.id}`,
+      );
+    },
+    async deleteNode(input: DeleteNodeInput): Promise<DraftResult> {
+      return run(
+        "delete_node",
+        deleteNodeInputSchema,
+        input,
+        (tree, i) => edits.deleteNode(tree, i.target),
+        (i) => `${node(i)}`,
+      );
+    },
+    async moveNode(input: MoveNodeInput): Promise<DraftResult> {
+      return run(
+        "move_node",
+        moveNodeInputSchema,
+        input,
+        edits.moveNode,
+        (i) => `${node(i)} direction=${i.direction}`,
+      );
+    },
+    async addPaper(input: AddPaperInput): Promise<AddPaperResult> {
+      return run(
+        "add_paper",
+        addPaperInputSchema,
+        input,
+        edits.addPaper,
+        (i, r) =>
+          `task=${i.step.taskKey} step=${i.step.stepKey} paper=${r.code}`,
+      );
+    },
+    async updatePaper(input: UpdatePaperInput): Promise<DraftResult> {
+      return run(
+        "update_paper",
+        updatePaperInputSchema,
+        input,
+        edits.updatePaper,
+        (i) => `${paper(i)}`,
+      );
+    },
+    async deletePaper(input: DeletePaperInput): Promise<DraftResult> {
+      return run(
+        "delete_paper",
+        deletePaperInputSchema,
+        input,
+        (tree, i) => edits.deletePaper(tree, i.target),
+        (i) => `${paper(i)}`,
+      );
+    },
+    async movePaper(input: MovePaperInput): Promise<DraftResult> {
+      return run(
+        "move_paper",
+        movePaperInputSchema,
+        input,
+        edits.movePaper,
+        (i) => `${paper(i)} direction=${i.direction}`,
+      );
+    },
+
     /** Idempotent: returns the existing draft's version when there is one. */
     async startDraft(): Promise<StartDraftResult> {
       const { userId } = await deps.requireStaff();
@@ -188,43 +331,9 @@ export function createTemplateDraftActions(deps: {
 
     /** A single-upload Documents item (one step) writes the task's and the step's text together. */
     async saveText(input: SaveTextInput): Promise<DraftResult> {
-      const { userId } = await deps.requireStaff();
-      const parsed = saveTextInputSchema.safeParse(input);
-      if (!parsed.success) return { ok: false, error: "INVALID" };
-      const { version, target, text } = parsed.data;
-      const draft = await deps.writer.draft();
-      if (!draft) return { ok: false, error: "NO_DRAFT" };
-      if (draft.version !== version)
-        return { ok: false, error: "STALE_VERSION" };
-      const stored = templateTreeSchema.safeParse(draft.tree);
-      if (!stored.success) return { ok: false, error: "INVALID" };
-      const tree = stored.data;
-      const task = tree.tasks.find((row) => row.key === target.taskKey);
-      const step =
-        target.stepKey === undefined
-          ? undefined
-          : task?.steps.find((row) => row.key === target.stepKey);
-      if (!task || (target.stepKey !== undefined && !step))
-        return { ok: false, error: "NOT_FOUND" };
-      const single = isSingleItem(task);
-      // A single item writes both texts, so it must keep the placeholders of both.
-      const targets = single ? [task, task.steps[0]] : [step ?? task];
-      if (!targets.every((node) => placeholdersKept(node.content, text)))
-        return { ok: false, error: "INVALID" };
-      const content = toContent(text);
-      for (const node of targets) node.content = content;
-      const checked = templateTreeSchema.safeParse(tree);
-      if (!checked.success) return { ok: false, error: "INVALID" };
-      const saved = await deps.writer.saveTree({
-        expectedVersion: version,
-        tree: checked.data,
-        userId,
-      });
-      if (typeof saved === "string") return { ok: false, error: saved };
-      deps.log(
-        `task_template.save_text actor=${userId} task=${task.key} step=${target.stepKey ?? "-"} version=${saved.version}`,
+      return run("save_text", saveTextInputSchema, input, edits.saveText, (i) =>
+        node(i),
       );
-      return { ok: true, version: saved.version };
     },
   };
 }

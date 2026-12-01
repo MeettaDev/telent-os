@@ -9,6 +9,7 @@ import {
   type TemplateSummary,
 } from "@/features/task-templates/schemas";
 import {
+  isProtected,
   isSingleItem,
   templateTreeSchema,
   type Content,
@@ -246,8 +247,12 @@ export async function getTemplatePage(
         requirement: paper.requirement,
         slots: paper.config.slots ?? [],
         minimumFiles: paper.config.minimumFiles,
+        requiresFreshIssueDate: paper.config.requiresFreshIssueDate ?? false,
+        reuseEarlierEvidence: paper.config.reuseEarlierEvidence ?? false,
         applies: applies(applicabilitySchema.parse(paper.applicability)),
+        protected: isProtected(step.key, paper.code),
       })),
+    protected: isProtected(step.key),
   });
   const withChildren = (task: TreeTask, step: TreeStep): PageItem => ({
     ...stepNode(task, step),
@@ -259,6 +264,7 @@ export async function getTemplatePage(
       return {
         ...stepNode(task, task.steps[0], task.key),
         text: nodeText(task.content),
+        protected: isProtected(task.key) || isProtected(task.steps[0].key),
         subItems: [],
       };
     return {
@@ -272,6 +278,7 @@ export async function getTemplatePage(
       text: nodeText(task.content),
       applies: applies(taskApplicability(top.map(filtersOf))),
       papers: [],
+      protected: isProtected(task.key),
       subItems: top.map((step) => stepNode(task, step)),
     };
   };

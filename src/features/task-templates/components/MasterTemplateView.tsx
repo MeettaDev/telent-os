@@ -15,28 +15,29 @@ import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { formatTimestamp } from "@/features/universities/format";
-import { discardDraft, startDraft } from "../actions";
-import { kindIcon, useTemplateLabels } from "../labels";
-import { invalidateTemplates, useTemplatePage } from "../queries";
+import {
+  addItem,
+  addSubItem,
+  deleteNode,
+  discardDraft,
+  moveNode,
+  startDraft,
+} from "../actions";
+import { draftErrorMessage, useTemplateLabels } from "../labels";
+import {
+  invalidateTemplates,
+  taskTemplateKeys,
+  useTemplatePage,
+} from "../queries";
 import type { PageItem, PageNode, TemplatePage } from "../schemas";
-import { AppliesTo } from "./AppliesTo";
+type StageKey = TemplatePage["stages"][number]["stage"];
+import { AddNodeDialog, type NewNode } from "./AddNodeDialog";
 import { NodeDialog } from "./NodeDialog";
-import { PencilButton } from "./PencilButton";
-import { TemplateText } from "./TemplateText";
+import { StageItems, type RowActions } from "./StageItems";
 import { TextEditDialog } from "./TextEditDialog";
-
-const columnKeys = ["item", "kind", "who", "completion", "appliesTo"] as const;
 
 // The dialogs and rows point at a node by ids, so a refetch updates what they show.
 type NodeRef = { itemId: string; subId: string | null };
@@ -87,117 +88,6 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-/** Items or sub-items: one row each; the title opens (or selects), the pencil edits. */
-function NodeTable({
-  title,
-  label,
-  rows,
-  selectedId,
-  withSubItems,
-  onOpen,
-  onEdit,
-}: {
-  title: ReactNode;
-  label: string;
-  rows: PageItem[] | PageNode[];
-  selectedId?: string | null;
-  withSubItems?: boolean;
-  onOpen: (node: PageNode) => void;
-  onEdit: (node: PageNode) => void;
-}) {
-  const { dictionary } = useLocale();
-  const m = dictionary.taskTemplates.master;
-  const l = useTemplateLabels();
-  const nodes: (PageNode & { subItems?: PageNode[] })[] = rows;
-  return (
-    <Card className="min-w-0 overflow-hidden">
-      <CardHeader className="min-h-12 flex-row items-center pb-2">
-        <CardTitle className="wrap-anywhere">{title}</CardTitle>
-      </CardHeader>
-      <CardContent className="p-0">
-        {nodes.length === 0 ? (
-          <p className="px-6 py-4 text-sm text-muted-foreground">
-            {m.items.empty}
-          </p>
-        ) : (
-          <Table className="min-w-2xl" aria-label={label} compact>
-            <TableHeader>
-              <TableRow>
-                {columnKeys.map((key) => (
-                  <TableHead
-                    key={key}
-                    className={key === "item" ? "min-w-48" : undefined}
-                  >
-                    {m.columns[key]}
-                  </TableHead>
-                ))}
-                {withSubItems && <TableHead>{m.columns.subItems}</TableHead>}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {nodes.map((node) => {
-                const Icon = node.kind ? kindIcon[node.kind] : null;
-                const name = l.text(node.text.title);
-                return (
-                  <TableRow
-                    key={node.id}
-                    onClick={() => onOpen(node)}
-                    data-state={node.id === selectedId ? "selected" : undefined}
-                    className="group cursor-pointer data-[state=selected]:bg-primary-tint data-[state=selected]:hover:bg-primary-tint"
-                  >
-                    <TableCell>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          aria-current={node.id === selectedId || undefined}
-                          className="rounded text-left font-semibold text-primary-hover wrap-anywhere hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onOpen(node);
-                          }}
-                        >
-                          <TemplateText text={node.text.title} />
-                        </button>
-                        <PencilButton
-                          title={name}
-                          onClick={() => onEdit(node)}
-                        />
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {node.kind && Icon ? (
-                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                          <Icon
-                            className="size-4 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          {l.kind(node.kind)}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell>{l.actor(node.actor)}</TableCell>
-                    <TableCell>{l.completion(node.completion)}</TableCell>
-                    <TableCell>
-                      <AppliesTo applies={node.applies} />
-                    </TableCell>
-                    {withSubItems && (
-                      <TableCell className="font-semibold">
-                        {node.subItems?.length || "—"}
-                      </TableCell>
-                    )}
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 export function MasterTemplateView() {
   const { dictionary } = useLocale();
   const l = useTemplateLabels();
@@ -211,7 +101,14 @@ export function MasterTemplateView() {
   const [viewing, setViewing] = useState<NodeRef | null>(null);
   const [editing, setEditing] = useState<NodeRef | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const [busy, setBusy] = useState<"start" | "discard" | null>(null);
+  const [busy, setBusy] = useState<"start" | "discard" | "edit" | null>(null);
+  const [adding, setAdding] = useState<
+    { stage: StageKey } | { item: PageItem } | null
+  >(null);
+  const [deleting, setDeleting] = useState<{
+    node: PageNode | PageItem;
+    parent: PageItem | null;
+  } | null>(null);
   const working = useRef(false);
 
   // Selection lives in the URL: the first stage and no item are the defaults and stay out of it.
@@ -244,9 +141,12 @@ export function MasterTemplateView() {
 
   // A link to a single item (for example the old Passport copy page) opens its dialog once.
   const [openedFor, setOpenedFor] = useState<string | null>(null);
+  // `suppress`: an item whose sub-items were just deleted becomes single; it collapses instead of opening.
+  const [suppress, setSuppress] = useState<string | null>(null);
   if (singleId !== openedFor && data) {
     setOpenedFor(singleId);
-    if (singleId) setViewing({ itemId: singleId, subId: null });
+    if (singleId && singleId === suppress) setSuppress(null);
+    else if (singleId) setViewing({ itemId: singleId, subId: null });
   }
 
   const published = data ? formatTimestamp(data.publishedAt) : "";
@@ -264,9 +164,9 @@ export function MasterTemplateView() {
 
   type Outcome = { ok: true; created?: boolean } | { ok: false; error: string };
 
-  /** Runs one draft action at a time, then reloads the page data whatever the outcome. */
+  /** The one runner: one action at a time, one busy state, and the page reloads once afterwards whatever the outcome. */
   async function run(
-    kind: "start" | "discard",
+    kind: "start" | "discard" | "edit",
     action: () => Promise<Outcome>,
     onDone: (result: Outcome) => void,
   ) {
@@ -287,29 +187,129 @@ export function MasterTemplateView() {
     return ok;
   }
 
-  const start = () =>
-    run(
+  const failure = (code: string) => draftErrorMessage(code, dictionary);
+
+  /** A structure action: success text on ok, otherwise the shared message for its code. */
+  const act = (action: () => Promise<Outcome>, success: string) =>
+    run("edit", action, (result) =>
+      result.ok ? toast.success(success) : toast.error(failure(result.error)),
+    );
+
+  /**
+   * Returns the draft's version. Without a draft it starts one first, like the pencil; if someone else's draft
+   * turns up instead, the page was showing the wrong revision, so nothing is applied (null).
+   */
+  async function ensureDraft() {
+    if (draft) return draft.version;
+    let version: number | null = null;
+    await run(
       "start",
-      () => startDraft(),
+      async () => {
+        const result = await startDraft();
+        if (result.ok && result.created) version = result.version;
+        return result;
+      },
       (result) => {
-        if (!result.ok) return void toast.error(m.toast.failed);
-        // Someone else's draft already existed: nothing was created.
-        if (result.created === false) toast.info(m.toast.existing);
+        if (!result.ok) return void toast.error(failure(result.error));
+        if (result.created === false) toast.info(m.toast.joined);
         else toast.success(m.toast.started);
       },
     );
+    return version;
+  }
 
   // Read-only until a draft exists: the pencil and the dialog's Edit start the draft first, then open the editor.
   async function edit(ref: NodeRef) {
-    if (draft || (await start())) setEditing(ref);
+    if ((await ensureDraft()) !== null) setEditing(ref);
   }
+
+  const targetOf = (node: PageNode) => ({
+    taskKey: node.taskKey,
+    stepKey: node.stepKey ?? undefined,
+  });
+
+  const actions: RowActions = {
+    onOpen: (node, parent) => {
+      if (parent) return setViewing({ itemId: parent.id, subId: node.id });
+      const row = stage?.items.find((i) => i.id === node.id);
+      if (!row) return;
+      // Expand or collapse; one pushed history entry, so Back undoes it.
+      if (row.subItems.length > 0)
+        select({
+          stage: stage?.stage ?? "",
+          item: row.id === item?.id ? null : row.id,
+        });
+      else setViewing({ itemId: row.id, subId: null });
+    },
+    onDetails: (node, parent) =>
+      setViewing({
+        itemId: parent?.id ?? node.id,
+        subId: parent ? node.id : null,
+      }),
+    onEdit: (node, parent) =>
+      void edit({
+        itemId: parent?.id ?? node.id,
+        subId: parent ? node.id : null,
+      }),
+    onAddSub: (row) =>
+      void ensureDraft().then((v) => v !== null && setAdding({ item: row })),
+    onMove: (node, _parent, direction) =>
+      void ensureDraft().then(
+        (version) =>
+          version !== null &&
+          act(
+            () => moveNode({ version, target: targetOf(node), direction }),
+            direction === "up" ? m.toast.movedUp : m.toast.movedDown,
+          ),
+      ),
+    onDelete: (node, parent) =>
+      void ensureDraft().then(
+        (v) => v !== null && setDeleting({ node, parent }),
+      ),
+  };
+
+  async function submitNew(node: NewNode) {
+    const target = adding;
+    if (!draft || !target) return false;
+    const input = { version: draft.version, ...node };
+    const done =
+      "item" in target
+        ? await act(
+            () => addSubItem({ ...input, itemId: target.item.id }),
+            m.toast.subItemAdded,
+          )
+        : await act(
+            () => addItem({ ...input, stage: target.stage }),
+            m.toast.itemAdded,
+          );
+    // The new sub-item shows right away: open its item.
+    if (done && "item" in target && item?.id !== target.item.id)
+      select({ stage: stage?.stage ?? "", item: target.item.id });
+    return done;
+  }
+
+  // What a delete takes with it, named in the confirm: sub-items and papers.
+  const deleteText = (() => {
+    if (!deleting) return "";
+    const { node } = deleting;
+    const subs = "subItems" in node ? node.subItems : [];
+    const papers =
+      node.papers.length + subs.reduce((n, s) => n + s.papers.length, 0);
+    return [
+      m.delete.description,
+      subs.length > 0
+        ? m.delete.children.replace("{list}", () =>
+            subs.map((s) => l.text(s.text.title)).join(", "),
+          )
+        : "",
+      papers > 0 ? m.delete.papers.replace("{count}", String(papers)) : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  })();
 
   const viewedNode = data && viewing ? findNode(data, viewing) : null;
   const editedNode = data && editing ? findNode(data, editing) : null;
-  const open = (itemRow: PageItem) =>
-    itemRow.subItems.length > 0
-      ? select({ stage: stage?.stage ?? "", item: itemRow.id })
-      : setViewing({ itemId: itemRow.id, subId: null });
 
   return (
     <main id="main-content">
@@ -350,7 +350,7 @@ export function MasterTemplateView() {
             </div>
           ) : (
             <nav aria-label={m.stages.label}>
-              <ul className="-mx-2 space-y-1">
+              <ul className="-mx-2 flex gap-1 overflow-x-auto px-2 lg:block lg:space-y-1 lg:overflow-visible">
                 {data.stages.map((s) => (
                   <li key={s.stage}>
                     <button
@@ -358,7 +358,7 @@ export function MasterTemplateView() {
                       aria-current={s.stage === stage?.stage || undefined}
                       onClick={() => select({ stage: s.stage, item: null })}
                       className={cn(
-                        "flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-sm font-medium transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
+                        "flex min-h-9 w-auto shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2 text-left text-sm lg:w-full font-medium transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
                         s.stage === stage?.stage &&
                           "bg-primary-tint text-primary-hover",
                       )}
@@ -375,6 +375,14 @@ export function MasterTemplateView() {
           )}
         </Panel>
         <div className="min-w-0 space-y-5">
+          {data && !draft && (
+            <p
+              role="note"
+              className="rounded-xl bg-muted/60 px-4 py-3 text-sm font-medium text-muted-foreground"
+            >
+              {m.liveBanner.replace("{revision}", String(data.liveRevision))}
+            </p>
+          )}
           {draft && (
             <p
               role="note"
@@ -421,7 +429,7 @@ export function MasterTemplateView() {
                       width: "w-24",
                     },
                     {
-                      label: m.columns.subItems,
+                      label: m.columns.actions,
                       placeholder: "text",
                       width: "w-8",
                     },
@@ -430,35 +438,18 @@ export function MasterTemplateView() {
               </CardContent>
             </Card>
           ) : (
-            <>
-              <NodeTable
-                title={l.stage(stage.stage)}
-                label={m.items.label.replace("{stage}", l.stage(stage.stage))}
-                rows={stage.items}
-                selectedId={item?.id}
-                withSubItems
-                onOpen={(node) => {
-                  const row = stage.items.find((i) => i.id === node.id);
-                  if (row) open(row);
-                }}
-                onEdit={(node) => void edit({ itemId: node.id, subId: null })}
-              />
-              {item && (
-                <NodeTable
-                  title={<TemplateText text={item.text.title} />}
-                  label={m.subItems.label.replace("{item}", () =>
-                    l.text(item.text.title),
-                  )}
-                  rows={item.subItems}
-                  onOpen={(node) =>
-                    setViewing({ itemId: item.id, subId: node.id })
-                  }
-                  onEdit={(node) =>
-                    void edit({ itemId: item.id, subId: node.id })
-                  }
-                />
-              )}
-            </>
+            <StageItems
+              stage={l.stage(stage.stage)}
+              items={stage.items}
+              expandedId={item?.id ?? null}
+              actions={actions}
+              disabled={busy !== null}
+              onAddItem={() =>
+                void ensureDraft().then(
+                  (v) => v !== null && setAdding({ stage: stage.stage }),
+                )
+              }
+            />
           )}
         </div>
         <div className="grid min-w-0 content-start gap-5 md:grid-cols-3 lg:col-span-2 2xl:col-span-1 2xl:grid-cols-1">
@@ -505,7 +496,10 @@ export function MasterTemplateView() {
                 <p className="text-sm text-muted-foreground">
                   {m.draftCard.none}
                 </p>
-                <Button disabled={busy !== null} onClick={() => void start()}>
+                <Button
+                  disabled={busy !== null}
+                  onClick={() => void ensureDraft()}
+                >
                   {busy === "start" && (
                     <LoaderCircle className="animate-spin motion-reduce:animate-none" />
                   )}
@@ -533,6 +527,10 @@ export function MasterTemplateView() {
             if (singleId && stage) router.replace(hrefFor(stage.stage, null));
           }}
           onEdit={() => void edit(viewing)}
+          version={draft?.version ?? null}
+          onEnsureDraft={ensureDraft}
+          onSaved={() => invalidateTemplates(queryClient)}
+          onDraftGone={() => void invalidateTemplates(queryClient)}
         />
       )}
       {editedNode && draft && (
@@ -541,10 +539,58 @@ export function MasterTemplateView() {
           version={draft.version}
           open
           onOpenChange={(next) => !next && setEditing(null)}
-          onSaved={() => void invalidateTemplates(queryClient)}
+          onSaved={() => invalidateTemplates(queryClient)}
           onDraftGone={() => void invalidateTemplates(queryClient)}
         />
       )}
+      {adding && draft && (
+        <AddNodeDialog
+          key={"item" in adding ? adding.item.id : adding.stage}
+          mode={"item" in adding ? "subItem" : "item"}
+          parentTitle={
+            "item" in adding
+              ? l.text(adding.item.text.title)
+              : l.stage(adding.stage)
+          }
+          open
+          onOpenChange={(next) => !next && setAdding(null)}
+          onSubmit={submitNew}
+        />
+      )}
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(next) => !next && setDeleting(null)}
+        title={m.delete.title.replace("{title}", () =>
+          deleting ? l.text(deleting.node.text.title) : "",
+        )}
+        description={deleteText}
+        cancelLabel={m.discard.cancel}
+        confirmLabel={m.delete.confirm}
+        pendingLabel={m.delete.pending}
+        isPending={busy === "edit"}
+        onConfirm={() => {
+          if (!deleting || !draft) return;
+          const { node, parent } = deleting;
+          // An item left with one step has no sub-items; suppress its dialog doesn't pop up on the refetch.
+          if (parent) setSuppress(parent.id);
+          void act(
+            () =>
+              deleteNode({ version: draft.version, target: targetOf(node) }),
+            m.toast.deleted,
+          ).then((ok) => {
+            setDeleting(null);
+            if (!ok) setSuppress(null);
+            if (!ok || !parent || !stage) return;
+            // Collapse only if the item really has no sub-items left (the page was just refetched).
+            const left = queryClient
+              .getQueryData<TemplatePage>(taskTemplateKeys.page())
+              ?.stages.find((s) => s.stage === stage.stage)
+              ?.items.find((i) => i.id === parent.id)?.subItems.length;
+            if (!left)
+              router.replace(hrefFor(stage.stage, null), { scroll: false });
+          });
+        }}
+      />
       <ConfirmDialog
         open={discardOpen}
         onOpenChange={setDiscardOpen}
@@ -564,12 +610,7 @@ export function MasterTemplateView() {
               if (result.ok) toast.success(m.toast.discarded);
               else if (result.error === "NO_DRAFT")
                 toast.info(m.toast.alreadyGone);
-              else
-                toast.error(
-                  result.error === "STALE_VERSION"
-                    ? m.toast.stale
-                    : m.toast.failed,
-                );
+              else toast.error(failure(result.error));
             },
           ).then(() => setDiscardOpen(false))
         }

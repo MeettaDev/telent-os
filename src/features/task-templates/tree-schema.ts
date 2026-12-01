@@ -179,6 +179,31 @@ export const taskSchema = z.strictObject({
   steps: z.array(stepSchema).max(200),
 });
 
+/**
+ * Size guard below the table's 1 MiB CHECK (jsonb's text form adds spaces, so the byte cap
+ * leaves room). Checked on every save, together with the per-level caps above.
+ */
+export const TREE_LIMITS = {
+  tasks: 40,
+  steps: 400,
+  papers: 1000,
+  bytes: 800_000,
+} as const;
+
+/** Whether a tree stays inside TREE_LIMITS (total counts and the byte cap). */
+export function withinLimits(tree: {
+  tasks: { steps: { papers: unknown[] }[] }[];
+}) {
+  const steps = tree.tasks.flatMap((task) => task.steps);
+  const papers = steps.reduce((sum, step) => sum + step.papers.length, 0);
+  return (
+    tree.tasks.length <= TREE_LIMITS.tasks &&
+    steps.length <= TREE_LIMITS.steps &&
+    papers <= TREE_LIMITS.papers &&
+    new TextEncoder().encode(JSON.stringify(tree)).length <= TREE_LIMITS.bytes
+  );
+}
+
 /** Keys are unique (step keys across the master, paper codes per step); sub-steps sit one level under a top-level step of their own task. */
 export const templateTreeSchema = z
   .strictObject({
@@ -213,6 +238,7 @@ export const templateTreeSchema = z
         });
       });
     });
+    if (!withinLimits(tree)) issue("tree too large", []);
   });
 
 export type TemplateTree = z.infer<typeof templateTreeSchema>;
@@ -237,7 +263,19 @@ export const saveTextInputSchema = z.strictObject({
 });
 
 /** NO_DRAFT: there is no draft (discarded or never started); NOT_FOUND: the target or a published revision is missing. */
-export type DraftError = "STALE_VERSION" | "INVALID" | "NOT_FOUND" | "NO_DRAFT";
+export type DraftError =
+  | "STALE_VERSION"
+  | "INVALID"
+  | "NOT_FOUND"
+  | "NO_DRAFT"
+  /** 18.3: the node or paper is in PROTECTED_KEYS: it can't be deleted or get sub-items. */
+  | "PROTECTED"
+  /** 18.3: the save would pass TREE_LIMITS (counts or bytes). */
+  | "TOO_LARGE"
+  /** 18.3: another node still points at it (prerequisite, opensAtStep, approvalCompletesStep). */
+  | "REFERENCED"
+  /** 18.3: a stage's last item outside Documents (its task always keeps one step). */
+  | "LAST_ITEM";
 /** startDraft: created false = joined the draft that already existed. */
 export type StartDraftResult =
   | { ok: true; version: number; created: boolean }
@@ -249,6 +287,241 @@ export type DiscardDraftResult =
   { ok: true } | { ok: false; error: DraftError };
 export type DiscardDraftInput = z.infer<typeof discardDraftInputSchema>;
 export type SaveTextInput = z.infer<typeof saveTextInputSchema>;
+
+// ---- 18.3 structure actions: add, delete, reorder (inputs and results, codes only) ----
+
+/** The five kinds staff add ("external_milestone" shows as "Milestone"). */
+export const NEW_KINDS = [
+  "information",
+  "confirmation",
+  "upload",
+  "appointment",
+  "external_milestone",
+] as const;
+const newKindSchema = z.enum(NEW_KINDS);
+export type NewKind = z.infer<typeof newKindSchema>;
+
+/** Completion a new node gets, by kind (revision 1's usual pairing). */
+export const DEFAULT_COMPLETION = {
+  information: "none",
+  confirmation: "manual",
+  upload: "review",
+  appointment: "recorded_outcome",
+  external_milestone: "recorded_outcome",
+} as const satisfies Record<NewKind, z.infer<typeof completionSchema>>;
+
+/** Who a new node is for: student, or for a milestone also meetta, university or embassy. */
+export const newActorSchema = z.enum([
+  "student",
+  "meetta",
+  "university",
+  "embassy",
+]);
+
+const newNode = {
+  version,
+  kind: newKindSchema,
+  actor: newActorSchema.default("student"),
+  required: z.boolean(),
+  title: titleSchema,
+};
+const milestoneActorOnly = (input: { kind: NewKind; actor: string }) =>
+  input.actor === "student" || input.kind === "external_milestone";
+
+/** Adds an item to a stage: a Documents task with its first step, elsewhere a top-level step of the stage's task. */
+export const addItemInputSchema = z
+  .strictObject({ ...newNode, stage: stageSchema })
+  .refine(milestoneActorOnly, { path: ["actor"] });
+
+/** `itemId` is the page item's id (a Documents item's task key, otherwise its step key). */
+export const addSubItemInputSchema = z
+  .strictObject({ ...newNode, itemId: keySchema })
+  .refine(milestoneActorOnly, { path: ["actor"] });
+
+/**
+ * A page node: `taskKey` + `stepKey` as the page gives them (omit stepKey for a Documents item
+ * with several steps). A Documents single item is its task, whether or not its step key is sent.
+ */
+const nodeTargetSchema = z.strictObject({
+  taskKey: keySchema,
+  stepKey: keySchema.optional(),
+});
+
+export const deleteNodeInputSchema = z.strictObject({
+  version,
+  target: nodeTargetSchema,
+});
+
+const moveDirectionSchema = z.enum(["up", "down"]);
+
+export const moveNodeInputSchema = z.strictObject({
+  version,
+  target: nodeTargetSchema,
+  direction: moveDirectionSchema,
+});
+
+const paperTargetSchema = z.strictObject({
+  taskKey: keySchema,
+  stepKey: keySchema,
+  code: keySchema,
+});
+
+/** Every field staff edit on a paper; the code is generated once and never edited. */
+export const paperFieldsSchema = z
+  .strictObject({
+    title: titleSchema,
+    group: slug.nullable(),
+    requirement: requirementSchema,
+    slots: z
+      .array(slug)
+      .max(10)
+      .refine(
+        (slots) => new Set(slots).size === slots.length,
+        "duplicate slot",
+      ),
+    minimumFiles: files,
+    requiresFreshIssueDate: z.boolean(),
+    reuseEarlierEvidence: z.boolean(),
+  })
+  .refine((paper) => paper.minimumFiles >= Math.max(1, paper.slots.length), {
+    path: ["minimumFiles"],
+    message: "minimumFiles below max(1, slots)",
+  });
+
+/** Adds a paper to an upload step (`taskKey` + `stepKey` of that step). */
+export const addPaperInputSchema = z.strictObject({
+  version,
+  step: z.strictObject({ taskKey: keySchema, stepKey: keySchema }),
+  paper: paperFieldsSchema,
+});
+
+export const updatePaperInputSchema = z.strictObject({
+  version,
+  target: paperTargetSchema,
+  paper: paperFieldsSchema,
+});
+
+export const deletePaperInputSchema = z.strictObject({
+  version,
+  target: paperTargetSchema,
+});
+
+export const movePaperInputSchema = z.strictObject({
+  version,
+  target: paperTargetSchema,
+  direction: moveDirectionSchema,
+});
+
+export type AddItemInput = z.input<typeof addItemInputSchema>;
+export type AddSubItemInput = z.input<typeof addSubItemInputSchema>;
+export type NodeTarget = z.infer<typeof nodeTargetSchema>;
+export type DeleteNodeInput = z.infer<typeof deleteNodeInputSchema>;
+export type MoveNodeInput = z.infer<typeof moveNodeInputSchema>;
+export type PaperFields = z.infer<typeof paperFieldsSchema>;
+export type AddPaperInput = z.infer<typeof addPaperInputSchema>;
+export type UpdatePaperInput = z.infer<typeof updatePaperInputSchema>;
+export type DeletePaperInput = z.infer<typeof deletePaperInputSchema>;
+export type MovePaperInput = z.infer<typeof movePaperInputSchema>;
+
+/** addItem / addSubItem: `id` is the new node's page id (a new Documents item's task key, otherwise the new step key). */
+export type AddNodeResult =
+  { ok: true; version: number; id: string } | { ok: false; error: DraftError };
+/** addPaper: the new paper's code. */
+export type AddPaperResult =
+  | { ok: true; version: number; code: string }
+  | { ok: false; error: DraftError };
+
+/**
+ * Keys that app code or later areas rely on (from meetta-v3/server/task-templates/, the mobile
+ * screens and feature docs 05–12). These nodes can't be deleted, and their key, kind and
+ * completion never change. Papers are `<stepKey>/<code>`.
+ */
+export const PROTECTED_KEYS: Readonly<Record<string, string>> = {
+  // Consultation (03/04/05)
+  consultation:
+    "05 marks it complete at checklist copy; runsBeforeChecklistAssignment",
+  "consultation-call": "03 call screen; 05 marks it completed at copy",
+  "plan-sent": "04 plan screen; 05 marks it completed at copy",
+  "plan-confirmed":
+    "04 plan screen; prerequisite of every Documents task and of university-application",
+  // Documents (07/08/09)
+  "passport-copy":
+    "07 passport review; mobile document routes; visa `passport` paper reuses it",
+  "passport-copy:upload":
+    "07 passport review attempt model (upload/review/attempt)",
+  "photo-x2": "08 photo review; mobile document routes",
+  "photo-x2:upload": "08 photo review",
+  "application-form": "08 application form upload; mobile document routes",
+  "application-form:upload": "08 application form upload",
+  "legalized-papers":
+    "08 multi-stage screen; visa `school`/`identity` papers reuse it",
+  "legalized-papers:stage-originals":
+    "08 paper-scope review stage; sequential chain",
+  "legalized-papers:stage-notary":
+    "08 paper-scope review stage; sequential chain",
+  "legalized-papers:stage-mofa":
+    "08 paper-scope review stage; sequential chain",
+  "legalized-papers:stage-embassy":
+    "08 paper-scope review stage; sequential chain",
+  topik:
+    "09 long-term screens; university-application prerequisite; visa `topik` reuse",
+  "topik:study": "09 TOPIK step UI (suffix `study`)",
+  "topik:register": "09 registration slip auto-complete",
+  "topik:test": "09 test date (opensAt testDate)",
+  "topik:score": "09 outcome target-level-reached; topik:upload depends on it",
+  "topik:upload": "09 certificate review",
+  "bank-balance": "09 long-term screens and bank amount screen",
+  "bank-balance:plan": "09 bank step UI (suffix `plan`)",
+  "bank-balance:save": "09 goal check-in",
+  "bank-balance:hold": "09; prerequisite of bank-balance:upload",
+  "bank-balance:certificate":
+    "09; target of opensAtStep and approvalCompletesStep",
+  "bank-balance:upload": "09 expectedPapers review",
+  // Application (10)
+  "university-application": "10 application review; prerequisite chain to visa",
+  "application-introduction": "10 per-step UI",
+  "self-introduction": "10 evidence row",
+  "study-plan": "10 evidence row",
+  "application-submit": "10 per-step UI",
+  "application-form-preview": "10 evidence row",
+  "application-documents": "10 evidence row",
+  "school-interview": "10 interview flow and its action slugs",
+  "application-result": "10 outcome accepted; acceptance-tuition depends on it",
+  "acceptance-tuition":
+    "10 outcome admission-certificate-received; visa-application depends on it",
+  "tuition-receipt": "10 receipt screen",
+  "tuition-invoice": "10 evidence row",
+  // Visa (11)
+  "visa-application": "11 visa review",
+  "visa-number": "11 visa phase mapping and progress payload",
+  "tb-test": "11 TB certificate and accepted hospitals",
+  "visa-papers": "11 paper-scope review",
+  "embassy-submit": "11 embassy receipt",
+  "visa-result": "11 outcome issued; arrival depends on it",
+  "visa-papers/tb": "11 TB certificate detail screen and reuse",
+  "visa-papers/bank-statement": "11 visa papers reuse logic",
+  "visa-papers/identity": "11 reuses legalized papers",
+  "visa-papers/school": "11 reuses the school paper",
+  "visa-papers/passport": "11 reuses passport-copy",
+  // Arrival and study (12)
+  arrival: "12 arrival screens",
+  "book-flight": "12 arrival UI",
+  "before-flight": "12 arrival UI",
+  "confirm-arrival":
+    "12 arrival time is its completed_at; study-career depends on it",
+  "school-check-in": "12 arrival UI",
+  "alien-registration": "12 arrival UI",
+  "study-career": "12 study screens",
+  "semester-check-in": "12 typed study step id",
+  "topik-goal": "12 typed study step id",
+  "part-time-permit": "12 typed study step id (optional by id)",
+  "stay-reminder": "12 typed study step id",
+  "graduation-career": "12 typed study step id",
+};
+
+/** Whether a task, step or (with `code`) paper is protected. */
+export const isProtected = (key: string, code?: string) =>
+  Object.hasOwn(PROTECTED_KEYS, code === undefined ? key : `${key}/${code}`);
 
 /** A Documents task with one step is one item: its dialog edits the task's and the step's text together. */
 export const isSingleItem = (task: Pick<TreeTask, "stage" | "steps">) =>
