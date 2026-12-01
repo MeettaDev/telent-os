@@ -324,3 +324,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, tests, build; checked signed in on the shared dev server, English and Myanmar, light and dark, 375 px. Security: no blockers.
 - Not testable yet: a real send (no student has a completed consultation; the user does it in UAT after recording one).
 - Next: 04.3 Student sees the plan (mobile).
+
+## 2026-12-02 — 05.1 Plan confirmation service
+
+- New `src/lib/server/plan-confirmation.ts`: one transaction (journey row lock → plan row lock → template advisory lock, `lock_timeout` 5s) confirms the sent plan version and copies the published template (revision 6: 11 tasks, 46 steps, 51 papers) through `selectForPlan` into a new student checklist; initial statuses per the doc (consultation completed; a prerequisite the plan leaves out counts as met; children parents open on their own prerequisites). Idempotent per `(journey, version)`; a replacement keeps the previous checklist as `previous_checklist_id`.
+- Callers: `POST /api/internal/consultation/confirm-plan` (Bearer `ADMIN_CONFIRMATION_TOKEN`, constant-time, checked before the body; proxy skips only that exact path; `confirm-plan-endpoint.ts`) and the staff **Confirm for student** action + dialog on the plan page (required "agreed in person" tick, shows the version, closes on a stale version, disabled with a hint while there are unsent edits or a change request is open). Shared `sql.ts` (`RunSql`/`dbTransact`) now used by the publisher and catalog history.
+- Offering check: program not retired, route matches and active, plan visa active; a program's own visa, when set, must match (none set yet).
+- Validation: typecheck, lint, 505 tests, build; rolled-back Neon proofs for copy, retry, refusals, replacement and forced failure. Security: no blocking (fixed N1 inactive journey, N2 app log). Edge-cases: 2 blocking UI findings fixed and re-verified (stale-version confirm, confirm with unsent edits). Not proven live: two concurrent Neon confirms; the confirmed/hint states in a browser (no sent plans exist) — UAT.
+- Next: 05.2 mobile Confirm plan.

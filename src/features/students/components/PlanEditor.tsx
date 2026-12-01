@@ -5,12 +5,16 @@ import { Badge } from "@/components/ui/badge";
 import { PlanDraftNotices } from "@/features/students/components/PlanDraftNotices";
 import { PlanFields } from "@/features/students/components/PlanFields";
 import { PlanPreview } from "@/features/students/components/PlanPreview";
+import { PlanConfirmBar } from "@/features/students/components/PlanConfirmBar";
 import { PlanSendBar } from "@/features/students/components/PlanSendBar";
 import { buildPlanChoices } from "@/features/students/components/planChoices";
 import { usePlanDraft } from "@/features/students/hooks/usePlanDraft";
 import { usePlanSend } from "@/features/students/hooks/usePlanSend";
 import {
   isPlanComplete,
+  normalizePlanValues,
+  samePlanValues,
+  serverValues,
   type PlanValues,
 } from "@/features/students/lib/plan-form";
 import { whyLines, type PlanPage } from "@/features/students/types/plan";
@@ -47,6 +51,12 @@ export function PlanEditor({ data }: { data: PlanPage }) {
     });
   }
 
+  const dirty =
+    !locked &&
+    !samePlanValues(
+      values,
+      normalizePlanValues(serverValues(data), options).values,
+    );
   const send = usePlanSend(data, values, setError, (latest) =>
     draft.reset(latest),
   );
@@ -134,6 +144,7 @@ export function PlanEditor({ data }: { data: PlanPage }) {
                 error={error}
                 onSend={() => send.mutate()}
               />
+              <PlanConfirmBar data={data} locked={locked} dirty={dirty} />
             </>
           )}
         </div>

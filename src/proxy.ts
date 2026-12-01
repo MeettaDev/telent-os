@@ -14,7 +14,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except sign-in, the auth API, and Next internals. Dotted paths are not skipped:
-  // there is no public/ folder, and a dot in a route segment must not bypass the check.
-  matcher: ["/((?!login(?:/|$)|api/auth(?:/|$)|_next/|favicon\\.ico$).*)"],
+  // Everything except sign-in, the auth API, the Expo confirm-plan endpoint (it checks its own
+  // service token), and Next internals. Dotted paths are not skipped: there is no public/
+  // folder, and a dot in a route segment must not bypass the check.
+  matcher: ["/((?!login(?:/|$)|api/auth(?:/|$)|api/internal/consultation/confirm-plan$|_next/|favicon\\.ico$).*)"],
 };

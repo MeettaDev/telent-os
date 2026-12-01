@@ -1,14 +1,17 @@
 import "server-only";
 import { z } from "zod";
 import {
+  confirmForStudentInputSchema,
   planBackupSchema,
   planPageSchema,
   planStatuses,
   sendPlanInputSchema,
+  type ConfirmForStudentResult,
   type PlanPage,
   type SendPlanResult,
 } from "@/features/students/types/plan";
 import { db } from "./db";
+import { confirmPlan, type ConfirmInput, type ConfirmResult } from "./plan-confirmation";
 import { Prisma } from "./generated/prisma/client";
 
 // Plan form read and send (feature doc 04.2). Any staff member may do both. Sending never
@@ -67,8 +70,14 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
             'schedule', sp.schedule, 'topik', sp.topik, 'why', sp.why, 'backup', sp.backup,
             'switchIf', sp.switch_if, 'note', sp.note, 'routeId', sp.route_id,
             'universityProgramId', sp.university_program_id, 'visaId', sp.visa_id,
-            'planDetails', sp.plan_details)
+            'planDetails', sp.plan_details, 'confirmedAt', sp.confirmed_at,
+            'confirmedByName', (SELECT cb.name FROM users cb WHERE cb.id = sp.confirmed_by),
+            'confirmationMethod', sp.confirmation_method)
           FROM student_plans sp WHERE sp.journey_id = j.id) AS plan,
+        -- Same rule as the confirm service: pending on the plan's current version.
+        EXISTS (SELECT 1 FROM route_change_requests rc JOIN student_plans sp ON sp.journey_id = rc.journey_id
+          WHERE rc.journey_id = j.id AND rc.status = 'pending'
+            AND rc.source_plan_version = sp.version) AS "changePending",
         COALESCE(o.name, (SELECT sb.name FROM student_plans sp JOIN users sb ON sb.id = sp.sent_by
           WHERE sp.journey_id = j.id))::text AS "counselorName",
         -- The program (and its visa) only when exactly one live program fits; else the route alone.
@@ -189,10 +198,14 @@ const rawPlan = z
       .object({ backups: z.array(planBackupSchema) })
       .nullable()
       .catch(null),
+    confirmedAt: z.coerce.date().nullable(),
+    confirmedByName: z.string().nullable(),
+    confirmationMethod: planPageSchema.shape.plan.unwrap().shape.confirmationMethod,
   })
-  .transform(({ planDetails, sentAt, ...plan }) => ({
+  .transform(({ planDetails, sentAt, confirmedAt, ...plan }) => ({
     ...plan,
     sentAt: sentAt?.toISOString() ?? null,
+    confirmedAt: confirmedAt?.toISOString() ?? null,
     backups: planDetails?.backups ?? [],
   }));
 
@@ -204,6 +217,7 @@ const rawStudent = z.object({
   counselorName: z.string().nullable(),
   plan: rawPlan.nullable(),
   prefill: planPageSchema.shape.prefill,
+  changePending: z.boolean(),
 });
 
 const rawProgram = z
@@ -257,11 +271,13 @@ export function createPlanActions({
   store = dbStore,
   log = (line) => console.info(line),
   logError = defaultLogError,
+  confirm = confirmPlan,
 }: {
   getStaff: GetStaff;
   store?: PlanStore;
   log?: (line: string) => void;
   logError?: LogError;
+  confirm?: (input: ConfirmInput) => Promise<ConfirmResult>;
 }) {
   async function sendPlan(input: unknown): Promise<SendPlanResult> {
     const staff = await getStaff();
@@ -290,5 +306,37 @@ export function createPlanActions({
     // Every check passed, so the version guard failed: another send got there first.
     return { ok: false, code: "STALE_PLAN" };
   }
-  return { sendPlan };
+  /** Staff Confirm for student (05.1): the same confirmation as the app, recorded as admin_confirmation. */
+  async function confirmForStudent(input: unknown): Promise<ConfirmForStudentResult> {
+    const staff = await getStaff();
+    if (!staff) return { ok: false, code: "FORBIDDEN" };
+    const parsed = confirmForStudentInputSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, code: "INVALID" };
+    const { studentId, journeyId, expectedPlanVersion } = parsed.data;
+    try {
+      // confirmPlan checks the journey is active and the student's, as on the Expo path.
+      const result = await confirm({
+        journeyId,
+        expectedPlanVersion,
+        studentId,
+        method: "admin_confirmation",
+        confirmerId: staff.userId,
+      });
+      if (!result.ok) return result;
+      // A replay (created = false) was logged when it was made, possibly by the student.
+      if (result.created)
+        log(
+          `plan.confirmed student=${studentId} journey=${journeyId} version=${result.planVersion} checklist=${result.checklistId} by=${staff.userId} method=admin_confirmation`,
+        );
+      const { checklistId, planVersion, templateRevision } = result;
+      return { ok: true, checklistId, planVersion, templateRevision };
+    } catch (error) {
+      logError(
+        `plan.confirm_failed student=${studentId} journey=${journeyId} version=${expectedPlanVersion} by=${staff.userId}`,
+        error,
+      );
+      return { ok: false, code: "FAILED" };
+    }
+  }
+  return { sendPlan, confirmForStudent };
 }

@@ -1,0 +1,437 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import {
+  planStatuses,
+  type ConfirmationMethod,
+  type ConfirmCode,
+} from "@/features/students/types/plan";
+import { selectForPlan } from "@/features/task-templates/select";
+import {
+  templateTreeSchema,
+  type TemplateTree,
+} from "@/features/task-templates/tree-schema";
+import { Prisma } from "./generated/prisma/client";
+import { dbTransact, type RunSql } from "./sql";
+
+// 05.1 plan confirmation: one transaction confirms the sent plan version and copies the
+// published master template, as selectForPlan picks it for the plan, into a new checklist.
+
+type Task = TemplateTree["tasks"][number];
+type Step = Task["steps"][number];
+type Paper = Step["papers"][number];
+
+export type InitialStatus = "locked" | "current" | "completed";
+
+export type ConfirmInput = {
+  journeyId: string;
+  expectedPlanVersion: number;
+  /** The journey's owner: from the verified Expo session, or the staff page's student. */
+  studentId: number;
+  method: ConfirmationMethod;
+  /** users.id recorded as confirmed_by and assigned_by: the student, or the staff member. */
+  confirmerId: number;
+};
+
+/** `created` is false when the version's checklist already existed (a retry or a lost race). */
+export type ConfirmResult =
+  | {
+      ok: true;
+      created: boolean;
+      checklistId: string;
+      planVersion: number;
+      templateRevision: number;
+    }
+  | { ok: false; code: ConfirmCode };
+
+const journeyStateSchema = z.object({
+  studentId: z.number().int(),
+  /** student_journeys.status = 'active'. */
+  active: z.boolean(),
+  activeChecklistId: z.string().nullable(),
+  /** The checklist already made for the expected version, if any. */
+  checklist: z
+    .object({ id: z.string(), templateRevision: z.number().int() })
+    .nullable(),
+  /** A pending change request on the plan's current version. */
+  changePending: z.boolean(),
+  plan: z
+    .object({
+      version: z.number().int(),
+      status: z.enum(planStatuses),
+      bookingId: z.string().nullable(),
+      /** The plan's booking is completed on this journey. */
+      bookingCompleted: z.boolean(),
+      routeId: z.string().nullable(),
+      visaId: z.string().nullable(),
+      universityProgramId: z.string().nullable(),
+      /** The program's university when the offering is live; else null (see sqlConfirmTx). */
+      universityId: z.string().nullable(),
+      /** The plan row as stored, kept on the checklist. */
+      snapshot: z.unknown(),
+    })
+    .nullable(),
+});
+export type JourneyState = z.infer<typeof journeyStateSchema>;
+
+type TaskRow = {
+  id: string;
+  taskKey: string;
+  stage: Task["stage"];
+  sortOrder: number;
+  actor: Task["actor"];
+  completion: Task["completion"];
+  required: boolean;
+  content: Task["content"];
+  config: Task["config"];
+  prerequisites: Task["prerequisites"];
+  status: InitialStatus;
+};
+type StepRow = {
+  id: string;
+  taskId: string;
+  stepKey: string;
+  parentStepId: string | null;
+  sortOrder: number;
+  kind: Step["kind"];
+  actor: Step["actor"];
+  completion: Step["completion"];
+  required: boolean;
+  content: Step["content"];
+  config: Step["config"];
+  prerequisites: Step["prerequisites"];
+  status: InitialStatus;
+};
+type PaperRow = {
+  taskId: string;
+  taskStepId: string;
+  paperCode: string;
+  requirement: Paper["requirement"];
+  config: Paper["config"];
+};
+
+export type CopyRows = {
+  journeyId: string;
+  checklist: {
+    id: string;
+    bookingId: string;
+    planVersion: number;
+    routeId: string;
+    visaId: string;
+    universityProgramId: string;
+    templateRevision: number;
+    planSnapshot: unknown;
+    assignedBy: number;
+    assignmentReason: "plan_confirmed" | "plan_replacement";
+  };
+  tasks: TaskRow[];
+  steps: StepRow[];
+  papers: PaperRow[];
+  confirm: { version: number; confirmerId: number; method: ConfirmationMethod };
+};
+
+/** One transaction's reads and writes. */
+export type ConfirmTx = {
+  /** Locks the journey and its plan row, then reads their state (null when the journey doesn't exist). */
+  journey(journeyId: string, planVersion: number): Promise<JourneyState | null>;
+  /** Takes the template lock (shared with the publisher) and reads the published revision. */
+  published(): Promise<{ revision: number; tree: unknown }>;
+  /** Inserts the checklist and its rows, confirms the plan, moves the journey pointers. */
+  write(rows: CopyRows): Promise<void>;
+};
+
+export type ConfirmStore = {
+  /** Runs `fn` in one transaction; a throw rolls it back. */
+  transact<T>(fn: (tx: ConfirmTx) => Promise<T>): Promise<T>;
+};
+
+/**
+ * The checklist copy with new ids, parents remapped, and each row's starting status (05.1
+ * "Initial status"): consultation tasks and their steps are completed; anything else is current
+ * when its parent (task or parent step) is current and every prerequisite is met, that is
+ * completed or left out of this copy; otherwise locked.
+ */
+export function copyRows(
+  selected: TemplateTree,
+): Pick<CopyRows, "tasks" | "steps" | "papers"> {
+  const copied = new Set(
+    selected.tasks.flatMap((t) => [t.key, ...t.steps.map((s) => s.key)]),
+  );
+  // Only consultation keys are completed at copy time.
+  const completed = new Set(
+    selected.tasks
+      .filter((t) => t.stage === "consultation")
+      .flatMap((t) => [t.key, ...t.steps.map((s) => s.key)]),
+  );
+  const met = (prerequisites: Task["prerequisites"]) =>
+    prerequisites.every(({ key }) => completed.has(key) || !copied.has(key));
+  const statusOf = (
+    key: string,
+    parent: InitialStatus,
+    prerequisites: Task["prerequisites"],
+  ): InitialStatus =>
+    completed.has(key)
+      ? "completed"
+      : parent !== "locked" && met(prerequisites)
+        ? "current"
+        : "locked";
+
+  const tasks: TaskRow[] = [];
+  const steps: StepRow[] = [];
+  const papers: PaperRow[] = [];
+  for (const t of selected.tasks) {
+    const taskId = randomUUID();
+    const taskStatus = statusOf(t.key, "current", t.prerequisites);
+    tasks.push({
+      id: taskId,
+      taskKey: t.key,
+      stage: t.stage,
+      sortOrder: t.sortOrder,
+      actor: t.actor,
+      completion: t.completion,
+      required: t.required,
+      content: t.content,
+      config: t.config,
+      prerequisites: t.prerequisites,
+      status: taskStatus,
+    });
+    // Parents first: a child takes its parent's new id and status.
+    const placed = new Map<string, { id: string; status: InitialStatus }>();
+    const ordered = [
+      ...t.steps.filter((s) => s.parentKey === null),
+      ...t.steps.filter((s) => s.parentKey !== null),
+    ];
+    for (const s of ordered) {
+      const parent = s.parentKey === null ? null : placed.get(s.parentKey);
+      if (parent === undefined)
+        throw new Error(
+          `plan.confirm: step ${s.key} has no parent ${s.parentKey} in the copy`,
+        );
+      const id = randomUUID();
+      const status = statusOf(
+        s.key,
+        parent?.status ?? taskStatus,
+        s.prerequisites,
+      );
+      placed.set(s.key, { id, status });
+      steps.push({
+        id,
+        taskId,
+        stepKey: s.key,
+        parentStepId: parent?.id ?? null,
+        sortOrder: s.sortOrder,
+        kind: s.kind,
+        actor: s.actor,
+        completion: s.completion,
+        required: s.required,
+        content: s.content,
+        config: s.config,
+        prerequisites: s.prerequisites,
+        status,
+      });
+      for (const p of s.papers)
+        papers.push({
+          taskId,
+          taskStepId: id,
+          paperCode: p.code,
+          requirement: p.requirement,
+          config: p.config,
+        });
+    }
+  }
+  return { tasks, steps, papers };
+}
+
+/**
+ * Confirms `expectedPlanVersion` and copies its checklist, all in one transaction (05.1). An
+ * exact retry, or a confirm that waited on another, returns the checklist already made.
+ */
+export async function confirmPlan(
+  input: ConfirmInput,
+  store: ConfirmStore = dbConfirmStore,
+): Promise<ConfirmResult> {
+  const { journeyId, expectedPlanVersion: version } = input;
+  return store.transact(async (tx): Promise<ConfirmResult> => {
+    const fail = (code: ConfirmCode) => ({ ok: false, code }) as const;
+    const journey = await tx.journey(journeyId, version);
+    if (!journey || !journey.active || journey.studentId !== input.studentId)
+      return fail("NOT_FOUND");
+    const { plan } = journey;
+    if (!plan) return fail("PLAN_NOT_SENT");
+    if (plan.version !== version) return fail("STALE_PLAN");
+    if (journey.checklist) {
+      // An archived checklist is never reactivated.
+      if (journey.checklist.id !== journey.activeChecklistId)
+        return fail("STALE_PLAN");
+      return {
+        ok: true,
+        created: false,
+        checklistId: journey.checklist.id,
+        planVersion: version,
+        templateRevision: journey.checklist.templateRevision,
+      };
+    }
+    if (journey.changePending) return fail("CHANGE_PENDING");
+    if (plan.status !== "sent") return fail("PLAN_NOT_SENT");
+    if (!plan.bookingCompleted || !plan.bookingId)
+      return fail("BOOKING_INCOMPLETE");
+    const { routeId, visaId, universityProgramId, universityId } = plan;
+    if (!routeId || !visaId || !universityProgramId || !universityId)
+      return fail("OFFERING_UNAVAILABLE");
+    const published = await tx.published();
+    const tree = templateTreeSchema.parse(published.tree);
+    const selected = selectForPlan(tree, {
+      routeId,
+      visaId,
+      universityId,
+      universityProgramId,
+    });
+    const checklistId = randomUUID();
+    await tx.write({
+      journeyId,
+      checklist: {
+        id: checklistId,
+        bookingId: plan.bookingId,
+        planVersion: version,
+        routeId,
+        visaId,
+        universityProgramId,
+        templateRevision: published.revision,
+        planSnapshot: plan.snapshot,
+        assignedBy: input.confirmerId,
+        assignmentReason: journey.activeChecklistId
+          ? "plan_replacement"
+          : "plan_confirmed",
+      },
+      ...copyRows(selected),
+      confirm: {
+        version,
+        confirmerId: input.confirmerId,
+        method: input.method,
+      },
+    });
+    return {
+      ok: true,
+      created: true,
+      checklistId,
+      planVersion: version,
+      templateRevision: published.revision,
+    };
+  });
+}
+
+const sql = Prisma.sql;
+const json = (value: unknown) => sql`${JSON.stringify(value)}::jsonb`;
+
+/** The SQL for one transaction. To prove it by hand, run it on Neon and throw at the end. */
+export function sqlConfirmTx(run: RunSql): ConfirmTx {
+  return {
+    async journey(journeyId, version) {
+      // A lock we can't get in 5 s fails the transaction (503, retryable) instead of hanging.
+      await run(
+        sql`SELECT set_config('lock_timeout', '5s', true) AS lock_timeout`,
+      );
+      const locked = await run(
+        sql`SELECT 1 AS locked FROM student_journeys WHERE id = ${journeyId} FOR UPDATE`,
+      );
+      if (locked.length === 0) return null;
+      // Staff send updates the plan row without the journey lock: lock it too, so a send either
+      // committed first (we read its version: STALE_PLAN) or waits for this confirmation.
+      await run(
+        sql`SELECT 1 AS locked FROM student_plans WHERE journey_id = ${journeyId} FOR UPDATE`,
+      );
+      // Its own statement after the locks, so it sees what a transaction we waited on committed.
+      const [row] = await run(sql`
+        SELECT j.student_id AS "studentId", j.status = 'active' AS active,
+          j.active_checklist_id::text AS "activeChecklistId",
+          (SELECT json_build_object('id', c.id, 'templateRevision', c.template_revision)
+            FROM student_checklists c WHERE c.journey_id = j.id AND c.plan_version = ${version}::int) AS checklist,
+          EXISTS (SELECT 1 FROM route_change_requests r JOIN student_plans sp ON sp.journey_id = r.journey_id
+            WHERE r.journey_id = j.id AND r.status = 'pending'
+              AND r.source_plan_version = sp.version) AS "changePending",
+          (SELECT json_build_object('version', sp.version, 'status', sp.status,
+              'bookingId', sp.booking_id,
+              'bookingCompleted', EXISTS (SELECT 1 FROM booking b WHERE b.id = sp.booking_id
+                AND b.journey_id = j.id AND b.status = 'completed'),
+              'routeId', sp.route_id, 'visaId', sp.visa_id,
+              'universityProgramId', sp.university_program_id,
+              'universityId', (SELECT up.university_id::text FROM university_programs up
+                  JOIN routes r ON r.id = up.route_id AND r.active
+                  JOIN visas v ON v.id = sp.visa_id AND v.active
+                WHERE up.id = sp.university_program_id AND up.retired_at IS NULL
+                  AND up.route_id = sp.route_id
+                  -- Staff pick the visa (04); a program visa, when set, must agree with it.
+                  AND (up.visa_id IS NULL OR up.visa_id = sp.visa_id)),
+              'snapshot', to_jsonb(sp))
+            FROM student_plans sp WHERE sp.journey_id = j.id) AS plan
+        FROM student_journeys j WHERE j.id = ${journeyId}`);
+      return journeyStateSchema.parse(row);
+    },
+    async published() {
+      await run(
+        sql`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtext('meetta-task-template'))) l`,
+      );
+      const [row] = await run(sql`
+        SELECT m.revision, r.tree FROM task_template_master m
+          JOIN task_template_revisions r ON r.revision = m.revision
+        WHERE m.id = 1`);
+      return z
+        .object({ revision: z.number().int(), tree: z.unknown() })
+        .parse(row);
+    },
+    async write({ journeyId, checklist: c, tasks, steps, papers, confirm }) {
+      await run(sql`
+        INSERT INTO student_checklists (id, journey_id, booking_id, plan_version, route_id, visa_id,
+          university_program_id, template_revision, plan_snapshot, assigned_by, assignment_reason)
+        VALUES (${c.id}::uuid, ${journeyId}, ${c.bookingId}::uuid, ${c.planVersion}::int, ${c.routeId},
+          ${c.visaId}, ${c.universityProgramId}, ${c.templateRevision}::int, ${json(c.planSnapshot)},
+          ${c.assignedBy}::int, ${c.assignmentReason})`);
+      const completedAt = sql`CASE WHEN x.status = 'completed' THEN now() END`;
+      await run(sql`
+        INSERT INTO tasks (id, journey_id, task_key, template_revision, stage, sort_order, actor,
+          completion, required, content, config, prerequisites, status, completed_at)
+        SELECT x.id, ${journeyId}, x."taskKey", ${c.templateRevision}::int, x.stage::journey_stage,
+          x."sortOrder", x.actor::workflow_actor, x.completion::completion_mode, x.required,
+          x.content, x.config, x.prerequisites, x.status::workflow_status, ${completedAt}
+        FROM jsonb_to_recordset(${json(tasks)}) AS x(id uuid, "taskKey" text, stage text,
+          "sortOrder" int, actor text, completion text, required boolean, content jsonb,
+          config jsonb, prerequisites jsonb, status text)`);
+      await run(sql`
+        INSERT INTO task_steps (id, task_id, step_key, parent_step_id, sort_order, kind, actor,
+          completion, required, content, config, prerequisites, status, completed_at)
+        SELECT x.id, x."taskId", x."stepKey", x."parentStepId", x."sortOrder",
+          x.kind::workflow_kind, x.actor::workflow_actor, x.completion::completion_mode,
+          x.required, x.content, x.config, x.prerequisites, x.status::workflow_status, ${completedAt}
+        FROM jsonb_to_recordset(${json(steps)}) AS x(id uuid, "taskId" uuid, "stepKey" text,
+          "parentStepId" uuid, "sortOrder" int, kind text, actor text, completion text,
+          required boolean, content jsonb, config jsonb, prerequisites jsonb, status text)`);
+      if (papers.length > 0)
+        await run(sql`
+          INSERT INTO task_papers (task_id, task_step_id, paper_code, requirement, config)
+          SELECT x."taskId", x."taskStepId", x."paperCode", x.requirement::paper_requirement, x.config
+          FROM jsonb_to_recordset(${json(papers)}) AS x("taskId" uuid, "taskStepId" uuid,
+            "paperCode" text, requirement text, config jsonb)`);
+      await run(sql`
+        INSERT INTO student_checklist_tasks (checklist_id, journey_id, task_key, task_id)
+        SELECT ${c.id}::uuid, ${journeyId}, x."taskKey", x.id
+        FROM jsonb_to_recordset(${json(tasks)}) AS x(id uuid, "taskKey" text)`);
+      const confirmed = await run(sql`
+        UPDATE student_plans SET status = 'confirmed', confirmed_at = now(),
+          confirmed_by = ${confirm.confirmerId}::int, confirmation_method = ${confirm.method},
+          updated_at = now()
+        WHERE journey_id = ${journeyId} AND version = ${confirm.version}::int AND status = 'sent'
+        RETURNING version`);
+      // The plan row is locked since the read, so this can't miss; never commit half a confirmation.
+      if (confirmed.length !== 1)
+        throw new Error("plan.confirm: plan changed under its row lock");
+      await run(sql`
+        UPDATE student_journeys SET previous_checklist_id = active_checklist_id,
+          active_checklist_id = ${c.id}::uuid, revision = revision + 1
+        WHERE id = ${journeyId}`);
+    },
+  };
+}
+
+export const dbConfirmStore: ConfirmStore = {
+  transact: (fn) => dbTransact((run) => fn(sqlConfirmTx(run))),
+};

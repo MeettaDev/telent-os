@@ -12,7 +12,12 @@ import type {
   SetNextActionInput,
   SetNextActionResult,
 } from "@/features/students/types/detail";
-import type { SendPlanInput, SendPlanResult } from "@/features/students/types/plan";
+import type {
+  ConfirmForStudentInput,
+  ConfirmForStudentResult,
+  SendPlanInput,
+  SendPlanResult,
+} from "@/features/students/types/plan";
 import { createRecordActions } from "@/lib/server/consultation-record";
 import { createDetailActions } from "@/lib/server/student-detail";
 import { createPlanActions } from "@/lib/server/student-plan";
@@ -47,4 +52,8 @@ export async function recordConsultation(
 
 export async function sendPlan(input: SendPlanInput): Promise<SendPlanResult> {
   return planActions.sendPlan(input);
+}
+
+export async function confirmForStudent(input: ConfirmForStudentInput): Promise<ConfirmForStudentResult> {
+  return planActions.confirmForStudent(input);
 }

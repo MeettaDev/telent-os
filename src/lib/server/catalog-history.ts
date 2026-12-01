@@ -6,8 +6,8 @@ import {
   type CatalogUniversityHistoryPage,
   type HistoryQuery,
 } from "@/features/universities/catalog-schemas";
-import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
+import { runDb, type RunSql } from "./sql";
 
 // 17.4 university history: the snapshot SQL the catalog writer puts in every save, retire and
 // restore statement, and the history card's reader. Plus the small SQL helpers catalog.ts shares.
@@ -28,9 +28,8 @@ export function parseId(id: string): bigint | null {
 export const oneRow = <T extends z.ZodType>(schema: T, rows: unknown[]) =>
   schema.parse(z.array(z.unknown()).length(1).parse(rows)[0]);
 
-/** Runs one SQL statement and returns its rows. */
-export type RunSql = (query: Sql) => Promise<unknown[]>;
-export const runDb: RunSql = (query) => db.$queryRaw<unknown[]>(query);
+// Shared with the catalog and template stores, which import them from here.
+export { runDb, type RunSql } from "./sql";
 
 /** Raw rows for the history card. */
 export type HistoryReader = {

@@ -15,6 +15,10 @@ export const whyLines = (why: string) =>
 
 export const planStatuses = ["draft", "sent", "confirmed", "changeRequested"] as const;
 
+/** How a plan was confirmed (student_plans.confirmation_method). */
+export const confirmationMethods = ["student_acceptance", "admin_confirmation"] as const;
+export type ConfirmationMethod = (typeof confirmationMethods)[number];
+
 /** `optionKey` is the backup's university_programs id; `label` is the stored snapshot. */
 export const planBackupSchema = z.object({ optionKey: z.string(), label: z.string() });
 
@@ -35,6 +39,10 @@ export const studentPlanSchema = z.object({
   universityProgramId: z.string().nullable(),
   visaId: z.string().nullable(),
   backups: z.array(planBackupSchema),
+  // Set together once the plan is confirmed (05.1): in the app, or by staff for a student who agreed in person.
+  confirmedAt: z.iso.datetime().nullable(),
+  confirmedByName: z.string().nullable(),
+  confirmationMethod: z.enum(confirmationMethods).nullable(),
 });
 
 /**
@@ -74,6 +82,8 @@ export const planPageSchema = z.object({
     })
     .nullable(),
   options: planOptionsSchema,
+  // A change request is pending on the current plan version: Confirm for student is refused until staff resolve it.
+  changePending: z.boolean(),
 });
 
 const id = z.string().trim().min(1).max(100);
@@ -140,3 +150,35 @@ export type SendPlanResult =
         | "FORBIDDEN"
         | "FAILED";
     };
+
+/**
+ * Why a confirmation was refused (05.1), shared by the app's endpoint and staff Confirm for student.
+ * NOT_FOUND: no such active journey for this student. STALE_PLAN: a newer version was sent
+ * (reload). PLAN_NOT_SENT: the plan isn't sent (or is already confirmed). CHANGE_PENDING: a change
+ * request is open on this version; decline it or send a replacement first. BOOKING_INCOMPLETE: the
+ * plan's consultation isn't completed. OFFERING_UNAVAILABLE: the program is retired or off its
+ * route, the route or the plan's visa is inactive, or the program has a different visa set.
+ */
+export const confirmCodes = [
+  "NOT_FOUND",
+  "STALE_PLAN",
+  "PLAN_NOT_SENT",
+  "CHANGE_PENDING",
+  "BOOKING_INCOMPLETE",
+  "OFFERING_UNAVAILABLE",
+] as const;
+export type ConfirmCode = (typeof confirmCodes)[number];
+
+/** Staff Confirm for student (05.1): the shown journey and plan version, and the required "Student agreed in person" tick. */
+export const confirmForStudentInputSchema = z.strictObject({
+  studentId: z.number().int().positive().max(2147483647),
+  journeyId: z.string().min(1).max(100),
+  expectedPlanVersion: z.number().int().positive().max(2147483647),
+  agreedInPerson: z.literal(true),
+});
+export type ConfirmForStudentInput = z.input<typeof confirmForStudentInputSchema>;
+
+/** Retrying a confirmed version returns the same checklist. FAILED: the server could not finish (try again). */
+export type ConfirmForStudentResult =
+  | { ok: true; checklistId: string; planVersion: number; templateRevision: number }
+  | { ok: false; code: ConfirmCode | "FORBIDDEN" | "INVALID" | "FAILED" };

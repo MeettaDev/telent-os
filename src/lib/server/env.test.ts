@@ -29,3 +29,12 @@ test("rejects a missing or malformed value, naming the variable", () => {
     assert.throws(() => parseEnv({ ...valid, [key]: value }), new RegExp(key));
   }
 });
+
+test("ADMIN_CONFIRMATION_TOKEN is optional, and at least 32 characters when set", () => {
+  const token = "t".repeat(32);
+  assert.equal(parseEnv({ ...valid, ADMIN_CONFIRMATION_TOKEN: token }).ADMIN_CONFIRMATION_TOKEN, token);
+  assert.throws(
+    () => parseEnv({ ...valid, ADMIN_CONFIRMATION_TOKEN: "t".repeat(31) }),
+    /ADMIN_CONFIRMATION_TOKEN/,
+  );
+});

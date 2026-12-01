@@ -2488,5 +2488,33 @@
       "FORBIDDEN": "You do not have access to do this.",
       "failed": "Something went wrong. Please try again."
     }
+  },
+  "planConfirm": {
+    "button": "Confirm for student",
+    "title": "Confirm plan for student",
+    "intro": "This creates the student's checklist from the plan and can't be undone.",
+    "agreed": "Student agreed to this plan in person",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "confirming": "Confirming…",
+    "success": "Plan confirmed. The student's checklist is ready.",
+    "status": "Confirmed by {name} on {date} {how}",
+    "inPerson": "(in person)",
+    "inApp": "(in the app)",
+    "unknownName": "staff",
+    "errors": {
+      "STALE_PLAN": "A newer version of this plan exists. The latest is loaded; check it and try again.",
+      "CHANGE_PENDING": "The student has requested a change. Decline it or send a replacement first.",
+      "BOOKING_INCOMPLETE": "The student's consultation isn't completed yet.",
+      "OFFERING_UNAVAILABLE": "This program, route or visa is no longer available. Update the plan first.",
+      "PLAN_NOT_SENT": "This plan isn't sent, or is already confirmed.",
+      "NOT_FOUND": "This student has no active journey.",
+      "INVALID": "That request isn't valid. Reload and try again.",
+      "FAILED": "Couldn't confirm. Try again.",
+      "NETWORK": "Couldn't reach the server. Try again."
+    },
+    "target": "Version {version} · {school} · {program}",
+    "dirtyHint": "Send or discard your changes first.",
+    "changeHint": "The student has requested a change."
   }
 }

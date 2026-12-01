@@ -16,9 +16,8 @@ import {
   type PublishResult,
   type TemplateTree,
 } from "@/features/task-templates/tree-schema";
-import { runDb, type RunSql } from "./catalog-history";
+import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
 import { isUniqueViolation, prop } from "./pg-errors";
-import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import {
   dbCatalog,
@@ -33,9 +32,6 @@ import { buildStages } from "./task-templates";
 // advisory lock. Reads leave the role check to callers (staffJson); the action checks first.
 
 const sql = Prisma.sql;
-
-/** Runs `fn` in one transaction; a throw rolls it back. */
-export type Transact = <T>(fn: (run: RunSql) => Promise<T>) => Promise<T>;
 
 export type PublishStore = CatalogReader & {
   /** Every published revision, oldest first, with its publisher's name (null = seeded). */
@@ -137,12 +133,6 @@ export function createPublishStore(
     },
   };
 }
-
-const dbTransact: Transact = (fn) =>
-  db.$transaction((tx) => fn((query) => tx.$queryRaw<unknown[]>(query)), {
-    maxWait: 10_000,
-    timeout: 20_000,
-  });
 
 export const dbPublishStore = createPublishStore(
   runDb,

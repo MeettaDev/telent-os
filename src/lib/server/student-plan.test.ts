@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { planPageSchema, whyLines } from "@/features/students/types/plan";
 import { testEnv } from "./auth-test-utils";
+import type { ConfirmInput, ConfirmResult } from "./plan-confirmation";
 import type { PlanStore, SendOutcome, SendRow } from "./student-plan";
 
 let mod: typeof import("./student-plan");
@@ -115,6 +116,7 @@ test("plan page: student with no plan gets prefill, options and program labels",
     counselorName: "Hnin",
     plan: null,
     prefill: { routeId: "d2", universityProgramId: "hanyang-d2", visaId: null },
+    changePending: false,
   };
   const response = await page();
   assert.equal(response.status, 200);
@@ -155,7 +157,11 @@ test("plan page: a sent plan comes back with its backups and ISO sentAt", async 
       universityProgramId: "hanyang-d2",
       visaId: "D-2-2",
       planDetails: { backups: [{ optionKey: "busan-d2", label: "Busan U · Business · Evening" }] },
+      confirmedAt: null,
+      confirmedByName: null,
+      confirmationMethod: null,
     },
+    changePending: false,
   };
   const body = planPageSchema.parse(await (await page()).json());
   assert.equal(body.plan?.sentAt, "2026-12-02T03:00:00.000Z");
@@ -168,8 +174,9 @@ test("plan page: a plan without plan_details has no backups", async () => {
     plan: {
       version: 1, status: "draft", sentAt: null, university: "", program: "", schedule: "", topik: "",
       why: "", backup: "", switchIf: "", note: "", routeId: null, universityProgramId: null, visaId: null,
-      planDetails: null,
+      planDetails: null, confirmedAt: null, confirmedByName: null, confirmationMethod: null,
     },
+    changePending: false,
   };
   const body = planPageSchema.parse(await (await page()).json());
   assert.deepEqual(body.plan?.backups, []);
@@ -179,6 +186,7 @@ test("plan page: a route-only prefill (no single live program) passes through", 
   found = {
     id: 21, name: "A", journeyId: "j-1", consultationDone: false, counselorName: null, plan: null,
     prefill: { routeId: "e7m", universityProgramId: null, visaId: null },
+    changePending: false,
   };
   const body = planPageSchema.parse(await (await page()).json());
   assert.deepEqual(body.prefill, { routeId: "e7m", universityProgramId: null, visaId: null });
@@ -190,6 +198,24 @@ test("plan page: a store failure is a 500 JSON with no-store, not the raw error"
   assert.equal(response.status, 500);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.deepEqual(await response.json(), { error: "failed" });
+});
+
+test("plan page: a staff-confirmed plan shows who confirmed it, how and when; a pending change shows", async () => {
+  found = {
+    id: 21, name: "A", journeyId: "j-1", consultationDone: true, counselorName: null, prefill: null,
+    plan: {
+      version: 2, status: "confirmed", sentAt: new Date("2026-12-01T03:00:00Z"), university: "Yonsei",
+      program: "Korean Language", schedule: "s", topik: "t", why: "w", backup: "", switchIf: "", note: "",
+      routeId: "language", universityProgramId: "yonsei-language", visaId: "D-4-1", planDetails: null,
+      confirmedAt: new Date("2026-12-02T05:30:00Z"), confirmedByName: "Hnin", confirmationMethod: "admin_confirmation",
+    },
+    changePending: true,
+  };
+  const body = planPageSchema.parse(await (await page()).json());
+  assert.equal(body.plan?.confirmedAt, "2026-12-02T05:30:00.000Z");
+  assert.equal(body.plan?.confirmedByName, "Hnin");
+  assert.equal(body.plan?.confirmationMethod, "admin_confirmation");
+  assert.equal(body.changePending, true);
 });
 
 // whyLines
@@ -312,4 +338,79 @@ test("sendPlan: every check passed but nothing written (lost race) is STALE_PLAN
     await refused({ planStatus: "sent", planVersion: 1 }, input({ expectedPlanVersion: 1 })),
     { ok: false, code: "STALE_PLAN" },
   );
+});
+
+// confirmForStudent (05.1)
+
+let confirmCalls: ConfirmInput[];
+let confirmAnswer: () => Promise<ConfirmResult>;
+// The transaction itself (journey ownership, versions, the copy) is tested in plan-confirmation.
+const confirmActions = () =>
+  mod.createPlanActions({
+    getStaff: async () => staff,
+    store,
+    log: (l) => logged.push(l),
+    logError: () => {},
+    confirm: async (i) => {
+      confirmCalls.push(i);
+      return confirmAnswer();
+    },
+  });
+const confirmInput = (over: Record<string, unknown> = {}) => ({
+  studentId: 21, journeyId: "j-1", expectedPlanVersion: 2, agreedInPerson: true, ...over,
+});
+
+beforeEach(() => {
+  confirmCalls = [];
+  confirmAnswer = async () => ({ ok: true, created: true, checklistId: "c-1", planVersion: 2, templateRevision: 6 });
+});
+
+test("confirmForStudent: confirms the shown journey's plan as the staff member and logs it", async () => {
+  assert.deepEqual(await confirmActions().confirmForStudent(confirmInput()), {
+    ok: true, checklistId: "c-1", planVersion: 2, templateRevision: 6,
+  });
+  assert.deepEqual(confirmCalls, [{
+    journeyId: "j-1", expectedPlanVersion: 2, studentId: 21, method: "admin_confirmation", confirmerId: 3,
+  }]);
+  assert.deepEqual(logged, ["plan.confirmed student=21 journey=j-1 version=2 checklist=c-1 by=3 method=admin_confirmation"]);
+});
+
+test("confirmForStudent: a replay returns the same checklist and logs nothing", async () => {
+  confirmAnswer = async () => ({ ok: true, created: false, checklistId: "c-1", planVersion: 2, templateRevision: 6 });
+  assert.deepEqual(await confirmActions().confirmForStudent(confirmInput()), {
+    ok: true, checklistId: "c-1", planVersion: 2, templateRevision: 6,
+  });
+  assert.deepEqual(logged, []);
+});
+
+test("confirmForStudent: FORBIDDEN without staff, before anything else", async () => {
+  staff = null;
+  assert.deepEqual(await confirmActions().confirmForStudent(confirmInput()), { ok: false, code: "FORBIDDEN" });
+  assert.deepEqual(confirmCalls, []);
+});
+
+test("confirmForStudent: INVALID without the agreed-in-person tick or with a bad shape", async () => {
+  for (const bad of [
+    confirmInput({ agreedInPerson: false }),
+    confirmInput({ agreedInPerson: undefined }),
+    confirmInput({ agreedInPerson: "true" }),
+    confirmInput({ expectedPlanVersion: 0 }),
+    confirmInput({ studentId: "21" }),
+    confirmInput({ journeyId: "" }),
+    confirmInput({ journeyId: undefined }),
+    confirmInput({ extra: 1 }),
+    null,
+  ])
+    assert.deepEqual(await confirmActions().confirmForStudent(bad), { ok: false, code: "INVALID" });
+  assert.deepEqual(confirmCalls, []);
+});
+
+test("confirmForStudent: refusals pass through, a failure is FAILED", async () => {
+  for (const code of ["NOT_FOUND", "CHANGE_PENDING", "STALE_PLAN"] as const) {
+    confirmAnswer = async () => ({ ok: false, code });
+    assert.deepEqual(await confirmActions().confirmForStudent(confirmInput()), { ok: false, code });
+  }
+  confirmAnswer = () => Promise.reject(new Error("connection reset"));
+  assert.deepEqual(await confirmActions().confirmForStudent(confirmInput()), { ok: false, code: "FAILED" });
+  assert.deepEqual(logged, []);
 });
