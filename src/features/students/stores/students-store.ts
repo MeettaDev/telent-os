@@ -3,18 +3,11 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
-  createPapers,
-  createPlan,
   createWorkspace,
   documentRows,
   reviewReasons,
   students as studentFixtures,
 } from "@/features/students/mocks/students-data";
-import {
-  findIntakeMatches,
-  studentIntakeFormSchema,
-  type StudentIntakeForm,
-} from "@/features/students/lib/student-intake";
 import {
   planIsReady,
   reviewCanDecide,
@@ -22,7 +15,6 @@ import {
 import {
   dateSchema,
   messageActionSchema,
-  studentSchema,
   storedWorkspaceSchema,
   type Student,
   type StudentPlan,
@@ -46,11 +38,6 @@ type FileAction = Extract<MessageAction, { kind: "file" }>;
 
 type State = WorkspaceData & {
   hydrated: boolean;
-  addStudent: (student: Student) => void;
-  createIntakeStudent: (
-    input: StudentIntakeForm,
-    reviewedIds?: string[],
-  ) => { id: string } | { matches: Student[] };
   setNextAction: (
     id: string,
     values: Pick<Student, "customAction" | "turn" | "nextCheck" | "owner">,
@@ -143,109 +130,6 @@ export const useStudentsStore = create<State>()(
     (set, get) => ({
       ...createWorkspace(),
       hydrated: false,
-      createIntakeStudent(input, reviewedIds = []) {
-        const values = studentIntakeFormSchema.parse(input);
-        const previous = get();
-        const matches = findIntakeMatches(
-          previous.students,
-          values.reachableContact,
-        );
-        if (
-          matches.length &&
-          (!values.separateReason ||
-            matches.some(({ id }) => !reviewedIds.includes(id)))
-        )
-          return { matches };
-
-        const id = "STU-" + crypto.randomUUID();
-        const consultation =
-          values.status === "completed"
-            ? {
-                status: values.status,
-                date: values.completedDate,
-                outcome: values.outcome,
-                goal: values.goal,
-              }
-            : values.status === "scheduled"
-              ? {
-                  status: values.status,
-                  date: values.scheduledDate,
-                  time: values.scheduledTime,
-                }
-              : { status: values.status };
-        try {
-          previous.addStudent({
-            id,
-            name: values.name,
-            initials: Array.from(values.name)[0].toUpperCase(),
-            phone: values.reachableContact,
-            nrc: "",
-            school: "",
-            start: "",
-            contact: "new",
-            journeyStep: 1,
-            now: values.nextAction ? "custom" : "none",
-            customAction: values.nextAction,
-            turn: values.nextAction ? "meetta" : "noOne",
-            nextCheck: values.dueDate || null,
-            owner: values.owner,
-            intake: {
-              channel: values.channel,
-              contactChannel: values.contactChannel,
-              contactPerson: values.contactPerson,
-              referralSource: values.referralSource,
-              googleEmail: values.googleEmail,
-              note: values.note,
-              consultation,
-              ...(matches.length && { separateReason: values.separateReason }),
-            },
-          });
-        } catch (error) {
-          if (get() !== previous) {
-            // Zustand updates memory before writing to storage.
-            try {
-              set(previous, true);
-            } catch {
-              // The in-memory state has already been restored.
-            }
-          }
-          throw error;
-        }
-        return { id };
-      },
-      addStudent(student) {
-        if (!student.name.trim()) return;
-        student = studentSchema.parse(student);
-        const entry = event("studentAdded", student.name);
-        set((state) => ({
-          students: [...state.students, student],
-          plans: { ...state.plans, [student.id]: createPlan(student) },
-          reviews: {
-            ...state.reviews,
-            ...Object.fromEntries(
-              documentRows.map(({ id }) => [
-                student.id + ":" + id,
-                createPapers(id).map((paper) => ({
-                  ...paper,
-                  status: "checking" as const,
-                  version: 1,
-                  reasons: [],
-                })),
-              ]),
-            ),
-          },
-          documents: {
-            ...state.documents,
-            ...Object.fromEntries(
-              documentRows.map(({ id }) => [
-                student.id + ":" + id,
-                id === "topik" || id === "bank" ? "longTerm" : "toSend",
-              ]),
-            ),
-          },
-          history: appendHistory(state, student.id, entry),
-        }));
-      },
       setNextAction(id, values) {
         if (
           !values.customAction.trim() ||

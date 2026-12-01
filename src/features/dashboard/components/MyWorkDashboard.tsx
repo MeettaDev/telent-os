@@ -1,10 +1,12 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { AppSidebar } from "@/common/components/AppSidebar";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AddStudentDialog } from "@/features/students/components/AddStudentDialog";
 import { ActionQueue } from "@/features/dashboard/components/ActionQueue";
 import { AppActivityPanel } from "@/features/dashboard/components/AppActivityPanel";
 import { SummaryMetrics } from "@/features/dashboard/components/SummaryMetrics";
@@ -14,6 +16,8 @@ import { useLocale } from "@/providers/locale-provider";
 export function MyWorkDashboard() {
   const { dictionary } = useLocale();
   const t = dictionary.today;
+  const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="flex min-h-dvh bg-background">
@@ -36,7 +40,12 @@ export function MyWorkDashboard() {
                   className="pl-10"
                 />
               </label>
-              <Button type="button" className="w-full sm:w-auto">
+              <Button
+                ref={addButton}
+                type="button"
+                className="w-full sm:w-auto"
+                onClick={() => setAdding(true)}
+              >
                 <Plus aria-hidden="true" />
                 {t.addStudent}
               </Button>
@@ -52,6 +61,12 @@ export function MyWorkDashboard() {
           </div>
         </div>
       </main>
+      {adding && (
+        <AddStudentDialog
+          onClose={() => setAdding(false)}
+          returnFocus={() => addButton.current?.focus()}
+        />
+      )}
     </div>
   );
 }

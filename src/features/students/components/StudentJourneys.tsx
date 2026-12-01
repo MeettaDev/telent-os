@@ -1,8 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
+import { AddStudentDialog } from "@/features/students/components/AddStudentDialog";
 import { StudentsTable } from "@/features/students/components/StudentsTable";
 import { StudentsToolbar } from "@/features/students/components/StudentsToolbar";
 import { useStudentsUrlState } from "@/features/students/hooks/useStudentsUrlState";
@@ -14,6 +16,8 @@ export function StudentJourneys() {
   const t = dictionary.studentWorkspace;
   const list = useStudentsUrlState();
   const queryClient = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
   const turn = list.turn === "all" ? undefined : list.turn;
   const { data, isError, refetch } = useStudentsList({
     page: list.page,
@@ -51,6 +55,17 @@ export function StudentJourneys() {
       <WorkspacePageHeader
         title={t.title}
         description={t.description}
+        actions={
+          <Button
+            ref={addButton}
+            type="button"
+            className="w-full sm:w-auto"
+            onClick={() => setAdding(true)}
+          >
+            <Plus aria-hidden="true" />
+            {t.addStudent}
+          </Button>
+        }
         toolbar={
           <StudentsToolbar
             q={list.q}
@@ -95,6 +110,12 @@ export function StudentJourneys() {
           />
         )}
       </div>
+      {adding && (
+        <AddStudentDialog
+          onClose={() => setAdding(false)}
+          returnFocus={() => addButton.current?.focus()}
+        />
+      )}
     </main>
   );
 }

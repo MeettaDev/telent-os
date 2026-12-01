@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Actor } from "./types/student";
+import { staffOptionsSchema } from "./types/create";
 import { studentsListSchema } from "./types/list";
 
 /** `q` is the trimmed search ("" = none); `turn` undefined = everyone. */
@@ -16,7 +17,18 @@ class ResponseError extends Error {
 export const studentKeys = {
   all: ["students"] as const,
   list: (params: StudentsListParams) => [...studentKeys.all, "list", params] as const,
+  staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
 };
+
+/** 401: the session ended, so clear the cache and sign in again (same as staff queries). */
+function signInAgain(queryClient: ReturnType<typeof useQueryClient>): never {
+  queryClient.clear();
+  window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+  throw new ResponseError(401);
+}
+
+const noRetry4xx = (failures: number, error: Error) =>
+  !(error instanceof ResponseError && error.status < 500) && failures < 3;
 
 /**
  * One page of the students list from GET /api/students, cached per page, search and turn until
@@ -31,21 +43,39 @@ export function useStudentsList({ page, pageSize, q, turn }: StudentsListParams)
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: (failures, error) =>
-      !(error instanceof ResponseError && error.status < 500) && failures < 3,
+    retry: noRetry4xx,
     queryFn: async () => {
       const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
       if (search) params.set("q", search);
       if (turn) params.set("turn", turn);
       const response = await fetch(`/api/students?${params}`, { cache: "no-store" });
-      if (response.status === 401) {
-        // Same as staff queries: the session ended, so clear the cache and sign in again.
-        queryClient.clear();
-        window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
-        throw new ResponseError(401);
-      }
+      if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return studentsListSchema.parse(await response.json());
+    },
+  });
+}
+
+/**
+ * Owner picker suggestions from GET /api/staff-options: up to 10 staff whose name matches `q`
+ * (blank = the first 10 by name). The caller debounces typing; each search is cached.
+ */
+export function useStaffOptions(q: string) {
+  const queryClient = useQueryClient();
+  const search = q.trim();
+  return useQuery({
+    queryKey: studentKeys.staffOptions(search),
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: noRetry4xx,
+    queryFn: async () => {
+      const params = new URLSearchParams(search ? { q: search } : {});
+      const response = await fetch(`/api/staff-options?${params}`, { cache: "no-store" });
+      if (response.status === 401) signInAgain(queryClient);
+      if (!response.ok) throw new ResponseError(response.status);
+      return staffOptionsSchema.parse(await response.json());
     },
   });
 }

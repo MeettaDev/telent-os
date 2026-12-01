@@ -1,8 +1,11 @@
 "use client";
+import { useRef, useState } from "react";
 import Link from "next/link";
+import { Pencil } from "lucide-react";
 import { Pagination, type PageSize } from "@/common/components/Pagination";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -12,6 +15,7 @@ import {
   TableBody,
   TableCell,
 } from "@/components/ui/table";
+import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
 import { ActorBadge } from "@/features/students/components/StudentStatus";
 import {
   journeyStages,
@@ -90,6 +94,8 @@ export function StudentsTable({
     timeZone: "Asia/Yangon",
   });
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const [editing, setEditing] = useState<StudentListRow | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
   const dash = <span className="text-muted-foreground">—</span>;
 
   return (
@@ -181,7 +187,22 @@ export function StudentsTable({
                           )}
                         </Badge>
                       ) : (
-                        <Badge variant="secondary">{s.signUpNot}</Badge>
+                        <span className="inline-flex items-center gap-1">
+                          <Badge variant="secondary">{s.signUpNot}</Badge>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-8"
+                            aria-label={s.editAction.replace("{name}", student.name)}
+                            onClick={(event) => {
+                              opener.current = event.currentTarget;
+                              setEditing(student);
+                            }}
+                          >
+                            <Pencil aria-hidden="true" className="size-4" />
+                          </Button>
+                        </span>
                       )}
                     </TableCell>
                     <TableCell className="w-32">
@@ -260,6 +281,13 @@ export function StudentsTable({
           />
         )}
       </CardContent>
+      {editing && (
+        <EditUnclaimedStudentDialog
+          student={editing}
+          onClose={() => setEditing(null)}
+          returnFocus={() => opener.current?.focus()}
+        />
+      )}
     </Card>
   );
 }
