@@ -35,11 +35,7 @@ export function useConsultationsUrlState() {
   const day = parseDay(searchParams.get("day"));
   const rawMonth = searchParams.get("month");
   // A day in another month wins over a stale month so the sheet and grid never disagree.
-  const month = day
-    ? day.slice(0, 7)
-    : rawMonth && MONTH.test(rawMonth)
-      ? rawMonth
-      : defaultMonth;
+  const month = day ? day.slice(0, 7) : (parseMonth(rawMonth) ?? defaultMonth);
   const cancelled = searchParams.get("cancelled") === "1";
 
   const write = useCallback(
