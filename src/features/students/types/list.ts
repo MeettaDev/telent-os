@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { actorSchema, dateSchema } from "./student";
 
-// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=
+// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=
 
 export const journeyStages = [
   "consultation",
@@ -27,6 +27,11 @@ export const studentsListQuerySchema = z.object({
     .optional()
     .transform((q) => q || undefined),
   turn: actorSchema.optional(),
+  // attention=1: active journeys with no custom action or a past next check (the My Work tile).
+  attention: z
+    .literal("1")
+    .optional()
+    .transform((a) => a === "1"),
 });
 
 export const studentListRowSchema = z.object({
@@ -52,6 +57,11 @@ export const studentsListSchema = z.object({
   total: z.number().int(),
   page: z.number().int(),
   pageSize: z.number().int(),
+});
+
+/** GET /api/students/summary (02.4): the count behind /students?attention=1. */
+export const studentsSummarySchema = z.object({
+  noNextAction: z.number().int(),
 });
 
 export type StudentsListQuery = z.infer<typeof studentsListQuerySchema>;

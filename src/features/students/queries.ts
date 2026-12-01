@@ -2,10 +2,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Actor } from "./types/student";
 import { staffOptionsSchema } from "./types/create";
 import { studentDetailSchema } from "./types/detail";
-import { studentsListSchema } from "./types/list";
+import { studentsListSchema, studentsSummarySchema } from "./types/list";
 
-/** `q` is the trimmed search ("" = none); `turn` undefined = everyone. */
-type StudentsListParams = { page: number; pageSize: number; q: string; turn?: Actor };
+/** `q` is the trimmed search ("" = none); `turn` undefined = everyone; `attention` = the No next action list. */
+type StudentsListParams = {
+  page: number;
+  pageSize: number;
+  q: string;
+  turn?: Actor;
+  attention?: boolean;
+};
 
 /** A non-OK response; 4xx ones (invalid params, ended session) are not retried. */
 class ResponseError extends Error {
@@ -17,20 +23,30 @@ class ResponseError extends Error {
 // The one key factory for student data. Never build these keys inline.
 export const studentKeys = {
   all: ["students"] as const,
-  list: (params: StudentsListParams) => [...studentKeys.all, "list", params] as const,
+  // `attention: false` and omitted share one cache entry.
+  list: ({ attention, ...params }: StudentsListParams) =>
+    [
+      ...studentKeys.all,
+      "list",
+      { ...params, attention: attention || undefined },
+    ] as const,
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
+  summary: () => [...studentKeys.all, "summary"] as const,
 };
 
 /** 401: the session ended, so clear the cache and sign in again (same as staff queries). */
 function signInAgain(queryClient: ReturnType<typeof useQueryClient>): never {
   queryClient.clear();
-  window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+  window.location.replace(
+    `/login?next=${encodeURIComponent(window.location.pathname)}`,
+  );
   throw new ResponseError(401);
 }
 
 /** True when a student query failed with 404 (bad id, unknown id, or not a student). */
-export const isNotFoundError = (error: unknown) => error instanceof ResponseError && error.status === 404;
+export const isNotFoundError = (error: unknown) =>
+  error instanceof ResponseError && error.status === 404;
 
 const noRetry4xx = (failures: number, error: Error) =>
   !(error instanceof ResponseError && error.status < 500) && failures < 3;
@@ -39,24 +55,66 @@ const noRetry4xx = (failures: number, error: Error) =>
  * One page of the students list from GET /api/students, cached per page, search and turn until
  * invalidated. An uncached page has no data while it loads, so the view shows the table skeleton.
  */
-export function useStudentsList({ page, pageSize, q, turn }: StudentsListParams) {
+export function useStudentsList({
+  page,
+  pageSize,
+  q,
+  turn,
+  attention,
+}: StudentsListParams) {
   const queryClient = useQueryClient();
   const search = q.trim();
   return useQuery({
-    queryKey: studentKeys.list({ page, pageSize, q: search, turn }),
+    queryKey: studentKeys.list({
+      page,
+      pageSize,
+      q: search,
+      turn,
+      attention,
+    }),
     staleTime: Infinity,
     refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: noRetry4xx,
     queryFn: async () => {
-      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+      });
       if (search) params.set("q", search);
       if (turn) params.set("turn", turn);
-      const response = await fetch(`/api/students?${params}`, { cache: "no-store" });
+      if (attention) params.set("attention", "1");
+      const response = await fetch(`/api/students?${params}`, {
+        cache: "no-store",
+      });
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return studentsListSchema.parse(await response.json());
+    },
+  });
+}
+
+/**
+ * My Work's "No next action" count from GET /api/students/summary; it links to /students?attention=1.
+ * Journeys change from the mobile app (and the Yangon day rolls over), so it refreshes on its own.
+ */
+export function useStudentsSummary() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: studentKeys.summary(),
+    staleTime: 60_000,
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: false,
+    retry: noRetry4xx,
+    queryFn: async () => {
+      const response = await fetch("/api/students/summary", {
+        cache: "no-store",
+      });
+      if (response.status === 401) signInAgain(queryClient);
+      if (!response.ok) throw new ResponseError(response.status);
+      return studentsSummarySchema.parse(await response.json());
     },
   });
 }
@@ -76,7 +134,9 @@ export function useStudent(id: number | null) {
     refetchOnReconnect: false,
     retry: noRetry4xx,
     queryFn: async () => {
-      const response = await fetch(`/api/students/${id}`, { cache: "no-store" });
+      const response = await fetch(`/api/students/${id}`, {
+        cache: "no-store",
+      });
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return studentDetailSchema.parse(await response.json());
@@ -100,7 +160,9 @@ export function useStaffOptions(q: string) {
     retry: noRetry4xx,
     queryFn: async () => {
       const params = new URLSearchParams(search ? { q: search } : {});
-      const response = await fetch(`/api/staff-options?${params}`, { cache: "no-store" });
+      const response = await fetch(`/api/staff-options?${params}`, {
+        cache: "no-store",
+      });
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return staffOptionsSchema.parse(await response.json());

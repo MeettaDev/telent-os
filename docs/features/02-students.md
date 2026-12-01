@@ -80,9 +80,9 @@ Checked read-only on 2026-12-01: no mixed-case emails, no duplicate (`providerId
 
 ### 02.4 Real dashboard shell
 
-**Scope.** My Work (`/today`) keeps its layout; the mock summary tiles, action queue and panels go. Real content: the consultations tile (03.5) and a **No next action** tile (active journeys with no custom action or a past next check), linking to `/students?turn=…` as fits. The action queue and waiting/app-activity panels show an honest empty state until later areas add items.
+**Scope.** My Work (`/today`) keeps its layout; the mock summary tiles, action queue and panels go. Real content: the consultations tile (03.5) and a **No next action** tile (active journeys with no next action — blank counts as none — or a past next check), linking to `/students?turn=…` as fits. The action queue and waiting/app-activity panels show an honest empty state until later areas add items.
 
-**Files.** `src/features/dashboard/**`, `src/app/api/dashboard/route.ts` (or extend the 03.5 today route), dictionaries; dashboard mocks and their tests removed.
+**Files.** `src/features/dashboard/**`, `src/app/api/students/summary/route.ts` (+ `attention` on the list route), dictionaries; dashboard mocks and their tests removed.
 
 **Acceptance.**
 - [ ] No mock numbers or rows remain on My Work.
@@ -110,11 +110,13 @@ Staff-only (`requireStaff()`-equivalent first; reads are guarded route handlers 
 
 | Function | Kind | Input | Output |
 | --- | --- | --- | --- |
-| `GET /api/students` | Read | `page`, `pageSize`, `q?`, `turn?` | `{ rows, total, page, pageSize }` |
+| `GET /api/students` | Read | `page`, `pageSize`, `q?`, `turn?`, `attention?` (`1` = needs a next action) | `{ rows, total, page, pageSize }` |
+| `GET /api/students/summary` | Read | — | `{ noNextAction }` (the `attention=1` total) |
+| `GET /api/staff-options` | Read | `q?` | `[{ id, name }]` (owner picker) |
 | `GET /api/students/[id]` | Read | `id` (int) | profile, sign-up status, latest onboarding, saved universities, active journey, owner |
 | `createStudent` | Action | `name`, `email`, `emailConfirm`, `ownerId?`, `contactChannel?`, `customAction?`, `nextCheck?` | `{ ok, studentId }` or `{ code: INVALID | EMAIL_IN_USE | STUDENT_EXISTS }` |
 | `updateUnclaimedStudent` | Action | `studentId`, `name`, `email`, `emailConfirm` | `{ ok }` or `{ code: CLAIMED | EMAIL_IN_USE | NOT_FOUND | INVALID }` |
-| `setNextAction` | Action | `studentId`, `journeyId`, `customAction`, `nextCheck`, `turn`, `ownerId?`, `expectedRevision` | `{ ok, journey }` or `{ code: STALE | INVALID | NOT_FOUND }` |
+| `setNextAction` | Action | `studentId`, `journeyId`, `customAction`, `nextCheck`, `turn`, `ownerId?`, `expectedRevision` | `{ ok: true }` or `{ code: STALE | INVALID | NOT_FOUND | FORBIDDEN }` |
 
 ## Rules and edge cases
 - Only `role = 'student'` users are listed; staff never appear. All staff see and edit every student (01); assignment and "Mine" come in 15.

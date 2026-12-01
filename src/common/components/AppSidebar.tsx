@@ -20,7 +20,6 @@ import { usePathname } from "next/navigation";
 
 import { UserProfileMenu } from "@/common/components/UserProfileMenu";
 import { useAppShellStore } from "@/common/stores/app-shell-store";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -31,33 +30,29 @@ import {
 } from "@/components/ui/sheet";
 import { useLocale } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
-import { waitingCount } from "@/features/inbox/mocks/inbox-data";
 import { useStudentsStore } from "@/features/students/stores/students-store";
 
 const items = [
-  { key: "today", href: "/", icon: CalendarDays, count: 7 },
-  { key: "students", href: "/students", icon: UsersRound, count: undefined },
-  { key: "inbox", href: "/inbox", icon: MessageCircle, count: undefined },
+  { key: "today", href: "/", icon: CalendarDays },
+  { key: "students", href: "/students", icon: UsersRound },
+  { key: "inbox", href: "/inbox", icon: MessageCircle },
   {
     key: "consultations",
     href: "/consultations",
     icon: CalendarCheck,
-    count: undefined,
   },
   {
     key: "universities",
     href: "/universities",
     icon: Landmark,
-    count: undefined,
   },
-  { key: "routes", href: "/routes", icon: Route, count: undefined },
+  { key: "routes", href: "/routes", icon: Route },
   {
     key: "taskTemplates",
     href: "/task-templates",
     icon: ListChecks,
-    count: undefined,
   },
-  { key: "staff", href: "/staffs", icon: ShieldCheck, count: undefined },
+  { key: "staff", href: "/staffs", icon: ShieldCheck },
 ] as const;
 
 function SidebarContent({
@@ -70,7 +65,6 @@ function SidebarContent({
 }) {
   const { dictionary, locale } = useLocale();
   const pathname = usePathname();
-  const waiting = useStudentsStore((state) => waitingCount(state.messages));
   const closeMobileSidebar = useAppShellStore(
     (state) => state.closeMobileSidebar,
   );
@@ -141,8 +135,7 @@ function SidebarContent({
         aria-label={dictionary.sidebar.workspace}
         className="mt-6 flex-1 space-y-1 overflow-y-auto"
       >
-        {items.map(({ key, href, icon: Icon, count }) => {
-          const badgeCount = key === "inbox" ? waiting || undefined : count;
+        {items.map(({ key, href, icon: Icon }) => {
           const active =
             pathname === href ||
             (href !== "/" && pathname.startsWith(`${href}/`)) ||
@@ -175,24 +168,6 @@ function SidebarContent({
                 <span className={locale === "my" ? "text-sm" : undefined}>
                   {dictionary.sidebar[key]}
                 </span>
-              )}
-              {/* Collapsed: the count shrinks to a dot on the icon. */}
-              {collapsed && badgeCount !== undefined && (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute right-2.5 top-2.5 size-2 rounded-full",
-                    key === "inbox" ? "bg-primary" : "bg-muted-foreground",
-                  )}
-                />
-              )}
-              {!collapsed && badgeCount !== undefined && (
-                <Badge
-                  variant={key === "inbox" ? "default" : "secondary"}
-                  className="ml-auto min-w-6 rounded-full px-2 py-0 text-sm"
-                >
-                  {badgeCount}
-                </Badge>
               )}
             </Link>
           );

@@ -27,10 +27,11 @@ type ListState = {
   pageSize: PageSize;
   q: string;
   turn: StudentsTurn;
+  attention: boolean;
 };
 
 /**
- * Students list state lives in the URL: `?page=&pageSize=&q=&filter=`. Invalid values fall back to
+ * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1`. Invalid values fall back to
  * the defaults, which are left out of the URL. Written with `router.replace`; a new search, turn
  * or page size goes back to page 1.
  */
@@ -42,6 +43,7 @@ export function useStudentsUrlState() {
   const page = Number(params.get("page"));
   const size = Number(params.get("pageSize"));
   const turn = params.get("filter") ?? "all";
+  const attention = params.get("attention") === "1";
   const q = normalizeSearch(params.get("q") ?? "");
   const state: ListState = {
     page: Number.isInteger(page) && page > 1 ? page : 1,
@@ -51,6 +53,7 @@ export function useStudentsUrlState() {
     turn: (STUDENT_TURNS as readonly string[]).includes(turn)
       ? (turn as StudentsTurn)
       : "all",
+    attention,
   };
 
   const update = useCallback(
@@ -65,6 +68,8 @@ export function useStudentsUrlState() {
         set("pageSize", String(patch.pageSize), String(DEFAULT_PAGE_SIZE));
       if (patch.q !== undefined) set("q", normalizeSearch(patch.q), "");
       if (patch.turn !== undefined) set("filter", patch.turn, "all");
+      if (patch.attention !== undefined)
+        set("attention", patch.attention ? "1" : "", "");
       const query = next.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, {
         scroll: false,

@@ -295,3 +295,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, tests, build; checked signed in on all four students, English and Myanmar, light and dark, 375 px. Security: no blockers (audit line has turn/owner). Edge cases: one blocker fixed and re-verified (the list stayed stale after a save).
 - Data: test student 21's next-action fields were set and put back (revision moved; it can't be reset).
 - Next: 02.4 Real dashboard shell.
+
+## 2026-12-01 — 02.4 Real dashboard shell
+
+- My Work keeps its layout with only real numbers: **Consultations today** (03.5) and **No next action** — active journeys with no next action or an overdue next check (`GET /api/students/summary`, the same SQL as `/students?attention=1`, so the tile and the list always match; refreshed after 60 s and on focus). The tile opens the Students list with a removable "Needs a next action" chip. The action queue, waiting and app-activity panels show empty states until later areas add items. The header search goes to `/students?q=`. Mock tiles, dashboard mocks, the fake "Today 7" sidebar count and the mock Inbox badge are gone.
+- Validation: typecheck, lint, tests, build; checked signed in, English and Myanmar, light and dark, 375 px. Security: no blockers.
+- Area 02 is built; next: the area UAT, then the retro.

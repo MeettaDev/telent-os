@@ -20,6 +20,8 @@ export function StudentsToolbar({
   loading,
   turn,
   onTurnChange,
+  attention,
+  onClearAttention,
 }: {
   /** The search text currently in the URL (what the list shows). */
   q: string;
@@ -28,11 +30,15 @@ export function StudentsToolbar({
   loading: boolean;
   turn: StudentsTurn;
   onTurnChange: (turn: StudentsTurn) => void;
+  /** The My Work "No next action" filter is on. */
+  attention: boolean;
+  onClearAttention: () => void;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
   const s = dictionary.students;
   const [text, setText] = useState(q);
+  const searchInput = useRef<HTMLLabelElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearTimer = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -47,7 +53,7 @@ export function StudentsToolbar({
   const waiting = normalizeSearch(text) !== q || loading;
   return (
     <div className="flex flex-col gap-3">
-      <label className="relative block sm:w-96">
+      <label ref={searchInput} className="relative block sm:w-96">
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
@@ -117,6 +123,21 @@ export function StudentsToolbar({
             {t.filters[key]}
           </Button>
         ))}
+        {attention && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              onClearAttention();
+              searchInput.current?.querySelector("input")?.focus(); // the chip unmounts; keep focus on a stable control
+            }}
+            className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
+          >
+            {t.filters.attention}
+            <X aria-hidden="true" className="size-4" />
+            <span className="sr-only">{t.filters.removeAttention}</span>
+          </Button>
+        )}
       </div>
     </div>
   );

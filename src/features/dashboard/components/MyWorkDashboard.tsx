@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { AppSidebar } from "@/common/components/AppSidebar";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
@@ -11,6 +12,10 @@ import { ActionQueue } from "@/features/dashboard/components/ActionQueue";
 import { AppActivityPanel } from "@/features/dashboard/components/AppActivityPanel";
 import { SummaryMetrics } from "@/features/dashboard/components/SummaryMetrics";
 import { WaitingPanel } from "@/features/dashboard/components/WaitingPanel";
+import {
+  MAX_SEARCH_LENGTH,
+  normalizeSearch,
+} from "@/features/students/hooks/useStudentsUrlState";
 import { useLocale } from "@/providers/locale-provider";
 
 export function MyWorkDashboard() {
@@ -18,6 +23,8 @@ export function MyWorkDashboard() {
   const t = dictionary.today;
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
+  const router = useRouter();
+  const [search, setSearch] = useState("");
 
   return (
     <div className="flex min-h-dvh bg-background">
@@ -38,6 +45,22 @@ export function MyWorkDashboard() {
                   type="search"
                   placeholder={t.searchPlaceholder}
                   className="pl-10"
+                  value={search}
+                  maxLength={MAX_SEARCH_LENGTH}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    // Enter opens the Students list with this search.
+                    if (
+                      event.key !== "Enter" ||
+                      event.nativeEvent.isComposing ||
+                      event.keyCode === 229 // Safari IME
+                    )
+                      return;
+                    const q = normalizeSearch(search);
+                    router.push(
+                      q ? `/students?q=${encodeURIComponent(q)}` : "/students",
+                    );
+                  }}
                 />
               </label>
               <Button

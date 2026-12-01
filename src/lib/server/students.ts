@@ -13,7 +13,10 @@ import { Prisma } from "./generated/prisma/client";
 // Students list read (feature doc 02.1). Any staff member may read every student.
 
 type GetStaff = () => Promise<{ userId: number } | null>;
-type ListRange = Pick<StudentsListQuery, "q" | "turn"> & { offset: number; limit: number };
+type ListRange = Pick<StudentsListQuery, "q" | "turn" | "attention"> & {
+  offset: number;
+  limit: number;
+};
 
 /** Raw rows, newest first; journey and owner columns are null without an active journey. */
 export type StudentReader = {
@@ -21,13 +24,18 @@ export type StudentReader = {
 };
 
 /** Students (never staff) matching the search and turn, joined to their active journey. */
-const studentsFrom = ({ q, turn }: ListRange) => Prisma.sql`
+const studentsFrom = ({ q, turn, attention }: ListRange) => Prisma.sql`
   FROM users u
     LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
     LEFT JOIN users o ON o.id = j.owner_id
   WHERE u.role = 'student'
     ${q ? Prisma.sql`AND (u.name ILIKE ${like(q)} OR u.email ILIKE ${like(q)})` : Prisma.empty}
-    ${turn ? Prisma.sql`AND j.next_actor = ${turn}::next_actor` : Prisma.empty}`;
+    ${turn ? Prisma.sql`AND j.next_actor = ${turn}::next_actor` : Prisma.empty}
+    ${attention ? NEEDS_ACTION : Prisma.empty}`;
+
+// An active journey with no next action (blank counts), or one whose check date passed (Yangon day).
+export const NEEDS_ACTION = Prisma.sql`AND j.id IS NOT NULL
+    AND (NULLIF(btrim(j.custom_action), '') IS NULL OR j.next_check < (now() AT TIME ZONE 'Asia/Yangon')::date)`;
 
 // Search text is matched literally: escape LIKE's wildcards and its escape character.
 export const like = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
@@ -43,7 +51,9 @@ const dbReader: StudentReader = {
         ${studentsFrom(range)}
         ORDER BY u."createdAt" DESC, u.id DESC
         LIMIT ${range.limit} OFFSET ${range.offset}`,
-      db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total ${studentsFrom(range)}`,
+      db.$queryRaw<
+        { total: number }[]
+      >`SELECT count(*)::int AS total ${studentsFrom(range)}`,
     ]);
     return { rows, total };
   },
@@ -54,7 +64,9 @@ export function googleImage(image: string | null) {
   if (!image) return null;
   try {
     const { protocol, hostname } = new URL(image);
-    const google = hostname === "googleusercontent.com" || hostname.endsWith(".googleusercontent.com");
+    const google =
+      hostname === "googleusercontent.com" ||
+      hostname.endsWith(".googleusercontent.com");
     return protocol === "https:" && google ? image : null;
   } catch {
     return null;
@@ -62,10 +74,17 @@ export function googleImage(image: string | null) {
 }
 
 // Staff-created rows stay "not signed up" until the student claims them with Google (02.2).
-export const signUpOf = (staffCreated: boolean, claimedAt: Date | null, createdAt: Date) =>
+export const signUpOf = (
+  staffCreated: boolean,
+  claimedAt: Date | null,
+  createdAt: Date,
+) =>
   staffCreated && !claimedAt
     ? { state: "notSignedUp" as const, at: null }
-    : { state: "signedUp" as const, at: (claimedAt ?? createdAt).toISOString() };
+    : {
+        state: "signedUp" as const,
+        at: (claimedAt ?? createdAt).toISOString(),
+      };
 
 const rawRow = z
   .object({
@@ -83,18 +102,27 @@ const rawRow = z
     ownerId: z.number().int().nullable(),
     ownerName: z.string().nullable(),
   })
-  .transform(({ staffCreated, claimedAt, createdAt, ownerId, ownerName, ...row }) => ({
-    ...row,
-    signUp: signUpOf(staffCreated, claimedAt, createdAt),
-    owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
-  }));
+  .transform(
+    ({ staffCreated, claimedAt, createdAt, ownerId, ownerName, ...row }) => ({
+      ...row,
+      signUp: signUpOf(staffCreated, claimedAt, createdAt),
+      owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
+    }),
+  );
 
 export async function listStudents(
   query: StudentsListQuery,
   reader: StudentReader = dbReader,
 ): Promise<StudentsList> {
-  const { pageSize, q, turn } = query;
-  const read = (page: number) => reader.list({ offset: (page - 1) * pageSize, limit: pageSize, q, turn });
+  const { pageSize, q, turn, attention } = query;
+  const read = (page: number) =>
+    reader.list({
+      offset: (page - 1) * pageSize,
+      limit: pageSize,
+      q,
+      turn,
+      attention,
+    });
   let page = query.page;
   let { rows, total } = await read(page);
   // Past the last page (a stale URL, or rows gone): answer with the last page and its number.
@@ -108,13 +136,35 @@ export async function listStudents(
 
 const headers = { "Cache-Control": "no-store" };
 
-/** GET /api/students?page=&pageSize=&q=&turn= → { rows, total, page, pageSize } */
+/** GET /api/students?page=&pageSize=&q=&turn=&attention= → { rows, total, page, pageSize } */
 export async function studentsListResponse(
   params: URLSearchParams,
   deps: { getStaff: GetStaff; reader?: StudentReader },
 ): Promise<Response> {
-  if (!(await deps.getStaff())) return Response.json({ error: "unauthorized" }, { status: 401, headers });
+  if (!(await deps.getStaff()))
+    return Response.json({ error: "unauthorized" }, { status: 401, headers });
   const query = studentsListQuerySchema.safeParse(Object.fromEntries(params));
-  if (!query.success) return Response.json({ error: "invalid" }, { status: 400, headers });
-  return Response.json(await listStudents(query.data, deps.reader), { headers });
+  if (!query.success)
+    return Response.json({ error: "invalid" }, { status: 400, headers });
+  return Response.json(await listStudents(query.data, deps.reader), {
+    headers,
+  });
+}
+
+/** GET /api/students/summary → { noNextAction }: the total of /students?attention=1, same SQL. */
+export async function studentsSummaryResponse(deps: {
+  getStaff: GetStaff;
+  reader?: StudentReader;
+}): Promise<Response> {
+  if (!(await deps.getStaff()))
+    return Response.json({ error: "unauthorized" }, { status: 401, headers });
+  const reader = deps.reader ?? dbReader;
+  const { total } = await reader.list({
+    offset: 0,
+    limit: 0,
+    q: undefined,
+    turn: undefined,
+    attention: true,
+  });
+  return Response.json({ noNextAction: total }, { headers });
 }

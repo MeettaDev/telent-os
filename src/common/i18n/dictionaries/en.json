@@ -4,18 +4,14 @@
   "loadingPage": "Loading page…",
   "sidebar": {
     "workspace": "Counselor workspace",
-    "assignedStudents": "42 assigned students",
-    "myWork": "My work",
     "students": "Students",
     "consultations": "Consultations",
     "reviews": "Reviews",
     "payments": "Payments",
     "messages": "Messages",
-    "escalations": "Escalations",
     "operations": "Operations",
     "referenceRules": "Reference rules",
     "activityLog": "Activity log",
-    "admissions": "Admissions",
     "adminRole": "Admin",
     "superAdminRole": "Super admin",
     "staff": "Staffs",
@@ -1228,122 +1224,29 @@
   },
   "today": {
     "title": "Today",
-    "description": "Thu, 1 Oct 2026 · 7 things need you · sorted by what the app promised the student",
-    "searchPlaceholder": "Search a student, phone or NRC",
+    "description": "What needs you today",
+    "searchPlaceholder": "Search students by name or email",
     "addStudent": "Add student",
     "summaryLabel": "Today’s summary",
     "doFirst": "Do first",
-    "due": "Due",
-    "student": "Student",
-    "whatToDo": "What to do",
-    "whoseTurn": "Whose turn",
-    "onIt": "On it",
-    "action": "Action",
-    "meetta": "Meetta",
-    "noOne": "No one",
-    "claim": "Claim",
-    "ownerN": "Assigned to N",
-    "ownerH": "Assigned to H",
+    "queueEmpty": "Nothing is waiting on you here yet. Items from students will appear in this list.",
     "metrics": {
-      "reviews": {
-        "label": "Reviews",
-        "hint": "1 past the 2-day promise"
-      },
-      "replies": {
-        "label": "Chat replies",
-        "hint": "oldest waiting 5h"
-      },
       "consultations": {
         "label": "Consultations",
         "hint": "open calls today"
       },
       "noAction": {
         "label": "No next action",
-        "hint": "set an owner and a date"
-      }
-    },
-    "tasks": {
-      "mofa": {
-        "due": "Overdue",
-        "dueNote": "Promised Sep 30",
-        "title": "Review MOFA papers · step 3 of 4",
-        "detail": "Resubmitted v2 · 3 papers",
-        "action": "Open review"
-      },
-      "nrc": {
-        "due": "Today 16:00",
-        "dueNote": "Promised Oct 3",
-        "title": "Review father’s NRC · Legalized papers step 1",
-        "detail": "Resent both sides · 9 of 10 OK",
-        "action": "Open review"
-      },
-      "call": {
-        "due": "Today 14:00",
-        "dueNote": "",
-        "title": "Consultation call · online",
-        "detail": "Booked via app · questions answered",
-        "action": "Open notes"
-      },
-      "contact": {
-        "due": "Today",
-        "dueNote": "",
-        "title": "First contact · new sign-up",
-        "detail": "From TikTok · Viber +95 9 ••• 771",
-        "action": "Call on Viber"
-      },
-      "chat": {
-        "due": "Today",
-        "dueNote": "waiting 5h",
-        "title": "Reply in Chat",
-        "detail": "“When do I register for TOPIK?”",
-        "action": "Reply"
-      },
-      "plan": {
-        "due": "Tomorrow",
-        "dueNote": "Promised Oct 02",
-        "title": "Write Your plan",
-        "detail": "Consultation Sep 30 · Kunjang or Busan",
-        "action": "Open plan"
-      },
-      "next": {
-        "due": "—",
-        "dueNote": "no date",
-        "title": "Set the next action",
-        "detail": "Plan confirmed Sep 24 · nothing scheduled",
-        "action": "Set next action"
+        "hint": "set a next action and a date"
       }
     },
     "waiting": {
       "title": "Waiting on others",
-      "breakdown": "University 3 · Office 2 · Student 5",
-      "note": "Every waiting item has a next check date. It moves up to “Do first” on that day.",
-      "items": {
-        "passport": {
-          "title": "Passport copy",
-          "detail": "student · due Oct 3",
-          "check": "Check Oct 3"
-        },
-        "university": {
-          "title": "University result",
-          "detail": "Kunjang",
-          "check": "Check Oct 20"
-        },
-        "tb": {
-          "title": "TB result",
-          "detail": "Nine Star Polyclinic",
-          "check": "Check Oct 2"
-        }
-      }
+      "empty": "Nothing is being waited on yet."
     },
     "activity": {
       "title": "From the app · no action needed",
-      "yesterday": "Yesterday",
-      "note": "Student ticks never become Meetta approvals.",
-      "items": {
-        "topik": "{student} ticked “TOPIK registered”",
-        "bank": "{student} updated bank amount · 30M → 36M MMK",
-        "study": "{student} turned on Korean word study"
-      }
+      "empty": "No student activity to show yet."
     }
   },
   "inboxWorkspace": {
@@ -2064,7 +1967,9 @@
       "meetta": "Meetta’s turn",
       "student": "Student’s turn",
       "office": "Waiting on an office",
-      "noOne": "No next action"
+      "noOne": "No one’s turn",
+      "attention": "Needs a next action",
+      "removeAttention": "Remove filter"
     },
     "columns": {
       "student": "Student",
