@@ -1,11 +1,11 @@
 # 04 — Send plan
 
-> Draft — confirm in this feature's /grill-me before building.
+> Grilled 2026-12-02 (area 04). Build from the decisions below.
 
 Platform: Admin (`telent-os`) · Other side: [mobile doc](../../../meetta-v3/docs/features/04-send-plan.md)
 
 ## Goal
-Staff build a versioned study plan from the real catalog (route + offering, visa checked), linked to a completed booking, and send it to the student. Staff can also decline a student's change request. Sending never creates tasks.
+Staff build a versioned study plan from the real catalog (route + offering, visa checked), linked to a completed booking, and send it to the student. Staff can also record a consultation that happened outside the app. Change requests, declines and replacements are area 05. Sending never creates tasks.
 
 ## Current state (from code)
 - Route `src/app/(workspace)/students/[studentId]/plan/page.tsx` → `StudentPlanView.tsx` (439 lines). Editor on the left, phone-style "student preview" on the right.
@@ -20,77 +20,92 @@ Staff build a versioned study plan from the real catalog (route + offering, visa
 
 ## Steps
 
-Build one step at a time; each starts with its own grill, which fills in the step's details here.
+Build one step at a time, back to back; one UAT after 04.3.
 
 | Step | Platform | Scope |
 |---|---|---|
-| 04.1 | Admin | Plan form: draft and send (removes the staff-side Confirm and Request buttons from the preview) |
-| 04.2 | Mobile | Student sees the sent plan |
+| 04.1 | Admin | Onboarding and Consultation status on the Students list and detail; **Record consultation** for walk-ins |
+| 04.2 | Admin | Plan form on real data: prefill from the student's saved university, route → program → visa pickers, send v1, v2… until the student confirms |
+| 04.3 | Mobile | Student sees the sent plan (plan screen, Journey, My, Tasks) |
 
-### 04.1 Plan form
+### 04.1 Statuses and Record consultation
 
-_Details at this step's grill._
+**Scope.** Two statuses, computed from existing data (no new columns): **Onboarding** done when the student has an `onboarding_submissions` row; **Consultation** done when the student's active journey has a `booking` with `status = 'completed'`. Both show as small badges on the Students list rows and the student detail header (02 design). On the detail, **Record consultation** (all staff) opens a small dialog — date and hour (Yangon, not in the future), mode (`office` or `online`), optional note — and creates one `booking` row on the student's active journey: `status = 'completed'`, `starts_at` = the chosen time, `completed_at = now()`, `completed_by` = session staff. It shows on the Consultations page like any completed booking (03.4).
+
+**Rules.** Disabled with a hint when the student has no active journey ("hasn't finished onboarding"; staff-created students have one from 02.2) or already has an open booking ("complete it on the Consultations page" — 03.5). Staff check first; one insert; codes `INVALID | NO_JOURNEY | OPEN_BOOKING | FORBIDDEN`. A recorded consultation can't be edited or deleted (like Complete). The note is staff-only and goes into the journey's next-action history line, not the booking.
+
+**Files.** `src/lib/server/students.ts` / `student-detail.ts` (status fields in list rows and detail), `src/lib/server/consultation-record.ts` (+ test), the action in `src/app/(workspace)/students/actions.ts`, `StudentsTable.tsx`, `StudentDetailHeader.tsx`, a `RecordConsultationDialog.tsx`, dictionaries.
+
+**Acceptance.**
+- [ ] The list and detail show Onboarding and Consultation status matching the database.
+- [ ] Staff record a consultation for a staff-added student; Consultation becomes done; it appears on the Consultations page on its day as Completed by that staff member.
+- [ ] Recording is refused with an open booking or no journey; a future date is refused.
+
+### 04.2 Plan form
+
+**Scope.** `/students/<id>/plan` (all staff; the 02.3 404 is lifted) with the existing editor + phone-preview design on real data. Opening it reads `GET /api/students/[id]/plan`: the student, the current plan row (if any), the latest completed booking, the student's saved universities, and catalog options. A new plan is **prefilled** from the student's first saved university (its route and that university's matching program); the visa is prefilled from the program's `visa_id` when set. Staff pick **route → program** (non-retired offerings of that route) **→ visa** (`visas`), and fill **start** (`schedule`), **TOPIK target** (`topik`), **why** (one reason per line), up to **2 backup programs**, **switch if**, **note** — fields start empty with hints. Unsent input is kept in the browser per student (not in the database); the student never sees it. The phone preview renders the exact student plan from the form; its Confirm / Request buttons stay visible but inactive ("the student's buttons").
+
+**Send** (`sendPlan`) needs a completed consultation (app booking or 04.1 record), route, program (active route, not retired, on that route), visa, start, TOPIK target, why. One statement inserts the row (`version = 1`) or, while the current plan is `sent`, updates it with `version + 1` guarded by `expectedPlanVersion` (`STALE_PLAN` otherwise). It stores label snapshots (`university`, `program`, `backup`) and ids (`route_id`, `university_program_id`, `visa_id`, `booking_id` = latest completed booking), `status = 'sent'`, `sent_at`, `sent_by` = session staff, `plan_details = { backups: [{ optionKey: university_program_id, label }] }`; empty optional text stored as `''` (columns are NOT NULL). Once the student confirms (`confirmed`, area 05), Send is disabled until 05 adds replacements.
+
+**Codes.** `INVALID`, `NO_CONSULTATION`, `PROGRAM_UNAVAILABLE` (retired, inactive route, or off-route), `STALE_PLAN`, `PLAN_CONFIRMED`, `FORBIDDEN`. Writes never create checklists or tasks.
+
+**Files.** `src/lib/server/student-plan.ts` (+ test), `src/app/api/students/[id]/plan/route.ts`, `sendPlan` in actions, `src/features/students/types/plan.ts`, `queries.ts`, `StudentPlanView.tsx` (split under 250 lines), the plan page, the detail's plan link, dictionaries; delete the `plans` slice, `savePlan`, `createPlan`, the hard-coded `universities` list, `planIsReady` and their tests.
+
+**Acceptance.**
+- [ ] A student with a saved Hanyang/D-2 choice opens prefilled with that route and program; staff pick a visa and send → v1 saved with `sent_by` and the completed booking.
+- [ ] Send is refused with no completed consultation, a retired program, or a missing visa; two tabs → the second send gets `STALE_PLAN` and keeps the form.
+- [ ] A corrected send before the student confirms saves v2.
+- [ ] `student_checklists` and `tasks` counts unchanged.
 
 ## User flow
-1. Staff opens the plan from student detail. Server reads `getPlanWorkspace(journeyId)`: student, bookings, current plan, pending change request, catalog options.
-2. Staff picks a route, then an offering filtered by that route; the offering's visa shows read-only. Staff fills schedule/start, TOPIK target, why, optional backup offerings, switch conditions, note.
-3. Preview shows the exact student-facing plan body.
-4. **Send plan** is enabled only with a completed booking (feature 03) and valid inputs. Server validates and saves `status = sent`.
-5. Student confirms or requests a change in mobile (features 04/05 mobile).
-6. If a change request is pending, it shows above the form (category, message, source version, requested backup). Staff either **Decline** with a short note, or **Prepare replacement** → form prefilled from the current plan → **Send** (version + 1, request resolved).
+1. Staff open a student: Onboarding and Consultation status show. A walk-in had their consultation in the office → **Record consultation**.
+2. Staff open **Plan**: route, program and visa prefilled from the student's app choice when there is one; staff complete the form; the preview shows the student's exact plan.
+3. **Send plan** → v1. Before the student confirms, staff can send a corrected v2.
+4. The student opens the app (after sign-up and onboarding) and sees the plan (mobile doc). Confirming and requesting changes are area 05.
 
 ## Data
-| Mock field | Real `student_plans` column |
+| Shown / saved | Source |
 | --- | --- |
-| `university` | `university` label snapshot + `university_program_id` → `university_programs` |
-| `program` | `program` label snapshot (from offering's `programs.name`/track) |
-| `backup` | `backup` label snapshot; structured keys in `plan_details` |
-| `schedule`, `topik`, `why`, `switchIf`, `note` | same-named text columns (`switch_if`) |
-| `version`, `status` | `version`, `status` (`plan_status` enum, same values) |
-| `changeReason` | `change_reason`; full request in `route_change_requests` |
-| — | `route_id` → `routes`, `visa_id` → `visas`, `booking_id` (same-journey FK), `sent_at`, `sent_by` |
-
-- Catalog: `routes` (`code`, `label_key`, `active`), `university_programs` (`route_id`, `visa_id`, `track`, `length`), `visas`.
-- Change requests: `route_change_requests` (`source_plan_version`, `category` `route|school|start|finished|other`, `message`, `backup_option_key`, `requested_option`, `status` `pending|approved|declined|superseded`, `resolved_by/at`, `resolution_note`, `promoted_plan_version`). One pending per journey (partial unique index).
+| Onboarding status | an `onboarding_submissions` row for the student |
+| Consultation status | a `booking` with `status = 'completed'` on the active journey (app or 04.1) |
+| Plan prefill | latest submission's first `university_submissions` row (`university_id`, `route_id`) → that university's non-retired `university_programs` row on the route |
+| Plan | `student_plans` (one row per journey): `university`, `program`, `schedule`, `topik`, `why`, `backup`, `switch_if`, `note`, `route_id`, `university_program_id`, `visa_id`, `booking_id`, `version`, `status`, `sent_at`, `sent_by`, `plan_details` |
+| Catalog | `routes` (active), `university_programs` (non-retired, `route_id`, `visa_id`), `universities`, `visas` (active) |
 
 ## API contract
-Mobile endpoints (read plan, create change request) live in the [mobile doc](../../../meetta-v3/docs/features/04-send-plan.md).
+Staff only (`requireStaff()`-equivalent first; reads are guarded route handlers with `no-store`; writes are Server Actions; codes only).
 
-Staff server functions (all `requireStaff()`):
-
-| Function | Kind | Input | Output / errors |
+| Function | Kind | Input | Output |
 | --- | --- | --- | --- |
-| `getPlanWorkspace` | Server read | `journeyId` | booking(s), plan, pending request, catalog options |
-| `sendPlan` | Server Action | `journeyId`, `bookingId`, `expectedPlanVersion` (`null` for first), form values, `changeRequestId?` | `{ planVersion }` or `{ code }`: `STALE_PLAN`, `BOOKING_INCOMPLETE`, `OFFERING_UNAVAILABLE`, `VISA_MISMATCH`, `CHANGE_NOT_PENDING`, field errors |
-| `declineChangeRequest` | Server Action | `journeyId`, `requestId`, `expectedPlanVersion`, `note` | `{ ok }` or `STALE_PLAN`, `CHANGE_NOT_PENDING` |
+| list rows / detail | Read (02) | — | + `onboardingDone`, `consultationDone` |
+| `recordConsultation` | Action | `studentId`, `startsAt` (Yangon date + hour), `mode`, `note?` | `{ ok: true }` or `{ code }` |
+| `GET /api/students/[id]/plan` | Read | `id` | `{ student, plan, latestCompletedBooking, prefill, options: { routes, programs, visas } }` |
+| `sendPlan` | Action | `studentId`, `journeyId`, `expectedPlanVersion` (`null` first), form values | `{ ok: true, version }` or `{ code }` |
 
 ## Rules and edge cases
-- `sendPlan` locks the journey row, then checks: booking belongs to journey and is `completed`; offering is active, its `route_id` equals the chosen route, and it has a non-null `visa_id` (stored as `visa_id`). Reject otherwise.
-- Version: first send saves `version = 1`; later sends require `expectedPlanVersion` = current and save current + 1. Mismatch → `STALE_PLAN`; UI reloads latest state and keeps unsent form input.
-- Replacement with `changeRequestId`: request must be `pending` for this journey; set `approved`, `promoted_plan_version`, resolver, in the same transaction.
-- Decline leaves plan and active checklist unchanged; the student may still confirm the same sent version.
-- A confirmed plan + active checklist stay active while a replacement is `sent` (snapshot lives on the checklist, feature 05).
-- Staff free text stored as typed; labels derive from the catalog.
+- All staff see and do everything (01).
+- A plan needs a completed consultation, route, program and visa; the visa comes from staff (or the program once the catalog has one).
+- Unsent plans never reach the database or the student.
+- A sent plan and a recorded consultation are permanent; corrections are new versions (plan) or a note (consultation).
+- Staff free text stored as typed; labels for route/program/visa come from the catalog.
 - Writes never insert tasks or checklists.
-- **Open:** persist drafts in `student_plans` (`status = draft`) or keep drafts local to the page (old plan said local)? A DB draft would overwrite the sent row since there is one row per journey.
-- **Open:** what goes into `plan_details` (backup offering keys, start date, structured TOPIK level).
-- **Open:** keep dictionary defaults for why/switchIf/note, or start empty.
 
 ## Mocks to delete
-- Preview **Confirm** / **Request a change** buttons and the change-reason dialog in `StudentPlanView.tsx`
-- `plans` slice, `savePlan`, `createPlan`, and `universities` list (`students-store.ts`, `students-data.ts`) and related tests
-- `planIsReady` replaced by the server zod schema
+- Preview **Confirm** / **Request a change** actions and the change-reason dialog in `StudentPlanView.tsx` (the buttons stay as inactive preview).
+- `plans` slice, `savePlan`, `createPlan`, the `universities` list (`students-store.ts`, `students-data.ts`), `planIsReady`, and related tests.
 
 ## Acceptance checks
-- [ ] `sendPlan` / `declineChangeRequest` tested first: no session, booking incomplete, offering without visa (live Hanyang D-2), route mismatch, stale version, replacement resolves request, decline keeps plan.
-- [ ] Sending with the Yonsei D-4 fixture shows on mobile as v1.
-- [ ] Two tabs: the second send gets the stale-version reload with input kept.
-- [ ] Mobile change request appears; decline and replacement both work end to end.
-- [ ] `student_checklists` and `tasks` row counts unchanged after any send.
-- [ ] en and my; lint, typecheck, build pass.
+- [ ] Server reads and actions tested first (`node --test`): permission denial, bad ids, no consultation, retired program, missing visa, stale version, confirmed plan.
+- [ ] Each step's checks above; en and my; light and dark; phone width; lint, typecheck, test, build.
 
 ## Decisions from grilling
-_Empty until this feature's /grill-me._
+Area grill 2026-12-02 (user's answers; the rest decided by the lead and listed for veto).
+
+1. **Q1 Visa.** Onboarding has no visa. The plan form prefills route and program from the student's first saved university and the visa from that program when the catalog has one (none today); staff pick or change all three; sending needs all three. Worked example: Aye Aye saved Hanyang on the D-2 route → her plan opens with Hanyang's D-2 program; no catalog visa, so staff pick D-2-2 and send; a student who saved nothing gets an empty form.
+2. **Q1b Consultation and onboarding status.** Shown as statuses computed from the real data (no new columns, no SQL). Walk-ins get **Record consultation**, which creates a completed office/online booking. Plans still need a completed consultation. Worked example: Ko Aung walks in; staff add him (02.2), record today's consultation, and send his plan; when he signs in with his Gmail and finishes onboarding he sees it; his row then shows both done.
+3. **Q2 Design.** The existing plan page (editor + phone preview) and mobile plan screen are the design, on real data; the preview keeps the student's Confirm / Request buttons as inactive display.
+4. **Scope.** Three steps (04.1 statuses + record, 04.2 plan form, 04.3 mobile). Change requests, declines and replacing a confirmed plan move to 05.
+5. **Lead decisions.** No database drafts (unsent input stays in the browser); required fields route, program, visa, start, TOPIK target, why; up to 2 backup programs; fields start empty with hints; the counselor shown to the student is the journey owner, else who sent; a recorded consultation needs an active journey and no open booking, and can't be edited; a staff-added student still completes onboarding before seeing the plan.
 
 ## Links
 - [Mobile plan screen + change-request endpoint](../../../meetta-v3/docs/features/04-send-plan.md)
