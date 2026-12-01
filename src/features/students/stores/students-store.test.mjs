@@ -157,11 +157,19 @@ test("Only all required approvals complete document work; unrelated actions surv
     store.getState().students.find((student) => student.id === id).now,
     "documentsApproved",
   );
-  store.getState().setNextAction(id, {
-    customAction: "Call family",
-    turn: "meetta",
-    nextCheck: "2026-10-08",
-    owner: "H",
+  store.setState({
+    students: store.getState().students.map((student) =>
+      student.id === id
+        ? {
+            ...student,
+            now: "custom",
+            customAction: "Call family",
+            turn: "meetta",
+            nextCheck: "2026-10-08",
+            owner: "H",
+          }
+        : student,
+    ),
   });
   const before = store.getState().students.find((student) => student.id === id);
   store.getState().decidePaper(id, "photo", "photo", "approved", "Photo");
@@ -211,20 +219,6 @@ test("A new file request reopens completed document work", () => {
     .students.find((student) => student.id === id);
   assert.equal(student.now, "fixRequested");
   assert.equal(student.turn, "student");
-});
-
-test("Invalid action dates cannot enter state", () => {
-  const before = store.getState().students.find((student) => student.id === id);
-  store.getState().setNextAction(id, {
-    customAction: "Call",
-    turn: "meetta",
-    nextCheck: "2026-02-30",
-    owner: "H",
-  });
-  assert.deepEqual(
-    store.getState().students.find((student) => student.id === id),
-    before,
-  );
 });
 
 test("Hydration repairs invalid dates without losing valid workspace edits", async () => {

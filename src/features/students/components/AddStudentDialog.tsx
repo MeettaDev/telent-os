@@ -8,13 +8,15 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { createStudent } from "@/app/(workspace)/students/actions";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { OwnerPicker } from "@/features/students/components/OwnerPicker";
+import {
+  ActionField,
+  DueDateField,
+  OwnerField,
+  useOwnerField,
+} from "@/features/students/components/NextActionFields";
 import { StudentDialogFrame } from "@/features/students/components/StudentDialogFrame";
 import { StudentIdentityFields } from "@/features/students/components/StudentIdentityFields";
-import { yangonToday } from "@/features/students/lib/student-workflow";
 import { studentKeys } from "@/features/students/queries";
 import {
   createStudentInputSchema,
@@ -26,7 +28,6 @@ import { useLocale } from "@/providers/locale-provider";
 
 const outline = "h-11 border-primary/80 px-5 sm:px-10";
 const primary = "h-11 px-5 sm:px-10";
-const label = "block text-sm font-semibold text-muted-foreground";
 
 export function AddStudentDialog({
   onClose,
@@ -35,13 +36,10 @@ export function AddStudentDialog({
   onClose: () => void;
   returnFocus: () => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const s = dictionary.students;
   const queryClient = useQueryClient();
   const prefix = useId();
-  const [owner, setOwner] = useState<{ id: number; name: string } | null>(null);
-  const [ownerText, setOwnerText] = useState("");
-  const [ownerError, setOwnerError] = useState(false);
   const [failure, setFailure] = useState<CreateStudentResult | null>(null);
   const {
     control,
@@ -53,6 +51,10 @@ export function AddStudentDialog({
     resolver: zodResolver(createStudentInputSchema),
     defaultValues: { name: "", email: "", emailConfirm: "", customAction: "" },
   });
+
+  const ownerField = useOwnerField(prefix + "owner", null, (next) =>
+    setValue("ownerId", next?.id ?? null),
+  );
 
   const save = useMutation({
     mutationFn: async (values: CreateStudentInput): Promise<CreateStudentResult> => {
@@ -133,12 +135,11 @@ export function AddStudentDialog({
         noValidate
         className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-8"
         onSubmit={(event) => {
-          const unpicked = !!ownerText.trim() && !owner;
-          setOwnerError(unpicked);
+          const picked = ownerField.check(s.addOwnerPick);
           void handleSubmit(
             (values) => {
               if (save.isPending) return;
-              if (unpicked) return document.getElementById(prefix + "owner")?.focus();
+              if (!picked) return;
               setFailure(null);
               save.mutate(values);
             },
@@ -158,31 +159,7 @@ export function AddStudentDialog({
             labels={{ name: s.addName, email: s.addEmail, emailConfirm: s.addEmailConfirm }}
             messages={s.addErrors}
           />
-          <div className="min-w-0 space-y-1.5">
-            <label htmlFor={prefix + "owner"} className={label}>
-              {s.addOwner}
-            </label>
-            <OwnerPicker
-              id={prefix + "owner"}
-              value={owner}
-              onChange={(next) => {
-                setOwner(next);
-                setOwnerError(false);
-                setValue("ownerId", next?.id ?? null);
-              }}
-              onTextChange={(text) => {
-                setOwnerText(text);
-                setOwnerError(false);
-              }}
-              error={ownerError ? s.addOwnerPick : undefined}
-              labels={{
-                placeholder: s.addOwnerSearch,
-                empty: s.addOwnerEmpty,
-                error: s.addOwnerError,
-                clear: s.addOwnerClear,
-              }}
-            />
-          </div>
+          <OwnerField field={ownerField} label={s.addOwner} />
           <div className="grid gap-4 sm:grid-cols-2 sm:gap-x-6">
             <label className="block min-w-0 space-y-1.5 text-sm font-semibold text-muted-foreground">
               <span className="block">{s.addChannel}</span>
@@ -198,49 +175,32 @@ export function AddStudentDialog({
                 ))}
               </NativeSelect>
             </label>
-            <div className="min-w-0 space-y-1.5">
-              <label htmlFor={dateId} className={label}>
-                {s.addDueDate}
-              </label>
-              <Controller
-                control={control}
-                name="nextCheck"
-                render={({ field }) => (
-                  <DatePicker
-                    id={dateId}
-                    ref={field.ref}
-                    onBlur={field.onBlur}
-                    value={field.value ?? ""}
-                    onChange={(value) => field.onChange(value || undefined)}
-                    aria-invalid={!!dateError}
-                    aria-describedby={dateError ? dateId + "-error" : undefined}
-                    label={s.addDueDate}
-                    locale={locale === "my" ? "my-MM" : "en-GB"}
-                    placeholder={s.addPickDate}
-                    clearLabel={s.addClearDate}
-                    getMinDate={yangonToday}
-                  />
-                )}
-              />
-              {dateError && (
-                <span id={dateId + "-error"} className="block text-sm text-destructive">
-                  {s.addErrors[dateError as keyof typeof s.addErrors] ?? s.addErrors.failed}
-                </span>
+            <Controller
+              control={control}
+              name="nextCheck"
+              render={({ field }) => (
+                <DueDateField
+                  id={dateId}
+                  ref={field.ref}
+                  onBlur={field.onBlur}
+                  value={field.value ?? ""}
+                  onChange={(value) => field.onChange(value || undefined)}
+                  label={s.addDueDate}
+                  error={
+                    dateError
+                      ? (s.addErrors[dateError as keyof typeof s.addErrors] ??
+                        s.addErrors.failed)
+                      : undefined
+                  }
+                />
               )}
-            </div>
-          </div>
-          <div className="min-w-0 space-y-1.5">
-            <label htmlFor={prefix + "customAction"} className={label}>
-              {s.addNextAction}
-            </label>
-            <Input
-              id={prefix + "customAction"}
-              className="h-11 px-3"
-              maxLength={200}
-              autoComplete="off"
-              {...register("customAction")}
             />
           </div>
+          <ActionField
+            id={prefix + "customAction"}
+            label={s.addNextAction}
+            {...register("customAction")}
+          />
         </fieldset>
       </form>
     </StudentDialogFrame>

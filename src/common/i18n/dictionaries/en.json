@@ -137,7 +137,114 @@
       "notFound": "This student no longer exists."
     },
     "addOwnerPick": "Pick a name from the list, or clear this field.",
-    "addExistsNotSignedUp": "Already added — not signed up yet"
+    "addExistsNotSignedUp": "Already added — not signed up yet",
+    "detailNow": "Now",
+    "detailDue": "Due",
+    "detailNoAction": "No next action set",
+    "detailNoActionHint": "Set what happens next and whose turn it is.",
+    "detailNoJourney": "No journey yet. It starts when the student finishes onboarding.",
+    "detailSetNext": "Set next action",
+    "detailStageDone": "Done",
+    "detailStageNow": "Now",
+    "detailOnboarding": "Onboarding answers",
+    "detailOnboardingEmpty": "This student has not finished onboarding yet.",
+    "detailSubmitted": "Submitted {date}",
+    "detailLabels": {
+      "goal": "Goal",
+      "timing": "When to go",
+      "education": "Education",
+      "fields": "Fields of interest",
+      "korean": "Korean level",
+      "english": "English level",
+      "passport": "Passport",
+      "birthYear": "Birth year",
+      "phone": "Phone",
+      "contactBy": "Preferred contact"
+    },
+    "detailOptions": {
+      "edu": {
+        "hs_lower": "High school or below",
+        "hs_final": "High school or below",
+        "hs_grad": "High school graduate",
+        "diploma": "Diploma graduate",
+        "bachelor": "Bachelor's graduate",
+        "master": "Master's or higher graduate"
+      },
+      "goal": {
+        "degree": "Earn a degree",
+        "job": "Get a job at a Korean company",
+        "scholar": "Study on a scholarship",
+        "fast": "Get to Korea fast",
+        "family": "Earn money to support my family"
+      },
+      "field": {
+        "auto": "EV · Machinery",
+        "elec": "Electrical · Energy",
+        "ship": "Shipbuilding · Marine",
+        "it": "IT · Computer",
+        "care": "Caregiving",
+        "nurse": "Nursing · Health",
+        "bio": "Bio · Chemistry",
+        "agri": "Agriculture · Food",
+        "biz": "Business · Trade",
+        "tour": "Tourism",
+        "fashion": "Fashion · Beauty",
+        "kor": "Korean · Edu",
+        "any": "Not sure yet"
+      },
+      "korean": {
+        "0": "Starting from zero",
+        "0.5": "Learning (no test yet)",
+        "eps": "Studied / passed EPS-TOPIK",
+        "2": "TOPIK 1–2",
+        "3": "TOPIK 3",
+        "4": "TOPIK 4",
+        "5": "TOPIK 5",
+        "6": "TOPIK 6"
+      },
+      "english": {
+        "none": "Very little",
+        "daily": "Everyday conversation",
+        "class": "I can follow classes in English",
+        "cert": "I have an IELTS / TOEFL score"
+      },
+      "timing": {
+        "asap": "As soon as possible",
+        "year": "Within a year",
+        "slow": "I'll take my time and prepare well"
+      },
+      "passport": {
+        "no": "Not yet",
+        "pe": "PE (student)",
+        "pj": "PJ (job)",
+        "pv": "PV (visit)",
+        "unk": "Not sure"
+      },
+      "contactBy": {
+        "phone": "Phone",
+        "viber": "Viber",
+        "telegram": "Telegram",
+        "whatsapp": "WhatsApp"
+      }
+    },
+    "detailSaved": "Saved universities",
+    "detailSavedEmpty": "No universities saved yet.",
+    "detailCase": "Case",
+    "detailOwner": "Owner",
+    "detailContact": "Contact channel",
+    "detailTurn": "Whose turn",
+    "detailLoadError": "Could not load this student. Please try again.",
+    "detailDialogTitle": "Set next action",
+    "detailDialogAction": "Next action",
+    "detailDialogTurn": "Whose turn",
+    "detailDialogDate": "Next check date",
+    "detailDialogOwner": "Owner",
+    "detailDialogOwnerNeeded": "Choose an owner for Meetta’s turn.",
+    "detailDialogSave": "Save",
+    "detailDialogSuccess": "Next action saved.",
+    "detailDialogStale": "Someone else changed this student. The latest version has been loaded. Close this and try again.",
+    "detailDialogNetwork": "Could not save. Check your connection and try again.",
+    "detailDialogGone": "This student’s journey is no longer available."
   },
   "studentDetail": {
     "breadcrumb": "Student journeys",
@@ -2040,14 +2147,6 @@
       "arrival": "Arrival",
       "career": "Study & career"
     },
-    "stageNotes": {
-      "consultation": "Done · Sep 25",
-      "documents": "Now · by Dec 15",
-      "application": "by Jan 15",
-      "visa": "Feb 15",
-      "arrival": "Mar 2",
-      "career": ""
-    },
     "statuses": {
       "draft": "Draft",
       "sent": "Sent · to confirm",
@@ -2069,54 +2168,13 @@
       "setNext": "Set next action",
       "editNext": "Edit next action",
       "now": "Now",
-      "due": "Due",
       "promise": "2-day promise",
       "reviewTitle": "Review father’s NRC — resent with both sides",
       "reviewDetail": "Legalized papers · step 1 of 4 · 9 of 10 papers OK · reviewer Nway Nway",
       "openReview": "Open review",
-      "documents": "Documents",
-      "approvedCount": "{approved} of {total} approved",
-      "fromPlan": "Built from the plan · not a fixed list",
-      "document": "Document",
-      "appShows": "App shows",
-      "goals": "Long-term goals",
-      "goalsNote": "Final certificates fill the 2 rows above · no duplicate tasks",
-      "topikGoal": "TOPIK Level 2",
-      "checkOct7": "Next check-in Oct 7",
-      "checkOct9": "Next check-in Oct 9",
-      "topikNote": "Register by Oct 14 · test Nov 15 · student ticks each step",
-      "bankGoal": "Bank balance · 48M MMK",
-      "bankNote": "Student reported 30M of 48M · Sep 26 (father’s account). Typed by the student — Meetta never connects to the bank. Only staff see this number.",
-      "yourPlan": "Your plan",
-      "editPlan": "Edit (new version)",
-      "writePlan": "Write plan",
-      "school": "School",
-      "program": "Program",
-      "start": "Start",
-      "topik": "TOPIK",
       "backup": "Backup",
-      "switchIf": "Switch if",
-      "status": "Status",
-      "confirmedBy": "Confirmed by {student} · {date}",
-      "people": "People",
-      "caseOwner": "Case owner · consultation, plan, chat",
-      "reviewer": "Reviewer · document decisions",
-      "chat": "Meetta Chat",
-      "unread": "1 unread",
       "chatQuote": "I sent my father’s NRC again, both sides.",
-      "chatMeta": "students always see “Meetta”",
-      "openConversation": "Open conversation",
       "noMessages": "No messages yet.",
-      "services": "Optional services",
-      "paidOutside": "Paid outside the app",
-      "asked": "Asked",
-      "serviceRequest": "English translation · 10 papers",
-      "serviceStatus": "Quote sent on Viber · Oct 1",
-      "history": "History",
-      "historyNote": "Full activity history",
-      "december": "Dec",
-      "view": "View",
-      "remind": "Remind",
       "request": "Request"
     },
     "documents": {
@@ -2331,40 +2389,6 @@
       "changeRequested": "Change requested",
       "sendError": "Complete university, program, start/apply-by, TOPIK, and why this route before sending.",
       "changeError": "Explain the change you need."
-    },
-    "intake": {
-      "channels": {
-        "phone": "Phone",
-        "office": "Office visit",
-        "viber": "Viber",
-        "facebook": "Facebook",
-        "referral": "Referral",
-        "other": "Other",
-        "tiktok": "TikTok",
-        "website": "Website"
-      },
-      "people": {
-        "student": "Student",
-        "guardian": "Guardian"
-      },
-      "statuses": {
-        "inquiry": "Inquiry only",
-        "scheduled": "Scheduled",
-        "completed": "Completed"
-      },
-      "channel": "Intake channel",
-      "contactPerson": "Contact person",
-      "status": "Consultation status",
-      "scheduledDate": "Consultation date",
-      "scheduledTime": "Consultation time · Yangon",
-      "completedDate": "Completed on",
-      "outcome": "Outcome",
-      "goal": "Goal / target route",
-      "heardVia": "How they heard about Meetta",
-      "googleEmail": "Google email for app sign-in · optional",
-      "consultationNote": "Consultation note · optional",
-      "note": "Notes · optional",
-      "separateReason": "Reason for a separate record · required"
     }
   },
   "consultations": {

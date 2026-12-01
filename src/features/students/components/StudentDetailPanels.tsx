@@ -1,0 +1,163 @@
+"use client";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type {
+  StudentDetail,
+  StudentOnboarding,
+} from "@/features/students/types/detail";
+import { useLocale } from "@/providers/locale-provider";
+
+const dash = "—";
+
+export function OnboardingAnswers({
+  onboarding,
+}: {
+  onboarding: StudentOnboarding | null;
+}) {
+  const { dictionary, locale } = useLocale();
+  const s = dictionary.students;
+  const opts: Record<string, Record<string, string>> = s.detailOptions;
+  // Own keys only: a code like "constructor" must print as text, not as an inherited function.
+  const label = (group: string, code: string | null) => {
+    if (!code) return dash;
+    const options = Object.hasOwn(opts, group) ? opts[group] : undefined;
+    return options && Object.hasOwn(options, code) ? options[code] : code;
+  };
+  const rows = onboarding && [
+    [s.detailLabels.goal, label("goal", onboarding.goal)],
+    [s.detailLabels.timing, label("timing", onboarding.timing)],
+    [s.detailLabels.education, label("edu", onboarding.education)],
+    [
+      s.detailLabels.fields,
+      onboarding.fields.length
+        ? onboarding.fields.map((code) => label("field", code)).join(", ")
+        : dash,
+    ],
+    [s.detailLabels.korean, label("korean", onboarding.korean)],
+    [s.detailLabels.english, label("english", onboarding.english)],
+    [s.detailLabels.passport, label("passport", onboarding.passport)],
+    [s.detailLabels.birthYear, onboarding.birthYear?.toString() ?? dash],
+    [s.detailLabels.phone, onboarding.phone ?? dash],
+    [s.detailLabels.contactBy, label("contactBy", onboarding.contactBy)],
+  ];
+  return (
+    <Card>
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
+        <CardTitle>{s.detailOnboarding}</CardTitle>
+        {onboarding && (
+          <p className="text-xs font-medium text-muted-foreground">
+            {s.detailSubmitted.replace(
+              "{date}",
+              new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                timeZone: "Asia/Yangon",
+              }).format(new Date(onboarding.submittedAt)),
+            )}
+          </p>
+        )}
+      </CardHeader>
+      <CardContent>
+        {rows ? (
+          <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            {rows.map(([name, value]) => (
+              <div key={name} className="min-w-0">
+                <dt className="text-xs font-semibold text-muted-foreground">
+                  {name}
+                </dt>
+                <dd className="mt-1 text-sm leading-5 wrap-anywhere">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {s.detailOnboardingEmpty}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SavedUniversities({
+  items,
+}: {
+  items: StudentDetail["savedUniversities"];
+}) {
+  const { dictionary } = useLocale();
+  const s = dictionary.students;
+  const routes: Record<string, string> = dictionary.universityWorkspace.routes;
+  return (
+    <Card>
+      <CardHeader className="pb-4">
+        <CardTitle>{s.detailSaved}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {items.length ? (
+          <ul className="space-y-3">
+            {items.map((item, index) => (
+              <li key={index}>
+                <p className="text-sm font-semibold wrap-anywhere">
+                  {item.universityName}
+                </p>
+                <p className="text-sm text-muted-foreground wrap-anywhere">
+                  {item.routeId
+                    ? Object.hasOwn(routes, item.routeId)
+                      ? routes[item.routeId]
+                      : item.routeId
+                    : dash}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">{s.detailSavedEmpty}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function CaseDetails({
+  journey,
+}: {
+  journey: StudentDetail["journey"];
+}) {
+  const { dictionary } = useLocale();
+  const s = dictionary.students;
+  const channels: Record<string, string> = s.addChannels;
+  if (!journey) return null;
+  const rows = [
+    [s.detailOwner, journey.owner?.name ?? dash],
+    [s.detailTurn, dictionary.studentWorkspace[journey.turn]],
+    [
+      s.detailContact,
+      journey.contactChannel
+        ? Object.hasOwn(channels, journey.contactChannel)
+          ? channels[journey.contactChannel]
+          : journey.contactChannel
+        : dash,
+    ],
+  ];
+  return (
+    <Card>
+      <CardHeader className="pb-4">
+        <CardTitle>{s.detailCase}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <dl className="space-y-4">
+          {rows.map(([name, value]) => (
+            <div key={name}>
+              <dt className="text-xs font-semibold text-muted-foreground">
+                {name}
+              </dt>
+              <dd className="mt-1 text-sm leading-5 wrap-anywhere">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}

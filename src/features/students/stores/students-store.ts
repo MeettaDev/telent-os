@@ -13,10 +13,8 @@ import {
   reviewCanDecide,
 } from "@/features/students/lib/student-workflow";
 import {
-  dateSchema,
   messageActionSchema,
   storedWorkspaceSchema,
-  type Student,
   type StudentPlan,
   type PaperReview,
   type DocumentId,
@@ -38,10 +36,6 @@ type FileAction = Extract<MessageAction, { kind: "file" }>;
 
 type State = WorkspaceData & {
   hydrated: boolean;
-  setNextAction: (
-    id: string,
-    values: Pick<Student, "customAction" | "turn" | "nextCheck" | "owner">,
-  ) => void;
   savePlan: (
     id: string,
     plan: StudentPlan,
@@ -130,23 +124,6 @@ export const useStudentsStore = create<State>()(
     (set, get) => ({
       ...createWorkspace(),
       hydrated: false,
-      setNextAction(id, values) {
-        if (
-          !values.customAction.trim() ||
-          !dateSchema.safeParse(values.nextCheck).success ||
-          (values.turn === "meetta" && !values.owner)
-        )
-          return;
-        const entry = event("nextActionSet", values.customAction);
-        set((state) => ({
-          students: state.students.map((student) =>
-            student.id === id
-              ? { ...student, ...values, now: "custom" }
-              : student,
-          ),
-          history: appendHistory(state, id, entry),
-        }));
-      },
       savePlan(id, plan, status, reason = "") {
         const current = get().plans[id];
         if (

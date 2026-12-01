@@ -286,3 +286,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, tests, build; dialogs checked signed in, English and Myanmar, light and dark, 375 px. Security: no blockers. Edge cases: no blockers; non-blocking fixes applied (dashboard button, close before refetch, all errors in one pass, stale Enter in the owner picker, name-only edits don't need the Gmail again, "already added" copy).
 - Test data: one real staff-created student kept, users.id 21 "UAT Added Student" (`@meetta.test`, unclaimed, no owner); 02 has no delete.
 - Next: 02.3 Student detail.
+
+## 2026-12-01 — 02.3 Student detail on real data
+
+- `/students/<users.id>` shows the real student (`GET /api/students/[id]`, `src/lib/server/student-detail.ts`; strict id parsing, students only, 404 otherwise): header with photo or initials, sign-up badge, email and the 02.2 Edit pencil; journey progress; the now/next card; **onboarding answers** from the latest submission with admin labels in English and Myanmar ("—" when empty, unknown codes shown raw); **saved universities** with route names; case details (owner, whose turn, contact channel).
+- **Set next action** writes for real (`setNextAction`): one conditional update on the student's active journey with its revision (a second tab gets "someone else changed this" and the page refreshes), an owner required for Meetta's turn and checked as staff inside the statement, past dates refused, an audit line with turn and owner. List and detail refetch after saves. Shared next-action fields with Add student.
+- Hidden until their areas: documents, goals, history, messages, file requests, and the plan/review pages (which now return 404 for every id). The mock detail components and their dictionary keys are deleted.
+- Validation: typecheck, lint, tests, build; checked signed in on all four students, English and Myanmar, light and dark, 375 px. Security: no blockers (audit line has turn/owner). Edge cases: one blocker fixed and re-verified (the list stayed stale after a save).
+- Data: test student 21's next-action fields were set and put back (revision moved; it can't be reset).
+- Next: 02.4 Real dashboard shell.

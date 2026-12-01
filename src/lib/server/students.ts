@@ -50,7 +50,7 @@ const dbReader: StudentReader = {
 };
 
 // Only Google profile photos reach the page; any other stored image URL is dropped.
-function googleImage(image: string | null) {
+export function googleImage(image: string | null) {
   if (!image) return null;
   try {
     const { protocol, hostname } = new URL(image);
@@ -60,6 +60,12 @@ function googleImage(image: string | null) {
     return null;
   }
 }
+
+// Staff-created rows stay "not signed up" until the student claims them with Google (02.2).
+export const signUpOf = (staffCreated: boolean, claimedAt: Date | null, createdAt: Date) =>
+  staffCreated && !claimedAt
+    ? { state: "notSignedUp" as const, at: null }
+    : { state: "signedUp" as const, at: (claimedAt ?? createdAt).toISOString() };
 
 const rawRow = z
   .object({
@@ -79,11 +85,7 @@ const rawRow = z
   })
   .transform(({ staffCreated, claimedAt, createdAt, ownerId, ownerName, ...row }) => ({
     ...row,
-    // Staff-created rows stay "not signed up" until the student claims them with Google (02.2).
-    signUp:
-      staffCreated && !claimedAt
-        ? { state: "notSignedUp" as const, at: null }
-        : { state: "signedUp" as const, at: (claimedAt ?? createdAt).toISOString() },
+    signUp: signUpOf(staffCreated, claimedAt, createdAt),
     owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
   }));
 

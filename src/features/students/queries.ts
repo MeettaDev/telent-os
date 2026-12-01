@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Actor } from "./types/student";
 import { staffOptionsSchema } from "./types/create";
+import { studentDetailSchema } from "./types/detail";
 import { studentsListSchema } from "./types/list";
 
 /** `q` is the trimmed search ("" = none); `turn` undefined = everyone. */
@@ -9,7 +10,7 @@ type StudentsListParams = { page: number; pageSize: number; q: string; turn?: Ac
 /** A non-OK response; 4xx ones (invalid params, ended session) are not retried. */
 class ResponseError extends Error {
   constructor(readonly status: number) {
-    super(`Students list failed: ${status}`);
+    super(`Students request failed: ${status}`);
   }
 }
 
@@ -18,6 +19,7 @@ export const studentKeys = {
   all: ["students"] as const,
   list: (params: StudentsListParams) => [...studentKeys.all, "list", params] as const,
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
+  detail: (id: number) => [...studentKeys.all, "detail", id] as const,
 };
 
 /** 401: the session ended, so clear the cache and sign in again (same as staff queries). */
@@ -26,6 +28,9 @@ function signInAgain(queryClient: ReturnType<typeof useQueryClient>): never {
   window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
   throw new ResponseError(401);
 }
+
+/** True when a student query failed with 404 (bad id, unknown id, or not a student). */
+export const isNotFoundError = (error: unknown) => error instanceof ResponseError && error.status === 404;
 
 const noRetry4xx = (failures: number, error: Error) =>
   !(error instanceof ResponseError && error.status < 500) && failures < 3;
@@ -40,7 +45,7 @@ export function useStudentsList({ page, pageSize, q, turn }: StudentsListParams)
   return useQuery({
     queryKey: studentKeys.list({ page, pageSize, q: search, turn }),
     staleTime: Infinity,
-    refetchOnMount: false,
+    refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: noRetry4xx,
@@ -52,6 +57,29 @@ export function useStudentsList({ page, pageSize, q, turn }: StudentsListParams)
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return studentsListSchema.parse(await response.json());
+    },
+  });
+}
+
+/**
+ * One student from GET /api/students/[id], cached until a write invalidates `studentKeys.all`.
+ * `id` null (a non-numeric URL) never fetches. A 404 is not retried; check it with isNotFoundError.
+ */
+export function useStudent(id: number | null) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: studentKeys.detail(id ?? 0),
+    enabled: id !== null,
+    staleTime: Infinity,
+    refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: noRetry4xx,
+    queryFn: async () => {
+      const response = await fetch(`/api/students/${id}`, { cache: "no-store" });
+      if (response.status === 401) signInAgain(queryClient);
+      if (!response.ok) throw new ResponseError(response.status);
+      return studentDetailSchema.parse(await response.json());
     },
   });
 }
