@@ -109,6 +109,7 @@ Area grill 2026-12-02 (user's answers; the rest decided by the lead and listed f
 6. **Build notes (04.2).** `why` is normalised on save (leading bullets stripped, lines trimmed, blank lines dropped, stored one reason per line) by one shared `whyLines()`, so the preview, the stored text and the app match. Prefill takes the route alone when the saved university has no live program, or several, on that route. Unsent input is stored with the plan version it started from; if another staff member sends a newer version, the page opens on the newer plan and offers the unsent changes explicitly. The plan page returns the counselor name (journey owner, else the sender).
 
 ## Links
+- UAT checklist: [docs/uat/04-send-plan.md](../uat/04-send-plan.md)
 - [Mobile plan screen + change-request endpoint](../../../meetta-v3/docs/features/04-send-plan.md)
 - [03 Consultation booking](03-consultation-booking.md) · [05 Plan confirmation](05-plan-confirmation.md)
 - Old plan: `meetta-v3/docs/reference/admin-plan-confirmation-api.md` ("Plan form", `sendPlan`, `declineChangeRequest`)
