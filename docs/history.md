@@ -164,6 +164,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Open: `getTemplatePage` returns a 500 if a stored tree were ever corrupt (low).
 - Next: 18.3 add, delete and reorder.
 
+## 2026-12-01 — Area 13 split and chat grill (docs only)
+
+- `13-inbox-dashboard-catalog.md` split into `13-inbox.md`, `19-notifications.md` (staff bell) and `20-dashboard-metrics.md`; `AGENTS.md` table and the doc 10 link updated. Chat decisions live in `meetta-v3/docs/features/13-chat.md` (13.1).
+- New rule in `docs/design-system.md`: every new or changed admin screen works at phone width (375 px); the Inbox gets its phone layout in 13.1. No code changed.
+
 ## 2026-12-01 — 18.3 Task templates: add, delete, reorder; papers; inline sub-items
 
 - Structure editing in the draft: Add item per stage (five kinds; in Documents a new task with its first step, elsewhere a new step), Add sub-item, Move up/down within siblings (swaps two order values), Delete with its children (confirm). Papers on upload steps: add, edit (title en/my, group, requirement, front/back slots, minimum files, fresh-issue and reuse-evidence flags), move, delete (`PaperDialog`). All 11 current tasks, 46 steps and the 5 visa papers the app branches on are protected (`PROTECTED_KEYS`): no delete, no new sub-items, key/kind/completion fixed. Keys are unique slugs ≤ 100 characters. Size caps (40 tasks, 400 steps, 1000 papers, 800 KB). Codes `PROTECTED`, `TOO_LARGE`, `REFERENCED`, `LAST_ITEM` with their own messages (`draftErrorMessage`).

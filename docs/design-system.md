@@ -33,6 +33,7 @@ shadcn (`components.json`: style `base-nova`, RSC on, lucide icons, CSS variable
 - Workspace shell = `StudentWorkspace` (`src/features/students/components/StudentWorkspace.tsx`): `AppSidebar` + content column. Used by `students/layout.tsx`, `universities/layout.tsx`, and `inbox/page.tsx`. `MyWorkDashboard` and `SystemStatePage` render `AppSidebar` themselves; `StaffView` and `MyAccountView` wrap themselves in `StudentWorkspace`.
 - Page body pattern: `<main id="main-content">` → `WorkspacePageHeader` → content `div` with `px-4 md:px-6 xl:px-8 pb-10` and `space-y-5` or a `grid gap-5 xl:grid-cols-3` (see `StudentPlanView.tsx`, `StudentDetailView.tsx`).
 - Each route has a `loading.tsx` with the matching skeleton kind.
+- **Phone width (rule since 2026-12-01):** every new or changed admin screen works at phone width (375 px) as well as desktop: multi-column layouts become screens you move between, with a back button; side panels open as sheets; dialogs and sheets go full screen; no sideways page scroll. Existing screens are fixed when an area touches them.
 - State pages: `features/navigation/components/SystemStatePage.tsx` (error/not-found; `withShell={false}` for the root pages, which can be hit signed out).
 
 ## Tokens — `src/app/globals.css`

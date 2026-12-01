@@ -27,7 +27,9 @@ Read the doc that matches the feature you touch. Each doc lists its area's order
 | TOPIK and bank balance review | [09-topik-bank-balance-review](docs/features/09-topik-bank-balance-review.md) |
 | University application review | [10-university-application-review](docs/features/10-university-application-review.md) |
 | Visa review | [11-visa-review](docs/features/11-visa-review.md) |
-| Inbox, notifications, dashboard metrics | [13-inbox-dashboard-catalog](docs/features/13-inbox-dashboard-catalog.md) |
+| Inbox | [13-inbox](docs/features/13-inbox.md) |
+| Notifications (staff bell) | [19-notifications](docs/features/19-notifications.md) |
+| Dashboard metrics and sidebar counts | [20-dashboard-metrics](docs/features/20-dashboard-metrics.md) |
 | Staff role changes, deactivation, assignment | [15-staff-management](docs/features/15-staff-management.md) |
 | Universities catalog: real data, editing, visa mapping | [17-catalog-management](docs/features/17-catalog-management.md) |
 | Task templates: master list, detail, draft editing, publishing revisions | [18-task-templates](docs/features/18-task-templates.md) |

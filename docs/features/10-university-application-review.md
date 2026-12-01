@@ -73,4 +73,4 @@ _Details at this step's grill._
 _Empty until this feature's /grill-me._
 
 ## Links
-- [Mobile 10](../../../meetta-v3/docs/features/10-university-application.md) · [07 Passport review](07-passport-review.md) · [11 Visa review](11-visa-review.md) · [13 catalog](13-inbox-dashboard-catalog.md)
+- [Mobile 10](../../../meetta-v3/docs/features/10-university-application.md) · [07 Passport review](07-passport-review.md) · [11 Visa review](11-visa-review.md) · [17 Catalog management](17-catalog-management.md)
