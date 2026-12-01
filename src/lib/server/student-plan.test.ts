@@ -3,7 +3,7 @@ import { before, beforeEach, test } from "node:test";
 import { planPageSchema, whyLines } from "@/features/students/types/plan";
 import { testEnv } from "./auth-test-utils";
 import type { ConfirmInput, ConfirmResult } from "./plan-confirmation";
-import type { PlanStore, SendOutcome, SendRow } from "./student-plan";
+import type { DeclineOutcome, DeclineRow, PlanStore, SendOutcome, SendRow } from "./student-plan";
 
 let mod: typeof import("./student-plan");
 
@@ -41,6 +41,9 @@ const store: PlanStore = {
     sent.push(row);
     return outcome;
   },
+  async decline() {
+    throw new Error("not in this test");
+  },
 };
 
 const rawOptions = {
@@ -77,6 +80,7 @@ const input = (overrides: Record<string, unknown> = {}) => ({
   topik: "TOPIK 3",
   why: "Seoul\nLanguage first",
   backupProgramIds: ["busan-d2"],
+  replace: false,
   ...overrides,
 });
 
@@ -117,6 +121,7 @@ test("plan page: student with no plan gets prefill, options and program labels",
     plan: null,
     prefill: { routeId: "d2", universityProgramId: "hanyang-d2", visaId: null },
     changePending: false,
+    changeRequest: null,
   };
   const response = await page();
   assert.equal(response.status, 200);
@@ -162,6 +167,7 @@ test("plan page: a sent plan comes back with its backups and ISO sentAt", async 
       confirmationMethod: null,
     },
     changePending: false,
+    changeRequest: null,
   };
   const body = planPageSchema.parse(await (await page()).json());
   assert.equal(body.plan?.sentAt, "2026-12-02T03:00:00.000Z");
@@ -177,6 +183,7 @@ test("plan page: a plan without plan_details has no backups", async () => {
       planDetails: null, confirmedAt: null, confirmedByName: null, confirmationMethod: null,
     },
     changePending: false,
+    changeRequest: null,
   };
   const body = planPageSchema.parse(await (await page()).json());
   assert.deepEqual(body.plan?.backups, []);
@@ -187,6 +194,7 @@ test("plan page: a route-only prefill (no single live program) passes through", 
     id: 21, name: "A", journeyId: "j-1", consultationDone: false, counselorName: null, plan: null,
     prefill: { routeId: "e7m", universityProgramId: null, visaId: null },
     changePending: false,
+    changeRequest: null,
   };
   const body = planPageSchema.parse(await (await page()).json());
   assert.deepEqual(body.prefill, { routeId: "e7m", universityProgramId: null, visaId: null });
@@ -210,12 +218,59 @@ test("plan page: a staff-confirmed plan shows who confirmed it, how and when; a 
       confirmedAt: new Date("2026-12-02T05:30:00Z"), confirmedByName: "Hnin", confirmationMethod: "admin_confirmation",
     },
     changePending: true,
+    changeRequest: null,
   };
   const body = planPageSchema.parse(await (await page()).json());
   assert.equal(body.plan?.confirmedAt, "2026-12-02T05:30:00.000Z");
   assert.equal(body.plan?.confirmedByName, "Hnin");
   assert.equal(body.plan?.confirmationMethod, "admin_confirmation");
   assert.equal(body.changePending, true);
+});
+
+test("plan page: the pending change request on the current version comes back with ISO requestedAt", async () => {
+  found = {
+    id: 21, name: "A", journeyId: "j-1", consultationDone: true, counselorName: null, prefill: null, plan: null,
+    changePending: true,
+    changeRequest: {
+      id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f", category: "school", message: "Busan is closer to home",
+      requestedOptionLabel: "Busan U · Business · Evening", sourcePlanVersion: 2,
+      requestedAt: "2026-12-02T05:30:00.123+00:00",
+    },
+  };
+  const body = planPageSchema.parse(await (await page()).json());
+  assert.deepEqual(body.changeRequest, {
+    id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f", category: "school", message: "Busan is closer to home",
+    requestedOptionLabel: "Busan U · Business · Evening", sourcePlanVersion: 2,
+    requestedAt: "2026-12-02T05:30:00.123Z",
+  });
+});
+
+test("plan page: a change request without a backup has a null requestedOptionLabel; none is null", async () => {
+  const base = { id: 21, name: "A", journeyId: "j-1", consultationDone: true, counselorName: null, prefill: null, plan: null };
+  found = {
+    ...base, changePending: true,
+    changeRequest: {
+      id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f", category: "other", message: "m",
+      requestedOptionLabel: null, sourcePlanVersion: 1, requestedAt: "2026-12-02T05:30:00+00:00",
+    },
+  };
+  assert.equal(planPageSchema.parse(await (await page()).json()).changeRequest?.requestedOptionLabel, null);
+  found = { ...base, changePending: false, changeRequest: null };
+  assert.equal(planPageSchema.parse(await (await page()).json()).changeRequest, null);
+});
+
+test("plan page: a pending request left on an older version still shows, with changePending false", async () => {
+  found = {
+    id: 21, name: "A", journeyId: "j-1", consultationDone: true, counselorName: null, prefill: null, plan: null,
+    changePending: false,
+    changeRequest: {
+      id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f", category: "route", message: "m",
+      requestedOptionLabel: null, sourcePlanVersion: 1, requestedAt: "2026-12-02T05:30:00+00:00",
+    },
+  };
+  const body = planPageSchema.parse(await (await page()).json());
+  assert.equal(body.changePending, false);
+  assert.equal(body.changeRequest?.sourcePlanVersion, 1);
 });
 
 // whyLines
@@ -303,13 +358,57 @@ test("sendPlan: no completed consultation is NO_CONSULTATION", async () => {
   assert.deepEqual(await refused({ consultation: false }), { ok: false, code: "NO_CONSULTATION" });
 });
 
-test("sendPlan: a confirmed or change-requested plan is PLAN_CONFIRMED", async () => {
-  for (const planStatus of ["confirmed", "changeRequested"] as const) {
-    assert.deepEqual(
-      await refused({ planStatus, planVersion: 1 }, input({ expectedPlanVersion: 1 })),
-      { ok: false, code: "PLAN_CONFIRMED" },
-    );
+test("sendPlan: a replacement over a confirmed plan returns N+1 and passes replace to the store (05.4)", async () => {
+  outcome = { ...passing, version: 3, planStatus: "confirmed", planVersion: 2 };
+  assert.deepEqual(await actions().sendPlan(input({ expectedPlanVersion: 2, replace: true })), { ok: true, version: 3 });
+  assert.equal(sent[0].replace, true);
+});
+
+test("sendPlan: a plain send (replace false) over a confirmed plan at the same version is PLAN_CONFIRMED", async () => {
+  // The store's SQL wrote nothing (status must be 'sent' without replace); the action names why.
+  assert.deepEqual(
+    await refused({ planStatus: "confirmed", planVersion: 2 }, input({ expectedPlanVersion: 2 })),
+    { ok: false, code: "PLAN_CONFIRMED" },
+  );
+  assert.equal(sent[0].replace, false);
+});
+
+test("sendPlan: a replacement over a confirmed plan at another version is STALE_PLAN", async () => {
+  assert.deepEqual(
+    await refused({ planStatus: "confirmed", planVersion: 2 }, input({ expectedPlanVersion: 1, replace: true })),
+    { ok: false, code: "STALE_PLAN" },
+  );
+});
+
+test("sendPlan: a replacement when the plan is sent again (someone replaced it) is STALE_PLAN", async () => {
+  assert.deepEqual(
+    await refused({ planStatus: "sent", planVersion: 3 }, input({ expectedPlanVersion: 2, replace: true })),
+    { ok: false, code: "STALE_PLAN" },
+  );
+});
+
+test("sendPlan: replace is required, boolean, and needs an existing version", async () => {
+  for (const bad of [input({ replace: undefined }), input({ replace: "true" }), input({ replace: true, expectedPlanVersion: null })])
+    assert.deepEqual(await actions().sendPlan(bad), { ok: false, code: "INVALID" });
+  assert.equal(sent.length, 0);
+});
+
+test("sendPlan: the default error log has only the error name and code, never the raw error", async () => {
+  const failing: PlanStore = {
+    ...store,
+    async send() {
+      throw Object.assign(new Error("duplicate key: student_id=21 email=a@b.c"), { code: "P2010", meta: { secret: 1 } });
+    },
+  };
+  const lines: unknown[][] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => lines.push(args);
+  try {
+    await mod.createPlanActions({ getStaff: async () => staff, store: failing }).sendPlan(input());
+  } finally {
+    console.error = original;
   }
+  assert.deepEqual(lines, [["plan.send_failed student=21 journey=j-1 by=3", { name: "Error", code: "P2010" }]]);
 });
 
 test("sendPlan: a stale version is STALE_PLAN", async () => {
@@ -413,4 +512,85 @@ test("confirmForStudent: refusals pass through, a failure is FAILED", async () =
   confirmAnswer = () => Promise.reject(new Error("connection reset"));
   assert.deepEqual(await confirmActions().confirmForStudent(confirmInput()), { ok: false, code: "FAILED" });
   assert.deepEqual(logged, []);
+});
+
+// declineChangeRequest (05.4)
+
+const REQUEST = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f";
+let declined: DeclineRow[];
+let declineAnswer: () => Promise<DeclineOutcome>;
+const declineStore: PlanStore = {
+  ...store,
+  async decline(row) {
+    declined.push(row);
+    return declineAnswer();
+  },
+};
+const declineActions = () =>
+  mod.createPlanActions({ getStaff: async () => staff, store: declineStore, log: (l) => logged.push(l), logError: () => {} });
+const declineInput = (over: Record<string, unknown> = {}) => ({
+  studentId: 21, requestId: REQUEST, messageToStudent: "  Hanyang still fits your TOPIK plan.  ", ...over,
+});
+
+beforeEach(() => {
+  declined = [];
+  declineAnswer = async () => ({ declined: true, status: "pending" });
+});
+
+test("declineChangeRequest: declines as the session staff with the trimmed message and logs ids only", async () => {
+  assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: true });
+  assert.deepEqual(declined, [
+    { studentId: 21, requestId: REQUEST, messageToStudent: "Hanyang still fits your TOPIK plan.", staffId: 3 },
+  ]);
+  assert.deepEqual(logged, [`plan.change_declined student=21 request=${REQUEST} by=3`]);
+});
+
+test("declineChangeRequest: FORBIDDEN without staff, before validation or writes", async () => {
+  staff = null;
+  assert.deepEqual(await declineActions().declineChangeRequest(null), { ok: false, code: "FORBIDDEN" });
+  assert.deepEqual(declined, []);
+});
+
+test("declineChangeRequest: INVALID input never reaches the store", async () => {
+  for (const bad of [
+    declineInput({ messageToStudent: "   " }),
+    declineInput({ messageToStudent: "" }),
+    declineInput({ messageToStudent: "x".repeat(501) }),
+    declineInput({ messageToStudent: "ok\u0000" }),
+    declineInput({ messageToStudent: undefined }),
+    declineInput({ requestId: "not-a-uuid" }),
+    declineInput({ studentId: "21" }),
+    declineInput({ studentId: 0 }),
+    declineInput({ extra: 1 }),
+    null,
+  ])
+    assert.deepEqual(await declineActions().declineChangeRequest(bad), { ok: false, code: "INVALID" });
+  assert.deepEqual(declined, []);
+});
+
+test("declineChangeRequest: 500 characters after trimming is allowed", async () => {
+  assert.deepEqual(
+    await declineActions().declineChangeRequest(declineInput({ messageToStudent: ` ${"x".repeat(500)} ` })),
+    { ok: true },
+  );
+});
+
+test("declineChangeRequest: not on the student's active journey is NOT_FOUND", async () => {
+  declineAnswer = async () => ({ declined: false, status: null });
+  assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "NOT_FOUND" });
+  assert.deepEqual(logged, []);
+});
+
+test("declineChangeRequest: no longer pending (a retry, or a replacement got there first) is ALREADY_RESOLVED", async () => {
+  for (const status of ["declined", "approved", "superseded", "pending"] as const) {
+    // "pending" here: the statement saw it pending, but another resolution won the row lock.
+    declineAnswer = async () => ({ declined: false, status });
+    assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "ALREADY_RESOLVED" });
+  }
+  assert.deepEqual(logged, []);
+});
+
+test("declineChangeRequest: a store failure is FAILED", async () => {
+  declineAnswer = () => Promise.reject(new Error("connection reset"));
+  assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "FAILED" });
 });

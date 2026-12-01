@@ -13,7 +13,7 @@ import { Prisma } from "./generated/prisma/client";
 // Students list read (feature doc 02.1). Any staff member may read every student.
 
 type GetStaff = () => Promise<{ userId: number } | null>;
-type ListRange = Pick<StudentsListQuery, "q" | "turn" | "attention"> & {
+type ListRange = Pick<StudentsListQuery, "q" | "turn" | "attention" | "changes"> & {
   offset: number;
   limit: number;
 };
@@ -24,18 +24,23 @@ export type StudentReader = {
 };
 
 /** Students (never staff) matching the search and turn, joined to their active journey. */
-const studentsFrom = ({ q, turn, attention }: ListRange) => Prisma.sql`
+const studentsFrom = ({ q, turn, attention, changes }: ListRange) => Prisma.sql`
   FROM users u
     LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
     LEFT JOIN users o ON o.id = j.owner_id
   WHERE u.role = 'student'
     ${q ? Prisma.sql`AND (u.name ILIKE ${like(q)} OR u.email ILIKE ${like(q)})` : Prisma.empty}
     ${turn ? Prisma.sql`AND j.next_actor = ${turn}::next_actor` : Prisma.empty}
-    ${attention ? NEEDS_ACTION : Prisma.empty}`;
+    ${attention ? NEEDS_ACTION : Prisma.empty}
+    ${changes ? OPEN_CHANGE_REQUEST : Prisma.empty}`;
 
 // An active journey with no next action (blank counts), or one whose check date passed (Yangon day).
 export const NEEDS_ACTION = Prisma.sql`AND j.id IS NOT NULL
     AND (NULLIF(btrim(j.custom_action), '') IS NULL OR j.next_check < (now() AT TIME ZONE 'Asia/Yangon')::date)`;
+
+// One pending request per journey (partial unique index) and one active journey per student,
+// so this list's total is the number of open change requests on active journeys.
+export const OPEN_CHANGE_REQUEST = Prisma.sql`AND EXISTS (SELECT 1 FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending')`;
 
 // Search text is matched literally: escape LIKE's wildcards and its escape character.
 export const like = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
@@ -119,7 +124,7 @@ export async function listStudents(
   query: StudentsListQuery,
   reader: StudentReader = dbReader,
 ): Promise<StudentsList> {
-  const { pageSize, q, turn, attention } = query;
+  const { pageSize, q, turn, attention, changes } = query;
   const read = (page: number) =>
     reader.list({
       offset: (page - 1) * pageSize,
@@ -127,6 +132,7 @@ export async function listStudents(
       q,
       turn,
       attention,
+      changes,
     });
   let page = query.page;
   let { rows, total } = await read(page);
@@ -141,7 +147,7 @@ export async function listStudents(
 
 const headers = { "Cache-Control": "no-store" };
 
-/** GET /api/students?page=&pageSize=&q=&turn=&attention= → { rows, total, page, pageSize } */
+/** GET /api/students?page=&pageSize=&q=&turn=&attention=&changes= → { rows, total, page, pageSize } */
 export async function studentsListResponse(
   params: URLSearchParams,
   deps: { getStaff: GetStaff; reader?: StudentReader },
@@ -156,7 +162,7 @@ export async function studentsListResponse(
   });
 }
 
-/** GET /api/students/summary → { noNextAction }: the total of /students?attention=1, same SQL. */
+/** GET /api/students/summary → { noNextAction, changeRequests }: the totals of /students?attention=1 and ?changes=1, same SQL. */
 export async function studentsSummaryResponse(deps: {
   getStaff: GetStaff;
   reader?: StudentReader;
@@ -164,12 +170,14 @@ export async function studentsSummaryResponse(deps: {
   if (!(await deps.getStaff()))
     return Response.json({ error: "unauthorized" }, { status: 401, headers });
   const reader = deps.reader ?? dbReader;
-  const { total } = await reader.list({
-    offset: 0,
-    limit: 0,
-    q: undefined,
-    turn: undefined,
-    attention: true,
-  });
-  return Response.json({ noNextAction: total }, { headers });
+  const count = (filter: { attention: boolean; changes: boolean }) =>
+    reader.list({ offset: 0, limit: 0, q: undefined, turn: undefined, ...filter });
+  const [noNextAction, changeRequests] = await Promise.all([
+    count({ attention: true, changes: false }),
+    count({ attention: false, changes: true }),
+  ]);
+  return Response.json(
+    { noNextAction: noNextAction.total, changeRequests: changeRequests.total },
+    { headers },
+  );
 }

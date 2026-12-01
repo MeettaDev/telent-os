@@ -7,11 +7,12 @@ import type { StudentReader } from "./students";
 let studentsListResponse: typeof import("./students").studentsListResponse;
 let like: typeof import("./students").like;
 let NEEDS_ACTION: typeof import("./students").NEEDS_ACTION;
+let OPEN_CHANGE_REQUEST: typeof import("./students").OPEN_CHANGE_REQUEST;
 let studentsSummaryResponse: typeof import("./students").studentsSummaryResponse;
 
 before(async () => {
   Object.assign(process.env, testEnv);
-  ({ studentsListResponse, like, studentsSummaryResponse, NEEDS_ACTION } =
+  ({ studentsListResponse, like, studentsSummaryResponse, NEEDS_ACTION, OPEN_CHANGE_REQUEST } =
     await import("./students"));
 });
 
@@ -98,6 +99,8 @@ test("bad params are a 400 code without reading", async () => {
     "q=a%7Fb",
     "attention=0",
     "attention=true",
+    "changes=0",
+    "changes=true",
   ]) {
     const response = await get(query);
     assert.equal(response.status, 400, query);
@@ -111,7 +114,7 @@ test("defaults to page 1 of 5 with no search or turn", async () => {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.deepEqual(calls, [
-    { offset: 0, limit: 5, q: undefined, turn: undefined, attention: false },
+    { offset: 0, limit: 5, q: undefined, turn: undefined, attention: false, changes: false },
   ]);
   const body = studentsListSchema.parse(await response.json());
   assert.equal(body.page, 1);
@@ -122,7 +125,7 @@ test("defaults to page 1 of 5 with no search or turn", async () => {
 test("passes trimmed search, turn and page offset to the reader", async () => {
   await get("page=3&pageSize=5&q=%20%20Aung%20&turn=noOne");
   assert.deepEqual(calls, [
-    { offset: 10, limit: 5, q: "Aung", turn: "noOne", attention: false },
+    { offset: 10, limit: 5, q: "Aung", turn: "noOne", attention: false, changes: false },
   ]);
   await get("q=%20%20");
   assert.equal((calls[1] as { q: unknown }).q, undefined);
@@ -246,7 +249,7 @@ test("search text matches literally: LIKE wildcards and backslash are escaped", 
 test("attention=1 asks the reader for students needing a next action", async () => {
   await get("attention=1&turn=meetta");
   assert.deepEqual(calls, [
-    { offset: 0, limit: 5, q: undefined, turn: "meetta", attention: true },
+    { offset: 0, limit: 5, q: undefined, turn: "meetta", attention: true, changes: false },
   ]);
 });
 
@@ -266,11 +269,42 @@ test("summary: noNextAction is the total of the attention=1 list", async () => {
   const response = await summary();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
-  assert.deepEqual(await response.json(), { noNextAction: 12 });
-  // The same reader filter as the list link, so the tile and the list always agree.
+  assert.deepEqual(await response.json(), { noNextAction: 12, changeRequests: 12 });
+  // The same reader filters as the list links, so the tiles and the lists always agree.
   assert.deepEqual(calls, [
-    { offset: 0, limit: 0, q: undefined, turn: undefined, attention: true },
+    { offset: 0, limit: 0, q: undefined, turn: undefined, attention: true, changes: false },
+    { offset: 0, limit: 0, q: undefined, turn: undefined, attention: false, changes: true },
   ]);
+});
+
+test("changes=1 asks the reader for students with a pending change request", async () => {
+  await get("changes=1");
+  assert.deepEqual(calls, [
+    { offset: 0, limit: 5, q: undefined, turn: undefined, attention: false, changes: true },
+  ]);
+});
+
+test("summary: the Change requests tile equals the total of /students?changes=1", async () => {
+  // A reader whose totals depend on the filter, as the SQL's do.
+  const byFilter: StudentReader = {
+    async list({ attention, changes }) {
+      return { rows: [], total: changes ? 3 : attention ? 12 : 40 };
+    },
+  };
+  const tile = await (await studentsSummaryResponse({ getStaff: async () => staff, reader: byFilter })).json();
+  const list = studentsListSchema.parse(
+    await (await studentsListResponse(new URLSearchParams("changes=1"), { getStaff: async () => staff, reader: byFilter })).json(),
+  );
+  assert.equal(tile.changeRequests, list.total);
+  assert.equal(tile.changeRequests, 3);
+  assert.equal(tile.noNextAction, 12);
+});
+
+test("changes SQL is a pending request on the active journey", () => {
+  assert.match(
+    OPEN_CHANGE_REQUEST.sql,
+    /route_change_requests rc WHERE rc\.journey_id = j\.id AND rc\.status = 'pending'/,
+  );
 });
 
 test("attention SQL treats a blank or whitespace-only action as missing", () => {

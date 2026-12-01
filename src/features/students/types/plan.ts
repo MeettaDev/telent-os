@@ -13,7 +13,23 @@ export const whyLines = (why: string) =>
     .map((line) => line.replace(/^\s*[•*-]\s*/, "").trim())
     .filter(Boolean);
 
-export const planStatuses = ["draft", "sent", "confirmed", "changeRequested"] as const;
+// The database enum still has a legacy `changeRequested`; nothing writes it. "Change requested" is
+// derived from a pending request on the current version (changePending / changeRequest).
+export const planStatuses = ["draft", "sent", "confirmed"] as const;
+
+/** route_change_requests.category (CHECK route_change_requests_content_check). */
+export const changeRequestCategories = ["route", "school", "start", "finished", "other"] as const;
+
+/** The journey's pending change request (05.4), on any version. Written by the student in the app. */
+export const changeRequestSchema = z.object({
+  id: z.uuid(),
+  category: z.enum(changeRequestCategories),
+  message: z.string(),
+  // The backup the student asked to switch to (its stored label), or null.
+  requestedOptionLabel: z.string().nullable(),
+  sourcePlanVersion: z.number().int(),
+  requestedAt: z.iso.datetime(),
+});
 
 /** How a plan was confirmed (student_plans.confirmation_method). */
 export const confirmationMethods = ["student_acceptance", "admin_confirmation"] as const;
@@ -84,6 +100,9 @@ export const planPageSchema = z.object({
   options: planOptionsSchema,
   // A change request is pending on the current plan version: Confirm for student is refused until staff resolve it.
   changePending: z.boolean(),
+  // The journey's pending request on any version, for the box above the form (decline is always possible).
+  // A request left on an older version has changePending false (Confirm is allowed) but still shows here.
+  changeRequest: changeRequestSchema.nullable(),
 });
 
 const id = z.string().trim().min(1).max(100);
@@ -116,7 +135,10 @@ export const sendPlanInputSchema = z
     backupProgramIds: z.array(id).max(2),
     switchIf: optional(1000),
     note: optional(2000),
+    // true only from "Prepare replacement" on a confirmed plan (05.4); a plain send needs a sent plan.
+    replace: z.boolean(),
   })
+  .refine((value) => !value.replace || value.expectedPlanVersion !== null, { path: ["replace"] })
   .refine(
     (value) =>
       new Set([value.universityProgramId, ...value.backupProgramIds]).size ===
@@ -133,8 +155,9 @@ export type SendPlanInput = z.input<typeof sendPlanInputSchema>;
 /**
  * NO_CONSULTATION: no completed booking on the journey. PROGRAM_UNAVAILABLE: the program or a
  * backup is retired, off the chosen route, or the route is inactive. STALE_PLAN: someone sent
- * since it was read (reload, keep the form). PLAN_CONFIRMED: the student confirmed or asked
- * for a change (area 05). INVALID: bad input, not the student's active journey, or the visa
+ * since it was read (reload, keep the form). PLAN_CONFIRMED: a plain send (replace false) found
+ * the plan confirmed; reload, keep the form. A replacement (replace true, 05.4) needs a confirmed
+ * plan, makes it sent at N+1 and approves a pending change request. INVALID: bad input, not the student's active journey, or the visa
  * is unknown or inactive. FAILED: the server could not finish (try again).
  */
 export type SendPlanResult =
@@ -182,3 +205,24 @@ export type ConfirmForStudentInput = z.input<typeof confirmForStudentInputSchema
 export type ConfirmForStudentResult =
   | { ok: true; checklistId: string; planVersion: number; templateRevision: number }
   | { ok: false; code: ConfirmCode | "FORBIDDEN" | "INVALID" | "FAILED" };
+
+/** Decline the pending change request (05.4). The message is shown to the student in the app. */
+export const declineChangeRequestInputSchema = z.strictObject({
+  studentId: z.number().int().positive().max(2147483647),
+  requestId: z.uuid(),
+  messageToStudent: z
+    .string()
+    .trim()
+    .min(1, "required")
+    .max(500)
+    .refine((m) => !m.includes("\u0000"), "invalid"),
+});
+export type DeclineChangeRequestInput = z.input<typeof declineChangeRequestInputSchema>;
+
+/**
+ * NOT_FOUND: no such request on the student's active journey. ALREADY_RESOLVED: it is no longer
+ * pending (declined already, or a replacement approved it); reload. FAILED: try again.
+ */
+export type DeclineChangeRequestResult =
+  | { ok: true }
+  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "ALREADY_RESOLVED" | "FAILED" };

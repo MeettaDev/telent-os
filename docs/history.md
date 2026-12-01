@@ -332,3 +332,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Offering check: program not retired, route matches and active, plan visa active; a program's own visa, when set, must match (none set yet).
 - Validation: typecheck, lint, 505 tests, build; rolled-back Neon proofs for copy, retry, refusals, replacement and forced failure. Security: no blocking (fixed N1 inactive journey, N2 app log). Edge-cases: 2 blocking UI findings fixed and re-verified (stale-version confirm, confirm with unsent edits). Not proven live: two concurrent Neon confirms; the confirmed/hint states in a browser (no sent plans exist) — UAT.
 - Next: 05.2 mobile Confirm plan.
+
+## 2026-12-02 — 05.2–05.4 Plan confirmation completed
+
+- 05.2/05.3 (mobile) use the 05.1 endpoint and create change requests; no admin code changed for them.
+- 05.4: the plan page shows any pending change request (reason, message, backup, version, time) with **Decline** (a required "Message to student", ≤ 500, shown in the app) and **Prepare replacement** (with Cancel and draft restore). `sendPlan` takes `replace`: a plain send needs a `sent` plan (`PLAN_CONFIRMED` otherwise), a replacement needs `confirmed`; a send clears the `confirmed_*` fields and approves any pending request with `promoted_plan_version`. The legacy `changeRequested` plan status is gone. My Work **Change requests** tile = `/students?changes=1` total. Error logs hold only the error name and code.
+- Validation: typecheck, lint, 522 tests, build; rolled-back Neon proofs for decline, replacement, stale sends and confirm. Security: no blocking. Edge-cases: 1 blocking fixed and re-verified (a stale page could replace a just-confirmed plan). Accepted: in the exact send-vs-confirm race staff may see STALE_PLAN instead of PLAN_CONFIRMED (plan stays confirmed).
+- Not seen in a browser: the request box, Decline dialog, replacement and confirmed states (no plans exist in the dev data) — UAT: `docs/uat/05-plan-confirmation.md`.
+- Next: area 05 UAT (with 02 and 04), then 06 Shared checklist.

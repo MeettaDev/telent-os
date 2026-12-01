@@ -13,6 +13,7 @@ type StudentsListParams = {
   q: string;
   turn?: Actor;
   attention?: boolean;
+  changes?: boolean;
 };
 
 /** A non-OK response; 4xx ones (invalid params, ended session) are not retried. */
@@ -26,11 +27,15 @@ class ResponseError extends Error {
 export const studentKeys = {
   all: ["students"] as const,
   // `attention: false` and omitted share one cache entry.
-  list: ({ attention, ...params }: StudentsListParams) =>
+  list: ({ attention, changes, ...params }: StudentsListParams) =>
     [
       ...studentKeys.all,
       "list",
-      { ...params, attention: attention || undefined },
+      {
+        ...params,
+        attention: attention || undefined,
+        changes: changes || undefined,
+      },
     ] as const,
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
@@ -65,6 +70,7 @@ export function useStudentsList({
   q,
   turn,
   attention,
+  changes,
 }: StudentsListParams) {
   const queryClient = useQueryClient();
   const search = q.trim();
@@ -75,6 +81,7 @@ export function useStudentsList({
       q: search,
       turn,
       attention,
+      changes,
     }),
     staleTime: Infinity,
     refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
@@ -89,6 +96,7 @@ export function useStudentsList({
       if (search) params.set("q", search);
       if (turn) params.set("turn", turn);
       if (attention) params.set("attention", "1");
+      if (changes) params.set("changes", "1");
       const response = await fetch(`/api/students?${params}`, {
         cache: "no-store",
       });

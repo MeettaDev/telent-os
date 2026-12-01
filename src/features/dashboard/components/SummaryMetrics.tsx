@@ -5,7 +5,8 @@ import type { Dictionary } from "@/common/i18n/dictionaries";
 import { Card, CardContent } from "@/components/ui/card";
 import { yangonToday } from "@/features/consultations/lib/yangon";
 import { useConsultationsToday } from "@/features/consultations/queries";
-import { useStudentsSummary } from "@/features/students/queries";
+import { useQueryClient } from "@tanstack/react-query";
+import { studentKeys, useStudentsSummary } from "@/features/students/queries";
 import { cn } from "@/lib/utils";
 
 const tones = {
@@ -21,6 +22,7 @@ function MetricTile({
   isError,
   hint,
   tone,
+  onNavigate,
 }: {
   href: string;
   label: string;
@@ -28,6 +30,7 @@ function MetricTile({
   isError: boolean;
   hint: string;
   tone: keyof typeof tones;
+  onNavigate?: () => void;
 }) {
   return (
     <Card className="relative transition-colors focus-within:ring-2 focus-within:ring-primary/30 hover:bg-muted/40">
@@ -35,6 +38,7 @@ function MetricTile({
         <h2 className="text-sm font-semibold text-muted-foreground">
           <Link
             href={href}
+            onClick={onNavigate}
             className="outline-none after:absolute after:inset-0 after:content-['']"
           >
             {label}
@@ -52,12 +56,14 @@ function MetricTile({
 export function SummaryMetrics({ dictionary }: { dictionary: Dictionary }) {
   const consultations = useConsultationsToday();
   const summary = useStudentsSummary();
+  const queryClient = useQueryClient();
   const copy = dictionary.today.metrics;
   const noAction = summary.data?.noNextAction;
+  const changes = summary.data?.changeRequests;
   return (
     <section
       aria-label={dictionary.today.summaryLabel}
-      className="grid gap-4 sm:grid-cols-2"
+      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
     >
       <MetricTile
         href={`/consultations?day=${yangonToday()}`}
@@ -74,6 +80,18 @@ export function SummaryMetrics({ dictionary }: { dictionary: Dictionary }) {
         isError={summary.isError}
         hint={copy.noAction.hint}
         tone={noAction === 0 ? "muted" : "destructive"}
+      />
+      <MetricTile
+        href="/students?changes=1"
+        label={copy.changeRequests.label}
+        value={changes}
+        isError={summary.isError}
+        hint={copy.changeRequests.hint}
+        tone={changes === 0 ? "muted" : "destructive"}
+        // The list may be cached from before a request arrived: refetch so its total matches this tile.
+        onNavigate={() =>
+          void queryClient.invalidateQueries({ queryKey: studentKeys.all })
+        }
       />
     </section>
   );

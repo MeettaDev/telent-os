@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmForStudentDialog } from "@/features/students/components/ConfirmForStudentDialog";
+import { yangonDate } from "@/features/students/lib/yangon-date";
 import type { PlanPage } from "@/features/students/types/plan";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -26,12 +27,7 @@ export function PlanConfirmBar({
   if (!plan) return null;
 
   if (plan.status === "confirmed" && plan.confirmedAt) {
-    const date = new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      timeZone: "Asia/Yangon",
-    }).format(new Date(plan.confirmedAt));
+    const date = yangonDate(plan.confirmedAt, locale);
     return (
       <p role="status" className="text-sm font-semibold">
         {c.status

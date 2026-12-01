@@ -1,18 +1,27 @@
 import "server-only";
 import { z } from "zod";
 import {
+  changeRequestSchema,
   confirmForStudentInputSchema,
+  declineChangeRequestInputSchema,
   planBackupSchema,
   planPageSchema,
   planStatuses,
   sendPlanInputSchema,
   type ConfirmForStudentResult,
+  type DeclineChangeRequestResult,
   type PlanPage,
   type SendPlanResult,
 } from "@/features/students/types/plan";
 import { db } from "./db";
-import { confirmPlan, type ConfirmInput, type ConfirmResult } from "./plan-confirmation";
+import {
+  confirmPlan,
+  PENDING_ON_CURRENT_VERSION,
+  type ConfirmInput,
+  type ConfirmResult,
+} from "./plan-confirmation";
 import { Prisma } from "./generated/prisma/client";
+import { prop } from "./pg-errors";
 
 // Plan form read and send (feature doc 04.2). Any staff member may do both. Sending never
 // touches student_checklists or tasks (area 05 copies the checklist on confirmation).
@@ -38,6 +47,14 @@ export type SendOutcome = {
   planVersion: number | null;
 };
 
+export type DeclineRow = z.output<typeof declineChangeRequestInputSchema> & { staffId: number };
+
+/** `declined`: this call declined it. `status`: the request's status before, or null when not on the student's active journey. */
+export type DeclineOutcome = {
+  declined: boolean;
+  status: "pending" | "approved" | "declined" | "superseded" | null;
+};
+
 export type PlanStore = {
   /** The student (role = 'student'), newest active journey, its plan row and prefill; or null. */
   find(studentId: number): Promise<unknown>;
@@ -45,6 +62,8 @@ export type PlanStore = {
   options(): Promise<unknown>;
   /** One statement: insert v1 or update a sent plan at the expected version, plus why not. */
   send(row: SendRow): Promise<SendOutcome>;
+  /** One statement: decline the request if it is pending on the student's active journey. */
+  decline(row: DeclineRow): Promise<DeclineOutcome>;
 };
 
 const sql = Prisma.sql;
@@ -75,9 +94,14 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
             'confirmationMethod', sp.confirmation_method)
           FROM student_plans sp WHERE sp.journey_id = j.id) AS plan,
         -- Same rule as the confirm service: pending on the plan's current version.
-        EXISTS (SELECT 1 FROM route_change_requests rc JOIN student_plans sp ON sp.journey_id = rc.journey_id
-          WHERE rc.journey_id = j.id AND rc.status = 'pending'
-            AND rc.source_plan_version = sp.version) AS "changePending",
+        ${PENDING_ON_CURRENT_VERSION} AS "changePending",
+        (SELECT json_build_object('id', rc.id, 'category', rc.category, 'message', rc.message,
+            'requestedOptionLabel', rc.requested_option->>'label',
+            'sourcePlanVersion', rc.source_plan_version, 'requestedAt', rc.requested_at)
+          -- Any pending request on the journey (one at most), even on an older version, so staff can
+          -- always decline it and the page agrees with the Change requests tile.
+          FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending')
+          AS "changeRequest",
         COALESCE(o.name, (SELECT sb.name FROM student_plans sp JOIN users sb ON sb.id = sp.sent_by
           WHERE sp.journey_id = j.id))::text AS "counselorName",
         -- The program (and its visa) only when exactly one live program fits; else the route alone.
@@ -158,17 +182,39 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
           booking_id = ok.booking_id, route_id = ${r.routeId}::text, visa_id = ${r.visaId}::text,
           university_program_id = ${r.universityProgramId}::text, sent_at = now(),
           sent_by = ${r.staffId}::int,
-          plan_details = COALESCE(sp.plan_details, '{}'::jsonb) || ok.details
+          plan_details = COALESCE(sp.plan_details, '{}'::jsonb) || ok.details,
+          -- A replacement over a confirmed plan (05.4): N stays in its checklist's plan_snapshot.
+          status = 'sent', confirmed_at = NULL, confirmed_by = NULL, confirmation_method = NULL
         FROM ok
-        WHERE sp.journey_id = ok.journey_id AND sp.status = 'sent'
+        WHERE sp.journey_id = ok.journey_id
+          AND sp.status = (CASE WHEN ${r.replace}::boolean THEN 'confirmed' ELSE 'sent' END)::plan_status
           AND sp.version = ${r.expectedPlanVersion}::int
-        RETURNING sp.version)
+        RETURNING sp.journey_id, sp.version),
+      -- N+1 answers any open request on the journey (approve only ever happens with a send).
+      approved AS (
+        UPDATE route_change_requests rc SET status = 'approved', resolved_by = ${r.staffId}::int,
+          resolved_at = now(), promoted_plan_version = upd.version
+        FROM upd WHERE rc.journey_id = upd.journey_id AND rc.status = 'pending')
       SELECT COALESCE((SELECT version FROM ins), (SELECT version FROM upd)) AS version,
         EXISTS (SELECT 1 FROM j) AS journey, EXISTS (SELECT 1 FROM b) AS consultation,
         EXISTS (SELECT 1 FROM m) AS program,
         (SELECT count(*) FROM bk) = cardinality(${ids}::text[]) AS backups,
         EXISTS (SELECT 1 FROM v) AS visa,
         (SELECT status FROM cur) AS "planStatus", (SELECT version FROM cur) AS "planVersion"`;
+    return row;
+  },
+  async decline(r) {
+    // The status read sees the statement's snapshot; the UPDATE re-checks `pending` under the
+    // row lock, so a concurrent decline or replacement makes this one write nothing.
+    const [row] = await client.$queryRaw<DeclineOutcome[]>`
+      WITH j AS (SELECT j.id FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
+          WHERE j.student_id = ${r.studentId}::int AND j.status = 'active'),
+        rc AS (SELECT rc.id, rc.status::text AS status FROM route_change_requests rc JOIN j ON rc.journey_id = j.id
+          WHERE rc.id = ${r.requestId}::uuid),
+        upd AS (UPDATE route_change_requests t SET status = 'declined', resolved_by = ${r.staffId}::int,
+            resolved_at = now(), resolution_note = ${r.messageToStudent}
+          FROM rc WHERE t.id = rc.id AND t.status = 'pending' RETURNING t.id)
+      SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status`;
     return row;
   },
 });
@@ -218,6 +264,9 @@ const rawStudent = z.object({
   plan: rawPlan.nullable(),
   prefill: planPageSchema.shape.prefill,
   changePending: z.boolean(),
+  changeRequest: changeRequestSchema
+    .extend({ requestedAt: z.coerce.date().transform((d) => d.toISOString()) })
+    .nullable(),
 });
 
 const rawProgram = z
@@ -234,8 +283,9 @@ const rawProgram = z
 const rawOptions = planPageSchema.shape.options.extend({ programs: z.array(rawProgram) });
 
 type LogError = (line: string, error: unknown) => void;
-// Server log only; callers get a code, never the raw database error.
-const defaultLogError: LogError = (line, error) => console.error(line, error);
+// Server log only, and only the error's name and code: a raw Prisma error can carry SQL values.
+const defaultLogError: LogError = (line, error) =>
+  console.error(line, { name: prop(error, "name"), code: prop(error, "code") });
 
 const headers = { "Cache-Control": "no-store" };
 const notFound = () => Response.json({ error: "not_found" }, { status: 404, headers });
@@ -298,9 +348,7 @@ export function createPlanActions({
     }
     if (!seen.journey) return { ok: false, code: "INVALID" };
     if (!seen.consultation) return { ok: false, code: "NO_CONSULTATION" };
-    if (seen.planStatus === "confirmed" || seen.planStatus === "changeRequested") {
-      return { ok: false, code: "PLAN_CONFIRMED" };
-    }
+    if (!row.replace && seen.planStatus === "confirmed") return { ok: false, code: "PLAN_CONFIRMED" };
     if (!seen.program || !seen.backups) return { ok: false, code: "PROGRAM_UNAVAILABLE" };
     if (!seen.visa) return { ok: false, code: "INVALID" };
     // Every check passed, so the version guard failed: another send got there first.
@@ -338,5 +386,25 @@ export function createPlanActions({
       return { ok: false, code: "FAILED" };
     }
   }
-  return { sendPlan, confirmForStudent };
+  /** Decline the pending change request (05.4). The plan row is untouched: the app derives the state. */
+  async function declineChangeRequest(input: unknown): Promise<DeclineChangeRequestResult> {
+    const staff = await getStaff();
+    if (!staff) return { ok: false, code: "FORBIDDEN" };
+    const parsed = declineChangeRequestInputSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, code: "INVALID" };
+    const row = { ...parsed.data, staffId: staff.userId };
+    let seen: DeclineOutcome;
+    try {
+      seen = await store.decline(row);
+    } catch (error) {
+      logError(`plan.decline_failed student=${row.studentId} request=${row.requestId} by=${row.staffId}`, error);
+      return { ok: false, code: "FAILED" };
+    }
+    if (seen.declined) {
+      log(`plan.change_declined student=${row.studentId} request=${row.requestId} by=${row.staffId}`);
+      return { ok: true };
+    }
+    return { ok: false, code: seen.status === null ? "NOT_FOUND" : "ALREADY_RESOLVED" };
+  }
+  return { sendPlan, confirmForStudent, declineChangeRequest };
 }

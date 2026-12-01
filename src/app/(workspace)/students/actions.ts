@@ -15,6 +15,8 @@ import type {
 import type {
   ConfirmForStudentInput,
   ConfirmForStudentResult,
+  DeclineChangeRequestInput,
+  DeclineChangeRequestResult,
   SendPlanInput,
   SendPlanResult,
 } from "@/features/students/types/plan";
@@ -56,4 +58,10 @@ export async function sendPlan(input: SendPlanInput): Promise<SendPlanResult> {
 
 export async function confirmForStudent(input: ConfirmForStudentInput): Promise<ConfirmForStudentResult> {
   return planActions.confirmForStudent(input);
+}
+
+export async function declineChangeRequest(
+  input: DeclineChangeRequestInput,
+): Promise<DeclineChangeRequestResult> {
+  return planActions.declineChangeRequest(input);
 }

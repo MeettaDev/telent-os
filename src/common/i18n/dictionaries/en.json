@@ -1266,6 +1266,10 @@
       "noAction": {
         "label": "No next action",
         "hint": "set a next action and a date"
+      },
+      "changeRequests": {
+        "label": "Change requests",
+        "hint": "students waiting for a reply"
       }
     },
     "waiting": {
@@ -1997,7 +2001,9 @@
       "office": "Waiting on an office",
       "noOne": "No one’s turn",
       "attention": "Needs a next action",
-      "removeAttention": "Remove filter"
+      "removeAttention": "Remove filter",
+      "changes": "Change requested",
+      "removeChanges": "Remove filter"
     },
     "columns": {
       "student": "Student",
@@ -2324,11 +2330,11 @@
       "unsent": "Unsent changes restored from this browser.",
       "discard": "Discard changes",
       "sentToast": "Plan sent to the student (v{version})",
-      "confirmedNote": "The student has answered this plan, so it is read-only. Changes to a confirmed plan come later.",
+      "confirmedNote": "The student has confirmed this plan, so it is read-only. Use Prepare replacement to send a new version.",
       "errorInvalid": "Check the fields and try again.",
       "errorUnavailable": "A chosen program is no longer available. Pick another.",
       "errorStale": "A newer version was sent. The latest is loaded and your input is kept. Check it and send again.",
-      "errorConfirmed": "The student has already answered this plan, so it can't be changed here.",
+      "errorConfirmed": "The student confirmed this plan meanwhile — use Prepare replacement to send a new version.",
       "errorForbidden": "You can't send plans.",
       "errorNetwork": "Could not send. Check your connection and try again.",
       "errorFailed": "Couldn’t send. Try again.",
@@ -2516,5 +2522,41 @@
     "target": "Version {version} · {school} · {program}",
     "dirtyHint": "Send or discard your changes first.",
     "changeHint": "The student has requested a change."
+  },
+  "planChange": {
+    "title": "Change requested",
+    "reason": "Reason",
+    "categories": {
+      "route": "Route",
+      "school": "School or program",
+      "start": "Start date",
+      "finished": "Already finished",
+      "other": "Other"
+    },
+    "message": "Student's message",
+    "backup": "Requested backup",
+    "onVersion": "On version {version}",
+    "sentAt": "Sent {date}",
+    "decline": "Decline",
+    "prepare": "Prepare replacement",
+    "cancelReplace": "Cancel replacement",
+    "answers": "Sending v{version} answers this change request",
+    "replaceNote": "Sending creates version {version}; the student keeps their current checklist until they confirm it.",
+    "dialogTitle": "Decline change request",
+    "messageLabel": "Message to student",
+    "messageHelp": "The student will read this in the app.",
+    "counter": "{count} / 500",
+    "required": "Write a message for the student.",
+    "cancel": "Cancel",
+    "submit": "Decline",
+    "submitting": "Declining…",
+    "success": "Change request declined. The student can confirm this plan.",
+    "resolved": "This request is no longer pending. The latest is loaded.",
+    "errors": {
+      "INVALID": "Check the message and try again.",
+      "NOT_FOUND": "This request no longer exists.",
+      "FAILED": "Couldn't decline. Try again.",
+      "NETWORK": "Couldn't reach the server. Try again."
+    }
   }
 }

@@ -1,7 +1,8 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
+import { PlanChangeRequest } from "@/features/students/components/PlanChangeRequest";
 import { PlanDraftNotices } from "@/features/students/components/PlanDraftNotices";
 import { PlanFields } from "@/features/students/components/PlanFields";
 import { PlanPreview } from "@/features/students/components/PlanPreview";
@@ -20,13 +21,25 @@ import {
 import { whyLines, type PlanPage } from "@/features/students/types/plan";
 import { useLocale } from "@/providers/locale-provider";
 
+/** One status for the page badge and the phone preview. A pending request on this version wins. */
+function planDisplayStatus(data: PlanPage) {
+  if (data.changePending) return "changeRequested";
+  if (data.plan?.status === "confirmed") return "confirmed";
+  return data.plan ? "sent" : "new";
+}
+
 /** The plan form beside the phone preview; the typed values live here and survive a reload of `data`. */
 export function PlanEditor({ data }: { data: PlanPage }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
   const p = t.plan;
   const { student, plan, options } = data;
-  const locked = !!plan && plan.status !== "sent";
+  // Prepare replacement unlocks a confirmed plan; keyed by version so a new confirm locks it again.
+  const [replacing, setReplacing] = useState<number | null>(null);
+  const formTop = useRef<HTMLDivElement>(null);
+  const confirmed = plan?.status === "confirmed";
+  const unlocked = confirmed && replacing === plan.version;
+  const locked = !!plan && plan.status !== "sent" && !unlocked;
   const draft = usePlanDraft(data, locked);
   const { values } = draft;
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +70,7 @@ export function PlanEditor({ data }: { data: PlanPage }) {
       values,
       normalizePlanValues(serverValues(data), options).values,
     );
-  const send = usePlanSend(data, values, setError, (latest) =>
+  const send = usePlanSend(data, values, unlocked, setError, (latest) =>
     draft.reset(latest),
   );
 
@@ -71,12 +84,17 @@ export function PlanEditor({ data }: { data: PlanPage }) {
   const canSend =
     complete && data.consultationDone && !locked && !!student.journeyId;
   const shownVersion = plan ? (locked ? plan.version : plan.version + 1) : 1;
-  const status =
-    plan?.status === "confirmed" || plan?.status === "changeRequested"
-      ? plan.status
-      : plan
-        ? "sent"
-        : "new";
+  const status = planDisplayStatus(data);
+  function prepareReplacement() {
+    if (confirmed && !unlocked) {
+      setReplacing(plan.version);
+      draft.restoreStored();
+    }
+    // Wait a frame so the unlocked form is rendered before it scrolls into view.
+    requestAnimationFrame(() =>
+      formTop.current?.scrollIntoView({ block: "start" }),
+    );
+  }
   return (
     <main id="main-content">
       <WorkspacePageHeader
@@ -118,6 +136,8 @@ export function PlanEditor({ data }: { data: PlanPage }) {
             </p>
           ) : (
             <>
+              <PlanChangeRequest data={data} onPrepare={prepareReplacement} />
+              <div ref={formTop} className="scroll-mt-20" />
               <PlanDraftNotices
                 locked={locked}
                 restored={draft.restored}
@@ -141,7 +161,16 @@ export function PlanEditor({ data }: { data: PlanPage }) {
                 consultationDone={data.consultationDone}
                 complete={complete}
                 locked={locked}
+                replacementVersion={unlocked ? shownVersion : null}
+                nextVersion={shownVersion}
+                answersRequest={!!data.changeRequest}
+                onCancel={() => {
+                  setReplacing(null);
+                  setError(null);
+                  draft.reset();
+                }}
                 error={error}
+                onPrepare={prepareReplacement}
                 onSend={() => send.mutate()}
               />
               <PlanConfirmBar data={data} locked={locked} dirty={dirty} />
@@ -149,11 +178,7 @@ export function PlanEditor({ data }: { data: PlanPage }) {
           )}
         </div>
         <PlanPreview
-          status={
-            plan?.status === "confirmed" || plan?.status === "changeRequested"
-              ? plan.status
-              : "toConfirm"
-          }
+          status={status === "new" || status === "sent" ? "toConfirm" : status}
           university={program?.universityName ?? ""}
           program={program?.label ?? ""}
           visaCode={visa?.code ?? ""}

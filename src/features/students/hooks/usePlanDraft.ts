@@ -50,12 +50,11 @@ export function usePlanDraft(data: PlanPage, locked: boolean) {
 
   // Equal to the server's values = nothing to keep. An offered draft stays until answered.
   useEffect(() => {
-    if (offered && !locked) return;
+    // A locked plan keeps its stored draft: Prepare replacement can restore it.
+    if (locked || offered) return;
     writePlanDraft(
       studentId,
-      locked || samePlanValues(values, baseline)
-        ? null
-        : { baseVersion: version, values },
+      samePlanValues(values, baseline) ? null : { baseVersion: version, values },
     );
   }, [studentId, version, values, baseline, locked, offered]);
 
@@ -86,6 +85,17 @@ export function usePlanDraft(data: PlanPage, locked: boolean) {
     writePlanDraft(studentId, null);
   }
 
+  /** Prepare replacement: take back an unsent draft typed against this same version. */
+  function restoreStored() {
+    const stored = readPlanDraft(studentId);
+    if (!stored || stored.baseVersion !== version) return;
+    if (samePlanValues(stored.values, baseline)) return;
+    const next = normalizePlanValues(stored.values, data.options);
+    setValues(next.values);
+    setGone(next.gone);
+    setRestored(true);
+  }
+
   function restoreOffered() {
     if (!offered) return;
     const next = normalizePlanValues(offered.values, data.options);
@@ -102,6 +112,7 @@ export function usePlanDraft(data: PlanPage, locked: boolean) {
     offered: locked ? null : offered,
     update,
     reset,
+    restoreStored,
     restoreOffered,
     discardOffered: () => {
       setOffered(null);

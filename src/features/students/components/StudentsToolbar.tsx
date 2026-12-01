@@ -22,6 +22,8 @@ export function StudentsToolbar({
   onTurnChange,
   attention,
   onClearAttention,
+  changes,
+  onClearChanges,
 }: {
   /** The search text currently in the URL (what the list shows). */
   q: string;
@@ -33,6 +35,9 @@ export function StudentsToolbar({
   /** The My Work "No next action" filter is on. */
   attention: boolean;
   onClearAttention: () => void;
+  /** The My Work "Change requests" filter is on. */
+  changes: boolean;
+  onClearChanges: () => void;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
@@ -136,6 +141,21 @@ export function StudentsToolbar({
             {t.filters.attention}
             <X aria-hidden="true" className="size-4" />
             <span className="sr-only">{t.filters.removeAttention}</span>
+          </Button>
+        )}
+        {changes && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              onClearChanges();
+              searchInput.current?.querySelector("input")?.focus();
+            }}
+            className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
+          >
+            {t.filters.changes}
+            <X aria-hidden="true" className="size-4" />
+            <span className="sr-only">{t.filters.removeChanges}</span>
           </Button>
         )}
       </div>

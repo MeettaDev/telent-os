@@ -14,6 +14,15 @@ import {
 import { Prisma } from "./generated/prisma/client";
 import { dbTransact, type RunSql } from "./sql";
 
+/**
+ * A change request is pending on the current plan version of journey `j` (alias required). It blocks
+ * Confirm here and is the plan page's `changePending`. (Any pending request on the journey is a
+ * separate rule: the plan page's box and the Students `changes=1` filter.)
+ */
+export const PENDING_ON_CURRENT_VERSION = Prisma.sql`EXISTS (SELECT 1 FROM route_change_requests rc
+  JOIN student_plans sp ON sp.journey_id = rc.journey_id
+  WHERE rc.journey_id = j.id AND rc.status = 'pending' AND rc.source_plan_version = sp.version)`;
+
 // 05.1 plan confirmation: one transaction confirms the sent plan version and copies the
 // published master template, as selectForPlan picks it for the plan, into a new checklist.
 
@@ -346,9 +355,7 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
           j.active_checklist_id::text AS "activeChecklistId",
           (SELECT json_build_object('id', c.id, 'templateRevision', c.template_revision)
             FROM student_checklists c WHERE c.journey_id = j.id AND c.plan_version = ${version}::int) AS checklist,
-          EXISTS (SELECT 1 FROM route_change_requests r JOIN student_plans sp ON sp.journey_id = r.journey_id
-            WHERE r.journey_id = j.id AND r.status = 'pending'
-              AND r.source_plan_version = sp.version) AS "changePending",
+          ${PENDING_ON_CURRENT_VERSION} AS "changePending",
           (SELECT json_build_object('version', sp.version, 'status', sp.status,
               'bookingId', sp.booking_id,
               'bookingCompleted', EXISTS (SELECT 1 FROM booking b WHERE b.id = sp.booking_id

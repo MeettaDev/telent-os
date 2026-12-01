@@ -508,15 +508,6 @@ test("confirmPlan: refusals, each before any template read or write", async () =
   assert.equal(writes.length, 0);
 });
 
-test("confirmPlan: a pending change is refused even when the plan is marked changeRequested", async () => {
-  if (state?.plan) state.plan.status = "changeRequested";
-  if (state) state.changePending = true;
-  assert.deepEqual(await mod.confirmPlan(input(), store), {
-    ok: false,
-    code: "CHANGE_PENDING",
-  });
-});
-
 test("confirmPlan: a failed write rejects (the transaction rolls back) and a retry succeeds", async () => {
   failWrite = true;
   await assert.rejects(mod.confirmPlan(input(), store), /insert failed/);

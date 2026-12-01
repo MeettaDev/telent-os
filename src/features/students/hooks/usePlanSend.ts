@@ -11,6 +11,8 @@ import { useLocale } from "@/providers/locale-provider";
 export function usePlanSend(
   data: PlanPage,
   values: PlanValues,
+  /** The form was unlocked through Prepare replacement. */
+  replace: boolean,
   setError: (message: string | null) => void,
   onSent: (latest: PlanPage | undefined) => void,
 ) {
@@ -34,6 +36,7 @@ export function usePlanSend(
           backupProgramIds: values.backupIds,
           switchIf: values.switchIf,
           note: values.note,
+          replace,
         });
       } catch {
         return { ok: false as const, code: "NETWORK" as const };

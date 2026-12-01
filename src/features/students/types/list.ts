@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { actorSchema, dateSchema } from "./student";
 
-// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=
+// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=
 
 export const journeyStages = [
   "consultation",
@@ -32,6 +32,11 @@ export const studentsListQuerySchema = z.object({
     .literal("1")
     .optional()
     .transform((a) => a === "1"),
+  // changes=1: the active journey has a pending change request (the My Work Change requests tile).
+  changes: z
+    .literal("1")
+    .optional()
+    .transform((c) => c === "1"),
 });
 
 export const studentListRowSchema = z.object({
@@ -62,9 +67,10 @@ export const studentsListSchema = z.object({
   pageSize: z.number().int(),
 });
 
-/** GET /api/students/summary (02.4): the count behind /students?attention=1. */
+/** GET /api/students/summary (02.4, 05.4): the totals behind /students?attention=1 and ?changes=1. */
 export const studentsSummarySchema = z.object({
   noNextAction: z.number().int(),
+  changeRequests: z.number().int(),
 });
 
 export type StudentsListQuery = z.infer<typeof studentsListQuerySchema>;
