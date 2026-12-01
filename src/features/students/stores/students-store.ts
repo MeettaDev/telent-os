@@ -16,10 +16,8 @@ import {
   type StudentIntakeForm,
 } from "@/features/students/lib/student-intake";
 import {
-  isCallSlotTaken,
   planIsReady,
   reviewCanDecide,
-  yangonToday,
 } from "@/features/students/lib/student-workflow";
 import {
   dateSchema,
@@ -414,20 +412,6 @@ export const useStudentsStore = create<State>()(
       sendMessage(id, text, author, action) {
         if (!text.trim()) return;
         if (action) action = messageActionSchema.parse(action);
-        if (
-          action?.kind === "call" &&
-          action.booking &&
-          (action.date <= yangonToday() ||
-            isCallSlotTaken(
-              get().messages,
-              id,
-              action.booking.host,
-              action.date,
-              action.time,
-            ))
-        ) {
-          throw new Error("Call slot unavailable");
-        }
         if (action?.kind === "file" && action.document) {
           get().requestFile(id, action.document, text.trim(), {
             author,

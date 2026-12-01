@@ -1,0 +1,94 @@
+import { z } from "zod";
+
+// The Consultations page's response shapes (feature doc 03.4): the server layer returns these,
+// client hooks parse them. Instants are ISO strings (UTC); `date` is a Yangon calendar day.
+
+/** Hourly slot starts 09:00-20:00 Yangon (12 a day); same grid as meetta-v3 shared/consultation/slots.ts. */
+export const consultationTimes = Array.from(
+  { length: 12 },
+  (_, index) => `${String(9 + index).padStart(2, "0")}:00`,
+);
+
+export const bookingStatusSchema = z.enum([
+  "scheduled",
+  "delayed",
+  "completed",
+  "cancelled",
+  "no_show",
+]);
+export const bookingModeSchema = z.enum(["online", "office"]);
+export const blockKindSchema = z.enum(["slot", "day", "range"]);
+/** none: no grid hour blocked; part: some; full: all 12. */
+export const dayBlockedSchema = z.enum(["none", "part", "full"]);
+
+// Query params; anything else is a 400. Years 2000-2100 only (Postgres rejects year 0).
+const inYearRange = (value: string) => {
+  const year = Number(value.slice(0, 4));
+  return year >= 2000 && year <= 2100;
+};
+const cancelledParam = z
+  .enum(["0", "1"])
+  .default("0")
+  .transform((value) => value === "1");
+export const monthQuerySchema = z.object({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .refine(inYearRange),
+  cancelled: cancelledParam,
+});
+export const dayQuerySchema = z.object({
+  date: z.iso.date().refine(inYearRange),
+  cancelled: cancelledParam,
+});
+export type MonthQuery = z.infer<typeof monthQuerySchema>;
+export type DayQuery = z.infer<typeof dayQuerySchema>;
+
+export const consultationMonthSchema = z.object({
+  month: z.string(),
+  /** Only days with bookings (in the count) or active blocks, by date. */
+  days: z.array(
+    z.object({
+      date: z.iso.date(),
+      count: z.number().int(),
+      blocked: dayBlockedSchema,
+    }),
+  ),
+});
+
+export const consultationBookingSchema = z.object({
+  id: z.string(),
+  studentId: z.number().int(),
+  studentName: z.string(),
+  mode: bookingModeSchema,
+  status: bookingStatusSchema,
+  meetingLink: z.string().nullable(),
+  completedAt: z.iso.datetime().nullable(),
+  completedByName: z.string().nullable(),
+});
+
+export const consultationBlockSchema = z.object({
+  id: z.string(),
+  kind: blockKindSchema,
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  note: z.string().nullable(),
+});
+
+export const consultationDaySchema = z.object({
+  date: z.iso.date(),
+  /** Always the 12 grid hours, in order. */
+  slots: z.array(
+    z.object({
+      time: z.string(),
+      startsAt: z.iso.datetime(),
+      bookings: z.array(consultationBookingSchema),
+      block: consultationBlockSchema.nullable(),
+    }),
+  ),
+});
+
+export type ConsultationMonth = z.infer<typeof consultationMonthSchema>;
+export type ConsultationDay = z.infer<typeof consultationDaySchema>;
+export type ConsultationBooking = z.infer<typeof consultationBookingSchema>;
+export type ConsultationBlock = z.infer<typeof consultationBlockSchema>;

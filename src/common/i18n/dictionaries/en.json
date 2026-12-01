@@ -1236,26 +1236,13 @@
     "consultation": "Consultation call",
     "dueDate": "Due",
     "callBooking": {
-      "description": "30-minute consultation · appears in Chat",
-      "how": "How",
-      "modes": {
-        "online": "Online · in the app",
-        "office": "At the Yangon office"
-      },
       "locations": {
         "online": "Online",
         "office": "Yangon office"
       },
-      "day": "Day",
-      "time": "Time (Yangon)",
       "duration": "30 min",
-      "preview": "Student preview",
       "booked": "Consultation booked",
-      "withHost": "with {host}",
-      "noTimes": "No times available. Choose another day.",
-      "slotUnavailable": "This time is no longer available. Choose another time or day.",
-      "send": "Send booking",
-      "confirmation": "Booking sent to {student}"
+      "withHost": "with {host}"
     },
     "guide": "Guide",
     "invalidAction": "Choose a valid option and fill in all required fields.",
@@ -2379,5 +2366,70 @@
       "sendError": "Complete university, program, start/apply-by, TOPIK, and why this route before sending.",
       "changeError": "Explain the change you need."
     }
+  },
+  "consultations": {
+    "months": [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December"
+    ],
+    "weekdays": [
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday"
+    ],
+    "weekdaysShort": [
+      "Sun",
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+    ],
+    "title": "Consultations",
+    "description": "Booked calls by day, in Yangon time.",
+    "showCancelled": "Show cancelled",
+    "today": "Today",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "booking": "booking",
+    "bookings": "bookings",
+    "bookingCount": "{count} booked",
+    "open": "Open",
+    "blocked": "Blocked",
+    "blockedFull": "fully blocked",
+    "blockedPart": "partly blocked",
+    "sheetDescription": "Hourly slots, Yangon time.",
+    "close": "Close",
+    "loadError": "Could not load consultations.",
+    "retry": "Try again",
+    "meetingLink": "Meeting link",
+    "completedBy": "Completed by {name}",
+    "status": {
+      "scheduled": "Scheduled",
+      "delayed": "Delayed",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "no_show": "No-show"
+    },
+    "mode": {
+      "online": "Online",
+      "office": "Office"
+    },
+    "refresh": "Refresh"
   }
 }

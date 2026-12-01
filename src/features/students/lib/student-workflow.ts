@@ -1,14 +1,11 @@
 import type {
   Actor,
-  MessageAction,
   PaperReview,
   Student,
   StudentPlan,
-  WorkspaceData,
 } from "@/features/students/types/student";
 
 export type StudentFilter = "all" | Actor;
-export type CallAction = Extract<MessageAction, { kind: "call" }>;
 
 export function yangonToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -30,27 +27,6 @@ export function callDateLabel(date: string, locale: "en" | "my") {
     day: "numeric",
     timeZone: "UTC",
   }).format(new Date(date + "T00:00:00Z"));
-}
-
-export function isCallSlotTaken(
-  messages: WorkspaceData["messages"],
-  studentId: string,
-  host: string,
-  date: string,
-  time: string,
-) {
-  const minutes = (slot: string) =>
-    Number(slot.slice(0, 2)) * 60 + Number(slot.slice(3));
-  const start = minutes(time);
-  return Object.entries(messages).some(([id, thread]) =>
-    thread.some(
-      ({ action, author }) =>
-        action?.kind === "call" &&
-        action.date === date &&
-        Math.abs(minutes(action.time) - start) < 30 &&
-        (id === studentId || (action.booking?.host ?? author) === host),
-    ),
-  );
 }
 
 export function filterStudents(

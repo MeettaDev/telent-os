@@ -521,36 +521,3 @@ test("Custom requests accept blank notes, deduplicate by name, and persist", asy
   assert.equal(messages[id][0].action.fileName, "university certificate");
   assert.equal(messages[id][0].text, "");
 });
-
-test("Inbox call bookings persist and block overlapping host or student slots", async () => {
-  const { sendMessage } = store.getState();
-  const call = {
-    kind: "call",
-    date: "2099-11-10",
-    time: "10:00",
-    booking: { mode: "office", host: "Hsu Wai" },
-  };
-  const book = (studentId, action) =>
-    sendMessage(studentId, "Consultation booked", "Counselor", action);
-
-  book(id, call);
-  assert.throws(
-    () => book("MM-2026-0155", { ...call, time: "10:15" }),
-    /Call slot unavailable/,
-  );
-  assert.throws(
-    () =>
-      book(id, { ...call, booking: { ...call.booking, host: "Nway Nway" } }),
-    /Call slot unavailable/,
-  );
-  assert.throws(
-    () => book(id, { ...call, date: "2000-01-01" }),
-    /Call slot unavailable/,
-  );
-  book("MM-2026-0155", { ...call, time: "10:30" });
-  await store.persist.rehydrate();
-  assert.deepEqual(
-    store.getState().messages[id].map(({ action }) => action),
-    [call],
-  );
-});
