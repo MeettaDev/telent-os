@@ -54,6 +54,9 @@ const detailRow = (overrides: Record<string, unknown> = {}) => ({
   contactBy: "viber",
   saved: [{ universityId: "12", universityName: "Busan U", routeId: "d4" }],
   internalNote: "never shown",
+  onboardingDone: true,
+  consultationDone: true,
+  openBookingDate: "2026-12-09",
   ...overrides,
 });
 
@@ -120,6 +123,9 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
     email: "aye@gmail.com",
     image: null,
     signUp: { state: "notSignedUp", at: null },
+    onboardingDone: true,
+    consultationDone: true,
+    openBookingDate: "2026-12-09",
     journey: {
       id: "j-1",
       stage: "consultation",
@@ -153,6 +159,7 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
 test("GET detail: no journey and no submission are null; google image kept", async () => {
   found = detailRow({
     ...Object.fromEntries(Object.keys(journeyRow()).map((key) => [key, null])),
+    openBookingDate: null,
     submittedAt: null,
     goal: null,
     timing: null,
@@ -171,6 +178,7 @@ test("GET detail: no journey and no submission are null; google image kept", asy
   const body = studentDetailSchema.parse(await (await get("21")).json());
   assert.equal(body.journey, null);
   assert.equal(body.onboarding, null);
+  assert.equal(body.openBookingDate, null);
   assert.deepEqual(body.savedUniversities, []);
   assert.equal(body.image, "https://lh3.googleusercontent.com/a/x");
   assert.deepEqual(body.signUp, { state: "signedUp", at: "2026-11-20T08:15:00.000Z" });

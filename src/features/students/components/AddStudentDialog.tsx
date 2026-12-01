@@ -17,6 +17,7 @@ import {
 } from "@/features/students/components/NextActionFields";
 import { StudentDialogFrame } from "@/features/students/components/StudentDialogFrame";
 import { StudentIdentityFields } from "@/features/students/components/StudentIdentityFields";
+import { yangonToday } from "@/features/students/lib/student-workflow";
 import { studentKeys } from "@/features/students/queries";
 import {
   createStudentInputSchema,
@@ -180,6 +181,7 @@ export function AddStudentDialog({
               name="nextCheck"
               render={({ field }) => (
                 <DueDateField
+              getMinDate={yangonToday}
                   id={dateId}
                   ref={field.ref}
                   onBlur={field.onBlur}

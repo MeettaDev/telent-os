@@ -16,7 +16,10 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
-import { ActorBadge } from "@/features/students/components/StudentStatus";
+import {
+  ActorBadge,
+  ProgressBadges,
+} from "@/features/students/components/StudentStatus";
 import {
   journeyStages,
   type StudentListRow,
@@ -204,6 +207,11 @@ export function StudentsTable({
                           </Button>
                         </span>
                       )}
+                      <ProgressBadges
+                        className="mt-1 max-sm:flex-col max-sm:items-start"
+                        onboardingDone={student.onboardingDone}
+                        consultationDone={student.consultationDone}
+                      />
                     </TableCell>
                     <TableCell className="w-32">
                       {step ? (

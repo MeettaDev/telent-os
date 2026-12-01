@@ -30,9 +30,9 @@ Build one step at a time, back to back; one UAT after 04.3.
 
 ### 04.1 Statuses and Record consultation
 
-**Scope.** Two statuses, computed from existing data (no new columns): **Onboarding** done when the student has an `onboarding_submissions` row; **Consultation** done when the student's active journey has a `booking` with `status = 'completed'`. Both show as small badges on the Students list rows and the student detail header (02 design). On the detail, **Record consultation** (all staff) opens a small dialog — date and hour (Yangon, not in the future), mode (`office` or `online`), optional note — and creates one `booking` row on the student's active journey: `status = 'completed'`, `starts_at` = the chosen time, `completed_at = now()`, `completed_by` = session staff. It shows on the Consultations page like any completed booking (03.4).
+**Scope.** Two statuses, computed from existing data (no new columns): **Onboarding** done when the student has an `onboarding_submissions` row; **Consultation** done when the student's active journey has a `booking` with `status = 'completed'`. Both show as small badges on the Students list rows and the student detail header (02 design). On the detail, **Record consultation** (all staff) opens a small dialog — date and hour (Yangon, not in the future), mode (`office` or `online`) — and creates one `booking` row on the student's active journey: `status = 'completed'`, `starts_at` = the chosen time, `completed_at = now()`, `completed_by` = session staff. It shows on the Consultations page like any completed booking (03.4).
 
-**Rules.** Disabled with a hint when the student has no active journey ("hasn't finished onboarding"; staff-created students have one from 02.2) or already has an open booking ("complete it on the Consultations page" — 03.5). Staff check first; one insert; codes `INVALID | NO_JOURNEY | OPEN_BOOKING | FORBIDDEN`. A recorded consultation can't be edited or deleted (like Complete). The note is staff-only and goes into the journey's next-action history line, not the booking.
+**Rules.** Disabled with a hint when consultation is already done (a completed consultation is final, as in 03; `ALREADY_DONE`), when the student has no active journey ("hasn't finished onboarding"; staff-created students have one from 02.2) or already has an open booking ("complete it on the Consultations page" — 03.5). Staff check first; one insert; codes `INVALID | NO_JOURNEY | OPEN_BOOKING | ALREADY_DONE | FORBIDDEN`; the hour is on the 09:00–20:00 grid so it shows on the Consultations page. A recorded consultation can't be edited or deleted (like Complete). There is no note: nothing stores journey history yet, and writing it into the next action would overwrite it; staff use Set next action for follow-ups. A repeat for the same student, date and hour returns ok without a second row.
 
 **Files.** `src/lib/server/students.ts` / `student-detail.ts` (status fields in list rows and detail), `src/lib/server/consultation-record.ts` (+ test), the action in `src/app/(workspace)/students/actions.ts`, `StudentsTable.tsx`, `StudentDetailHeader.tsx`, a `RecordConsultationDialog.tsx`, dictionaries.
 
@@ -78,7 +78,7 @@ Staff only (`requireStaff()`-equivalent first; reads are guarded route handlers 
 | Function | Kind | Input | Output |
 | --- | --- | --- | --- |
 | list rows / detail | Read (02) | — | + `onboardingDone`, `consultationDone` |
-| `recordConsultation` | Action | `studentId`, `startsAt` (Yangon date + hour), `mode`, `note?` | `{ ok: true }` or `{ code }` |
+| `recordConsultation` | Action | `studentId`, `date`, `hour` (Yangon), `mode` | `{ ok: true }` or `{ code }` |
 | `GET /api/students/[id]/plan` | Read | `id` | `{ student, plan, latestCompletedBooking, prefill, options: { routes, programs, visas } }` |
 | `sendPlan` | Action | `studentId`, `journeyId`, `expectedPlanVersion` (`null` first), form values | `{ ok: true, version }` or `{ code }` |
 
@@ -86,7 +86,7 @@ Staff only (`requireStaff()`-equivalent first; reads are guarded route handlers 
 - All staff see and do everything (01).
 - A plan needs a completed consultation, route, program and visa; the visa comes from staff (or the program once the catalog has one).
 - Unsent plans never reach the database or the student.
-- A sent plan and a recorded consultation are permanent; corrections are new versions (plan) or a note (consultation).
+- A sent plan and a recorded consultation are permanent; corrections are new versions (plan) or an explanation in the next action (consultation).
 - Staff free text stored as typed; labels for route/program/visa come from the catalog.
 - Writes never insert tasks or checklists.
 

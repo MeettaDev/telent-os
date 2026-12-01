@@ -1,9 +1,12 @@
 "use client";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
+import { ProgressBadges } from "@/features/students/components/StudentStatus";
+import { RecordConsultationDialog } from "@/features/students/components/RecordConsultationDialog";
 import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
 import type { StudentDetail } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
@@ -19,7 +22,11 @@ export function StudentDetailHeader({
   const t = dictionary.studentWorkspace;
   const s = dictionary.students;
   const [editing, setEditing] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const recordButton = useRef<HTMLButtonElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const recordBlocked =
+    !student.journey || !!student.openBookingDate || student.consultationDone;
   const signedUp = student.signUp.state === "signedUp";
   const initial = (Array.from(student.name.trim())[0] ?? "?").toUpperCase();
   return (
@@ -49,16 +56,30 @@ export function StudentDetailHeader({
           { label: student.name },
         ]}
         actions={
-          student.journey && (
+          <>
             <Button
+              ref={recordButton}
               type="button"
               size="sm"
+              variant="outline"
               className="text-sm"
-              onClick={(event) => onSetNext(event.currentTarget)}
+              disabled={recordBlocked}
+              aria-describedby={recordBlocked ? "record-hint" : undefined}
+              onClick={() => setRecording(true)}
             >
-              {s.detailSetNext}
+              {s.recordAction}
             </Button>
-          )
+            {student.journey && (
+              <Button
+                type="button"
+                size="sm"
+                className="text-sm"
+                onClick={(event) => onSetNext(event.currentTarget)}
+              >
+                {s.detailSetNext}
+              </Button>
+            )}
+          </>
         }
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -104,7 +125,38 @@ export function StudentDetailHeader({
             {student.email ?? "—"}
           </span>
         </div>
+        <ProgressBadges
+          className="mt-2"
+          onboardingDone={student.onboardingDone}
+          consultationDone={student.consultationDone}
+        />
+        {recordBlocked && (
+          <p id="record-hint" className="mt-2 text-sm text-muted-foreground">
+            {!student.journey
+              ? s.recordHintNoJourney.replace("{name}", student.name)
+              : student.consultationDone
+                ? s.recordAlreadyDone
+                : s.recordHintOpenBooking}{" "}
+            {student.journey && student.openBookingDate && (
+              <Link
+                href={"/consultations?day=" + student.openBookingDate}
+                className="font-semibold underline"
+              >
+                {s.recordHintLink}
+              </Link>
+            )}
+          </p>
+        )}
       </WorkspacePageHeader>
+      {recording && (
+        <RecordConsultationDialog
+          studentId={student.id}
+          studentName={student.name}
+          openBookingDate={student.openBookingDate}
+          onClose={() => setRecording(false)}
+          returnFocus={() => recordButton.current?.focus()}
+        />
+      )}
       {editing && !signedUp && (
         <EditUnclaimedStudentDialog
           student={student}

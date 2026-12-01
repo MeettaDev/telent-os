@@ -50,7 +50,13 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
             'universityName', un.university_name, 'routeId', us.route_id)
             ORDER BY us.id)
           FROM university_submissions us JOIN universities un ON un.id = us.university_id
-          WHERE us.submission_id = s.id), '[]') AS saved
+          WHERE us.submission_id = s.id), '[]') AS saved,
+        s.id IS NOT NULL AS "onboardingDone",
+        EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
+          AS "consultationDone",
+        (SELECT to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD') FROM booking b
+          WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed')
+          ORDER BY b.starts_at LIMIT 1) AS "openBookingDate"
       FROM users u
         LEFT JOIN LATERAL (SELECT * FROM student_journeys WHERE student_id = u.id AND status = 'active'
           ORDER BY created_at DESC LIMIT 1) j ON true
@@ -128,6 +134,9 @@ const rawDetail = z
     journeyId: z.string().nullable(),
     submittedAt: z.date().nullable(),
     saved: z.array(savedUniversitySchema),
+    onboardingDone: z.boolean(),
+    consultationDone: z.boolean(),
+    openBookingDate: z.string().nullable(),
   })
   .transform((row): StudentDetail => ({
     id: row.id,
@@ -135,6 +144,9 @@ const rawDetail = z
     email: row.email,
     image: row.image,
     signUp: signUpOf(row.staffCreated, row.claimedAt, row.createdAt),
+    onboardingDone: row.onboardingDone,
+    consultationDone: row.consultationDone,
+    openBookingDate: row.openBookingDate,
     journey: row.journeyId === null ? null : rawJourney.parse(row),
     onboarding: row.submittedAt === null ? null : rawOnboarding.parse(row),
     savedUniversities: row.saved,

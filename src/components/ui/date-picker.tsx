@@ -22,6 +22,7 @@ type DatePickerProps = Pick<
   clearLabel: string;
   locale: string;
   getMinDate?: () => string;
+  getMaxDate?: () => string;
 };
 
 export function DatePicker({
@@ -32,11 +33,13 @@ export function DatePicker({
   clearLabel,
   locale,
   getMinDate,
+  getMaxDate,
   ...triggerProps
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const date = value ? parseISO(value) : undefined;
   const minDate = getMinDate ? parseISO(getMinDate()) : undefined;
+  const maxDate = getMaxDate ? parseISO(getMaxDate()) : undefined;
   const display = date
     ? new Intl.DateTimeFormat(locale, {
         day: "numeric",
@@ -72,9 +75,14 @@ export function DatePicker({
         <Calendar
           mode="single"
           autoFocus
-          defaultMonth={date ?? minDate}
-          today={minDate}
-          disabled={minDate ? { before: minDate } : undefined}
+          defaultMonth={date ?? minDate ?? maxDate}
+          today={minDate ?? maxDate}
+          disabled={
+            [
+              ...(minDate ? [{ before: minDate }] : []),
+              ...(maxDate ? [{ after: maxDate }] : []),
+            ]
+          }
           selected={date}
           onSelect={selectDate}
         />

@@ -4,7 +4,6 @@ import { useState, type ComponentProps } from "react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { OwnerPicker } from "@/features/students/components/OwnerPicker";
-import { yangonToday } from "@/features/students/lib/student-workflow";
 import type { StaffOption } from "@/features/students/types/create";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -88,7 +87,7 @@ export function DueDateField({
   error?: string;
 } & Pick<
   ComponentProps<typeof DatePicker>,
-  "value" | "onChange" | "onBlur" | "ref"
+  "value" | "onChange" | "onBlur" | "ref" | "getMinDate" | "getMaxDate"
 >) {
   const { dictionary, locale } = useLocale();
   const s = dictionary.students;
@@ -106,7 +105,6 @@ export function DueDateField({
         locale={locale === "my" ? "my-MM" : "en-GB"}
         placeholder={s.addPickDate}
         clearLabel={s.addClearDate}
-        getMinDate={yangonToday}
       />
       {error && (
         <span id={id + "-error"} className="block text-sm text-destructive">

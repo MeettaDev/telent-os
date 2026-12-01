@@ -14,6 +14,7 @@ import {
   useOwnerField,
 } from "@/features/students/components/NextActionFields";
 import { StudentDialogFrame } from "@/features/students/components/StudentDialogFrame";
+import { yangonToday } from "@/features/students/lib/student-workflow";
 import { studentKeys } from "@/features/students/queries";
 import {
   setNextActionInputSchema,
@@ -190,6 +191,7 @@ export function NextActionDialog({
               </NativeSelect>
             </label>
             <DueDateField
+              getMinDate={yangonToday}
               id={prefix + "date"}
               label={s.detailDialogDate}
               value={date}

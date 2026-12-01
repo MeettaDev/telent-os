@@ -33,6 +33,8 @@ const raw = (overrides: Record<string, unknown> = {}) => ({
   turn: "meetta",
   ownerId: 7,
   ownerName: "Hnin",
+  onboardingDone: true,
+  consultationDone: false,
   ...overrides,
 });
 
@@ -140,6 +142,8 @@ test("rows carry sign-up state, journey fields and owner, nothing else", async (
     nextCheck: "2026-12-03",
     turn: "meetta",
     owner: { id: 7, name: "Hnin" },
+    onboardingDone: true,
+    consultationDone: false,
   });
   assert.deepEqual(unclaimed.signUp, { state: "notSignedUp", at: null });
   assert.deepEqual(claimed.signUp, {

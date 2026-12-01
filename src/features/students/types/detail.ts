@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { consultationTimes } from "@/features/consultations/types";
 import { yangonToday } from "../lib/student-workflow";
 import { journeyStages, studentListRowSchema } from "./list";
 import { actorSchema, dateSchema } from "./student";
@@ -41,11 +42,22 @@ export const savedUniversitySchema = z.object({
 
 /** GET /api/students/[id] */
 export const studentDetailSchema = studentListRowSchema
-  .pick({ id: true, name: true, email: true, image: true, signUp: true })
+  .pick({
+    id: true,
+    name: true,
+    email: true,
+    image: true,
+    signUp: true,
+    onboardingDone: true,
+    consultationDone: true,
+  })
   .extend({
     journey: studentJourneySchema.nullable(),
     onboarding: studentOnboardingSchema.nullable(),
     savedUniversities: z.array(savedUniversitySchema),
+    // 04.1: Yangon day of the active journey's scheduled or delayed booking, else null
+    // (Record consultation is disabled and links to /consultations?day=<date>).
+    openBookingDate: dateSchema.nullable(),
   });
 
 export const setNextActionInputSchema = z
@@ -88,3 +100,27 @@ export type SetNextActionInput = z.input<typeof setNextActionInputSchema>;
 export type SetNextActionResult =
   | { ok: true }
   | { ok: false; code: "STALE" | "INVALID" | "NOT_FOUND" | "FORBIDDEN" };
+
+/**
+ * recordConsultation (04.1): a walk-in consultation that already happened, as a completed booking.
+ * The server refuses a Yangon date+hour in the future (INVALID).
+ */
+export const recordConsultationInputSchema = z.strictObject({
+  studentId: z.number().int().positive().max(2147483647),
+  date: dateSchema,
+  // The Consultations grid hours (09-20), so the record always shows on that page.
+  hour: z
+    .number()
+    .int()
+    .min(Number(consultationTimes[0].slice(0, 2)))
+    .max(Number(consultationTimes[consultationTimes.length - 1].slice(0, 2))),
+  mode: z.enum(["office", "online"]),
+});
+
+export type RecordConsultationInput = z.input<typeof recordConsultationInputSchema>;
+export type RecordConsultationResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: "INVALID" | "NO_JOURNEY" | "OPEN_BOOKING" | "ALREADY_DONE" | "FORBIDDEN";
+    };

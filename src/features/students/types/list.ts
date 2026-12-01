@@ -50,6 +50,9 @@ export const studentListRowSchema = z.object({
   nextCheck: dateSchema.nullable(),
   turn: actorSchema.nullable(),
   owner: z.object({ id: z.number().int(), name: z.string() }).nullable(),
+  // 04.1: an onboarding submission exists; the active journey has a completed booking.
+  onboardingDone: z.boolean(),
+  consultationDone: z.boolean(),
 });
 
 export const studentsListSchema = z.object({

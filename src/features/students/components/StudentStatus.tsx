@@ -57,3 +57,26 @@ export function OwnerAvatar({ owner }: { owner: "H" | "N" | null }) {
     </span>
   );
 }
+
+/** Onboarding and Consultation: small done / not yet badges (student list row and detail header). */
+export function ProgressBadges({
+  onboardingDone,
+  consultationDone,
+  className,
+}: {
+  onboardingDone: boolean;
+  consultationDone: boolean;
+  className?: string;
+}) {
+  const s = useLocale().dictionary.students;
+  return (
+    <span className={cn("flex flex-wrap items-center gap-1", className)}>
+      <Badge variant={onboardingDone ? "success" : "secondary"}>
+        {onboardingDone ? s.statusOnboardingDone : s.statusOnboardingNot}
+      </Badge>
+      <Badge variant={consultationDone ? "success" : "secondary"}>
+        {consultationDone ? s.statusConsultationDone : s.statusConsultationNot}
+      </Badge>
+    </span>
+  );
+}

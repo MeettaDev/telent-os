@@ -47,7 +47,10 @@ const dbReader: StudentReader = {
         SELECT u.id, u.name::text, u.email, u.image, u."createdById" IS NOT NULL AS "staffCreated",
           u."claimedAt", u."createdAt", j.current_stage::text AS stage, j.custom_action AS "customAction",
           to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
-          o.id AS "ownerId", o.name::text AS "ownerName"
+          o.id AS "ownerId", o.name::text AS "ownerName",
+          EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.user_id = u.id) AS "onboardingDone",
+          EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
+            AS "consultationDone"
         ${studentsFrom(range)}
         ORDER BY u."createdAt" DESC, u.id DESC
         LIMIT ${range.limit} OFFSET ${range.offset}`,
@@ -101,6 +104,8 @@ const rawRow = z
     turn: actorSchema.nullable(),
     ownerId: z.number().int().nullable(),
     ownerName: z.string().nullable(),
+    onboardingDone: z.boolean(),
+    consultationDone: z.boolean(),
   })
   .transform(
     ({ staffCreated, claimedAt, createdAt, ownerId, ownerName, ...row }) => ({
