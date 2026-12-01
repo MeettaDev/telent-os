@@ -678,6 +678,45 @@
         "tooLong": "Too long."
       }
     },
+    "problems": {
+      "headingOne": "{n} problem to fix before publishing",
+      "headingMany": "{n} problems to fix before publishing",
+      "open": "Open",
+      "item": "This item",
+      "NO_STEPS": "{title} has no steps. Add at least one step.",
+      "CYCLE": "{title} depends on itself through other steps. Remove one dependency.",
+      "NO_REQUIRED_CHILDREN": "{title} is done when its sub-items are done, but none of them is required.",
+      "TOO_FEW_FILES": "{title}: the minimum number of files must be at least the number of slots, and at least 1.",
+      "MISSING_MYANMAR": "{title} has no Myanmar {field}.",
+      "field": {
+        "title": "title",
+        "description": "description",
+        "guidance": "guidance"
+      },
+      "PROTECTED_MISSING": "{title} was removed, but the app depends on it. Restore it.",
+      "PROTECTED_CHANGED": "The {field} of {title} was changed, but the app depends on it.",
+      "changedField": {
+        "kind": "type",
+        "completion": "completion rule"
+      },
+      "NOT_ALL_STUDENTS_protected": "{title} must apply to all students: the app depends on it.",
+      "NOT_ALL_STUDENTS_referenced": "{title} must apply to all students: later steps depend on it.",
+      "MISSING_REFERENCE": "{title} depends on a step that no longer exists ({key}).",
+      "BAD_APPLIES": "{title}: {reason}",
+      "mismatch": "The {ref} doesn’t match the others: {name}",
+      "KEY_REUSED": "The key of {title} was used before for something else. Delete it and add it again."
+    },
+    "changes": {
+      "added": "Added",
+      "changed": "Changed",
+      "removed": "Removed",
+      "none": "No changes",
+      "level": {
+        "item": "Item",
+        "subItem": "Sub-item",
+        "paper": "Paper"
+      }
+    },
     "labels": {
       "taskTemplates": "Task templates",
       "master": "Master",
@@ -765,6 +804,8 @@
         "TOO_LARGE": "The template is too large. Remove something before adding more.",
         "REFERENCED": "Another item depends on this, so it can’t be deleted.",
         "LAST_ITEM": "Each stage needs at least one item, so the last one can’t be deleted.",
+        "PUBLISH_BLOCKED": "Fix the problems before publishing.",
+        "DRAFT_EXISTS": "A draft already exists. Open it instead.",
         "FAILED": "Could not save. Try again."
       }
     },
@@ -823,7 +864,8 @@
         "start": "Edit",
         "starting": "Starting…",
         "info": "Draft · edited by {name} on {date}",
-        "discard": "Discard draft"
+        "discard": "Discard draft",
+        "publish": "Publish…"
       },
       "draftBanner": "You are viewing the draft. Students keep revision {revision} until a draft is published.",
       "discard": {
@@ -845,11 +887,20 @@
         "movedUp": "Moved up.",
         "movedDown": "Moved down.",
         "joined": "Someone else has a draft open. Review it and try again.",
-        "appliesSaved": "Where it is used was saved."
+        "appliesSaved": "Where it is used was saved.",
+        "published": "Revision {revision} published.",
+        "startedFrom": "Draft started from revision {revision}."
       },
       "history": {
         "title": "History",
-        "empty": "Revisions appear here after the first publish."
+        "empty": "Revisions appear here after the first publish.",
+        "label": "Published revisions",
+        "seeded": "seeded",
+        "live": "Live",
+        "changesOne": "{count} change",
+        "changesMany": "{count} changes",
+        "open": "Open revision {revision}",
+        "failed": "Could not load the history. Reload the page to try again."
       },
       "liveBanner": "You are viewing the live revision (read only). Any change starts a draft first; students are not affected until it is published.",
       "subItemsOne": "{count} sub-item",
@@ -872,7 +923,20 @@
         "confirm": "Delete",
         "pending": "Deleting…"
       },
-      "paperWarning": "A paper here has a problem."
+      "paperWarning": "A paper here has a problem.",
+      "revisionView": {
+        "banner": "Viewing revision {revision} (read-only)",
+        "back": "Back to current",
+        "start": "Start a draft from this revision",
+        "starting": "Starting…"
+      },
+      "replace": {
+        "title": "Replace the current draft?",
+        "description": "A draft with unpublished changes already exists. Starting from revision {revision} discards those changes for everyone.",
+        "confirm": "Replace draft",
+        "pending": "Replacing…",
+        "cancel": "Cancel"
+      }
     },
     "add": {
       "itemTitle": "Add item",
@@ -971,6 +1035,23 @@
       "duplicate": "Same as condition {n}. One of them can go.",
       "reload": "Reload",
       "reloadFailed": "Could not reload. Try again."
+    },
+    "publish": {
+      "title": "Publish draft",
+      "description": "Check the draft, review what changes, then publish it as the next revision.",
+      "checking": "Checking the draft…",
+      "checkFailed": "Could not check the draft. Try again.",
+      "retry": "Try again",
+      "noProblems": "No problems found.",
+      "changesTitle": "What changes",
+      "cancel": "Cancel",
+      "close": "Close",
+      "review": "Publish…",
+      "back": "Back",
+      "confirmTitle": "Publish revision {revision}?",
+      "confirmBody": "Students who confirm their plan after this get it.",
+      "confirm": "Publish revision {revision}",
+      "publishing": "Publishing…"
     }
   },
   "systemStates": {
@@ -1600,8 +1681,8 @@
         "topik": "Enter a number from 0 to 6, in steps of 0.5.",
         "invalid": "Not valid.",
         "tooMany": "At most 20 departments.",
-      "https": "Enter a link that starts with https://.",
-      "closeBeforeOpen": "Closing date must be on or after the opening date."
+        "https": "Enter a link that starts with https://.",
+        "closeBeforeOpen": "Closing date must be on or after the opening date."
       }
     },
     "university": {

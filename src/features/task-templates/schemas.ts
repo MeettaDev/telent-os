@@ -245,3 +245,68 @@ export type SamplePlan = {
   visaId?: string;
   universityProgramId?: string;
 };
+
+// ---- 18.5: publish check, history, a published revision read-only ----
+
+export const PROBLEM_CODES = [
+  "NO_STEPS",
+  "CYCLE",
+  "NO_REQUIRED_CHILDREN",
+  "TOO_FEW_FILES",
+  "MISSING_MYANMAR",
+  "PROTECTED_MISSING",
+  "PROTECTED_CHANGED",
+  "NOT_ALL_STUDENTS",
+  "MISSING_REFERENCE",
+  "BAD_APPLIES",
+  "KEY_REUSED",
+] as const;
+
+/** Why a draft can't be published. `nodeKey` is a task or step key (a paper's step); `detail` depends on `code` (doc 18.5). */
+export const problemSchema = z.object({
+  code: z.enum(PROBLEM_CODES),
+  nodeKey: z.string().optional(),
+  paperCode: z.string().optional(),
+  detail: z.string().optional(),
+});
+
+/** One line of a change summary; `key` is a task or step key, or "<stepKey>/<code>" for a paper. */
+export const changeSchema = z.object({
+  kind: z.enum(["added", "removed", "changed"]),
+  level: z.enum(["item", "subItem", "paper"]),
+  key: z.string(),
+  title: textSchema,
+});
+
+/** GET /api/task-templates/master/publish-check (404 without a draft). `changes`: the draft vs the live revision. */
+export const publishCheckSchema = z.object({
+  version: z.number().int(),
+  liveRevision: z.number().int(),
+  problems: z.array(problemSchema),
+  changes: z.array(changeSchema),
+});
+
+/** GET /api/task-templates/history: newest first; publishedByName null = seeded; changes vs the previous revision. */
+export const historySchema = z.object({
+  revisions: z.array(
+    z.object({
+      revision: z.number().int(),
+      publishedAt: z.iso.datetime(),
+      publishedByName: z.string().nullable(),
+      changes: z.number().int(),
+    }),
+  ),
+});
+
+/** GET /api/task-templates/history/[revision]: one published revision, read-only. */
+export const revisionSchema = z.object({
+  revision: z.number().int(),
+  publishedAt: z.iso.datetime(),
+  stages: stagesSchema,
+});
+
+export type Problem = z.infer<typeof problemSchema>;
+export type Change = z.infer<typeof changeSchema>;
+export type PublishCheck = z.infer<typeof publishCheckSchema>;
+export type History = z.infer<typeof historySchema>;
+export type RevisionPage = z.infer<typeof revisionSchema>;

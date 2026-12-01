@@ -292,8 +292,36 @@ export type DraftError =
   /** 18.3: another node still points at it (prerequisite, opensAtStep, approvalCompletesStep). */
   | "REFERENCED"
   /** 18.3: a stage's last item outside Documents (its task always keeps one step). */
-  | "LAST_ITEM";
-/** startDraft: created false = joined the draft that already existed. */
+  | "LAST_ITEM"
+  /** 18.5: startDraft from a revision while a draft exists (ask, then send replace). */
+  | "DRAFT_EXISTS";
+/**
+ * 18.5 startDraft input. Left out: copy the latest revision or join the existing draft.
+ * `fromRevision`: copy that revision (DRAFT_EXISTS when a draft exists); with `replace` and the
+ * draft's `version` it overwrites the draft's tree instead (STALE_VERSION if it changed).
+ */
+export const startDraftInputSchema = z
+  .union([
+    z.strictObject({
+      fromRevision: z.number().int().min(1),
+      replace: z.literal(true),
+      version,
+    }),
+    z.strictObject({ fromRevision: z.number().int().min(1).optional() }),
+  ])
+  .optional();
+export type StartDraftInput = z.infer<typeof startDraftInputSchema>;
+
+/** 18.5 publishDraft: the draft at `version` becomes the next revision. */
+export const publishDraftInputSchema = z.strictObject({ version });
+export type PublishDraftInput = z.infer<typeof publishDraftInputSchema>;
+/** PUBLISH_BLOCKED: `problems` publish problems (GET publish-check lists them). */
+export type PublishResult =
+  | { ok: true; revision: number }
+  | { ok: false; error: "PUBLISH_BLOCKED"; problems: number }
+  | { ok: false; error: "STALE_VERSION" | "NO_DRAFT" | "INVALID" };
+
+/** startDraft: created false = joined the draft that already existed (or replaced its tree). */
 export type StartDraftResult =
   | { ok: true; version: number; created: boolean }
   | { ok: false; error: DraftError };

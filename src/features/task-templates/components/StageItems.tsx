@@ -68,6 +68,7 @@ function NodeRow({
   expanded,
   actions,
   disabled,
+  readOnly,
 }: {
   node: PageNode | PageItem;
   parent: PageItem | null;
@@ -76,6 +77,7 @@ function NodeRow({
   expanded: boolean;
   actions: RowActions;
   disabled: boolean;
+  readOnly: boolean;
 }) {
   const { dictionary } = useLocale();
   const m = dictionary.taskTemplates.master;
@@ -154,11 +156,13 @@ function NodeRow({
             }
           />
           {/* From md the pencil sits over the cell's end, so it takes no room while hidden. */}
-          <PencilButton
-            title={name}
-            className="md:absolute md:end-1 md:top-1/2 md:-translate-y-1/2"
-            onClick={() => actions.onEdit(node, parent)}
-          />
+          {!readOnly && (
+            <PencilButton
+              title={name}
+              className="md:absolute md:end-1 md:top-1/2 md:-translate-y-1/2"
+              onClick={() => actions.onEdit(node, parent)}
+            />
+          )}
         </div>
       </TableCell>
       <TableCell className={fromSm}>
@@ -176,70 +180,74 @@ function NodeRow({
       <TableCell className={wide}>
         <AppliesTo applies={node.applies} warnings={node.warnings} />
       </TableCell>
-      <TableCell className={actionsCell}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={disabled}
-              aria-label={m.row.actions.replace("{title}", () => name)}
-              className="size-8 rounded-lg p-0"
+      {!readOnly && (
+        <TableCell className={actionsCell}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={disabled}
+                aria-label={m.row.actions.replace("{title}", () => name)}
+                className="size-8 rounded-lg p-0"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <Ellipsis aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="min-w-48"
               onClick={(event) => event.stopPropagation()}
             >
-              <Ellipsis aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            className="min-w-48"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <DropdownMenuItem onSelect={() => actions.onDetails(node, parent)}>
-              <Info aria-hidden="true" />
-              {m.row.openDetails}
-            </DropdownMenuItem>
-            {!parent && "subItems" in node && (
-              <DropdownMenuItem onSelect={() => actions.onApplies(node)}>
-                <MapPin aria-hidden="true" />
-                {m.row.appliesAction}
+              <DropdownMenuItem
+                onSelect={() => actions.onDetails(node, parent)}
+              >
+                <Info aria-hidden="true" />
+                {m.row.openDetails}
               </DropdownMenuItem>
-            )}
-            {!parent && "subItems" in node && !node.protected && (
-              <DropdownMenuItem onSelect={() => actions.onAddSub(node)}>
-                <Plus aria-hidden="true" />
-                {m.row.addSubItem}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem
-              disabled={index === 0}
-              onSelect={() => actions.onMove(node, parent, "up")}
-            >
-              <ArrowUp aria-hidden="true" />
-              {m.row.moveUp}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={index === count - 1}
-              onSelect={() => actions.onMove(node, parent, "down")}
-            >
-              <ArrowDown aria-hidden="true" />
-              {m.row.moveDown}
-            </DropdownMenuItem>
-            {!node.protected && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  onSelect={() => actions.onDelete(node, parent)}
-                >
-                  <Trash2 aria-hidden="true" />
-                  {m.row.delete}
+              {!parent && "subItems" in node && (
+                <DropdownMenuItem onSelect={() => actions.onApplies(node)}>
+                  <MapPin aria-hidden="true" />
+                  {m.row.appliesAction}
                 </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </TableCell>
+              )}
+              {!parent && "subItems" in node && !node.protected && (
+                <DropdownMenuItem onSelect={() => actions.onAddSub(node)}>
+                  <Plus aria-hidden="true" />
+                  {m.row.addSubItem}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                disabled={index === 0}
+                onSelect={() => actions.onMove(node, parent, "up")}
+              >
+                <ArrowUp aria-hidden="true" />
+                {m.row.moveUp}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={index === count - 1}
+                onSelect={() => actions.onMove(node, parent, "down")}
+              >
+                <ArrowDown aria-hidden="true" />
+                {m.row.moveDown}
+              </DropdownMenuItem>
+              {!node.protected && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => actions.onDelete(node, parent)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    {m.row.delete}
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </TableCell>
+      )}
     </TableRow>
   );
 }
@@ -251,6 +259,7 @@ export function StageItems({
   expandedId,
   actions,
   disabled,
+  readOnly = false,
   onAddItem,
 }: {
   stage: string;
@@ -258,6 +267,8 @@ export function StageItems({
   expandedId: string | null;
   actions: RowActions;
   disabled: boolean;
+  /** A published revision: no pencils, menus or Add. */
+  readOnly?: boolean;
   onAddItem: () => void;
 }) {
   const { dictionary } = useLocale();
@@ -274,10 +285,17 @@ export function StageItems({
             ).replace("{count}", String(items.length))}
           </Badge>
         </div>
-        <Button type="button" size="sm" disabled={disabled} onClick={onAddItem}>
-          <Plus aria-hidden="true" />
-          {m.items.add}
-        </Button>
+        {!readOnly && (
+          <Button
+            type="button"
+            size="sm"
+            disabled={disabled}
+            onClick={onAddItem}
+          >
+            <Plus aria-hidden="true" />
+            {m.items.add}
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="p-0">
         {items.length === 0 ? (
@@ -285,16 +303,18 @@ export function StageItems({
             <p className="text-sm text-muted-foreground">
               {m.items.empty.replace("{stage}", () => stage)}
             </p>
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-3"
-              disabled={disabled}
-              onClick={onAddItem}
-            >
-              <Plus aria-hidden="true" />
-              {m.items.add}
-            </Button>
+            {!readOnly && (
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3"
+                disabled={disabled}
+                onClick={onAddItem}
+              >
+                <Plus aria-hidden="true" />
+                {m.items.add}
+              </Button>
+            )}
           </div>
         ) : (
           <Table
@@ -308,9 +328,11 @@ export function StageItems({
                 <TableHead className={wide}>{m.columns.who}</TableHead>
                 <TableHead className={wide}>{m.columns.completion}</TableHead>
                 <TableHead className={wide}>{m.columns.appliesTo}</TableHead>
-                <TableHead className="sticky end-0 w-12 bg-muted">
-                  <span className="sr-only">{m.columns.actions}</span>
-                </TableHead>
+                {!readOnly && (
+                  <TableHead className="sticky end-0 w-12 bg-muted">
+                    <span className="sr-only">{m.columns.actions}</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -326,6 +348,7 @@ export function StageItems({
                       expanded={expanded}
                       actions={actions}
                       disabled={disabled}
+                      readOnly={readOnly}
                     />
                     {expanded && (
                       <>
@@ -339,9 +362,10 @@ export function StageItems({
                             expanded={false}
                             actions={actions}
                             disabled={disabled}
+                            readOnly={readOnly}
                           />
                         ))}
-                        {!item.protected && (
+                        {!item.protected && !readOnly && (
                           <TableRow>
                             <TableCell colSpan={6}>
                               <Button

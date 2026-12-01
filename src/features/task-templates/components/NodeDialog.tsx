@@ -66,6 +66,7 @@ export function NodeDialog({
   onOpenChange,
   onEdit,
   onEditApplies,
+  readOnly = false,
   version,
   onEnsureDraft,
   onSaved,
@@ -74,9 +75,12 @@ export function NodeDialog({
   node: PageNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onEdit: () => void;
+  /** Absent in a read-only revision: no Edit button. */
+  onEdit?: () => void;
   /** Opens the item's Applies-to editor; given for items only (a sub-item follows its item). */
   onEditApplies?: () => void;
+  /** A published revision: papers cannot be added, edited, moved or deleted. */
+  readOnly?: boolean;
   /** The draft's version; null while there is no draft (paper controls then start it first). */
   version: number | null;
   /** Starts (or joins) the draft and returns its version; null when it could not. */
@@ -97,7 +101,8 @@ export function NodeDialog({
   >();
   const [deleting, setDeleting] = useState<Paper | null>(null);
   const [busy, setBusy] = useState(false);
-  const canEditPapers = node.kind === "upload" && node.stepKey !== null;
+  const canEditPapers =
+    !readOnly && node.kind === "upload" && node.stepKey !== null;
   const groups = [
     ...new Set(node.papers.flatMap((p) => (p.group ? [p.group] : []))),
   ];
@@ -421,10 +426,12 @@ export function NodeDialog({
           >
             {t.close}
           </Button>
-          <Button type="button" onClick={onEdit}>
-            <Pencil aria-hidden="true" />
-            {t.editText}
-          </Button>
+          {onEdit && (
+            <Button type="button" onClick={onEdit}>
+              <Pencil aria-hidden="true" />
+              {t.editText}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
       {paperEditor && (

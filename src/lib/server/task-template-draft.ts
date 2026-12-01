@@ -12,6 +12,7 @@ import {
   saveTextInputSchema,
   setAppliesInputSchema,
   setPaperAppliesInputSchema,
+  startDraftInputSchema,
   templateTreeSchema,
   updatePaperInputSchema,
   withinLimits,
@@ -33,6 +34,7 @@ import {
   type SaveTextInput,
   type SetAppliesInput,
   type SetPaperAppliesInput,
+  type StartDraftInput,
   type StartDraftResult,
   type TemplateTree,
   type UpdatePaperInput,
@@ -61,6 +63,8 @@ export type DraftWriter = {
    */
   start(
     userId: number,
+    /** 18.5: copy this revision instead of the latest (NOT_FOUND if it doesn't exist). */
+    fromRevision?: number,
   ): Promise<
     { version: number; created: boolean } | "NOT_FOUND" | "STALE_VERSION"
   >;
@@ -74,6 +78,14 @@ export type DraftWriter = {
   discard(
     expectedVersion: number,
   ): Promise<"DELETED" | "STALE_VERSION" | "NO_DRAFT">;
+  /** 18.5: overwrites the draft's tree with a published revision's, at expectedVersion. */
+  replace(input: {
+    fromRevision: number;
+    expectedVersion: number;
+    userId: number;
+  }): Promise<{ version: number } | "STALE_VERSION" | "NO_DRAFT" | "NOT_FOUND">;
+  /** 18.5: every key any published revision used (treeKeys format: task, step, "<step>/<code>"). */
+  publishedKeys(): Promise<string[]>;
 };
 
 const versionRow = z.object({ version: z.number().int().nullable() });
@@ -95,7 +107,9 @@ export function createDraftWriter(run: RunSql): DraftWriter {
         ),
       )[0]?.version ?? null;
   return {
-    async start(userId) {
+    async start(userId, fromRevision) {
+      const source = sql`COALESCE(${fromRevision ?? null}::int,
+        (SELECT max(revision) FROM task_template_revisions))`;
       // Two tries: a concurrent start can win the one-draft index and be discarded before we read it.
       for (let attempt = 0; attempt < 2; attempt++) {
         // The one-draft unique index turns a concurrent second start into DO NOTHING.
@@ -107,11 +121,11 @@ export function createDraftWriter(run: RunSql): DraftWriter {
               SELECT tree, ${userId}::int,
                 ${nextVersion}
               FROM task_template_revisions
-              WHERE revision = (SELECT max(revision) FROM task_template_revisions)
+              WHERE revision = ${source}
               ON CONFLICT DO NOTHING
               RETURNING version)
             SELECT (SELECT version FROM ins) AS version,
-              EXISTS (SELECT 1 FROM task_template_revisions WHERE revision IS NOT NULL) AS published`),
+              EXISTS (SELECT 1 FROM task_template_revisions WHERE revision = ${source}) AS published`),
         );
         if (row.version !== null)
           return { version: row.version, created: true };
@@ -154,6 +168,46 @@ export function createDraftWriter(run: RunSql): DraftWriter {
       if (row.version !== null) return { version: row.version };
       return row.found ? "STALE_VERSION" : "NO_DRAFT";
     },
+    async replace({ fromRevision, expectedVersion, userId }) {
+      const row = oneRow(
+        z.object({
+          version: z.number().int().nullable(),
+          found: z.boolean(),
+          source: z.boolean(),
+        }),
+        await run(sql`
+          WITH src AS (
+            SELECT tree FROM task_template_revisions WHERE revision = ${fromRevision}::int),
+          updated AS (
+            UPDATE task_template_revisions
+            SET tree = (SELECT tree FROM src), version = ${nextVersion},
+              updated_by = ${userId}::int, updated_at = now()
+            WHERE revision IS NULL AND version = ${expectedVersion}::int
+              AND EXISTS (SELECT 1 FROM src)
+            RETURNING version)
+          SELECT (SELECT version FROM updated) AS version,
+            EXISTS (SELECT 1 FROM task_template_revisions WHERE revision IS NULL) AS found,
+            EXISTS (SELECT 1 FROM src) AS source`),
+      );
+      if (row.version !== null) return { version: row.version };
+      if (!row.source) return "NOT_FOUND";
+      return row.found ? "STALE_VERSION" : "NO_DRAFT";
+    },
+    async publishedKeys() {
+      const rows = z.array(z.object({ key: z.string() })).parse(
+        await run(sql`
+          SELECT DISTINCT k.key FROM task_template_revisions r,
+            jsonb_array_elements(r.tree->'tasks') t,
+            LATERAL (
+              SELECT t->>'key' AS key
+              UNION ALL SELECT s->>'key' FROM jsonb_array_elements(t->'steps') s
+              UNION ALL SELECT (s->>'key') || '/' || (p->>'code')
+                FROM jsonb_array_elements(t->'steps') s, jsonb_array_elements(s->'papers') p
+            ) k
+          WHERE r.revision IS NOT NULL`),
+      );
+      return rows.map((row) => row.key);
+    },
     async discard(expectedVersion) {
       const row = oneRow(
         outcomeRow,
@@ -189,7 +243,7 @@ export function createTemplateDraftActions(deps: {
   async function edit<T extends object>(
     version: number,
     userId: number,
-    change: (tree: TemplateTree) => T | DraftError,
+    change: (tree: TemplateTree) => T | DraftError | Promise<T | DraftError>,
   ): Promise<
     ({ ok: true; version: number } & T) | { ok: false; error: DraftError }
   > {
@@ -198,7 +252,7 @@ export function createTemplateDraftActions(deps: {
     if (draft.version !== version) return { ok: false, error: "STALE_VERSION" };
     const stored = templateTreeSchema.safeParse(draft.tree);
     if (!stored.success) return { ok: false, error: "INVALID" };
-    const result = change(stored.data);
+    const result = await change(stored.data);
     if (typeof result === "string") return { ok: false, error: result };
     if (!withinLimits(stored.data)) return { ok: false, error: "TOO_LARGE" };
     const checked = templateTreeSchema.safeParse(stored.data);
@@ -217,7 +271,10 @@ export function createTemplateDraftActions(deps: {
     name: string,
     schema: z.ZodType<I>,
     input: unknown,
-    change: (tree: TemplateTree, input: I) => T | DraftError,
+    change: (
+      tree: TemplateTree,
+      input: I,
+    ) => T | DraftError | Promise<T | DraftError>,
     detail: (input: I, result: T) => string,
     /** Applies-to conditions in the input, checked against the live catalog first. */
     appliesOf?: (input: I) => readonly Filter[],
@@ -239,6 +296,9 @@ export function createTemplateDraftActions(deps: {
     return outcome;
   }
 
+  /** Keys earlier revisions published: new keys never reuse them (read after the staff check). */
+  const published = async () => new Set(await deps.writer.publishedKeys());
+
   const node = ({ target }: { target: NodeTarget }) =>
     `task=${target.taskKey} step=${target.stepKey ?? "-"}`;
   const paper = ({ target }: { target: DeletePaperInput["target"] }) =>
@@ -250,7 +310,7 @@ export function createTemplateDraftActions(deps: {
         "add_item",
         addItemInputSchema,
         input,
-        edits.addItem,
+        async (tree, i) => edits.addItem(tree, i, await published()),
         (i, r) => `stage=${i.stage} id=${r.id}`,
         (i) => i.applies,
       );
@@ -260,7 +320,7 @@ export function createTemplateDraftActions(deps: {
         "add_sub_item",
         addSubItemInputSchema,
         input,
-        edits.addSubItem,
+        async (tree, i) => edits.addSubItem(tree, i, await published()),
         (i, r) => `item=${i.itemId} id=${r.id}`,
       );
     },
@@ -287,7 +347,7 @@ export function createTemplateDraftActions(deps: {
         "add_paper",
         addPaperInputSchema,
         input,
-        edits.addPaper,
+        async (tree, i) => edits.addPaper(tree, i, await published()),
         (i, r) =>
           `task=${i.step.taskKey} step=${i.step.stepKey} paper=${r.code}`,
         (i) => i.applies,
@@ -344,11 +404,33 @@ export function createTemplateDraftActions(deps: {
       );
     },
 
-    /** Idempotent: returns the existing draft's version when there is one. */
-    async startDraft(): Promise<StartDraftResult> {
+    /**
+     * Idempotent without input: returns the existing draft's version when there is one.
+     * 18.5: `fromRevision` copies that revision (DRAFT_EXISTS when a draft exists); with
+     * `replace` and the draft's `version` it overwrites the draft's tree.
+     */
+    async startDraft(input?: StartDraftInput): Promise<StartDraftResult> {
       const { userId } = await deps.requireStaff();
-      const started = await deps.writer.start(userId);
+      const parsed = startDraftInputSchema.safeParse(input);
+      if (!parsed.success) return { ok: false, error: "INVALID" };
+      if (parsed.data && "replace" in parsed.data) {
+        const { fromRevision, version } = parsed.data;
+        const replaced = await deps.writer.replace({
+          fromRevision,
+          expectedVersion: version,
+          userId,
+        });
+        if (typeof replaced === "string") return { ok: false, error: replaced };
+        deps.log(
+          `task_template.draft_replace actor=${userId} from=${fromRevision} version=${replaced.version}`,
+        );
+        return { ok: true, version: replaced.version, created: false };
+      }
+      const fromRevision = parsed.data?.fromRevision;
+      const started = await deps.writer.start(userId, fromRevision);
       if (typeof started === "string") return { ok: false, error: started };
+      if (fromRevision !== undefined && !started.created)
+        return { ok: false, error: "DRAFT_EXISTS" };
       deps.log(
         `task_template.draft_start actor=${userId} version=${started.version} created=${started.created}`,
       );

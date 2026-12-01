@@ -6,6 +6,10 @@ import {
   dbDraftWriter,
 } from "@/lib/server/task-template-draft";
 import { dbCatalog } from "@/lib/server/task-template-applies";
+import {
+  createPublishActions,
+  dbPublishStore,
+} from "@/lib/server/task-template-publish";
 import type {
   AddItemInput,
   AddNodeResult,
@@ -23,6 +27,9 @@ import type {
   SaveTextInput,
   SetAppliesInput,
   SetPaperAppliesInput,
+  PublishDraftInput,
+  PublishResult,
+  StartDraftInput,
   StartDraftResult,
 } from "./tree-schema";
 
@@ -33,9 +40,29 @@ const draft = createTemplateDraftActions({
   log: (line) => console.info(line),
 });
 
-/** Any staff member. Creates the shared draft from the latest published revision; joins the existing one (created: false) if there is one. */
-export async function startDraft(): Promise<StartDraftResult> {
-  return draft.startDraft();
+const publisher = createPublishActions({
+  requireStaff,
+  writer: dbDraftWriter,
+  store: dbPublishStore,
+  log: (line) => console.info(line),
+});
+
+/**
+ * Any staff member. Without input: creates the shared draft from the latest published revision,
+ * or joins the existing one (created: false). 18.5: `{ fromRevision }` copies that revision
+ * (DRAFT_EXISTS when a draft exists); `{ fromRevision, replace: true, version }` overwrites it.
+ */
+export async function startDraft(
+  input?: StartDraftInput,
+): Promise<StartDraftResult> {
+  return draft.startDraft(input);
+}
+
+/** Any staff member. PUBLISH_BLOCKED (with the problem count) unless publish-check lists none; STALE_VERSION when the draft or the live revision moved. */
+export async function publishDraft(
+  input: PublishDraftInput,
+): Promise<PublishResult> {
+  return publisher.publishDraft(input);
 }
 
 /** Any staff member. STALE_VERSION when the draft changed since `version` (nothing is deleted then); NO_DRAFT when there is none. */

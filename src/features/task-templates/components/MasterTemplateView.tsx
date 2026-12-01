@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
@@ -31,15 +32,18 @@ import { draftErrorMessage, useTemplateLabels } from "../labels";
 import {
   invalidateTemplates,
   taskTemplateKeys,
+  useRevisionPage,
+  useTemplateHistory,
   useTemplatePage,
 } from "../queries";
-import type { PageItem, PageNode, TemplatePage } from "../schemas";
+import type { PageItem, PageNode, TemplatePage, Text } from "../schemas";
 type StageKey = TemplatePage["stages"][number]["stage"];
 import { AddNodeDialog, type NewNode } from "./AddNodeDialog";
 import { AppliesDialog } from "./AppliesDialog";
 import type { AppliesInput } from "./AppliesPicker";
 import { SamplePlanCard } from "./SamplePlanCard";
 import { NodeDialog } from "./NodeDialog";
+import { PublishDialog } from "./PublishDialog";
 import { StageItems, type RowActions } from "./StageItems";
 import { TextEditDialog } from "./TextEditDialog";
 
@@ -55,6 +59,34 @@ function findNode(page: TemplatePage, ref: NodeRef): PageNode | null {
       : (item.subItems.find((s) => s.id === ref.subId) ?? null);
   }
   return null;
+}
+
+/** Where a publish problem's key lives: an item's id, task or step key (or its sub-item's); a task key last, since a stage's items share it. */
+function locate(page: TemplatePage, key: string) {
+  const rows = page.stages.flatMap(({ stage, items }) =>
+    items.map((item) => ({ stage, item, nodes: [item, ...item.subItems] })),
+  );
+  return (
+    rows.find((r) => r.nodes.some((n) => n.id === key || n.stepKey === key)) ??
+    rows.find((r) => r.nodes.some((n) => n.taskKey === key))
+  );
+}
+
+/** The title of a problem's item, or of its paper inside that item (paper codes repeat across steps). */
+function titleIn(
+  page: TemplatePage,
+  text: (t: Text) => string,
+  nodeKey?: string,
+  paperCode?: string,
+) {
+  const found = nodeKey ? locate(page, nodeKey) : undefined;
+  const node =
+    found?.nodes.find((n) => n.id === nodeKey || n.stepKey === nodeKey) ??
+    found?.item;
+  if (!node) return undefined;
+  if (!paperCode) return text(node.text.title);
+  const paper = node.papers.find((p) => p.code === paperCode);
+  return paper && text(paper.title);
 }
 
 function Panel({
@@ -100,7 +132,23 @@ export function MasterTemplateView() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { data } = useTemplatePage();
+  const live = useTemplatePage().data;
+  const historyQuery = useTemplateHistory();
+  const history = historyQuery.data;
+  // `?revision=N` shows a published revision in the same layout, read-only.
+  const revisionParam = Number(params.get("revision"));
+  const revision =
+    Number.isInteger(revisionParam) && revisionParam > 0 ? revisionParam : null;
+  const readOnly = revision !== null;
+  const revisionData = useRevisionPage(revision).data;
+  const data: TemplatePage | undefined = readOnly
+    ? revisionData && {
+        liveRevision: live?.liveRevision ?? revisionData.revision,
+        publishedAt: revisionData.publishedAt,
+        draft: null,
+        stages: revisionData.stages,
+      }
+    : live;
 
   const [viewing, setViewing] = useState<NodeRef | null>(null);
   const [editing, setEditing] = useState<NodeRef | null>(null);
@@ -110,6 +158,8 @@ export function MasterTemplateView() {
     { stage: StageKey } | { item: PageItem } | null
   >(null);
   const [applying, setApplying] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [deleting, setDeleting] = useState<{
     node: PageNode | PageItem;
     parent: PageItem | null;
@@ -126,6 +176,7 @@ export function MasterTemplateView() {
   const singleId = itemRow && itemRow.subItems.length === 0 ? itemRow.id : null;
   const hrefFor = (stageKey: string, itemId: string | null) => {
     const query = new URLSearchParams();
+    if (revision !== null) query.set("revision", String(revision));
     if (stageKey !== data?.stages[0]?.stage) query.set("stage", stageKey);
     if (itemId) query.set("item", itemId);
     const qs = query.toString();
@@ -159,7 +210,12 @@ export function MasterTemplateView() {
 
   // If the draft goes away while its editor is open (someone discarded it), close the editor and say so.
   const [goneCount, setGoneCount] = useState(0);
-  if ((editing !== null || applying !== null) && data && !data.draft) {
+  if (
+    (editing !== null || applying !== null) &&
+    data &&
+    !readOnly &&
+    !data.draft
+  ) {
     setEditing(null);
     setApplying(null);
     setGoneCount(goneCount + 1);
@@ -194,6 +250,43 @@ export function MasterTemplateView() {
   }
 
   const failure = (code: string) => draftErrorMessage(code, dictionary);
+
+  /** A published revision becomes the draft. A draft that exists already asks first (DRAFT_EXISTS), then replaces it. */
+  function startFromRevision(replace: boolean) {
+    if (revision === null) return;
+    return run(
+      "start",
+      async () => {
+        if (!replace) return startDraft({ fromRevision: revision });
+        const result = await startDraft({
+          fromRevision: revision,
+          replace: true,
+          version: live?.draft?.version,
+        });
+        // The draft was discarded meanwhile: there is nothing to replace.
+        return !result.ok && result.error === "NO_DRAFT"
+          ? startDraft({ fromRevision: revision })
+          : result;
+      },
+      (result) => {
+        if (result.ok) {
+          toast.success(
+            m.toast.startedFrom.replace("{revision}", String(revision)),
+          );
+          router.push(pathname);
+        } else if (result.error === "DRAFT_EXISTS") setReplacing(true);
+        else toast.error(failure(result.error));
+        if (result.ok || replace) setReplacing(false);
+      },
+    );
+  }
+
+  /** A problem's link: close the dialog and show its item. */
+  function openProblem(key: string | undefined) {
+    setPublishing(false);
+    const found = data && key ? locate(data, key) : undefined;
+    if (found) select({ stage: found.stage, item: found.item.id });
+  }
 
   /** A structure action: success text on ok, otherwise the shared message for its code. */
   const act = (action: () => Promise<Outcome>, success: string) =>
@@ -359,7 +452,7 @@ export function MasterTemplateView() {
             )}
             <Badge variant="secondary" className="text-xs">
               {m.revisionBadge
-                .replace("{revision}", String(data.liveRevision))
+                .replace("{revision}", String(revision ?? data.liveRevision))
                 .replace("{date}", published)}
             </Badge>
           </div>
@@ -403,7 +496,38 @@ export function MasterTemplateView() {
           )}
         </Panel>
         <div className="min-w-0 space-y-5">
-          {data && !draft && (
+          {readOnly && data && (
+            <div
+              role="note"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/60 px-4 py-3 text-sm font-medium"
+            >
+              <p>
+                {m.revisionView.banner.replace("{revision}", String(revision))}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => router.push(pathname)}
+                >
+                  {m.revisionView.back}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={busy !== null}
+                  onClick={() => void startFromRevision(false)}
+                >
+                  {busy === "start" && (
+                    <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+                  )}
+                  {busy === "start"
+                    ? m.revisionView.starting
+                    : m.revisionView.start}
+                </Button>
+              </div>
+            </div>
+          )}
+          {data && !draft && !readOnly && (
             <p
               role="note"
               className="rounded-xl bg-muted/60 px-4 py-3 text-sm font-medium text-muted-foreground"
@@ -472,6 +596,7 @@ export function MasterTemplateView() {
               expandedId={item?.id ?? null}
               actions={actions}
               disabled={busy !== null}
+              readOnly={readOnly}
               onAddItem={() =>
                 void ensureDraft().then(
                   (v) => v !== null && setAdding({ stage: stage.stage }),
@@ -481,68 +606,136 @@ export function MasterTemplateView() {
           )}
         </div>
         <div className="grid min-w-0 content-start gap-5 md:grid-cols-2 lg:col-span-2 xl:grid-cols-4 2xl:col-span-1 2xl:grid-cols-1">
-          <Panel title={m.revisionCard.title}>
-            {data ? (
-              <Rows
-                rows={[
-                  [m.revisionCard.live, `v${data.liveRevision}`],
-                  [m.revisionCard.published, published],
-                ]}
-              />
-            ) : (
-              <div aria-busy="true" className="space-y-3">
-                <LoadingStatus />
-                <SkeletonBlock className="h-5 w-full" />
-                <SkeletonBlock className="h-5 w-full" />
-              </div>
-            )}
-          </Panel>
-          <Panel title={m.draftCard.title}>
-            {!data ? (
-              <div aria-busy="true" className="space-y-3">
-                <LoadingStatus />
-                <SkeletonBlock className="h-5 w-full" />
-                <SkeletonBlock className="h-9 w-24" />
-              </div>
-            ) : draft ? (
-              <div className="space-y-4">
-                <p className="text-sm font-medium wrap-anywhere">
-                  {m.draftCard.info
-                    .replace("{name}", () => draft.updatedByName)
-                    .replace("{date}", formatTimestamp(draft.updatedAt))}
-                </p>
-                <Button
-                  variant="outline"
-                  disabled={busy !== null}
-                  onClick={() => setDiscardOpen(true)}
-                >
-                  {m.draftCard.discard}
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  {m.draftCard.none}
-                </p>
-                <Button
-                  disabled={busy !== null}
-                  onClick={() => void ensureDraft()}
-                >
-                  {busy === "start" && (
-                    <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-                  )}
-                  {busy === "start" ? m.draftCard.starting : m.draftCard.start}
-                </Button>
-              </div>
-            )}
-          </Panel>
-          <Panel title={dictionary.taskTemplates.applies.preview.title}>
-            <SamplePlanCard />
-          </Panel>
+          {!readOnly && (
+            <>
+              <Panel title={m.revisionCard.title}>
+                {data ? (
+                  <Rows
+                    rows={[
+                      [m.revisionCard.live, `v${data.liveRevision}`],
+                      [m.revisionCard.published, published],
+                    ]}
+                  />
+                ) : (
+                  <div aria-busy="true" className="space-y-3">
+                    <LoadingStatus />
+                    <SkeletonBlock className="h-5 w-full" />
+                    <SkeletonBlock className="h-5 w-full" />
+                  </div>
+                )}
+              </Panel>
+              <Panel title={m.draftCard.title}>
+                {!data ? (
+                  <div aria-busy="true" className="space-y-3">
+                    <LoadingStatus />
+                    <SkeletonBlock className="h-5 w-full" />
+                    <SkeletonBlock className="h-9 w-24" />
+                  </div>
+                ) : draft ? (
+                  <div className="space-y-4">
+                    <p className="text-sm font-medium wrap-anywhere">
+                      {m.draftCard.info
+                        .replace("{name}", () => draft.updatedByName)
+                        .replace("{date}", formatTimestamp(draft.updatedAt))}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        disabled={busy !== null}
+                        onClick={() => setPublishing(true)}
+                      >
+                        {m.draftCard.publish}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={busy !== null}
+                        onClick={() => setDiscardOpen(true)}
+                      >
+                        {m.draftCard.discard}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <p className="text-sm text-muted-foreground">
+                      {m.draftCard.none}
+                    </p>
+                    <Button
+                      disabled={busy !== null}
+                      onClick={() => void ensureDraft()}
+                    >
+                      {busy === "start" && (
+                        <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+                      )}
+                      {busy === "start"
+                        ? m.draftCard.starting
+                        : m.draftCard.start}
+                    </Button>
+                  </div>
+                )}
+              </Panel>
+              <Panel title={dictionary.taskTemplates.applies.preview.title}>
+                <SamplePlanCard />
+              </Panel>
+            </>
+          )}
           <Panel title={m.history.title}>
-            <p className="py-2 text-sm text-muted-foreground">
-              {m.history.empty}
-            </p>
+            {historyQuery.isError ? (
+              <p role="alert" className="py-2 text-sm text-destructive">
+                {m.history.failed}
+              </p>
+            ) : !history ? (
+              <div aria-busy="true" className="space-y-3">
+                <LoadingStatus />
+                <SkeletonBlock className="h-5 w-full" />
+              </div>
+            ) : history.revisions.length === 0 ? (
+              <p className="py-2 text-sm text-muted-foreground">
+                {m.history.empty}
+              </p>
+            ) : (
+              <ul aria-label={m.history.label} className="-mx-2 space-y-1">
+                {history.revisions.map((r) => (
+                  <li key={r.revision}>
+                    <Link
+                      href={`${pathname}?revision=${r.revision}`}
+                      aria-current={r.revision === revision || undefined}
+                      aria-label={m.history.open.replace(
+                        "{revision}",
+                        String(r.revision),
+                      )}
+                      className={cn(
+                        "block rounded-lg px-2 py-2 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
+                        r.revision === revision &&
+                          "bg-primary-tint text-primary-hover",
+                      )}
+                    >
+                      <span className="flex items-center gap-2 font-semibold">
+                        v{r.revision}
+                        {r.revision === live?.liveRevision && (
+                          <Badge variant="tint" className="text-xs">
+                            {m.history.live}
+                          </Badge>
+                        )}
+                      </span>
+                      <span className="block text-muted-foreground wrap-anywhere">
+                        {[
+                          r.publishedByName ?? m.history.seeded,
+                          formatTimestamp(r.publishedAt),
+                          r.publishedByName === null
+                            ? null
+                            : (r.changes === 1
+                                ? m.history.changesOne
+                                : m.history.changesMany
+                              ).replace("{count}", String(r.changes)),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
         </div>
       </div>
@@ -557,9 +750,10 @@ export function MasterTemplateView() {
             // Leave the link that opened it, so the URL matches the page again.
             if (singleId && stage) router.replace(hrefFor(stage.stage, null));
           }}
-          onEdit={() => void edit(viewing)}
+          readOnly={readOnly}
+          onEdit={readOnly ? undefined : () => void edit(viewing)}
           onEditApplies={
-            viewing.subId === null
+            viewing.subId === null && !readOnly
               ? () =>
                   void ensureDraft().then(
                     (v) => v !== null && setApplying(viewing.itemId),
@@ -606,6 +800,30 @@ export function MasterTemplateView() {
           onSubmit={submitNew}
         />
       )}
+      {publishing && draft && data && (
+        <PublishDialog
+          onOpenChange={setPublishing}
+          onOpenProblem={(p) => openProblem(p.nodeKey)}
+          titleFor={(nodeKey, paperCode) =>
+            titleIn(data, l.text, nodeKey, paperCode)
+          }
+          canOpen={(p) => !!p.nodeKey && !!locate(data, p.nodeKey)}
+        />
+      )}
+      <ConfirmDialog
+        open={replacing}
+        onOpenChange={setReplacing}
+        title={m.replace.title}
+        description={m.replace.description.replace(
+          "{revision}",
+          String(revision ?? ""),
+        )}
+        cancelLabel={m.replace.cancel}
+        confirmLabel={m.replace.confirm}
+        pendingLabel={m.replace.pending}
+        isPending={busy === "start"}
+        onConfirm={() => void startFromRevision(true)}
+      />
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(next) => !next && setDeleting(null)}

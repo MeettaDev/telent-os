@@ -138,7 +138,7 @@ async function loadTree(reader: PageReader) {
 }
 
 /** Stage → Item → Sub-item. Documents items are tasks; elsewhere items are the stage's top-level steps. */
-async function buildStages(
+export async function buildStages(
   reader: Pick<PageReader, "catalog">,
   tree: TemplateTree,
 ): Promise<TemplatePage["stages"]> {

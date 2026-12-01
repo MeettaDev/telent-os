@@ -64,10 +64,14 @@ const uniqueIn = (base: string, taken: Set<string>) => {
 };
 
 /** Task and step keys share one namespace (the mobile publish refuses a clash). */
-const treeKeys = (tree: TemplateTree) =>
-  new Set(
-    tree.tasks.flatMap((task) => [task.key, ...task.steps.map((s) => s.key)]),
-  );
+const takenKeys = (tree: TemplateTree, published: ReadonlySet<string>) =>
+  new Set([
+    ...published,
+    ...tree.tasks.flatMap((task) => [
+      task.key,
+      ...task.steps.map((s) => s.key),
+    ]),
+  ]);
 
 const bySortOrder = (
   a: { sortOrder: number; key: string },
@@ -171,9 +175,11 @@ const locked = (steps: TreeStep[]) =>
 export function addItem(
   tree: TemplateTree,
   input: AddItemInput & { actor: TreeStep["actor"] },
+  /** 18.5: keys earlier revisions published; a new key never reuses one. */
+  published: ReadonlySet<string> = new Set(),
 ) {
   const applies = normalizeApplies(input.applies ?? []);
-  const keys = treeKeys(tree);
+  const keys = takenKeys(tree, published);
   const slug = slugOf(input.title.en);
   if (input.stage === "documents") {
     const key = uniqueIn(slug, keys);
@@ -227,8 +233,9 @@ export function addSubItem(
     itemId: string;
     actor: TreeStep["actor"];
   },
+  published: ReadonlySet<string> = new Set(),
 ) {
-  const keys = treeKeys(tree);
+  const keys = takenKeys(tree, published);
   const slug = slugOf(input.title.en);
   const documents = tree.tasks.find(
     (t) => t.stage === "documents" && t.key === input.itemId,
@@ -343,13 +350,19 @@ export function addPaper(
     paper,
     applies = [],
   }: Pick<AddPaperInput, "step" | "paper" | "applies">,
+  published: ReadonlySet<string> = new Set(),
 ) {
   const step = findStep(tree, target.taskKey, target.stepKey);
   if (!step) return "NOT_FOUND";
   if (step.kind !== "upload") return "INVALID";
   const code = uniqueIn(
     slugOf(paper.title.en),
-    new Set(step.papers.map((p) => p.code)),
+    new Set([
+      ...step.papers.map((p) => p.code),
+      ...[...published]
+        .filter((key) => key.startsWith(`${step.key}/`))
+        .map((key) => key.slice(step.key.length + 1)),
+    ]),
   );
   step.papers.push({
     code,

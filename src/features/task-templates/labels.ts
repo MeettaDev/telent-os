@@ -26,6 +26,9 @@ import type {
   requirementSchema,
   stageSchema,
 } from "./schemas";
+import type { Problem } from "./publish";
+
+export type { Problem };
 
 type Stage = z.infer<typeof stageSchema>;
 type Actor = z.infer<typeof actorSchema>;
@@ -62,6 +65,60 @@ export function draftErrorMessage(code: string, dictionary: Dictionary) {
   const messages: Record<string, string> =
     dictionary.taskTemplates.labels.draftError;
   return messages[code] ?? messages.FAILED;
+}
+
+/** One plain sentence for a publish problem. `titleFor` names the item, or the paper inside that item. */
+export function describeProblem(
+  problem: Problem,
+  dictionary: Dictionary,
+  titleFor?: (nodeKey?: string, paperCode?: string) => string | undefined,
+) {
+  const t = dictionary.taskTemplates.problems;
+  const title = titleFor?.(problem.nodeKey, problem.paperCode) || t.item;
+  const detail = problem.detail ?? "";
+  const fill = (s: string, values: Record<string, string>) =>
+    Object.entries(values).reduce(
+      (out, [k, v]) => out.replace(`{${k}}`, () => v),
+      s,
+    );
+  const word = (map: object, k: string) => label(map, k);
+  switch (problem.code) {
+    case "MISSING_MYANMAR":
+      return fill(t.MISSING_MYANMAR, { title, field: word(t.field, detail) });
+    case "PROTECTED_CHANGED":
+      return fill(t.PROTECTED_CHANGED, {
+        title,
+        field: word(t.changedField, detail),
+      });
+    case "NOT_ALL_STUDENTS":
+      return fill(
+        detail === "protected"
+          ? t.NOT_ALL_STUDENTS_protected
+          : t.NOT_ALL_STUDENTS_referenced,
+        { title },
+      );
+    case "MISSING_REFERENCE":
+      return fill(t.MISSING_REFERENCE, { title, key: detail });
+    case "BAD_APPLIES": {
+      const [ref, id, reason] = detail.split(":");
+      const w = dictionary.taskTemplates.labels.warning;
+      const text: Record<string, string> = {
+        missing: w.missing,
+        inactive: w.inactive,
+        retired: w.retired,
+        mismatch: t.mismatch,
+      };
+      return fill(t.BAD_APPLIES, {
+        title,
+        reason: fill(text[reason] ?? w.missing, {
+          ref: word(w.ref, ref),
+          name: id,
+        }),
+      });
+    }
+    default:
+      return fill(t[problem.code], { title });
+  }
 }
 
 /** The readable name of one part of a filter: route label, visa code, university name, or "university · program". A missing id shows as itself. */

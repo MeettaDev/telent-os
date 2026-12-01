@@ -12,6 +12,7 @@ import {
   type TextInput,
 } from "@/features/task-templates/tree-schema";
 import { sampleTree, text } from "@/features/task-templates/tree-test-utils";
+import { treeKeys } from "@/features/task-templates/publish";
 import { createTestAuth, insertUser, signIn } from "./auth-test-utils";
 import type { DraftWriter, TemplateDraftActions } from "./task-template-draft";
 
@@ -37,14 +38,20 @@ let issued: number;
 
 const draftRow = () => rows.find((row) => row.revision === null);
 
+const publishedRow = (fromRevision?: number) =>
+  rows
+    .filter((row) => row.revision !== null)
+    .filter(
+      (row) => fromRevision === undefined || row.revision === fromRevision,
+    )
+    .sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0))[0];
+
 const writer: DraftWriter = {
-  async start(userId) {
+  async start(userId, fromRevision) {
+    const latest = publishedRow(fromRevision);
+    if (!latest) return "NOT_FOUND";
     const existing = draftRow();
     if (existing) return { version: existing.version, created: false };
-    const latest = rows
-      .filter((row) => row.revision !== null)
-      .sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0))[0];
-    if (!latest) return "NOT_FOUND";
     const version = ++issued;
     rows.push({
       revision: null,
@@ -66,6 +73,24 @@ const writer: DraftWriter = {
     if (row.version !== expectedVersion) return "STALE_VERSION";
     Object.assign(row, { tree, version: ++issued, updatedBy: userId });
     return { version: row.version };
+  },
+  async replace({ fromRevision, expectedVersion, userId }) {
+    const source = publishedRow(fromRevision);
+    const row = draftRow();
+    if (!source) return "NOT_FOUND";
+    if (!row) return "NO_DRAFT";
+    if (row.version !== expectedVersion) return "STALE_VERSION";
+    Object.assign(row, {
+      tree: structuredClone(source.tree),
+      version: ++issued,
+      updatedBy: userId,
+    });
+    return { version: row.version };
+  },
+  async publishedKeys() {
+    return rows
+      .filter((row) => row.revision !== null)
+      .flatMap((row) => treeKeys(row.tree));
   },
   async discard(expectedVersion) {
     const row = draftRow();
@@ -338,6 +363,7 @@ test("signed-out and student callers are sent to /login and nothing is written",
     }
     for (const run of [
       () => actions.startDraft(),
+      () => actions.startDraft({ fromRevision: 1 }),
       () => actions.discardDraft({ version: V }),
       () => save(),
       () => actions.addItem(item()),
@@ -406,6 +432,87 @@ test("startDraft copies the latest published revision for the session user; a re
     `task_template.draft_start actor=${userId} version=${V} created=true`,
     `task_template.draft_start actor=${userId} version=${V} created=false`,
   ]);
+});
+
+test("startDraft from a revision: copies it when no draft exists; DRAFT_EXISTS otherwise; replace overwrites version-checked", async () => {
+  const revisionTwo = revisionOne();
+  revisionTwo.revision = 2;
+  revisionTwo.tasks[0].content.title = text("From revision 2");
+  rows.push({ revision: 2, tree: revisionTwo, version: 1, updatedBy: 1 });
+  const userId = await signInAs("admin");
+  assert.deepEqual(await actions.startDraft({ fromRevision: 1 }), {
+    ok: true,
+    version: V,
+    created: true,
+  });
+  assert.deepEqual(draftTree(), revisionOne());
+  assert.deepEqual(await actions.startDraft({ fromRevision: 2 }), {
+    ok: false,
+    error: "DRAFT_EXISTS",
+  });
+  assert.deepEqual(
+    await actions.startDraft({ fromRevision: 2, replace: true, version: 999 }),
+    { ok: false, error: "STALE_VERSION" },
+  );
+  assert.deepEqual(
+    await actions.startDraft({ fromRevision: 9, replace: true, version: V }),
+    { ok: false, error: "NOT_FOUND" },
+  );
+  assert.deepEqual(
+    await actions.startDraft({ fromRevision: 2, replace: true, version: V }),
+    { ok: true, version: V + 1, created: false },
+  );
+  assert.deepEqual(draftTree(), revisionTwo);
+  assert.equal(draftRow()?.updatedBy, userId);
+  assert.ok(
+    logged.includes(
+      `task_template.draft_replace actor=${userId} from=2 version=${V + 1}`,
+    ),
+  );
+  // Bad input: replace needs fromRevision and version; unknown keys refused.
+  for (const bad of [
+    { replace: true, version: V + 1 },
+    { fromRevision: 2, replace: true },
+    { fromRevision: 0 },
+    { fromRevision: 1, extra: 1 },
+  ])
+    assert.deepEqual(await actions.startDraft(bad as never), {
+      ok: false,
+      error: "INVALID",
+    });
+  assert.deepEqual(await actions.startDraft({ fromRevision: 9 }), {
+    ok: false,
+    error: "NOT_FOUND",
+  });
+});
+
+test("new keys skip every key an earlier revision published (items, sub-items, papers)", async () => {
+  const older = revisionOne();
+  older.revision = 2;
+  // Revision 2 had a "medical-check" item with a "your-nrc" paper; revision 3 removed them.
+  older.tasks[0].key = "medical-check";
+  older.tasks[0].steps[0].key = "medical-check:upload";
+  older.tasks[0].steps[0].papers[0].code = "your-nrc";
+  rows.push({ revision: 2, tree: older, version: 1, updatedBy: 1 });
+  const current = revisionOne();
+  current.revision = 3;
+  rows.push({ revision: 3, tree: current, version: 1, updatedBy: 1 });
+  await startedDraft();
+  const added = await actions.addItem(item({ title: text("Medical check") }));
+  assert.deepEqual(added, { ok: true, version: V + 1, id: "medical-check-2" });
+  const paper = await actions.addPaper({
+    version: V + 1,
+    step: { taskKey: "medical-check-2", stepKey: "medical-check-2:upload" },
+    paper: nrc(),
+  });
+  assert.deepEqual(paper, { ok: true, version: V + 2, code: "your-nrc" });
+  const old = await actions.addPaper({
+    version: V + 2,
+    step: passportStep,
+    paper: nrc(),
+  });
+  // passport-copy:upload/your-nrc was never published; the code is free.
+  assert.deepEqual(old, { ok: true, version: V + 3, code: "your-nrc" });
 });
 
 test("startDraft with nothing published is NOT_FOUND", async () => {

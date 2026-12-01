@@ -9,7 +9,10 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import {
   catalogOptionsSchema,
+  historySchema,
   planPreviewSchema,
+  publishCheckSchema,
+  revisionSchema,
   templatePageSchema,
   templateSummarySchema,
   type SamplePlan,
@@ -20,6 +23,11 @@ export const taskTemplateKeys = {
   all: ["task-templates"] as const,
   summary: () => [...taskTemplateKeys.all, "summary"] as const,
   page: () => [...taskTemplateKeys.all, "page"] as const,
+  // Under `all`: a publish or draft write invalidates the check, the list and every opened revision.
+  publishCheck: () => [...taskTemplateKeys.all, "publish-check"] as const,
+  history: () => [...taskTemplateKeys.all, "history"] as const,
+  revision: (revision: number) =>
+    [...taskTemplateKeys.all, "revision", revision] as const,
   // Not under `all`: a draft write never changes the catalog, so it must not refetch it.
   catalogOptions: () => ["task-template-catalog-options"] as const,
   // Under `all`: every draft write invalidates it, so an open preview follows the draft.
@@ -40,7 +48,7 @@ const retry = (count: number, error: Error) =>
 // Reuse the cached data across page switches; fetch only with no data, or after a write invalidates it.
 const cached = {
   staleTime: Infinity,
-  refetchOnMount: false,
+  refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
   retry,
@@ -70,11 +78,13 @@ function useTemplateQuery<T extends z.ZodType>(
   queryKey: readonly unknown[],
   url: string,
   schema: T,
+  enabled = true,
 ) {
   const queryClient = useQueryClient();
   const [mountedAt] = useState(Date.now);
   const query = useQuery({
     ...cached,
+    enabled,
     queryKey,
     queryFn: () => getJson(queryClient, url, schema),
   });
@@ -100,6 +110,43 @@ export const useTemplatePage = () =>
     "/api/task-templates/master/page",
     templatePageSchema,
   );
+
+/** GET /api/task-templates/history: every published revision, newest first. A failure shows in the History card, not the error page. */
+export function useTemplateHistory() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: taskTemplateKeys.history(),
+    queryFn: () =>
+      getJson(queryClient, "/api/task-templates/history", historySchema),
+  });
+}
+
+/** GET /api/task-templates/history/[revision]: runs only for a revision number; a 404 shows not-found. */
+export const useRevisionPage = (revision: number | null) =>
+  useTemplateQuery(
+    taskTemplateKeys.revision(revision ?? 0),
+    `/api/task-templates/history/${revision}`,
+    revisionSchema,
+    revision !== null,
+  );
+
+/** GET /api/task-templates/master/publish-check: refetched each time the Publish dialog opens; a failure shows in the dialog. */
+export function usePublishCheck() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryKey: taskTemplateKeys.publishCheck(),
+    queryFn: () =>
+      getJson(
+        queryClient,
+        "/api/task-templates/master/publish-check",
+        publishCheckSchema,
+      ),
+  });
+}
 
 /** After any draft action: one invalidation covers the page and the list's summary. */
 export const invalidateTemplates = (queryClient: QueryClient) =>
