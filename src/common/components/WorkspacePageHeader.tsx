@@ -21,7 +21,7 @@ export function WorkspacePageHeader({
   avatar?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
-  breadcrumbs?: { label: string; href?: string }[];
+  breadcrumbs?: { label: ReactNode; href?: string }[];
   breadcrumbLabel?: string;
   children?: ReactNode;
   toolbar?: ReactNode;

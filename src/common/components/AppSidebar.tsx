@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import {
   CalendarDays,
   Landmark,
+  ListChecks,
   MessageCircle,
   Route,
   Settings,
@@ -41,6 +42,12 @@ const items = [
     count: undefined,
   },
   { key: "routes", href: "/routes", icon: Route, count: undefined },
+  {
+    key: "taskTemplates",
+    href: "/task-templates",
+    icon: ListChecks,
+    count: undefined,
+  },
   { key: "staff", href: "/staffs", icon: ShieldCheck, count: undefined },
 ] as const;
 

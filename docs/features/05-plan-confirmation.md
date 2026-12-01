@@ -100,7 +100,8 @@ Transaction steps (all-or-nothing; commit before responding):
 - [ ] Mobile end-to-end confirm on a test account; lint, typecheck, build, test pass.
 
 ## Decisions from grilling
-_Empty until this feature's /grill-me._
+
+- 2026-12-01 (area 18 grill, user's call): the master task template is copied into a student's tasks at plan confirmation, and only the parts whose applicability matches the confirmed plan (route, visa, university program). The copy runs in the admin backend; the Expo server calls the admin's internal endpoint with the server-only `ADMIN_CONFIRMATION_TOKEN` (known only to the two backends). Kept in area 05 (needs journeys from 03 and plans from 04). The rest of this feature still gets its own grill.
 
 ## Links
 - [Mobile confirm + change-request endpoints](../../../meetta-v3/docs/features/05-plan-confirmation.md)

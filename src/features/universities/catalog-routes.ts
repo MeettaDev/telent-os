@@ -1,4 +1,5 @@
 import "server-only";
+import { staffJson } from "@/lib/server/staff-json";
 import {
   historyQuerySchema,
   routeListQuerySchema,
@@ -18,21 +19,7 @@ type GetStaff = () => Promise<{ userId: number } | null>;
 
 const headers = { "Cache-Control": "no-store" };
 
-/**
- * Any staff member may read the catalog (same rule as the pages). Uses getStaff, not
- * requireStaff: a route handler answers 401 JSON rather than redirecting to an HTML page.
- */
-async function guarded(
-  getStaff: GetStaff,
-  load: () => Promise<unknown>,
-): Promise<Response> {
-  if (!(await getStaff()))
-    return Response.json({ error: "unauthorized" }, { status: 401, headers });
-  const body = await load();
-  if (body === null)
-    return Response.json({ error: "not_found" }, { status: 404, headers });
-  return Response.json(body, { headers });
-}
+// Any staff member may read the catalog (same rule as the pages).
 
 /** GET /api/universities?page&pageSize&q&filter: bad values fall back to the defaults. */
 export function universitiesResponse(
@@ -44,7 +31,7 @@ export function universitiesResponse(
     ) => Promise<CatalogUniversityPage>;
   },
 ): Promise<Response> {
-  return guarded(deps.getStaff, () =>
+  return staffJson(deps.getStaff, () =>
     deps.listUniversities(
       universityListQuerySchema.parse(Object.fromEntries(params)),
     ),
@@ -59,7 +46,7 @@ export function universityResponse(
     getUniversity: (id: string) => Promise<CatalogUniversity | null>;
   },
 ): Promise<Response> {
-  return guarded(deps.getStaff, () => deps.getUniversity(id));
+  return staffJson(deps.getStaff, () => deps.getUniversity(id));
 }
 
 /** GET /api/universities/routes?page&pageSize: bad values fall back to the defaults. */
@@ -70,7 +57,7 @@ export function routesResponse(
     listRoutes: (query: RouteListQuery) => Promise<CatalogRoutePage>;
   },
 ): Promise<Response> {
-  return guarded(deps.getStaff, () =>
+  return staffJson(deps.getStaff, () =>
     deps.listRoutes(routeListQuerySchema.parse(Object.fromEntries(params))),
   );
 }
@@ -83,7 +70,7 @@ export function routeSettingsResponse(
     getRouteSettings: (id: string) => Promise<RouteSettings | null>;
   },
 ): Promise<Response> {
-  return guarded(deps.getStaff, () => deps.getRouteSettings(id));
+  return staffJson(deps.getStaff, () => deps.getRouteSettings(id));
 }
 
 /** GET /api/universities/rate: the MMK rate, or 200 with null when none is set. */
@@ -101,7 +88,7 @@ export function departmentsResponse(deps: {
   getStaff: GetStaff;
   listDepartments: () => Promise<string[]>;
 }): Promise<Response> {
-  return guarded(deps.getStaff, deps.listDepartments);
+  return staffJson(deps.getStaff, deps.listDepartments);
 }
 
 /** GET /api/universities/[universityId]/history?page: 10 rows a page; a bad page → 1; 404 for a bad or unknown id. */
@@ -116,7 +103,7 @@ export function universityHistoryResponse(
     ) => Promise<CatalogUniversityHistoryPage | null>;
   },
 ): Promise<Response> {
-  return guarded(deps.getStaff, () =>
+  return staffJson(deps.getStaff, () =>
     deps.listUniversityHistory(
       id,
       historyQuerySchema.parse(Object.fromEntries(params)),

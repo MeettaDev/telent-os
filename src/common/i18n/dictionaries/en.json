@@ -30,6 +30,7 @@
     "inbox": "Inbox",
     "universities": "Universities",
     "routes": "Routes",
+    "taskTemplates": "Task templates",
     "settings": "Settings",
     "yangon": "Yangon",
     "navigationDescription": "Choose a workspace page or change your language and theme in the profile menu."
@@ -569,6 +570,130 @@
         "emailUnavailable": "This email can't be used for a staff account.",
         "invalid": "Check the details and try again.",
         "failed": "Couldn't add staff member. Try again."
+      }
+    }
+  },
+  "taskTemplates": {
+    "task": {
+      "stepsTitle": "Steps",
+      "stepsLabel": "Steps in this task",
+      "columns": {
+        "number": "#",
+        "step": "Step",
+        "kind": "Kind",
+        "who": "Who",
+        "completion": "Completion",
+        "papers": "Papers",
+        "appliesTo": "Applies to"
+      }
+    },
+    "step": {
+      "papersTitle": "Papers",
+      "papersLabel": "Papers in this step",
+      "noPapers": "This step has no papers.",
+      "columns": {
+        "paper": "Paper",
+        "group": "Group",
+        "requirement": "Requirement",
+        "slots": "Slots",
+        "minimumFiles": "Minimum files",
+        "appliesTo": "Applies to"
+      }
+    },
+    "labels": {
+      "taskTemplates": "Task templates",
+      "master": "Master",
+      "about": "About",
+      "guidance": "Guidance",
+      "noDescription": "No description.",
+      "noGuidance": "No guidance points.",
+      "allStudents": "All students",
+      "notFound": "Not found",
+      "stage": {
+        "consultation": "Consultation",
+        "documents": "Documents",
+        "application": "Application",
+        "visa": "Visa",
+        "arrival": "Arrival",
+        "study": "Study"
+      },
+      "actor": {
+        "student": "Student",
+        "meetta": "Meetta",
+        "university": "University",
+        "embassy": "Embassy",
+        "system": "System"
+      },
+      "completion": {
+        "none": "None",
+        "manual": "Manual",
+        "submission": "On submission",
+        "review": "On review",
+        "children": "When sub-steps finish",
+        "recorded_outcome": "Recorded outcome"
+      },
+      "kind": {
+        "task": "Task",
+        "information": "Information",
+        "checklist": "Checklist",
+        "choice": "Choice",
+        "confirmation": "Confirmation",
+        "upload": "Upload",
+        "appointment": "Appointment",
+        "goal_check_in": "Goal check-in",
+        "external_milestone": "External milestone"
+      },
+      "requirement": {
+        "required": "Required",
+        "optional": "Optional",
+        "not_required": "Not required",
+        "pending_decision": "Pending decision"
+      },
+      "group": {
+        "group-family": "ID & family",
+        "group-school": "School",
+        "group-money": "Money & other"
+      },
+      "slot": {
+        "front": "Front",
+        "back": "Back"
+      }
+    },
+    "list": {
+      "title": "Task templates",
+      "description": "The task list every student's checklist is copied from.",
+      "tableLabel": "Task templates",
+      "masterName": "Master task template",
+      "columns": {
+        "template": "Template",
+        "revision": "Revision",
+        "tasks": "Tasks",
+        "steps": "Steps",
+        "papers": "Papers",
+        "published": "Last published"
+      }
+    },
+    "master": {
+      "title": "Master task template",
+      "description": "Every task, step and paper a student can get. Read only.",
+      "revisionBadge": "Revision {revision} · published {date}",
+      "tasksLabel": "Tasks in the master task template",
+      "columns": {
+        "stage": "Stage",
+        "task": "Task",
+        "who": "Who",
+        "completion": "Completion",
+        "steps": "Steps",
+        "appliesTo": "Applies to"
+      },
+      "revisionCard": {
+        "title": "Revision",
+        "live": "Live revision",
+        "published": "Published"
+      },
+      "history": {
+        "title": "History",
+        "empty": "Revisions appear here after the first publish."
       }
     }
   },
