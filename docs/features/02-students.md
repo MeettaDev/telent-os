@@ -143,6 +143,7 @@ Area grill 2026-12-01 (user's answers Q1–Q3; the rest decided by the lead and 
 5. **Lead decisions.** Four steps as above; all staff can add, edit (unclaimed only) and set next actions; no delete in 02; owner picker from real staff with suggestions; staff name kept at claim, Google fills the image; not-yet-real detail panels hidden; empty fields "—"; My Work keeps only real tiles.
 
 ## Links
+- UAT checklist: [docs/uat/02-students.md](../uat/02-students.md)
 - [01 Admin foundation](01-admin-foundation.md)
 - [Mobile onboarding (source of onboarding rows)](../../../meetta-v3/docs/features/00-onboarding.md) · [Mobile 14 Recommendations (saved universities)](../../../meetta-v3/docs/features/14-recommendations.md)
 - [Mobile profile](../../../meetta-v3/docs/features/00-profile.md)
