@@ -1,8 +1,13 @@
 // Yangon (UTC+6:30) calendar helpers for the Consultations page. Dates are YYYY-MM-DD, months YYYY-MM.
 
+/** Yangon date (YYYY-MM-DD) of an instant in epoch milliseconds. */
+export function yangonDate(ms: number) {
+  return new Date(ms + 6.5 * 3_600_000).toISOString().slice(0, 10);
+}
+
 /** Today's Yangon date. */
 export function yangonToday() {
-  return new Date(Date.now() + 6.5 * 3_600_000).toISOString().slice(0, 10);
+  return yangonDate(Date.now());
 }
 
 /** Current Yangon month. */

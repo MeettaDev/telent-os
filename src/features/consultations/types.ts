@@ -133,3 +133,56 @@ export type BookingActionResult =
 /** GET /api/consultations/today: open (scheduled or delayed) bookings in today's Yangon grid hours. */
 export const consultationTodaySchema = z.object({ count: z.number().int() });
 export type ConsultationToday = z.infer<typeof consultationTodaySchema>;
+
+// ---- 03.6 block times (feature doc 03.6) ----
+
+const blockDate = z.iso.date().refine(inYearRange);
+/** Optional staff-only note: trimmed, at most 500 characters; empty or missing is null. */
+const blockNote = z
+  .string()
+  .trim()
+  .max(500)
+  .nullish()
+  .transform((note) => note || null);
+const daysBetween = (from: string, to: string) =>
+  (Date.parse(to) - Date.parse(from)) / 86_400_000;
+
+/**
+ * slot: one grid hour on a Yangon day; day: the whole Yangon day [D 00:00, D+1 00:00);
+ * range: whole Yangon days from..to inclusive, at most 366 days.
+ */
+export const createBlockInputSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("slot"),
+      date: blockDate,
+      hour: z.number().int().min(9).max(20),
+      note: blockNote,
+    }),
+    z.strictObject({
+      kind: z.literal("day"),
+      date: blockDate,
+      note: blockNote,
+    }),
+    z.strictObject({
+      kind: z.literal("range"),
+      from: blockDate,
+      to: blockDate,
+      note: blockNote,
+    }),
+  ])
+  .refine(
+    (input) =>
+      input.kind !== "range" ||
+      (daysBetween(input.from, input.to) >= 0 &&
+        daysBetween(input.from, input.to) < 366),
+  );
+export const removeBlockInputSchema = z.strictObject({ blockId: z.uuid() });
+export type CreateBlockInput = z.input<typeof createBlockInputSchema>;
+export type RemoveBlockInput = z.input<typeof removeBlockInputSchema>;
+
+export type BlockActionError = "INVALID" | "NOT_FOUND" | "FORBIDDEN";
+/** Callers refetch (invalidate consultationKeys.all) after either action. */
+export type CreateBlockResult =
+  { ok: true } | { ok: false; code: BlockActionError };
+export type RemoveBlockResult = CreateBlockResult;

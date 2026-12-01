@@ -122,7 +122,7 @@ export function ConsultationCalendar({
                 "flex min-h-14 flex-col items-center justify-between gap-1 rounded-xl border p-1.5 text-sm outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary md:min-h-24 md:items-stretch md:p-2",
                 !inMonth && "opacity-40",
                 full &&
-                  "bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--border)_6px_7px)] text-muted-foreground",
+                  "border-dashed border-muted-foreground/40 bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--border)_6px_7px)] text-muted-foreground",
                 date === selectedDay && "border-primary ring-1 ring-primary",
               )}
             >
@@ -136,13 +136,16 @@ export function ConsultationCalendar({
                   {Number(date.slice(8))}
                 </span>
                 {info && info.blocked !== "none" && (
-                  <Lock
+                  <span
                     className={cn(
-                      "size-3 md:size-3.5",
-                      info.blocked === "part" && "opacity-50",
+                      "inline-flex size-5 items-center justify-center rounded-full",
+                      full
+                        ? "bg-foreground/10 text-foreground"
+                        : "border border-dashed border-muted-foreground/60 text-muted-foreground",
                     )}
-                    aria-hidden="true"
-                  />
+                  >
+                    <Lock className="size-3" aria-hidden="true" />
+                  </span>
                 )}
               </span>
               {!data

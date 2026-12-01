@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { BlockDatesDialog } from "@/features/consultations/components/BlockDatesDialog";
 import { ConsultationCalendar } from "@/features/consultations/components/ConsultationCalendar";
 import { ConsultationDaySheet } from "@/features/consultations/components/ConsultationDaySheet";
 import { useConsultationsUrlState } from "@/features/consultations/hooks/useConsultationsUrlState";
@@ -54,7 +55,10 @@ export function ConsultationsView() {
             </div>
           }
         />
-        <div className="px-4 pb-10 md:px-6 xl:px-8">
+        <div className="space-y-3 px-4 pb-10 md:px-6 xl:px-8">
+          <div className="flex justify-end">
+            <BlockDatesDialog />
+          </div>
           <Card>
             <CardContent className="p-0">
               <ConsultationCalendar

@@ -22,6 +22,8 @@ type ConfirmDialogProps = {
   open: boolean;
   pendingLabel?: string;
   title: string;
+  /** destructive (default) renders the red confirm button; default tone renders the primary one. */
+  tone?: "destructive" | "default";
 };
 
 export function ConfirmDialog({
@@ -34,6 +36,7 @@ export function ConfirmDialog({
   open,
   pendingLabel,
   title,
+  tone = "destructive",
 }: ConfirmDialogProps) {
   return (
     <Dialog.Root
@@ -76,7 +79,11 @@ export function ConfirmDialog({
               {cancelLabel}
             </Button>
             <Button
-              className="bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-600/40"
+              className={
+                tone === "destructive"
+                  ? "bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-600/40"
+                  : undefined
+              }
               disabled={isPending}
               onClick={onConfirm}
               type="button"

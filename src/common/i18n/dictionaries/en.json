@@ -2413,6 +2413,9 @@
     "blocked": "Blocked",
     "blockedFull": "fully blocked",
     "blockedPart": "partly blocked",
+    "blockedWholeDay": "Blocked: whole day",
+    "blockedRange": "Blocked: {range}",
+    "blockedUnblock": "Unblock",
     "sheetDescription": "Hourly slots, Yangon time.",
     "close": "Close",
     "loadError": "Could not load consultations.",
@@ -2460,6 +2463,33 @@
       "online": "Online",
       "office": "Office"
     },
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "block": "Block",
+    "blockDay": "Block day",
+    "blockDates": "Block dates…",
+    "blockDatesTitle": "Block dates",
+    "blockDatesDescription": "Students can't book any hour in this range. Existing bookings are not changed.",
+    "blockFrom": "From",
+    "blockTo": "To",
+    "blockPickDate": "Pick a date",
+    "blockClearDate": "Clear date",
+    "blockNote": "Note (staff only)",
+    "blockNoteHint": "Students never see this note. {count}/500",
+    "blockSubmit": "Block dates",
+    "blockDone": "Time blocked.",
+    "unblockTitle": "Remove this block?",
+    "unblockDescription": "Students can book these times again. Existing bookings are not changed.",
+    "unblockDone": "Block removed.",
+    "blockErrors": {
+      "FROM_REQUIRED": "Pick a start date.",
+      "TO_REQUIRED": "Pick an end date.",
+      "ORDER": "The end date must be on or after the start date.",
+      "TOO_LONG": "A range can be 366 days at most.",
+      "PAST": "The range can't end in the past.",
+      "NOTE": "The note can be 500 characters at most.",
+      "INVALID": "That block is not valid. It can't end in the past.",
+      "FORBIDDEN": "You do not have access to do this.",
+      "failed": "Something went wrong. Please try again."
+    }
   }
 }

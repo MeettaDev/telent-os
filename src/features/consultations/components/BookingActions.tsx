@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { toast } from "sonner";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +11,7 @@ import {
   setMeetingLink,
 } from "@/app/(workspace)/consultations/actions";
 import { MeetingLinkForm } from "@/features/consultations/components/MeetingLinkForm";
-import { consultationKeys } from "@/features/consultations/queries";
+import { useStaffAction } from "@/features/consultations/hooks/useStaffAction";
 import type {
   BookingActionError,
   BookingActionResult,
@@ -38,11 +36,9 @@ export function BookingActions({
   const t = useLocale().dictionary.consultations;
   const errors: Record<BookingActionError | "INVALID_LINK" | "failed", string> =
     t.errors;
-  const queryClient = useQueryClient();
-  const busy = useRef(false);
+  const { run: runAction, pending } = useStaffAction<Step>(errors);
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const [pending, setPending] = useState<Step | null>(null);
   const [open, setOpen] = useState(false);
   // Kept apart from `open` so the title doesn't flip while the dialog fades out.
   const [kind, setKind] = useState<Kind>("complete");
@@ -60,31 +56,13 @@ export function BookingActions({
     return () => clearTimeout(timer);
   }, [startsAt]);
 
-  /** Runs one action; resolves to an error message, or null on success. Always refreshes the data. */
-  async function run(
+  /** Save and clear show their error under the field, so they don't toast. */
+  const run = (
     step: Step,
     call: () => Promise<BookingActionResult>,
     done: string,
-  ): Promise<string | null> {
-    if (busy.current) return errors.failed;
-    busy.current = true;
-    setPending(step);
-    let message: string | null = null;
-    try {
-      const result = await call();
-      if (result.ok) toast.success(done);
-      else message = errors[result.code] ?? errors.failed;
-    } catch {
-      message = errors.failed;
-    }
-    if (message && step !== "save" && step !== "clear") toast.error(message);
-    busy.current = false;
-    setPending(null);
-    // A failure can mean the booking changed under us, so refresh after every result.
-    await queryClient.invalidateQueries({ queryKey: consultationKeys.all });
-    return message;
-  }
-
+  ) =>
+    runAction(step, call, done, { quiet: step === "save" || step === "clear" });
   const bookingId = booking.id;
   const hint = started ? undefined : `${bookingId}-hint`;
   const disabled = pending !== null;
@@ -166,6 +144,7 @@ export function BookingActions({
         description={copy.description}
         confirmLabel={copy.action}
         cancelLabel={t.cancel}
+        tone={kind === "complete" ? "default" : "destructive"}
         isPending={pending === "complete" || pending === "noShow"}
         onConfirm={async () => {
           const isComplete = kind === "complete";
@@ -180,7 +159,11 @@ export function BookingActions({
           );
           setOpen(false);
           // A closed card drops these actions, so move focus to the card itself once the dialog is gone.
-          if (error === null) setTimeout(() => card?.focus(), 50);
+          // On failure the opener is back if the card is still open; otherwise (closed by the refetch) the card.
+          setTimeout(() => {
+            if (error === null || !opener.current?.isConnected) card?.focus();
+            else opener.current.focus();
+          }, 50);
         }}
       />
     </div>
