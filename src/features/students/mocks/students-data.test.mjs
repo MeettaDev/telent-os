@@ -12,7 +12,6 @@ import {
   journeyStages,
 } from "./students-data.ts";
 import {
-  filterStudents,
   planIsReady,
   reviewCanDecide,
   dateLabel,
@@ -44,24 +43,6 @@ test("Eight reference students have complete plans, documents, and valid stored 
       .success,
     false,
   );
-});
-
-test("Search trims whitespace and matches names, phone numbers, NRC, and turn", () => {
-  assert.equal(
-    filterStudents(students, "  MAY ZIN ", "all")[0].name,
-    "May Zin",
-  );
-  assert.equal(
-    filterStudents(students, "000003", "all")[0].name,
-    "Nang Mya Su Aung",
-  );
-  assert.equal(
-    filterStudents(students, "884", "student")[0].name,
-    "Phyu Phyu Kyaw",
-  );
-  assert.equal(filterStudents(students, "May Zin", "office").length, 0);
-  assert.equal(filterStudents(students, "", "noOne")[0].name, "Aung Min");
-  assert.equal(filterStudents(students, "missing name", "all").length, 0);
 });
 
 test("Approval requires every check OK; fixes require a reason or nonempty note", () => {

@@ -1,0 +1,118 @@
+import "server-only";
+import { z } from "zod";
+import { actorSchema } from "@/features/students/types/student";
+import {
+  journeyStages,
+  studentsListQuerySchema,
+  type StudentsList,
+  type StudentsListQuery,
+} from "@/features/students/types/list";
+import { db } from "./db";
+import { Prisma } from "./generated/prisma/client";
+
+// Students list read (feature doc 02.1). Any staff member may read every student.
+
+type GetStaff = () => Promise<{ userId: number } | null>;
+type ListRange = Pick<StudentsListQuery, "q" | "turn"> & { offset: number; limit: number };
+
+/** Raw rows, newest first; journey and owner columns are null without an active journey. */
+export type StudentReader = {
+  list(range: ListRange): Promise<{ rows: unknown[]; total: number }>;
+};
+
+/** Students (never staff) matching the search and turn, joined to their active journey. */
+const studentsFrom = ({ q, turn }: ListRange) => Prisma.sql`
+  FROM users u
+    LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
+    LEFT JOIN users o ON o.id = j.owner_id
+  WHERE u.role = 'student'
+    ${q ? Prisma.sql`AND (u.name ILIKE ${like(q)} OR u.email ILIKE ${like(q)})` : Prisma.empty}
+    ${turn ? Prisma.sql`AND j.next_actor = ${turn}::next_actor` : Prisma.empty}`;
+
+// Search text is matched literally: escape LIKE's wildcards and its escape character.
+export const like = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+
+const dbReader: StudentReader = {
+  async list(range) {
+    const [rows, [{ total }]] = await Promise.all([
+      db.$queryRaw<unknown[]>`
+        SELECT u.id, u.name::text, u.email, u.image, u."createdById" IS NOT NULL AS "staffCreated",
+          u."claimedAt", u."createdAt", j.current_stage::text AS stage, j.custom_action AS "customAction",
+          to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
+          o.id AS "ownerId", o.name::text AS "ownerName"
+        ${studentsFrom(range)}
+        ORDER BY u."createdAt" DESC, u.id DESC
+        LIMIT ${range.limit} OFFSET ${range.offset}`,
+      db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total ${studentsFrom(range)}`,
+    ]);
+    return { rows, total };
+  },
+};
+
+// Only Google profile photos reach the page; any other stored image URL is dropped.
+function googleImage(image: string | null) {
+  if (!image) return null;
+  try {
+    const { protocol, hostname } = new URL(image);
+    const google = hostname === "googleusercontent.com" || hostname.endsWith(".googleusercontent.com");
+    return protocol === "https:" && google ? image : null;
+  } catch {
+    return null;
+  }
+}
+
+const rawRow = z
+  .object({
+    id: z.number().int(),
+    name: z.string(),
+    email: z.string().nullable(),
+    image: z.string().nullable().transform(googleImage),
+    staffCreated: z.boolean(),
+    claimedAt: z.date().nullable(),
+    createdAt: z.date(),
+    stage: z.enum(journeyStages).nullable(),
+    customAction: z.string().nullable(),
+    nextCheck: z.string().nullable(),
+    turn: actorSchema.nullable(),
+    ownerId: z.number().int().nullable(),
+    ownerName: z.string().nullable(),
+  })
+  .transform(({ staffCreated, claimedAt, createdAt, ownerId, ownerName, ...row }) => ({
+    ...row,
+    // Staff-created rows stay "not signed up" until the student claims them with Google (02.2).
+    signUp:
+      staffCreated && !claimedAt
+        ? { state: "notSignedUp" as const, at: null }
+        : { state: "signedUp" as const, at: (claimedAt ?? createdAt).toISOString() },
+    owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
+  }));
+
+export async function listStudents(
+  query: StudentsListQuery,
+  reader: StudentReader = dbReader,
+): Promise<StudentsList> {
+  const { pageSize, q, turn } = query;
+  const read = (page: number) => reader.list({ offset: (page - 1) * pageSize, limit: pageSize, q, turn });
+  let page = query.page;
+  let { rows, total } = await read(page);
+  // Past the last page (a stale URL, or rows gone): answer with the last page and its number.
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  if (page > lastPage) {
+    page = lastPage;
+    ({ rows, total } = await read(page));
+  }
+  return { rows: z.array(rawRow).parse(rows), total, page, pageSize };
+}
+
+const headers = { "Cache-Control": "no-store" };
+
+/** GET /api/students?page=&pageSize=&q=&turn= → { rows, total, page, pageSize } */
+export async function studentsListResponse(
+  params: URLSearchParams,
+  deps: { getStaff: GetStaff; reader?: StudentReader },
+): Promise<Response> {
+  if (!(await deps.getStaff())) return Response.json({ error: "unauthorized" }, { status: 401, headers });
+  const query = studentsListQuerySchema.safeParse(Object.fromEntries(params));
+  if (!query.success) return Response.json({ error: "invalid" }, { status: 400, headers });
+  return Response.json(await listStudents(query.data, deps.reader), { headers });
+}

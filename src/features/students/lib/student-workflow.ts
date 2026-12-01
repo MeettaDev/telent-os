@@ -1,11 +1,7 @@
 import type {
-  Actor,
   PaperReview,
-  Student,
   StudentPlan,
 } from "@/features/students/types/student";
-
-export type StudentFilter = "all" | Actor;
 
 export function yangonToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -27,22 +23,6 @@ export function callDateLabel(date: string, locale: "en" | "my") {
     day: "numeric",
     timeZone: "UTC",
   }).format(new Date(date + "T00:00:00Z"));
-}
-
-export function filterStudents(
-  students: Student[],
-  query: string,
-  filter: StudentFilter,
-) {
-  const search = query.trim().toLowerCase();
-  return students.filter(
-    (student) =>
-      (filter === "all" || student.turn === filter) &&
-      (!search ||
-        [student.name, student.school, student.phone, student.nrc].some(
-          (value) => value.toLowerCase().includes(search),
-        )),
-  );
 }
 
 export function planIsReady(plan: StudentPlan) {

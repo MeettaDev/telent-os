@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import { studentsListSchema } from "@/features/students/types/list";
+import { testEnv } from "./auth-test-utils";
+import type { StudentReader } from "./students";
+
+let studentsListResponse: typeof import("./students").studentsListResponse;
+let like: typeof import("./students").like;
+
+before(async () => {
+  Object.assign(process.env, testEnv);
+  ({ studentsListResponse, like } = await import("./students"));
+});
+
+let calls: unknown[];
+let staff: { userId: number } | null;
+
+// As the reader's SQL returns rows: dates already "YYYY-MM-DD", timestamps as Date.
+const raw = (overrides: Record<string, unknown> = {}) => ({
+  id: 13,
+  name: "Aung",
+  email: "aung@gmail.com",
+  image: null,
+  staffCreated: false,
+  claimedAt: null,
+  createdAt: new Date("2026-11-20T08:15:00.000Z"),
+  stage: "consultation",
+  customAction: "Call about TOPIK",
+  nextCheck: "2026-12-03",
+  turn: "meetta",
+  ownerId: 7,
+  ownerName: "Hnin",
+  ...overrides,
+});
+
+const reader: StudentReader = {
+  async list(query) {
+    calls.push(query);
+    return {
+      total: 12,
+      rows: [
+        raw(),
+        raw({ id: 14, staffCreated: true }),
+        raw({ id: 15, staffCreated: true, claimedAt: new Date("2026-11-25T01:00:00.000Z") }),
+        raw({
+          id: 16,
+          stage: null,
+          customAction: null,
+          nextCheck: null,
+          turn: null,
+          ownerId: null,
+          ownerName: null,
+        }),
+      ],
+    };
+  },
+};
+
+const get = (query: string) =>
+  studentsListResponse(new URLSearchParams(query), { getStaff: async () => staff, reader });
+
+beforeEach(() => {
+  calls = [];
+  staff = { userId: 1 };
+});
+
+test("non-staff get 401 JSON without reading students", async () => {
+  staff = null;
+  const response = await get("page=1");
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "unauthorized" });
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(calls, []);
+});
+
+test("bad params are a 400 code without reading", async () => {
+  for (const query of [
+    "pageSize=7",
+    "page=0",
+    "page=abc",
+    "turn=all",
+    "turn=admin",
+    `q=${"a".repeat(101)}`,
+    "q=a%00b",
+    "q=a%0Ab",
+    "q=a%7Fb",
+  ]) {
+    const response = await get(query);
+    assert.equal(response.status, 400, query);
+    assert.deepEqual(await response.json(), { error: "invalid" });
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("defaults to page 1 of 5 with no search or turn", async () => {
+  const response = await get("");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(calls, [{ offset: 0, limit: 5, q: undefined, turn: undefined }]);
+  const body = studentsListSchema.parse(await response.json());
+  assert.equal(body.page, 1);
+  assert.equal(body.pageSize, 5);
+  assert.equal(body.total, 12);
+});
+
+test("passes trimmed search, turn and page offset to the reader", async () => {
+  await get("page=3&pageSize=5&q=%20%20Aung%20&turn=noOne");
+  assert.deepEqual(calls, [{ offset: 10, limit: 5, q: "Aung", turn: "noOne" }]);
+  await get("q=%20%20");
+  assert.equal((calls[1] as { q: unknown }).q, undefined);
+});
+
+test("rows carry sign-up state, journey fields and owner, nothing else", async () => {
+  const body = studentsListSchema.parse(await (await get("")).json());
+  const [app, unclaimed, claimed, noJourney] = body.rows;
+  assert.deepEqual(app, {
+    id: 13,
+    name: "Aung",
+    email: "aung@gmail.com",
+    image: null,
+    signUp: { state: "signedUp", at: "2026-11-20T08:15:00.000Z" },
+    stage: "consultation",
+    customAction: "Call about TOPIK",
+    nextCheck: "2026-12-03",
+    turn: "meetta",
+    owner: { id: 7, name: "Hnin" },
+  });
+  assert.deepEqual(unclaimed.signUp, { state: "notSignedUp", at: null });
+  assert.deepEqual(claimed.signUp, { state: "signedUp", at: "2026-11-25T01:00:00.000Z" });
+  assert.equal(noJourney.stage, null);
+  assert.equal(noJourney.turn, null);
+  assert.equal(noJourney.owner, null);
+});
+
+test("extra reader columns never reach the response", async () => {
+  const strict = await studentsListResponse(new URLSearchParams(), {
+    getStaff: async () => staff,
+    reader: { list: async () => ({ total: 1, rows: [raw({ phone: "09123" })] }) },
+  });
+  const body = (await strict.json()) as { rows: Record<string, unknown>[] };
+  assert.equal("phone" in body.rows[0], false);
+});
+
+test("a page past the end returns the last page and its number", async () => {
+  const pagedReader: StudentReader = {
+    async list(range) {
+      calls.push(range);
+      const all = [raw({ id: 1 }), raw({ id: 2 }), raw({ id: 3 })];
+      return { total: all.length, rows: all.slice(range.offset, range.offset + range.limit) };
+    },
+  };
+  const read = async (query: string) =>
+    studentsListSchema.parse(
+      await (
+        await studentsListResponse(new URLSearchParams(query), { getStaff: async () => staff, reader: pagedReader })
+      ).json(),
+    );
+  const body = await read("page=9&pageSize=5");
+  assert.equal(body.page, 1);
+  assert.deepEqual(body.rows.map((row) => row.id), [1, 2, 3]);
+  assert.equal((await read("page=9&pageSize=10")).page, 1);
+  calls = [];
+  const second = await read("page=2&pageSize=5");
+  assert.equal(second.page, 1);
+  assert.equal(calls.length, 2);
+});
+
+test("no matches stay on page 1 with empty rows", async () => {
+  const empty = await studentsListResponse(new URLSearchParams("page=4&q=zzz"), {
+    getStaff: async () => staff,
+    reader: { list: async () => ({ total: 0, rows: [] }) },
+  });
+  const body = studentsListSchema.parse(await empty.json());
+  assert.deepEqual([body.page, body.total, body.rows], [1, 0, []]);
+});
+
+test("only https Google profile images reach the response", async () => {
+  const google = "https://lh3.googleusercontent.com/a/photo=s96-c";
+  const images = [
+    "https://evil.example/x.png",
+    "http://lh3.googleusercontent.com/a/photo",
+    "https://googleusercontent.com.evil.example/x.png",
+    "not a url",
+    google,
+  ];
+  const response = await studentsListResponse(new URLSearchParams("pageSize=10"), {
+    getStaff: async () => staff,
+    reader: { list: async () => ({ total: images.length, rows: images.map((image, id) => raw({ id, image })) }) },
+  });
+  const body = studentsListSchema.parse(await response.json());
+  assert.deepEqual(body.rows.map((row) => row.image), [null, null, null, null, google]);
+});
+
+test("search text matches literally: LIKE wildcards and backslash are escaped", () => {
+  assert.equal(like("50%_a\\b"), "%50\\%\\_a\\\\b%");
+});

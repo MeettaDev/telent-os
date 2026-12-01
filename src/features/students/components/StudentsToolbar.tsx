@@ -1,60 +1,123 @@
 "use client";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useLocale } from "@/providers/locale-provider";
-import { students as fixtures } from "@/features/students/mocks/students-data";
-import type { StudentFilter } from "@/features/students/lib/student-workflow";
-import type { Student } from "@/features/students/types/student";
+import {
+  MAX_SEARCH_LENGTH,
+  normalizeSearch,
+  STUDENT_TURNS,
+  type StudentsTurn,
+} from "@/features/students/hooks/useStudentsUrlState";
 import { cn } from "@/lib/utils";
 
-const counts = { all: 24, meetta: 7, student: 12, office: 5, noOne: 1 };
+const SEARCH_DELAY_MS = 1800;
+
 export function StudentsToolbar({
-  filter,
-  onFilterChange,
-  students,
-  loading = false,
+  q,
+  onSearch,
+  loading,
+  turn,
+  onTurnChange,
 }: {
-  filter: StudentFilter;
-  onFilterChange: (filter: StudentFilter) => void;
-  students: Student[];
-  loading?: boolean; // counts include user-added students, so wait for the store
+  /** The search text currently in the URL (what the list shows). */
+  q: string;
+  onSearch: (q: string) => void;
+  /** A search is waiting for results (a new `q` is loading). */
+  loading: boolean;
+  turn: StudentsTurn;
+  onTurnChange: (turn: StudentsTurn) => void;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
+  const s = dictionary.students;
+  const [text, setText] = useState(q);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => clearTimer, []);
+  // Back or a reload changes the URL text under us: show it, unless the user is mid-typing.
+  useEffect(() => {
+    if (!timer.current) setText(q);
+  }, [q]);
+
+  const waiting = normalizeSearch(text) !== q || loading;
   return (
-    <nav aria-label={t.title} className="flex flex-wrap gap-2">
-      {(Object.keys(counts) as StudentFilter[]).map((key) => {
-        const count =
-          counts[key] +
-          (key === "all"
-            ? students.length - fixtures.length
-            : students.filter((s) => s.turn === key).length -
-              fixtures.filter((s) => s.turn === key).length);
-        return (
+    <div className="flex flex-col gap-3">
+      <label className="relative block sm:w-96">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
+        />
+        <span className="sr-only">{s.listSearch}</span>
+        <Input
+          type="text"
+          inputMode="search"
+          value={text}
+          maxLength={MAX_SEARCH_LENGTH}
+          onChange={(event) => {
+            const value = event.target.value;
+            setText(value);
+            clearTimer();
+            // Skip the request when the trimmed text matches what is already shown.
+            if (normalizeSearch(value) === q) return;
+            timer.current = setTimeout(() => {
+              timer.current = null;
+              onSearch(value);
+            }, SEARCH_DELAY_MS);
+          }}
+          placeholder={s.listSearch}
+          className="pl-10 pr-10"
+        />
+        {waiting ? (
+          <Loader2
+            role="status"
+            aria-label={s.searching}
+            className="absolute right-3 top-3 size-4 text-muted-foreground motion-safe:animate-spin"
+          />
+        ) : (
+          text && (
+            <button
+              type="button"
+              aria-label={s.listSearchClear}
+              className="absolute right-2 top-2 grid size-6 place-items-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => {
+                clearTimer();
+                setText("");
+                onSearch("");
+              }}
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          )
+        )}
+      </label>
+      <div
+        role="group"
+        aria-label={t.columns.turn}
+        className="flex flex-wrap gap-2"
+      >
+        {STUDENT_TURNS.map((key) => (
           <Button
             key={key}
             type="button"
             variant="outline"
-            aria-pressed={key === filter}
-            onClick={() => onFilterChange(key)}
+            aria-pressed={key === turn}
+            onClick={() => onTurnChange(key)}
             className={cn(
               "h-9 rounded-full px-4 text-sm",
-              key === filter
+              key === turn
                 ? "border-foreground bg-foreground text-background hover:bg-foreground/90"
                 : "text-foreground/80",
             )}
           >
-            {t.filters[key]}{" "}
-            {loading ? (
-              <span
-                aria-hidden="true"
-                className="inline-block h-3 w-5 rounded bg-muted align-middle motion-safe:animate-pulse"
-              />
-            ) : (
-              <span className="tabular-nums">{count}</span>
-            )}
+            {t.filters[key]}
           </Button>
-        );
-      })}
-    </nav>
+        ))}
+      </div>
+    </div>
   );
 }

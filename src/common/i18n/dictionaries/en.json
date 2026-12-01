@@ -43,6 +43,9 @@
     "rowsPerPage": "Rows per page"
   },
   "students": {
+    "signUpColumn": "Sign-up",
+    "signUpNot": "Not signed up yet",
+    "signUpAt": "Signed up {date}",
     "searching": "Updating student search",
     "title": "Student journeys",
     "description": "Track every published plan from consultation through pre-departure.",
@@ -81,7 +84,13 @@
     "preparation": "Preparation",
     "application": "Application",
     "visa": "Visa",
-    "preDeparture": "Pre-departure"
+    "preDeparture": "Pre-departure",
+    "listSearch": "Search by name or email",
+    "listSearchClear": "Clear search",
+    "listError": "Could not load students. Please try again.",
+    "listRetry": "Try again",
+    "listCount": "{count} students",
+    "listCountOne": "{count} student"
   },
   "studentDetail": {
     "breadcrumb": "Student journeys",
@@ -1965,7 +1974,7 @@
       }
     },
     "title": "Students",
-    "description": "24 on a route · sorted by whose turn it is",
+    "description": "All students, newest first.",
     "search": "Search a student, phone or NRC",
     "addStudent": "Add student",
     "all": "All",

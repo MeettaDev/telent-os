@@ -1,152 +1,100 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Plus, Search } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
-import { TableSkeleton } from "@/common/components/TableSkeleton";
-import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { StudentsTable } from "@/features/students/components/StudentsTable";
 import { StudentsToolbar } from "@/features/students/components/StudentsToolbar";
-import { AddStudentDialog } from "@/features/students/components/AddStudentDialog";
-import { filterStudents } from "@/features/students/lib/student-workflow";
-import { useStudentsListParams } from "@/features/students/lib/students-list-params";
-import { useStudentsStore } from "@/features/students/stores/students-store";
+import { useStudentsUrlState } from "@/features/students/hooks/useStudentsUrlState";
+import { studentKeys, useStudentsList } from "@/features/students/queries";
 import { useLocale } from "@/providers/locale-provider";
 
-export function StudentJourneys({
-  initialQuery = "",
-}: {
-  initialQuery?: string;
-}) {
+export function StudentJourneys() {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
-  const students = useStudentsStore((state) => state.students);
-  const hydrated = useStudentsStore((state) => state.hydrated);
-  const list = useStudentsListParams();
-  // Typing filters at once; the URL is written once, after a short pause.
-  const [query, setQuery] = useState(list.q || initialQuery);
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (searchTimer.current) clearTimeout(searchTimer.current);
-    },
-    [],
-  );
-  const [adding, setAdding] = useState(false);
-  const addButton = useRef<HTMLButtonElement>(null);
+  const list = useStudentsUrlState();
+  const queryClient = useQueryClient();
+  const turn = list.turn === "all" ? undefined : list.turn;
+  const { data, isError, refetch } = useStudentsList({
+    page: list.page,
+    pageSize: list.pageSize,
+    q: list.q,
+    turn,
+  });
+  // Last known total keeps the pagination row usable while a new page loads.
+  const [lastTotal, setLastTotal] = useState(0);
+  if (data && data.total !== lastTotal) setLastTotal(data.total);
+
+  // The search spinner shows only while results for a new search load, not on page or filter changes.
+  const [shownQ, setShownQ] = useState(list.q);
+  if (data && shownQ !== list.q) setShownQ(list.q);
+
+  // A page past the end comes back as the last page: follow it in the URL.
+  const { update } = list;
+  useEffect(() => {
+    if (!data || data.page === list.page) return;
+    // Cache it under the real page so the skeleton doesn't flash after the URL changes.
+    queryClient.setQueryData(
+      studentKeys.list({
+        page: data.page,
+        pageSize: list.pageSize,
+        q: list.q,
+        turn,
+      }),
+      data,
+    );
+    update({ page: data.page });
+  }, [data, list.page, list.pageSize, list.q, turn, queryClient, update]);
+
   return (
     <main id="main-content">
       <WorkspacePageHeader
         title={t.title}
         description={t.description}
-        actions={
-          <>
-            <label className="relative min-w-0 basis-full sm:w-80 sm:flex-1 sm:basis-auto">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
-              />
-              <span className="sr-only">{t.search}</span>
-              <Input
-                type="search"
-                value={query}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setQuery(value);
-                  if (searchTimer.current) clearTimeout(searchTimer.current);
-                  searchTimer.current = setTimeout(
-                    () => list.update({ q: value }),
-                    300,
-                  );
-                }}
-                placeholder={t.search}
-                className="pl-10"
-              />
-            </label>
-            <Button
-              type="button"
-              className="w-full sm:w-auto"
-              onClick={(event) => {
-                addButton.current = event.currentTarget;
-                setAdding(true);
-              }}
-            >
-              <Plus aria-hidden="true" />
-              {t.addStudent}
-            </Button>
-          </>
-        }
         toolbar={
           <StudentsToolbar
-            filter={list.filter}
-            onFilterChange={(filter) => list.update({ filter })}
-            students={students}
-            loading={!hydrated}
+            q={list.q}
+            onSearch={(q) => list.update({ q })}
+            loading={!data && list.q !== shownQ}
+            turn={list.turn}
+            onTurnChange={(turn) => list.update({ turn })}
           />
         }
       />
       <div className="px-4 pb-10 md:px-6 xl:px-8">
-        {hydrated ? (
+        <p aria-live="polite" className="sr-only">
+          {data &&
+            (data.total === 1
+              ? dictionary.students.listCountOne
+              : dictionary.students.listCount
+            ).replace("{count}", String(data.total))}
+        </p>
+        {isError && !data ? (
+          <div role="alert" className="py-12 text-center">
+            <p className="text-sm text-muted-foreground">
+              {dictionary.students.listError}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-3"
+              onClick={() => void refetch()}
+            >
+              {dictionary.students.listRetry}
+            </Button>
+          </div>
+        ) : (
+          // rows is undefined until the page arrives: the table draws its skeleton.
           <StudentsTable
-            students={filterStudents(students, query, list.filter)}
+            rows={data?.rows}
+            total={data?.total ?? lastTotal}
             page={list.page}
             pageSize={list.pageSize}
             onPageChange={(page) => list.update({ page })}
             onPageSizeChange={(pageSize) => list.update({ pageSize })}
           />
-        ) : (
-          <Card>
-            <CardContent className="p-0">
-              <TableSkeleton
-                label={t.title}
-                rows={list.pageSize}
-                className="min-w-5xl"
-                compact
-                columns={[
-                  {
-                    label: t.columns.student,
-                    placeholder: "text",
-                    width: "w-36",
-                  },
-                  {
-                    label: t.columns.school,
-                    placeholder: "text",
-                    width: "w-32",
-                  },
-                  {
-                    label: t.columns.journey,
-                    placeholder: "text",
-                    width: "w-24",
-                  },
-                  { label: t.columns.now, placeholder: "text", width: "w-44" },
-                  {
-                    label: t.columns.turn,
-                    placeholder: "badge",
-                    width: "w-20",
-                  },
-                  {
-                    label: t.columns.nextCheck,
-                    placeholder: "text",
-                    width: "w-20",
-                  },
-                  {
-                    label: t.columns.owner,
-                    placeholder: "badge",
-                    width: "w-8",
-                  },
-                ]}
-              />
-            </CardContent>
-          </Card>
         )}
       </div>
-      {adding && (
-        <AddStudentDialog
-          onClose={() => setAdding(false)}
-          returnFocus={() => addButton.current?.focus()}
-        />
-      )}
     </main>
   );
 }

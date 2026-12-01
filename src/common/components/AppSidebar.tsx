@@ -36,7 +36,7 @@ import { useStudentsStore } from "@/features/students/stores/students-store";
 
 const items = [
   { key: "today", href: "/", icon: CalendarDays, count: 7 },
-  { key: "students", href: "/students", icon: UsersRound, count: 24 },
+  { key: "students", href: "/students", icon: UsersRound, count: undefined },
   { key: "inbox", href: "/inbox", icon: MessageCircle, count: undefined },
   {
     key: "consultations",

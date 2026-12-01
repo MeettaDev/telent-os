@@ -8,36 +8,49 @@ import {
   PAGE_SIZES,
   type PageSize,
 } from "@/common/components/Pagination";
-import type { StudentFilter } from "@/features/students/lib/student-workflow";
 import { actorSchema } from "@/features/students/types/student";
 
-const filters: readonly string[] = ["all", ...actorSchema.options];
+export type StudentsTurn = (typeof STUDENT_TURNS)[number];
+
+export const STUDENT_TURNS = ["all", ...actorSchema.options] as const;
+export const MAX_SEARCH_LENGTH = 100; // the API rejects longer searches
+
+/** The one place search text is cleaned: control characters (tab, newline) as spaces, trimmed, composed Unicode (Myanmar), as Universities does. */
+export const normalizeSearch = (value: string) =>
+  value
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .trim()
+    .normalize("NFC");
 
 type ListState = {
   page: number;
   pageSize: PageSize;
   q: string;
-  filter: StudentFilter;
+  turn: StudentsTurn;
 };
 
 /**
- * Students list state lives in the URL: `?page=&pageSize=&q=&filter=`. Read on load (invalid values
- * fall back to defaults) and written with `router.replace`; defaults are left out. Changing
- * search, filter or page size goes back to page 1.
+ * Students list state lives in the URL: `?page=&pageSize=&q=&filter=`. Invalid values fall back to
+ * the defaults, which are left out of the URL. Written with `router.replace`; a new search, turn
+ * or page size goes back to page 1.
  */
-export function useStudentsListParams() {
+export function useStudentsUrlState() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
 
   const page = Number(params.get("page"));
   const size = Number(params.get("pageSize"));
-  const filter = params.get("filter") ?? "all";
+  const turn = params.get("filter") ?? "all";
+  const q = normalizeSearch(params.get("q") ?? "");
   const state: ListState = {
     page: Number.isInteger(page) && page > 1 ? page : 1,
     pageSize: PAGE_SIZES.find((value) => value === size) ?? DEFAULT_PAGE_SIZE,
-    q: params.get("q") ?? "",
-    filter: (filters.includes(filter) ? filter : "all") as StudentFilter,
+    // A search over the limit in the URL is invalid: fall back to no search.
+    q: q.length <= MAX_SEARCH_LENGTH ? q : "",
+    turn: (STUDENT_TURNS as readonly string[]).includes(turn)
+      ? (turn as StudentsTurn)
+      : "all",
   };
 
   const update = useCallback(
@@ -50,8 +63,8 @@ export function useStudentsListParams() {
       else next.delete("page");
       if (patch.pageSize !== undefined)
         set("pageSize", String(patch.pageSize), String(DEFAULT_PAGE_SIZE));
-      if (patch.q !== undefined) set("q", patch.q.trim(), "");
-      if (patch.filter !== undefined) set("filter", patch.filter, "all");
+      if (patch.q !== undefined) set("q", normalizeSearch(patch.q), "");
+      if (patch.turn !== undefined) set("filter", patch.turn, "all");
       const query = next.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, {
         scroll: false,

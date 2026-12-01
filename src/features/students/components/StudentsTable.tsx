@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { Pagination, type PageSize } from "@/common/components/Pagination";
+import { TableSkeleton } from "@/common/components/TableSkeleton";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -10,23 +12,63 @@ import {
   TableBody,
   TableCell,
 } from "@/components/ui/table";
+import { ActorBadge } from "@/features/students/components/StudentStatus";
 import {
-  ActorBadge,
-  OwnerAvatar,
-} from "@/features/students/components/StudentStatus";
-import { dateLabel } from "@/features/students/lib/student-workflow";
-import type { Student } from "@/features/students/types/student";
+  journeyStages,
+  type StudentListRow,
+} from "@/features/students/types/list";
 import { useLocale } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
 
+function initials(name: string) {
+  return (Array.from(name.trim())[0] ?? "?").toUpperCase();
+}
+
+function Avatar({
+  name,
+  image,
+  className,
+}: {
+  name: string;
+  image?: string | null;
+  className?: string;
+}) {
+  const base = "size-8 shrink-0 rounded-full";
+  if (image)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- remote Google photo, no loader configured
+      <img
+        src={image}
+        alt=""
+        referrerPolicy="no-referrer"
+        className={cn(base, "object-cover", className)}
+      />
+    );
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        base,
+        "inline-flex items-center justify-center bg-primary text-sm font-semibold text-white",
+        className,
+      )}
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
 export function StudentsTable({
-  students,
+  rows,
+  total,
   page,
   pageSize,
   onPageChange,
   onPageSizeChange,
 }: {
-  students: Student[];
+  /** undefined while the page is loading: shows the skeleton. */
+  rows: StudentListRow[] | undefined;
+  total: number;
   page: number;
   pageSize: PageSize;
   onPageChange: (page: number) => void;
@@ -34,124 +76,188 @@ export function StudentsTable({
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
-  const totalPages = Math.max(1, Math.ceil(students.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const pageRows = students.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize,
-  );
+  const s = dictionary.students;
+  const tag = locale === "my" ? "my-MM" : "en-US";
+  const signUpDate = new Intl.DateTimeFormat(tag, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "Asia/Yangon",
+  });
+  const checkDate = new Intl.DateTimeFormat(tag, {
+    month: "short",
+    day: "numeric",
+    timeZone: "Asia/Yangon",
+  });
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const dash = <span className="text-muted-foreground">—</span>;
+
   return (
-    <Card>
+    <Card className="overflow-hidden">
       <CardContent className="p-0">
-        <Table aria-label={t.title} className="min-w-5xl" compact>
-          <TableHeader>
-            <TableRow>
-              {(
-                [
-                  "student",
-                  "school",
-                  "journey",
-                  "now",
-                  "turn",
-                  "nextCheck",
-                  "owner",
-                ] as const
-              ).map((key) => (
-                <TableHead key={key}>{t.columns[key]}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {pageRows.map((student) => (
-              <TableRow key={student.id}>
-                <TableCell className="w-52">
-                  <Link
-                    href={"/students/" + student.id}
-                    className="rounded-sm font-semibold hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {student.name}
-                  </Link>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {t.contacts[student.contact]}
-                  </p>
-                </TableCell>
-                <TableCell className="w-52">
-                  <p className="font-semibold">
-                    {student.school === "Kunjang University College"
-                      ? "Kunjang Univ. College"
-                      : student.school || t.intake.notDecided}
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {dateLabel(student.start, locale, t.today, t.noDate, true)}
-                  </p>
-                </TableCell>
-                <TableCell className="w-32">
-                  <div
-                    role="img"
-                    aria-label={t.journeyLabel.replace(
-                      "{step}",
-                      String(student.journeyStep),
-                    )}
-                    className="grid grid-cols-6 gap-1"
-                  >
-                    {Array.from({ length: 6 }, (_, index) => (
-                      <span
-                        key={index}
-                        className={cn(
-                          "h-1.5 min-w-3 rounded-full",
-                          index < student.journeyStep - 1
-                            ? "bg-emerald-700"
-                            : index === student.journeyStep - 1
-                              ? "bg-primary"
-                              : "bg-border",
-                        )}
-                      />
-                    ))}
-                  </div>
-                </TableCell>
-                <TableCell className="min-w-56">
-                  <p className="font-semibold">
-                    {student.now === "custom"
-                      ? student.customAction
-                      : t.now[student.now].title}
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {student.intake && student.now === "none"
-                      ? t.intake.statuses[student.intake.consultation.status]
-                      : t.now[student.now].detail}
-                  </p>
-                </TableCell>
-                <TableCell>
-                  <ActorBadge actor={student.turn} />
-                </TableCell>
-                <TableCell
-                  className={cn(
-                    "whitespace-nowrap font-semibold",
-                    !student.nextCheck && "text-destructive",
-                  )}
-                >
-                  {dateLabel(student.nextCheck, locale, t.today, t.noDate)}
-                </TableCell>
-                <TableCell>
-                  <OwnerAvatar owner={student.owner} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        <Pagination
-          currentPage={currentPage}
-          onPageChange={onPageChange}
-          onPageSizeChange={onPageSizeChange}
-          pageSize={pageSize}
-          tableLabel={t.title}
-          totalPages={totalPages}
-          totalRows={students.length}
-        />
-        {students.length === 0 && (
+        {!rows ? (
+          <TableSkeleton
+            rows={pageSize}
+            label={t.title}
+            className="min-w-5xl"
+            compact
+            columns={[
+              {
+                label: t.columns.student,
+                placeholder: "text",
+                width: "w-36",
+                extra: (
+                  <div className="size-8 rounded-full bg-muted" aria-hidden />
+                ),
+              },
+              { label: s.signUpColumn, placeholder: "badge", width: "w-32" },
+              { label: t.columns.journey, placeholder: "text", width: "w-24" },
+              { label: t.columns.now, placeholder: "text", width: "w-40" },
+              { label: t.columns.turn, placeholder: "badge", width: "w-16" },
+              {
+                label: t.columns.nextCheck,
+                placeholder: "text",
+                width: "w-16",
+              },
+              {
+                label: t.columns.owner,
+                placeholder: "text",
+                width: "size-8 rounded-full",
+              },
+            ]}
+          />
+        ) : rows.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">
             {t.empty}
           </p>
+        ) : (
+          <Table aria-label={t.title} className="min-w-5xl" compact>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t.columns.student}</TableHead>
+                <TableHead>{s.signUpColumn}</TableHead>
+                <TableHead>{t.columns.journey}</TableHead>
+                <TableHead>{t.columns.now}</TableHead>
+                <TableHead>{t.columns.turn}</TableHead>
+                <TableHead className="whitespace-nowrap">
+                  {t.columns.nextCheck}
+                </TableHead>
+                <TableHead className="whitespace-nowrap">
+                  {t.columns.owner}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((student) => {
+                const step = student.stage
+                  ? journeyStages.findIndex(
+                      (stage) => stage === student.stage,
+                    ) + 1
+                  : 0;
+                return (
+                  <TableRow key={student.id}>
+                    <TableCell className="min-w-64">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={student.name} image={student.image} />
+                        <div className="min-w-0">
+                          <Link
+                            href={"/students/" + student.id}
+                            className="rounded-sm font-semibold wrap-anywhere hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {student.name}
+                          </Link>
+                          <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
+                            {student.email ?? "—"}
+                          </p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {student.signUp.state === "signedUp" ? (
+                        <Badge variant="success">
+                          {s.signUpAt.replace(
+                            "{date}",
+                            signUpDate.format(new Date(student.signUp.at)),
+                          )}
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary">{s.signUpNot}</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="w-32">
+                      {step ? (
+                        <div
+                          role="img"
+                          aria-label={t.journeyLabel.replace(
+                            "{step}",
+                            String(step),
+                          )}
+                          className="grid grid-cols-6 gap-1"
+                        >
+                          {journeyStages.map((stage, index) => (
+                            <span
+                              key={stage}
+                              className={cn(
+                                "h-1.5 min-w-3 rounded-full",
+                                index < step - 1
+                                  ? "bg-emerald-700"
+                                  : index === step - 1
+                                    ? "bg-primary"
+                                    : "bg-border",
+                              )}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        dash
+                      )}
+                    </TableCell>
+                    <TableCell className="min-w-56 font-semibold">
+                      {student.customAction || dash}
+                    </TableCell>
+                    <TableCell>
+                      {student.turn ? (
+                        <ActorBadge actor={student.turn} />
+                      ) : (
+                        dash
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap font-semibold">
+                      {student.nextCheck
+                        ? checkDate.format(
+                            new Date(student.nextCheck + "T00:00:00+06:30"),
+                          )
+                        : dash}
+                    </TableCell>
+                    <TableCell>
+                      {student.owner ? (
+                        <span
+                          role="img"
+                          aria-label={student.owner.name}
+                          title={student.owner.name}
+                        >
+                          <Avatar name={student.owner.name} />
+                        </span>
+                      ) : (
+                        dash
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {total > 0 && (
+          <Pagination
+            currentPage={Math.min(page, totalPages)}
+            onPageChange={onPageChange}
+            onPageSizeChange={onPageSizeChange}
+            pageSize={pageSize}
+            tableLabel={t.title}
+            totalPages={totalPages}
+            totalRows={total}
+          />
         )}
       </CardContent>
     </Card>
