@@ -1,0 +1,315 @@
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import { planPageSchema, whyLines } from "@/features/students/types/plan";
+import { testEnv } from "./auth-test-utils";
+import type { PlanStore, SendOutcome, SendRow } from "./student-plan";
+
+let mod: typeof import("./student-plan");
+
+before(async () => {
+  Object.assign(process.env, testEnv);
+  mod = await import("./student-plan");
+});
+
+let staff: { userId: number } | null;
+let found: unknown;
+let options: unknown;
+let outcome: SendOutcome;
+let sent: SendRow[];
+let logged: string[];
+
+const passing: SendOutcome = {
+  version: null,
+  journey: true,
+  consultation: true,
+  program: true,
+  backups: true,
+  visa: true,
+  planStatus: null,
+  planVersion: null,
+};
+
+const store: PlanStore = {
+  async find() {
+    return found;
+  },
+  async options() {
+    return options;
+  },
+  async send(row) {
+    sent.push(row);
+    return outcome;
+  },
+};
+
+const rawOptions = {
+  routes: [{ id: "d2", code: "d2", labelKey: "catalog.routes.d2" }],
+  programs: [
+    {
+      id: "hanyang-d2",
+      routeId: "d2",
+      universityName: "Hanyang",
+      programName: "Korean Language",
+      track: null,
+      visaId: null,
+    },
+    {
+      id: "busan-d2",
+      routeId: "d2",
+      universityName: "Busan U",
+      programName: "Business",
+      track: "Evening",
+      visaId: "D-2-2",
+    },
+  ],
+  visas: [{ id: "D-2-2", code: "D-2-2", labelKey: "catalog.visas.d_2_2" }],
+};
+
+const input = (overrides: Record<string, unknown> = {}) => ({
+  studentId: 21,
+  journeyId: "j-1",
+  expectedPlanVersion: null,
+  routeId: "d2",
+  universityProgramId: "hanyang-d2",
+  visaId: "D-2-2",
+  schedule: "  March 2027 ",
+  topik: "TOPIK 3",
+  why: "Seoul\nLanguage first",
+  backupProgramIds: ["busan-d2"],
+  ...overrides,
+});
+
+const actions = () => mod.createPlanActions({ getStaff: async () => staff, store, log: (l) => logged.push(l) });
+const page = (id = "21") => mod.planPageResponse(id, { getStaff: async () => staff, store });
+
+beforeEach(() => {
+  staff = { userId: 3 };
+  found = null;
+  options = rawOptions;
+  outcome = { ...passing, version: 1 };
+  sent = [];
+  logged = [];
+});
+
+// GET /api/students/[id]/plan
+
+test("plan page: 401 without staff, before any read", async () => {
+  staff = null;
+  found = { id: 21 };
+  const response = await page();
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+});
+
+test("plan page: 404 for a bad id or a non-student", async () => {
+  for (const id of ["abc", "0", "-1", "2147483648"]) assert.equal((await page(id)).status, 404);
+  assert.equal((await page("99")).status, 404);
+});
+
+test("plan page: student with no plan gets prefill, options and program labels", async () => {
+  found = {
+    id: 21,
+    name: "Aye Aye",
+    journeyId: "j-1",
+    consultationDone: true,
+    counselorName: "Hnin",
+    plan: null,
+    prefill: { routeId: "d2", universityProgramId: "hanyang-d2", visaId: null },
+  };
+  const response = await page();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  const body = planPageSchema.parse(await response.json());
+  assert.deepEqual(body.student, { id: 21, name: "Aye Aye", journeyId: "j-1" });
+  assert.equal(body.plan, null);
+  assert.equal(body.consultationDone, true);
+  assert.deepEqual(body.prefill, { routeId: "d2", universityProgramId: "hanyang-d2", visaId: null });
+  assert.equal(body.counselorName, "Hnin");
+  assert.deepEqual(
+    body.options.programs.map((p) => p.label),
+    ["Korean Language", "Business · Evening"],
+  );
+});
+
+test("plan page: a sent plan comes back with its backups and ISO sentAt", async () => {
+  found = {
+    id: 21,
+    name: "Aye Aye",
+    journeyId: "j-1",
+    consultationDone: true,
+    counselorName: null,
+    prefill: null,
+    plan: {
+      version: 2,
+      status: "sent",
+      sentAt: new Date("2026-12-02T03:00:00Z"),
+      university: "Hanyang",
+      program: "Korean Language",
+      schedule: "March 2027",
+      topik: "TOPIK 3",
+      why: "Seoul",
+      backup: "Busan U · Business · Evening",
+      switchIf: "",
+      note: "",
+      routeId: "d2",
+      universityProgramId: "hanyang-d2",
+      visaId: "D-2-2",
+      planDetails: { backups: [{ optionKey: "busan-d2", label: "Busan U · Business · Evening" }] },
+    },
+  };
+  const body = planPageSchema.parse(await (await page()).json());
+  assert.equal(body.plan?.sentAt, "2026-12-02T03:00:00.000Z");
+  assert.deepEqual(body.plan?.backups, [{ optionKey: "busan-d2", label: "Busan U · Business · Evening" }]);
+});
+
+test("plan page: a plan without plan_details has no backups", async () => {
+  found = {
+    id: 21, name: "A", journeyId: "j-1", consultationDone: false, counselorName: null, prefill: null,
+    plan: {
+      version: 1, status: "draft", sentAt: null, university: "", program: "", schedule: "", topik: "",
+      why: "", backup: "", switchIf: "", note: "", routeId: null, universityProgramId: null, visaId: null,
+      planDetails: null,
+    },
+  };
+  const body = planPageSchema.parse(await (await page()).json());
+  assert.deepEqual(body.plan?.backups, []);
+});
+
+test("plan page: a route-only prefill (no single live program) passes through", async () => {
+  found = {
+    id: 21, name: "A", journeyId: "j-1", consultationDone: false, counselorName: null, plan: null,
+    prefill: { routeId: "e7m", universityProgramId: null, visaId: null },
+  };
+  const body = planPageSchema.parse(await (await page()).json());
+  assert.deepEqual(body.prefill, { routeId: "e7m", universityProgramId: null, visaId: null });
+});
+
+test("plan page: a store failure is a 500 JSON with no-store, not the raw error", async () => {
+  const failing: PlanStore = { ...store, async find() { throw new Error("connection refused at 10.0.0.1"); } };
+  const response = await mod.planPageResponse("21", { getStaff: async () => staff, store: failing, logError: () => {} });
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await response.json(), { error: "failed" });
+});
+
+// whyLines
+
+test("whyLines: strips bullets, trims lines, drops blanks", () => {
+  assert.deepEqual(whyLines("  • Seoul \r\n\n - Language first\n* TOPIK\n   \n"), ["Seoul", "Language first", "TOPIK"]);
+  assert.deepEqual(whyLines(" • \n -"), []);
+});
+
+// sendPlan
+
+test("sendPlan: FORBIDDEN without staff, before validation or writes", async () => {
+  staff = null;
+  assert.deepEqual(await actions().sendPlan(input()), { ok: false, code: "FORBIDDEN" });
+  assert.equal(sent.length, 0);
+});
+
+test("sendPlan: INVALID input never reaches the store", async () => {
+  const bad = [
+    input({ schedule: "   " }),
+    input({ topik: "" }),
+    input({ why: " " }),
+    input({ why: " • \n - \n" }),
+    input({ visaId: "" }),
+    input({ routeId: undefined }),
+    input({ backupProgramIds: ["a", "b", "c"] }),
+    input({ backupProgramIds: ["hanyang-d2"] }),
+    input({ backupProgramIds: ["busan-d2", "busan-d2"] }),
+    input({ expectedPlanVersion: 0 }),
+    input({ studentId: "21" }),
+    input({ note: "x".repeat(2001) }),
+    input({ extra: true }),
+    null,
+  ];
+  for (const value of bad) {
+    assert.deepEqual(await actions().sendPlan(value), { ok: false, code: "INVALID" });
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("sendPlan: first send writes v1 with trimmed text, '' optional text, staff and logs", async () => {
+  const result = await actions().sendPlan(input());
+  assert.deepEqual(result, { ok: true, version: 1 });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].staffId, 3);
+  assert.equal(sent[0].schedule, "March 2027");
+  assert.equal(sent[0].switchIf, "");
+  assert.equal(sent[0].note, "");
+  assert.equal(sent[0].expectedPlanVersion, null);
+  assert.deepEqual(sent[0].backupProgramIds, ["busan-d2"]);
+  assert.deepEqual(logged, ["plan.sent student=21 journey=j-1 version=1 by=3"]);
+});
+
+test("sendPlan: why is stored as normalised lines", async () => {
+  await actions().sendPlan(input({ why: "• Seoul \n\n - Language first " }));
+  assert.equal(sent[0].why, "Seoul\nLanguage first");
+});
+
+test("sendPlan: a store failure is FAILED, not the raw error", async () => {
+  const failing: PlanStore = { ...store, async send() { throw new Error("relation does not exist"); } };
+  const result = await mod
+    .createPlanActions({ getStaff: async () => staff, store: failing, log: (l) => logged.push(l), logError: () => {} })
+    .sendPlan(input());
+  assert.deepEqual(result, { ok: false, code: "FAILED" });
+  assert.deepEqual(logged, []);
+});
+
+test("sendPlan: a corrected send returns the new version", async () => {
+  outcome = { ...passing, version: 3, planStatus: "sent", planVersion: 2 };
+  assert.deepEqual(await actions().sendPlan(input({ expectedPlanVersion: 2 })), { ok: true, version: 3 });
+});
+
+const refused = async (patch: Partial<SendOutcome>, value = input()) => {
+  outcome = { ...passing, ...patch, version: null };
+  const result = await actions().sendPlan(value);
+  assert.deepEqual(logged, []);
+  return result;
+};
+
+test("sendPlan: not the student's active journey is INVALID", async () => {
+  assert.deepEqual(await refused({ journey: false, consultation: false }), { ok: false, code: "INVALID" });
+});
+
+test("sendPlan: no completed consultation is NO_CONSULTATION", async () => {
+  assert.deepEqual(await refused({ consultation: false }), { ok: false, code: "NO_CONSULTATION" });
+});
+
+test("sendPlan: a confirmed or change-requested plan is PLAN_CONFIRMED", async () => {
+  for (const planStatus of ["confirmed", "changeRequested"] as const) {
+    assert.deepEqual(
+      await refused({ planStatus, planVersion: 1 }, input({ expectedPlanVersion: 1 })),
+      { ok: false, code: "PLAN_CONFIRMED" },
+    );
+  }
+});
+
+test("sendPlan: a stale version is STALE_PLAN", async () => {
+  // Second tab: someone sent v1 after this form loaded with no plan.
+  assert.deepEqual(await refused({ planStatus: "sent", planVersion: 1 }), { ok: false, code: "STALE_PLAN" });
+  // The form shows v1 but v2 is current.
+  assert.deepEqual(
+    await refused({ planStatus: "sent", planVersion: 2 }, input({ expectedPlanVersion: 1 })),
+    { ok: false, code: "STALE_PLAN" },
+  );
+  // A version expected but the row is gone (should not happen) is stale too.
+  assert.deepEqual(await refused({}, input({ expectedPlanVersion: 1 })), { ok: false, code: "STALE_PLAN" });
+});
+
+test("sendPlan: a retired, off-route or inactive-route program or backup is PROGRAM_UNAVAILABLE", async () => {
+  assert.deepEqual(await refused({ program: false }), { ok: false, code: "PROGRAM_UNAVAILABLE" });
+  assert.deepEqual(await refused({ backups: false }), { ok: false, code: "PROGRAM_UNAVAILABLE" });
+});
+
+test("sendPlan: an unknown or inactive visa is INVALID", async () => {
+  assert.deepEqual(await refused({ visa: false }), { ok: false, code: "INVALID" });
+});
+
+test("sendPlan: every check passed but nothing written (lost race) is STALE_PLAN", async () => {
+  assert.deepEqual(
+    await refused({ planStatus: "sent", planVersion: 1 }, input({ expectedPlanVersion: 1 })),
+    { ok: false, code: "STALE_PLAN" },
+  );
+});

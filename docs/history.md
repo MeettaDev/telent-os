@@ -315,3 +315,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, tests, build; checked signed in on the shared dev server (no copies), English and Myanmar, light and dark, 375 px. Security: no blockers (role filter added). Edge cases: no blockers; non-blocking fixes applied. Accepted: two identical submits at the same instant could still save twice (no unique index for completed bookings).
 - The real record on test student 21 is left for the user's UAT.
 - Next: 04.2 Plan form.
+
+## 2026-12-02 — 04.2 Plan form on real data
+
+- `/students/<id>/plan` (all staff; linked from the student detail) is the existing editor + phone preview on real data (`GET /api/students/[id]/plan`, `src/lib/server/student-plan.ts`). A new plan prefills route and program from the student's first saved university and the visa from the program when the catalog has one (none today). Staff pick route → program (searchable, filtered by route) → visa, and fill start, TOPIK target, why (one reason per line), up to 2 backup programs, switch-if and a note to the student. Unsent input stays in the browser per student with a restore note; the student never sees it. The preview (`PlanPreview`) shows the student's exact plan; their Confirm / Request buttons are shown inactive.
+- **Send plan** (`sendPlan`): one statement on the student's active journey, needing a completed consultation, a non-retired program on an active route, active backups and an active visa; saves v1, then v2… while the plan is `sent` (version-guarded, `STALE_PLAN` keeps the typed input), refuses a plan the student has answered; stores label snapshots, ids, `sent_by`/`sent_at`, the latest completed booking and the backups in `plan_details`; never writes checklists or tasks. Proven on Neon in rolled-back transactions; no real plan was sent.
+- Mock plans, `savePlan`, `createPlan`, `planIsReady` and the old preview's change dialog are deleted; Inbox no longer reads mock plans.
+- Validation: typecheck, lint, tests, build; checked signed in on the shared dev server, English and Myanmar, light and dark, 375 px. Security: no blockers.
+- Not testable yet: a real send (no student has a completed consultation; the user does it in UAT after recording one).
+- Next: 04.3 Student sees the plan (mobile).

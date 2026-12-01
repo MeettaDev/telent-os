@@ -1,8 +1,12 @@
-import { notFound } from "next/navigation";
+import { StudentPlanView } from "@/features/students/components/StudentPlanView";
 import { requireStaff } from "@/lib/server/staff";
 
-// The plan editor is mock-only until area 04 makes it real: no mock data is reachable by URL.
-export default async function PlanPage() {
+export default async function PlanPage({
+  params,
+}: {
+  params: Promise<{ studentId: string }>;
+}) {
   await requireStaff();
-  notFound();
+  const { studentId } = await params;
+  return <StudentPlanView studentId={studentId} />;
 }

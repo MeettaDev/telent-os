@@ -106,6 +106,7 @@ Area grill 2026-12-02 (user's answers; the rest decided by the lead and listed f
 3. **Q2 Design.** The existing plan page (editor + phone preview) and mobile plan screen are the design, on real data; the preview keeps the student's Confirm / Request buttons as inactive display.
 4. **Scope.** Three steps (04.1 statuses + record, 04.2 plan form, 04.3 mobile). Change requests, declines and replacing a confirmed plan move to 05.
 5. **Lead decisions.** No database drafts (unsent input stays in the browser); required fields route, program, visa, start, TOPIK target, why; up to 2 backup programs; fields start empty with hints; the counselor shown to the student is the journey owner, else who sent; a recorded consultation needs an active journey and no open booking, and can't be edited; a staff-added student still completes onboarding before seeing the plan.
+6. **Build notes (04.2).** `why` is normalised on save (leading bullets stripped, lines trimmed, blank lines dropped, stored one reason per line) by one shared `whyLines()`, so the preview, the stored text and the app match. Prefill takes the route alone when the saved university has no live program, or several, on that route. Unsent input is stored with the plan version it started from; if another staff member sends a newer version, the page opens on the newer plan and offers the unsent changes explicitly. The plan page returns the counselor name (journey owner, else the sender).
 
 ## Links
 - [Mobile plan screen + change-request endpoint](../../../meetta-v3/docs/features/04-send-plan.md)

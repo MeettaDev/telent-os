@@ -1,13 +1,12 @@
 import type {
   Student,
-  StudentPlan,
   PaperReview,
   DocumentId,
   DocumentStatus,
   WorkspaceData,
 } from "@/features/students/types/student";
 
-export const universities = [
+const universities = [
   "Kunjang University College",
   "Busan Inst. of Sci. & Tech.",
   "Dongeui Univ. (Korean)",
@@ -189,35 +188,6 @@ export const initialDocumentStatuses: Record<DocumentId, DocumentStatus> = {
   bank: "longTerm",
 };
 
-export function createPlan(student: Student): StudentPlan {
-  const isNew = student.contact === "new";
-  let schedule = "Mar 2027 · Jan 15, 2027";
-  if (isNew) {
-    schedule = student.start
-      ? new Intl.DateTimeFormat("en-US", {
-          month: "short",
-          year: "numeric",
-          timeZone: "UTC",
-        }).format(new Date(student.start + "T00:00:00Z"))
-      : "";
-  }
-  return {
-    university: isNew ? student.school : universities[0],
-    program: student.intake
-      ? ""
-      : "Advanced Materials Processing · D-2 · 2 years",
-    schedule,
-    topik: student.intake ? "" : "Level 2",
-    why: "",
-    backup: student.intake ? "" : universities[1],
-    switchIf: "",
-    note: "",
-    version: 1,
-    status: student.journeyStep === 1 || isNew ? "draft" : "confirmed",
-    changeReason: "",
-  };
-}
-
 export function createPapers(group: DocumentId): PaperReview[] {
   return (group === "legalized" ? paperKeys : [group]).map((id, index) => ({
     id,
@@ -232,9 +202,6 @@ export function createPapers(group: DocumentId): PaperReview[] {
 export function createWorkspace(): WorkspaceData {
   return {
     students,
-    plans: Object.fromEntries(
-      students.map((student) => [student.id, createPlan(student)]),
-    ),
     reviews: Object.fromEntries(
       students.flatMap((student) =>
         documentRows.map(({ id }) => [student.id + ":" + id, createPapers(id)]),

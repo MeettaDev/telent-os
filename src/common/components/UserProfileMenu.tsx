@@ -1,5 +1,6 @@
 "use client";
 
+import { clearPlanDrafts } from "@/features/students/lib/plan-form";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Languages, LogOut, Moon, MoreHorizontal, Sun } from "lucide-react";
@@ -51,6 +52,7 @@ export function UserProfileMenu({
       return;
     }
     queryClient.clear();
+    clearPlanDrafts();
     setSuccessFlashToast(dictionary.auth.logoutSuccess);
     router.replace("/login");
     router.refresh();

@@ -12,8 +12,10 @@ import type {
   SetNextActionInput,
   SetNextActionResult,
 } from "@/features/students/types/detail";
+import type { SendPlanInput, SendPlanResult } from "@/features/students/types/plan";
 import { createRecordActions } from "@/lib/server/consultation-record";
 import { createDetailActions } from "@/lib/server/student-detail";
+import { createPlanActions } from "@/lib/server/student-plan";
 import { createIntakeActions } from "@/lib/server/student-intake-actions";
 import { getStaff } from "@/lib/server/staff";
 
@@ -21,6 +23,7 @@ import { getStaff } from "@/lib/server/staff";
 const actions = createIntakeActions({ getStaff });
 const detailActions = createDetailActions({ getStaff });
 const recordActions = createRecordActions({ getStaff });
+const planActions = createPlanActions({ getStaff });
 
 export async function createStudent(input: CreateStudentInput): Promise<CreateStudentResult> {
   return actions.createStudent(input);
@@ -40,4 +43,8 @@ export async function recordConsultation(
   input: RecordConsultationInput,
 ): Promise<RecordConsultationResult> {
   return recordActions.recordConsultation(input);
+}
+
+export async function sendPlan(input: SendPlanInput): Promise<SendPlanResult> {
+  return planActions.sendPlan(input);
 }

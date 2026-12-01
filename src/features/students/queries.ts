@@ -3,6 +3,8 @@ import type { Actor } from "./types/student";
 import { staffOptionsSchema } from "./types/create";
 import { studentDetailSchema } from "./types/detail";
 import { studentsListSchema, studentsSummarySchema } from "./types/list";
+import { clearPlanDrafts } from "./lib/plan-form";
+import { planPageSchema } from "./types/plan";
 
 /** `q` is the trimmed search ("" = none); `turn` undefined = everyone; `attention` = the No next action list. */
 type StudentsListParams = {
@@ -33,11 +35,13 @@ export const studentKeys = {
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
   summary: () => [...studentKeys.all, "summary"] as const,
+  plan: (id: number) => [...studentKeys.all, "plan", id] as const,
 };
 
 /** 401: the session ended, so clear the cache and sign in again (same as staff queries). */
 function signInAgain(queryClient: ReturnType<typeof useQueryClient>): never {
   queryClient.clear();
+  clearPlanDrafts();
   window.location.replace(
     `/login?next=${encodeURIComponent(window.location.pathname)}`,
   );
@@ -166,6 +170,31 @@ export function useStaffOptions(q: string) {
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return staffOptionsSchema.parse(await response.json());
+    },
+  });
+}
+
+/**
+ * The plan form's data from GET /api/students/[id]/plan, cached until a write invalidates
+ * `studentKeys.all` (or a stale send refetches it). `id` null never fetches.
+ */
+export function useStudentPlan(id: number | null) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: studentKeys.plan(id ?? 0),
+    enabled: id !== null,
+    staleTime: Infinity,
+    refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: noRetry4xx,
+    queryFn: async () => {
+      const response = await fetch(`/api/students/${id}/plan`, {
+        cache: "no-store",
+      });
+      if (response.status === 401) signInAgain(queryClient);
+      if (!response.ok) throw new ResponseError(response.status);
+      return planPageSchema.parse(await response.json());
     },
   });
 }

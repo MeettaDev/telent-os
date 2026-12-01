@@ -5,14 +5,12 @@ import my from "../../../common/i18n/dictionaries/my.json" with { type: "json" }
 import {
   createWorkspace,
   createPapers,
-  createPlan,
   students,
   documentRows,
   paperKeys,
   journeyStages,
 } from "./students-data.ts";
 import {
-  planIsReady,
   reviewCanDecide,
   dateLabel,
 } from "../lib/student-workflow.ts";
@@ -21,20 +19,12 @@ import { workspaceSchema } from "../types/student.ts";
 test("Eight reference students have complete plans, documents, and valid stored data", () => {
   const data = createWorkspace();
   assert.equal(students.length, 8);
-  const addedPlan = createPlan({
-    ...students[0],
-    contact: "new",
-    school: "New demo school",
-  });
-  assert.equal(addedPlan.status, "draft");
-  assert.equal(addedPlan.university, "New demo school");
   assert.equal(new Set(students.map((student) => student.id)).size, 8);
   assert.equal(
     workspaceSchema.safeParse(JSON.parse(JSON.stringify(data))).success,
     true,
   );
   for (const student of students) {
-    assert.ok(data.plans[student.id]);
     for (const { id } of documentRows)
       assert.ok(data.reviews[student.id + ":" + id]?.length);
   }
@@ -67,14 +57,6 @@ test("Approval requires every check OK; fixes require a reason or nonempty note"
     reviewCanDecide({ ...paper, reasons: ["missingBack"] }, "fix"),
     true,
   );
-});
-
-test("Sending a plan requires route, program, dates, TOPIK, and explanation", () => {
-  const plan = createPlan(students[2]);
-  assert.equal(planIsReady(plan), false);
-  assert.equal(planIsReady({ ...plan, why: "Fits the student’s goal" }), true);
-  assert.equal(planIsReady({ ...plan, why: "Ready", university: " " }), false);
-  assert.equal(planIsReady({ ...plan, why: "Ready", schedule: "" }), false);
 });
 
 test("Every reference label exists in English and Myanmar; fixed date stays deterministic", () => {

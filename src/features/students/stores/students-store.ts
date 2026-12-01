@@ -9,13 +9,11 @@ import {
   students as studentFixtures,
 } from "@/features/students/mocks/students-data";
 import {
-  planIsReady,
   reviewCanDecide,
 } from "@/features/students/lib/student-workflow";
 import {
   messageActionSchema,
   storedWorkspaceSchema,
-  type StudentPlan,
   type PaperReview,
   type DocumentId,
   type HistoryEvent,
@@ -36,12 +34,6 @@ type FileAction = Extract<MessageAction, { kind: "file" }>;
 
 type State = WorkspaceData & {
   hydrated: boolean;
-  savePlan: (
-    id: string,
-    plan: StudentPlan,
-    status: StudentPlan["status"],
-    reason?: string,
-  ) => boolean;
   updatePaper: (
     id: string,
     group: DocumentId,
@@ -124,49 +116,6 @@ export const useStudentsStore = create<State>()(
     (set, get) => ({
       ...createWorkspace(),
       hydrated: false,
-      savePlan(id, plan, status, reason = "") {
-        const current = get().plans[id];
-        if (
-          !current ||
-          (status === "sent" && !planIsReady(plan)) ||
-          ((status === "confirmed" || status === "changeRequested") &&
-            current.status !== "sent") ||
-          (status === "changeRequested" && !reason.trim())
-        )
-          return false;
-        const kind =
-          status === "draft"
-            ? "planSaved"
-            : status === "sent"
-              ? "planSent"
-              : status === "confirmed"
-                ? "planConfirmed"
-                : "planChangeRequested";
-        const entry = event(kind, reason);
-        set((state) => ({
-          plans: {
-            ...state.plans,
-            [id]: { ...plan, status, changeReason: reason },
-          },
-          students: state.students.map((student) =>
-            student.id !== id || status === "draft"
-              ? student
-              : {
-                  ...student,
-                  now: kind === "planSaved" ? student.now : kind,
-                  turn: status === "changeRequested" ? "meetta" : "student",
-                  ...(status === "confirmed"
-                    ? {
-                        school: plan.university,
-                        journeyStep: Math.max(2, student.journeyStep),
-                      }
-                    : {}),
-                },
-          ),
-          history: appendHistory(state, id, entry),
-        }));
-        return true;
-      },
       updatePaper(id, group, paperId, values) {
         const key = id + ":" + group;
         set((state) => ({
@@ -410,12 +359,11 @@ export const useStudentsStore = create<State>()(
       skipHydration: true,
       partialize: ({
         students,
-        plans,
         reviews,
         documents,
         history,
         messages,
-      }) => ({ students, plans, reviews, documents, history, messages }),
+      }) => ({ students, reviews, documents, history, messages }),
       merge: (saved, current) => {
         const parsed = storedWorkspaceSchema.safeParse(saved);
         if (!parsed.success) return current;
@@ -436,7 +384,6 @@ export const useStudentsStore = create<State>()(
             ),
             ...current.students.filter((student) => !savedIds.has(student.id)),
           ],
-          plans: { ...current.plans, ...data.plans },
           reviews: { ...current.reviews, ...data.reviews },
           documents: { ...current.documents, ...data.documents },
         };

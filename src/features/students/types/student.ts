@@ -104,19 +104,6 @@ export const studentSchema = z.object({
   owner: z.enum(["H", "N"]).nullable(),
   intake: intakeSchema.optional(),
 });
-export const planSchema = z.object({
-  university: z.string(),
-  program: z.string(),
-  schedule: z.string(),
-  topik: z.string(),
-  why: z.string(),
-  backup: z.string(),
-  switchIf: z.string(),
-  note: z.string(),
-  version: z.number().int().positive(),
-  status: z.enum(["draft", "sent", "confirmed", "changeRequested"]),
-  changeReason: z.string(),
-});
 export const paperSchema = z.object({
   id: z.string(),
   status: z.enum(["checking", "approved", "fix"]),
@@ -181,7 +168,6 @@ export const messageSchema = z.object({
 });
 export const workspaceSchema = z.object({
   students: z.array(studentSchema),
-  plans: z.record(z.string(), planSchema),
   reviews: z.record(z.string(), z.array(paperSchema)),
   documents: z.record(z.string(), documentStatusSchema),
   history: z.record(z.string(), z.array(historySchema)),
@@ -201,7 +187,6 @@ export const storedWorkspaceSchema = workspaceSchema.extend({
 
 export type Actor = z.infer<typeof actorSchema>;
 export type Student = z.infer<typeof studentSchema>;
-export type StudentPlan = z.infer<typeof planSchema>;
 export type PaperReview = z.infer<typeof paperSchema>;
 export type DocumentId = (typeof documentIds)[number];
 export type DocumentStatus = z.infer<typeof documentStatusSchema>;

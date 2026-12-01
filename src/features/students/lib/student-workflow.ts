@@ -1,6 +1,5 @@
 import type {
   PaperReview,
-  StudentPlan,
 } from "@/features/students/types/student";
 
 export function yangonToday() {
@@ -23,16 +22,6 @@ export function callDateLabel(date: string, locale: "en" | "my") {
     day: "numeric",
     timeZone: "UTC",
   }).format(new Date(date + "T00:00:00Z"));
-}
-
-export function planIsReady(plan: StudentPlan) {
-  return [
-    plan.university,
-    plan.program,
-    plan.schedule,
-    plan.topik,
-    plan.why,
-  ].every((value) => value.trim().length > 0);
 }
 
 export function reviewCanDecide(

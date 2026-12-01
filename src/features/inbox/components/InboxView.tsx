@@ -125,7 +125,6 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
   const s = dictionary.studentWorkspace;
   const user = useStaffSession();
   const students = useStudentsStore((state) => state.students);
-  const plans = useStudentsStore((state) => state.plans);
   const messages = useStudentsStore((state) => state.messages);
   const hydrated = useStudentsStore((state) => state.hydrated);
   const send = useStudentsStore((state) => state.sendMessage);
@@ -221,7 +220,6 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
   const studentUrl = student
     ? "/students/" + encodeURIComponent(student.id)
     : "";
-  const studentPlan = id ? plans[id] : undefined;
   const review = student && ["nrc", "mofa"].includes(student.now);
   const timeLabel = (time: NonNullable<typeof fixture>["time"]) =>
     time === "09:12" ? time : t.times[time];
@@ -229,7 +227,7 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
   const details = student && (
     <>
       <p className="text-xs leading-5 text-muted-foreground wrap-anywhere">
-        {student.school} · {studentPlan?.program} ·{" "}
+        {student.school} ·{" "}
         {dateLabel(student.start, locale, s.today, s.noDate, true)}
       </p>
       <div

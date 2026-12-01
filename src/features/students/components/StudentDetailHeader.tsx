@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { ProgressBadges } from "@/features/students/components/StudentStatus";
 import { RecordConsultationDialog } from "@/features/students/components/RecordConsultationDialog";
@@ -69,6 +69,12 @@ export function StudentDetailHeader({
             >
               {s.recordAction}
             </Button>
+            <Link
+              href={"/students/" + student.id + "/plan"}
+              className={buttonVariants({ variant: "outline", size: "sm" }) + " text-sm"}
+            >
+              {s.planLink}
+            </Link>
             {student.journey && (
               <Button
                 type="button"

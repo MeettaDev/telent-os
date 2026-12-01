@@ -108,7 +108,6 @@ test("Existing workspace picks up Thiri's fixture and keeps saved messages", asy
   workspace.students = workspace.students.filter(
     (student) => student.id !== thiri,
   );
-  delete workspace.plans[thiri];
   workspace.messages[id] = [
     {
       id: "saved",
@@ -126,7 +125,6 @@ test("Existing workspace picks up Thiri's fixture and keeps saved messages", asy
     store.getState().students.find((student) => student.id === thiri)?.name,
     "Thiri Win",
   );
-  assert.ok(store.getState().plans[thiri]);
   assert.equal(store.getState().messages[id][0].text, "Saved reply");
 });
 
@@ -235,7 +233,6 @@ test("Hydration repairs invalid dates without losing valid workspace edits", asy
   assert.equal(store.getState().students[0].name, "Saved name");
   assert.equal(store.getState().students[0].nextCheck, null);
   assert.equal(store.getState().students[1].start, "");
-  assert.deepEqual(store.getState().plans, saved.plans);
 });
 
 test("Inbox updates an open paper request and Undo preserves later replies", () => {
