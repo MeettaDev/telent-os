@@ -264,3 +264,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, 414 tests, build; flows checked signed in (super admin) with real blocks that were all unblocked afterwards. Security: no blockers.
 - Accepted as is (edge cases): a newer block lying entirely inside an older one shows only after the older one is unblocked (the day sheet shows the oldest block per hour); a retry after a lost response, or a stale sheet, can create an overlapping duplicate block (staff unblock twice); a booking can land in an hour at the same moment it is blocked (Decision 4 allows existing bookings in blocks).
 - Next: area 03 UAT, then the retro.
+
+## 2026-12-01 — Area 03 Consultation booking: UAT and retro
+
+- UAT passed (user). Area 03 is done: journey on onboarding save, demo login removed with a dev test-student session script, book and cancel on real data, admin Consultations page, staff actions with the real My Work tile, and block times.
+- Keep: new SQL reviewed by security during the grill; every write rule proven on Neon in a rolled-back transaction before the commit; edge-cases re-verifies blocking fixes.
+- Lessons, applied to `meetta/AGENTS.md` and `/build-feature`: read env files only through `node --env-file` (the database URL showed in teammates' tool output twice); put back every test row you create, also when stopped early, and one teammate per test login (shared test-student bookings collided and stopped teammates left completed and no-show rows); grills now settle how screens refresh when the other app writes their data, a worked example per record status, and dark mode plus dev tools lost with mocks; server-only steps use backend, security and edge-cases; only blocking fixes get a re-review; push `dev` after every commit, never `main` without a go-ahead. Mid-area the work moved from worktrees back to the main folders (user's call).
+- Open: meetta-v3 has no git remote (its commits are local only); rotate the Neon password; Myanmar dates on a real device; cancel and no-show record no who and when.
