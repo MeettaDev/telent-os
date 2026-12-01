@@ -19,9 +19,10 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 | Step | Platform | Scope |
 |---|---|---|
 | 18.1 | Admin | "Task templates" sidebar item and list (one row: the master); read-only detail: tasks → steps → papers, en/my |
-| 18.2 | Admin | Edit a draft: wording (titles, descriptions, guidance en/my) and papers (add, remove, rename, reorder, required/optional) |
-| 18.3 | Admin | Edit the draft's structure: add, remove, reorder tasks and steps, with validation |
-| 18.4 | Admin | Publish the draft as the next revision; revision history |
+| 18.2 | Admin | New master layout (stage list → items → sub-items → dialog), the draft (one `task_template_revisions` table), editing text (titles, descriptions, guidance en/my) in pencil dialogs |
+| 18.3 | Admin | Add, delete and reorder items, sub-items and papers; move Documents items between stages; papers' requirement and slots |
+| 18.4 | Admin | "Applies to" on items and papers: routes and visas, universities and programs for exceptions |
+| 18.5 | Admin | Publish with validation (the app can run it), revision history |
 
 ### 18.1 List and read-only detail
 
@@ -59,17 +60,101 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 - [ ] ui and ux test all four pages with agent-browser, signed in, in both languages and themes, on real data, before review.
 
 
-### 18.2 Edit wording and papers
+### Aligned plan for 18.2–18.5 (2026-12-01)
 
-_Details at this step's grill._
+**Four levels, as staff think of them:** Master → **Stage** (Consultation, Documents, Application, Visa, Arrival, Study) → **Item** (Consultation call, Plan sent, Plan confirmed; Passport copy, Photo, TOPIK…) → **Sub-item** (TOPIK → Study, Register for the test, Take the test; Legalized papers → Originals, Notary, MOFA, Embassy) → its **papers** in the sub-item's dialog.
 
-### 18.3 Edit structure
+How that maps onto the database (unchanged): in Documents each item is a task (`tasks_template`) and its sub-items are that task's steps; in the other stages, the stage holds one task and its items are that task's top-level steps, with sub-items as child steps. Papers stay on upload steps. The admin hides the difference: "Add item" creates a task with its first step in Documents, and a step elsewhere; an item's dialog shows the fields of what it is.
 
-_Details at this step's grill._
+**Master page layout (replaces 18.1's drill-down pages):**
+- A **Stage list** inside the content area (left), with item counts. Clicking a stage shows its items in the middle table; the selection is in the URL (`?stage=documents&item=topik`), so Back works.
+- **Items table:** clicking an item with sub-items shows the **sub-items table**; clicking an item without sub-items (for example Passport copy, a single upload) opens its **dialog** directly.
+- **Sub-item row:** opens its dialog: text (en/my title, description, guidance), kind, who, completion, required, "applies to", and the **papers** table.
+- **Pencil** beside every stage, item and sub-item title opens its edit dialog: shown on hover and keyboard focus, always shown on touch widths. Clicking a row opens; the pencil edits.
+- Items reorder within a stage; only Documents items (whole tasks) can move to another stage. Single-upload items (task and step share a title) are edited together in one dialog.
 
-### 18.4 Publish and history
+**Stages:** fixed. Their names and order are the journey's fixed list and the app's own text, not database rows, so they aren't edited here. Everything stored in the template rows is editable (tasks, steps, papers, and which stage a Documents item belongs to).
 
-_Details at this step's grill._
+**Applies to (connections), shaped by the real application flow:**
+- Set on **items**; **papers can narrow** it; sub-items follow their item. Stored in the existing `applicability` field: an item's setting is written onto its top-level steps on publish.
+- Used mainly with **routes and visas**, where students' lists truly differ (GKS has no bank proof, D-4 needs no TOPIK, degree routes need transcripts and apostille, caregiver/E-7-M/root have their own steps; visa types change visa papers).
+- **Universities and programs for exceptions only** (for example a design portfolio). A new `universityId` filter option covers all of a university's programs, including future ones; the admin's copy (area 05) understands it.
+- **University details** (deadline, fee, guideline PDF, documents list from 17.4) are not template items: the generic step ("Submit the application form") shows the student's own university details from the catalog, in the student checklist (areas 05/06).
+- The student's own situation (sponsor, existing TOPIK, passport type) is handled with optional papers or choice steps, not "applies to".
+
+**Draft:** one `task_template_revisions` table (approved): the draft is the row with no revision; published rows are the history. Its SQL goes to security before 18.2's docs are approved (the earlier review was interrupted).
+
+### Schema for area 18 (applied once, before 18.2's build; security-reviewed)
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE task_template_revisions (
+  id bigserial PRIMARY KEY,
+  revision integer,                 -- NULL = the draft; set on publish
+  tree jsonb NOT NULL,              -- the whole master: tasks, steps, papers
+  version integer NOT NULL DEFAULT 1,
+  updated_by integer NOT NULL REFERENCES users(id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  published_by integer REFERENCES users(id),
+  published_at timestamptz,
+  CONSTRAINT task_template_revisions_published_together CHECK (
+    (revision IS NULL AND published_by IS NULL AND published_at IS NULL)
+    OR (revision IS NOT NULL AND published_at IS NOT NULL AND (published_by IS NOT NULL OR revision = 1))),
+  CONSTRAINT task_template_revisions_revision_positive CHECK (revision >= 1),
+  CONSTRAINT task_template_revisions_version_positive CHECK (version >= 1),
+  CONSTRAINT task_template_revisions_tree_object CHECK (jsonb_typeof(tree) = 'object'),
+  CONSTRAINT task_template_revisions_tree_size CHECK (octet_length(tree::text) <= 1048576)
+);
+CREATE UNIQUE INDEX task_template_revisions_one_draft ON task_template_revisions ((true)) WHERE revision IS NULL;
+CREATE UNIQUE INDEX task_template_revisions_revision ON task_template_revisions (revision) WHERE revision IS NOT NULL;
+CREATE FUNCTION task_template_revisions_published_immutable() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.revision IS NOT NULL THEN
+    RAISE EXCEPTION 'published template revision % is immutable', OLD.revision;
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END $$;
+CREATE TRIGGER task_template_revisions_published_immutable
+  BEFORE UPDATE OR DELETE ON task_template_revisions
+  FOR EACH ROW EXECUTE FUNCTION task_template_revisions_published_immutable();
+COMMIT;
+```
+
+- Revision 1 is backfilled into the table right after (a separate reviewed INSERT built from the live tables: `revision = 1`, `published_at` = the master's `updated_at`, `published_by` NULL, shown as "Revision 1 · seeded"); `updated_by` is the applying super admin. Only revision 1 may have no publisher.
+- Tested on local Postgres first (second draft fails; editing or deleting a published row fails; a mixed published state fails; a normal publish passes). The CHECKs and the trigger go into `meetta-v3/docs/database.md`'s SQL-only constraints.
+- Server rules (all steps): every read and write checks the staff role from the session; `updated_by`/`published_by` come from the session; draft saves use `WHERE revision IS NULL AND version = $v` and bump `version` (`STALE_VERSION` otherwise); errors return codes, never Postgres messages; the server's zod schema for `tree` is strict (unknown keys rejected at every level, text lengths capped, `https://` URLs only, template fields only).
+
+### 18.2 New layout, draft and text editing
+
+- The master page becomes the aligned layout: Stage list → Items table → Sub-items table → dialog, selection in the URL (`?stage=&item=`), shown from the draft when one exists, otherwise from the live revision. 18.1's task and step pages are replaced (their URLs redirect to the matching `?stage=&item=`).
+- **Start a draft:** "Edit" creates the draft from the live revision (if none exists). A "Draft · v<version> · edited by <name> on <date>" banner and **Discard draft** (confirm) show while it exists; the list's row gets a "Draft" badge.
+- **Text editing:** pencils beside stage-less titles (items, sub-items) open a compact dialog: English and Myanmar side by side for title, description and guidance points (add, remove, reorder lines). Items without sub-items open their dialog on row click too. Single-upload items edit task and step text together.
+- **Read-only when no draft:** the pencils show as "Edit" prompts that start the draft first.
+- Server: draft read/create/discard, `saveText({ version, target, text })` (target = task or step key), the strict tree schema, `STALE_VERSION`.
+- Acceptance: the layout shows real data (Documents → 6 items; TOPIK → its sub-items; Consultation → 3 items; Passport copy opens its dialog directly); starting, editing text and discarding a draft work; two staff saving the same version → the second gets `STALE_VERSION`; nothing in the live tables changes; ui and ux test signed in, both languages and themes, on the draft only (discard it afterwards).
+
+### 18.3 Add, delete, reorder
+
+- **Add item** in a stage (Documents: a new task with its first step; other stages: a new top-level step) with the five kinds, title en/my, who, required, and "Where is it used" (Applies to, 18.4's picker). Starts as a single step. **Add sub-item** under an item. Papers: add, rename, reorder, requirement, slots, minimum files, the two flags.
+- **Delete** item, sub-item or paper (confirm; removes children). **Reorder** within a stage, item or step with up/down controls. No moving between stages.
+- Protected items (read from `meetta-v3/server/task-templates/` at build time) show a lock: key, kind and completion fixed; can't be deleted.
+- Keys come from the English title (unique, never edited).
+- Acceptance: add, delete and reorder at each level on the draft; protected items refuse deletion; a stale save is rejected; tested signed in.
+
+### 18.4 Applies to
+
+- A picker on items (and the Add dialog) and papers: conditions of route, visa, university and program (search with suggestions from the live catalog; picks existing entries only); empty = All students. The rule: all parts of a condition must match; any condition is enough; papers only narrow their item; a university covers all its programs. An item's conditions are written onto its top-level steps on publish; `universityId` is a new key inside `applicability`.
+- Warnings in the draft: a paper narrowed to students its item excludes (it would never show); a retired program or inactive route.
+- Acceptance: the worked example (Aung GKS / Su D-4 / Min D-2 Hongik Visual Design) gives the agreed result in a draft preview ("Show for a sample plan" on the master page, using the same selection function area 05 will use); tested signed in.
+
+### 18.5 Publish and history
+
+- **Publish** (side column): validates (every task has a step, no cycles, completion = children needs required children, upload papers need `minimumFiles ≥ max(1, slots)`, protected items intact, every Applies-to id exists and is active), lists problems linked to their item, shows a change summary, then in one transaction under the advisory lock `hashtext('meetta-task-template')`: writes the four live tables, bumps `task_template_master.revision` (`WHERE revision = $expected`), and turns the draft row into the new revision (`WHERE revision IS NULL AND version = $v`); either matching 0 rows rolls back as a conflict.
+- **History card:** every revision (number, who or "seeded", when, change summary); open one read-only in the same layout; "Start a draft from this revision" (asks first if a draft exists).
+- **Mobile (meetta-v3):** the seed script creates revision 1 only if missing and never compares or overwrites later revisions; the old "exact rerun or refuse" rule and the "refuse applicability" rule move to the admin publish.
+- Acceptance: publishing a changed draft makes revision 2 in the live tables and the history; a draft that breaks a rule can't be published and lists why; two concurrent publishes → one conflicts; starting a draft from revision 1 and publishing it restores revision 1's content as revision 3; the mobile seed is a no-op after an admin publish; tested signed in (publish only a reviewed test change, then roll it back by starting from the previous revision).
 
 ## Rules and edge cases
 
@@ -99,6 +184,24 @@ Area grill 2026-11-30:
 2. Tasks connect to routes, visas and university programs (a university through its programs) with the existing `applicability` filters on steps and papers; 18.1 shows them read-only as "Applies to"; editing comes with 18.2/18.3, and 18.4's publish checks the ids against the live catalog (the mobile publish currently refuses filters) (user's call, using the existing schema).
 3. The master holds every task, step and paper; a student gets a copy of only the matching parts when they confirm their plan; the copy runs in the admin backend, called by the Expo server with the server-only `ADMIN_CONFIRMATION_TOKEN`. That copy is built in area 05, not 18 (user's call; recorded in the 05 doc).
 4. Lead's calls: `/task-templates` route and "Task templates" label after Routes; content in the admin language with English fallback; the nested tables don't page.
+
+Plan alignment 2026-12-01 (user's calls):
+
+1. The admin shows the user's four levels: Stage → Item → Sub-item → dialog with papers; items without sub-items open their dialog directly; a hover/focus pencil beside every title opens its edit dialog; this layout replaces 18.1's drill-down pages from 18.2.
+2. Stages are fixed (names and order are the journey's list and the app's text); everything in the template rows is editable; only Documents items move between stages.
+3. "Applies to" lives on items (papers narrow it), mainly routes and visas, universities and programs for exceptions; university details come from the catalog into the student's steps.
+4. The draft is one `task_template_revisions` table holding the draft and published revisions as JSON.
+5. Area 18 is re-cut into 18.2 layout + draft + text, 18.3 structure, 18.4 applies to, 18.5 publish and history.
+6. Database (checked live): steps link to tasks (`task_key`), papers link to steps (`step_key`), and `parent_step_key` makes a step a sub-step of another step in the same task (composite key; only University application uses it today). The master is the single row (`id = 1`) holding the live revision; tasks have no `master_id`, and none is added (user's call): one master, so the link carries no information. The only schema change in area 18 is the new `task_template_revisions` table (draft + history); the four live tables stay unchanged.
+
+Area 18 grill (18.2–18.5) 2026-12-01:
+
+1. New items and sub-items use five kinds: Information, Confirmation, Upload (with papers), Appointment, Milestone (user's call). The Add dialog asks where the item is used (Applies to: routes, universities, programs, with visas; empty = all students). A new item starts as a single step; sub-items are added only when an item needs several steps (user's call).
+2. No moving items between stages; to move one, delete it and add it in the other stage (user's call).
+3. History lists every published revision (number, who, when, change summary), opens any one read-only in the same layout, and offers "Start a draft from this revision" (asks first if a draft exists), so a bad publish can be rolled back by publishing again (user's call).
+4. Applies-to rule (user confirmed with a worked example): all parts of one condition must match (route and visa and university/program, whichever are set); any one condition is enough; empty = all students; papers only narrow their item; a university covers all its programs, including future ones.
+5. Lead's calls: one shared draft that any staff member can edit or discard (with a confirm); keys generated from the English title and never edited; protected items (keys used by app code or later areas, read from `meetta-v3/server/task-templates/` at build time) keep key, kind and completion and can't be deleted; deleting an item removes its sub-items and papers after a confirm; paper fields: title en/my, group, requirement, slots, minimum files, fresh-issue-date and reuse-earlier-evidence flags; publish validates (every task has a step, no cycles, completion = children needs required children, upload papers need enough files, protected items intact, every Applies-to id exists and is active), lists problems with links, and shows a change summary; the mobile seed becomes "create revision 1 only if missing" in 18.5 so it never fights an admin publish.
+6. Students see template changes only after area 05 copies them and area 06 draws checklists from the copies; the mobile app shows built-in mock tasks until then.
 
 ## Links
 
