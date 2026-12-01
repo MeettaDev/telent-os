@@ -1,6 +1,6 @@
 # 05 — Plan confirmation + checklist copy
 
-> Draft — confirm in this feature's /grill-me before building.
+> Grilled 2026-12-02 (area 05). Build from the decisions below; no new SQL.
 
 Platform: Admin (`telent-os`) · Other side: [mobile doc](../../../meetta-v3/docs/features/05-plan-confirmation.md)
 
@@ -20,18 +20,33 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 
 | Step | Platform | Scope |
 |---|---|---|
-| 05.1 | Admin | Internal confirm endpoint and checklist copy, with template selection available to the admin |
+| 05.1 | Admin | Confirm service: internal endpoint for the app, staff Confirm for student, checklist copy |
 | 05.2 | Mobile | Confirm plan |
 | 05.3 | Mobile | Request a change |
-| 05.4 | Admin | Decline a change request or send a replacement (adds a dashboard item) |
+| 05.4 | Admin | Change requests: decline or send a replacement; Change requests tile |
 
-### 05.1 Internal confirm endpoint and checklist copy, with template selection available to the admin
+### 05.1 Confirm service, internal endpoint, staff confirmation
 
-_Details at this step's grill._
+**Scope.** One server-only service in the admin (`src/lib/server/plan-confirmation.ts`, + test) that, in one transaction, confirms the journey's sent plan version and copies the published template into a new student checklist. Two callers: the internal endpoint `POST /api/internal/consultation/confirm-plan` (Expo, `Authorization: Bearer ADMIN_CONFIRMATION_TOKEN`, constant-time compare, `{ journeyId, expectedPlanVersion, studentId }`) records `confirmation_method = 'student_acceptance'`, `confirmed_by` = the student; and a staff action **Confirm for student** on the plan page (all staff, a required "Student agreed in person" tick) records `'admin_confirmation'`, `confirmed_by` = the staff member.
 
-### 05.4 Decline a change request or send a replacement
+**Transaction (all-or-nothing):** lock the journey row (`FOR UPDATE`), check the student; idempotency — an active checklist for `(journey_id, expectedPlanVersion)` returns its ids; require the plan `sent` at that version, a completed booking on the journey, its program/route/visa still active (stored ids from 04), and no pending change request for that version; take `pg_advisory_xact_lock(hashtext('meetta-task-template'))` and read the published revision (`task_template_master.revision`, 6 today) and its rows; select with `selectForPlan` (18.4 — route, visa, university, program; a filtered parent drops descendants and papers); insert `student_checklists` (`booking_id`, `plan_version`, route/visa/program ids, `template_revision`, `plan_snapshot` = the plan row, `assigned_by` = confirmer, `assignment_reason` = `plan_confirmed` or `plan_replacement`), `tasks`, `task_steps` (new uuids, `parent_step_id` remapped), `task_papers`, `student_checklist_tasks`; set the plan `confirmed` + `confirmed_at/by/method`; move journey pointers (`previous_checklist_id ← active`, `active ← new`, `revision + 1`). Initial status: consultation-stage tasks `completed`; tasks and steps with no unmet prerequisites `current`, others `locked`.
 
-_Details at this step's grill._
+**Codes:** `INVALID_REQUEST` 400, `UNAUTHORIZED` 401, `NOT_FOUND` 404, `STALE_PLAN`, `PLAN_NOT_SENT`, `CHANGE_PENDING`, `BOOKING_INCOMPLETE`, `OFFERING_UNAVAILABLE` 409; 5xx retryable. The token is server-only on both sides and never logged.
+
+**Acceptance.**
+- [ ] Tested first: happy path, exact retry returns the same ids, two concurrent confirms → one checklist, wrong student 404, bad token 401, stale version, pending change, no completed booking, retired program, forced failure rolls back everything; proven on Neon in rolled-back transactions.
+- [ ] Checklist rows match `selectForPlan` for the plan; nested parents remapped; papers present.
+- [ ] Staff **Confirm for student** creates the same checklist with `admin_confirmation`.
+- [ ] Booking, sending a plan and change requests create zero checklists.
+
+### 05.4 Change requests in the admin; replacement; dashboard tile
+
+**Scope.** On the plan page, a pending change request shows above the form (reason, message, requested backup if any, source version, when). **Decline** (short note, ≤ 500) sets it `declined`, `resolved_by/at`, `resolution_note`; the student may then confirm the same version. **Prepare replacement** unlocks the form on a `sent`/`changeRequested`/`confirmed` plan; **Send** saves version N+1 (`sent`) and in the same statement marks the pending request `approved` with `promoted_plan_version` (or supersedes it). A confirmed plan stays confirmed with its checklist active until the student (or staff) confirms N+1, which creates a new checklist (05.1) and keeps the old one read-only as previous. My Work gains a **Change requests** tile (open requests) linking to `/students?changes=1`.
+
+**Acceptance.**
+- [ ] A mobile change request appears on the plan page; Decline lets the student confirm the same version; a replacement resolves the request and the student sees N+1.
+- [ ] Confirming N+1 makes a new active checklist; the previous one is untouched.
+- [ ] The tile count equals the filtered list.
 
 ## User flow
 1. Student taps **Confirm plan** on version N (mobile).
@@ -101,7 +116,12 @@ Transaction steps (all-or-nothing; commit before responding):
 
 ## Decisions from grilling
 
-- 2026-12-01 (area 18 grill, user's call): the master task template is copied into a student's tasks at plan confirmation, and only the parts whose applicability matches the confirmed plan (route, visa, university program). The copy runs in the admin backend; the Expo server calls the admin's internal endpoint with the server-only `ADMIN_CONFIRMATION_TOKEN` (known only to the two backends). Kept in area 05 (needs journeys from 03 and plans from 04). The rest of this feature still gets its own grill.
+- 2026-12-01 (area 18 grill, user's call): the published master template is copied into a student's tasks at plan confirmation, only the parts whose applicability matches the confirmed plan; the copy runs in the admin backend, called by the Expo server with the server-only `ADMIN_CONFIRMATION_TOKEN`.
+- 2026-12-02 area grill:
+  1. **Q1 Staff can confirm.** Besides the student in the app, staff can **Confirm for student** on the plan page for a student who agreed in person (`admin_confirmation`, `confirmed_by` = staff). Worked example: Ko Aung agrees to his plan in the office; staff tick "agreed in person" and confirm; his checklist is created; when he opens the app later the plan shows confirmed.
+  2. **Q2 Replacement progress.** A replacement plan's checklist starts fresh; the previous checklist stays intact and read-only. Whether completed work carries over is decided in area 06, when progress exists. Worked example: Aye Aye confirms v1 (Hanyang), later asks to change school; staff send v2 (Busan); she confirms v2 → a new checklist for Busan, v1's kept as history; 06 decides whether her passport upload moves across.
+  3. **Q3 Design.** Existing screens: the mobile plan screen gets back Confirm plan and Request a change (the old request form restored, plus an optional backup picker from the plan's backups); the admin plan page gets the change-request box with Decline / Prepare replacement and Confirm for student; My Work gets a Change requests tile.
+  4. **Lead decisions.** No new SQL; the copy uses the currently published revision and records it; initial statuses as in 05.1; "finished" is handled like any change request (closing a journey is later); messages ≤ 2000, one open request per student, students can't withdraw a request; dev `ADMIN_CONFIRMATION_TOKEN` / `ADMIN_API_BASE_URL` generated into both env files (names in `.env.example`); selection shares `selectForPlan` from 18.4 (admin only — the app doesn't preview selection).
 
 ## Links
 - [Mobile confirm + change-request endpoints](../../../meetta-v3/docs/features/05-plan-confirmation.md)
