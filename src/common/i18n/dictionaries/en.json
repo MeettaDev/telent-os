@@ -577,6 +577,13 @@
     "dialog": {
       "close": "Close",
       "editText": "Edit text",
+      "facts": {
+        "kind": "Kind",
+        "who": "Who",
+        "completion": "Completion",
+        "requirement": "Requirement"
+      },
+      "protectedBadge": "Protected",
       "papersTitle": "Papers",
       "papersLabel": "Papers in this item",
       "columns": {
@@ -840,8 +847,7 @@
       "columns": {
         "item": "Item",
         "kind": "Kind",
-        "who": "Who",
-        "completion": "Completion",
+        "requirement": "Requirement",
         "subItems": "Sub-items",
         "appliesTo": "Applies to",
         "actions": "Actions"
@@ -858,7 +864,6 @@
         "discard": "Discard draft",
         "publish": "Publish…"
       },
-      "draftBanner": "You are viewing the draft. Students keep revision {revision} until a draft is published.",
       "discard": {
         "title": "Discard the draft?",
         "description": "Every unpublished change in the draft is lost for everyone. The live revision stays as it is.",
@@ -891,7 +896,6 @@
         "changesOne": "{count} change",
         "changesMany": "{count} changes",
         "open": "Open revision {revision}",
-        "viewAll": "View all",
         "failed": "Could not load the history. Reload the page to try again."
       },
       "subItemsOne": "{count} sub-item",

@@ -51,10 +51,10 @@ export type RowActions = {
   onDelete: (node: PageNode, parent: PageItem | null) => void;
 };
 
-// Who and completion drop out of the table on narrow screens; the dialog still shows them.
-// The content column is about 560px wide at 1024, so the extra columns wait for room.
-const wide = "hidden xl:table-cell";
-const fromSm = "hidden sm:table-cell";
+// Requirement drops out of the table on narrow screens; the dialog still shows it.
+// Fixed widths: expanding a row never reflows the columns.
+const wide = "hidden w-32 xl:table-cell";
+const fromSm = "hidden w-48 sm:table-cell";
 // The actions cell stays in view when the table scrolls sideways.
 const actionsCell =
   "sticky end-0 w-12 pe-2 text-end bg-card group-data-[state=selected]:bg-primary-tint";
@@ -98,7 +98,7 @@ function NodeRow({
         <div
           className={cn(
             "flex flex-wrap items-center gap-x-1.5 gap-y-0.5",
-            parent && "ms-5 md:ms-7",
+            parent && "ms-14",
           )}
         >
           {/* The chevron expands; the title always opens the dialog. Top-level rows keep the chevron's room so titles line up. */}
@@ -107,7 +107,7 @@ function NodeRow({
               type="button"
               aria-expanded={expanded}
               aria-label={m.subItems.label.replace("{item}", () => name)}
-              className="-ms-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+              className="-ms-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
               onClick={(event) => {
                 event.stopPropagation();
                 open();
@@ -122,11 +122,13 @@ function NodeRow({
               />
             </button>
           ) : (
-            !parent && <span aria-hidden="true" className="-ms-1 size-6 shrink-0" />
+            !parent && (
+              <span aria-hidden="true" className="-ms-1 size-6 shrink-0" />
+            )
           )}
           <button
             type="button"
-            className="min-w-0 rounded text-left font-semibold text-primary-hover break-words hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            className="min-w-0 cursor-pointer rounded text-left font-semibold text-primary-hover break-words hover:underline focus-visible:outline-2 focus-visible:outline-ring"
             onClick={(event) => {
               event.stopPropagation();
               actions.onDetails(node, parent);
@@ -185,8 +187,14 @@ function NodeRow({
           "—"
         )}
       </TableCell>
-      <TableCell className={wide}>{l.actor(node.actor)}</TableCell>
-      <TableCell className={wide}>{l.completion(node.completion)}</TableCell>
+      <TableCell className={wide}>
+        <Badge
+          variant={node.required ? "tint" : "secondary"}
+          className="text-xs"
+        >
+          {l.requirement(node.required ? "required" : "optional")}
+        </Badge>
+      </TableCell>
       {!readOnly && (
         <TableCell className={actionsCell}>
           <DropdownMenu>
@@ -263,7 +271,7 @@ function NodeRow({
 export function StageItems({
   stage,
   items,
-  expandedId,
+  expandedIds,
   actions,
   disabled,
   readOnly = false,
@@ -271,7 +279,7 @@ export function StageItems({
 }: {
   stage: string;
   items: PageItem[];
-  expandedId: string | null;
+  expandedIds: string[];
   actions: RowActions;
   disabled: boolean;
   /** A published revision: no pencils, menus or Add. */
@@ -326,6 +334,7 @@ export function StageItems({
         ) : (
           <Table
             aria-label={m.items.label.replace("{stage}", () => stage)}
+            className="table-fixed"
             compact
           >
             <TableHeader>
@@ -334,8 +343,7 @@ export function StageItems({
                   <span className="ms-[1.625rem]">{m.columns.item}</span>
                 </TableHead>
                 <TableHead className={fromSm}>{m.columns.kind}</TableHead>
-                <TableHead className={wide}>{m.columns.who}</TableHead>
-                <TableHead className={wide}>{m.columns.completion}</TableHead>
+                <TableHead className={wide}>{m.columns.requirement}</TableHead>
                 {!readOnly && (
                   <TableHead className="sticky end-0 w-12 bg-muted">
                     <span className="sr-only">{m.columns.actions}</span>
@@ -345,7 +353,7 @@ export function StageItems({
             </TableHeader>
             <TableBody>
               {items.map((item, i) => {
-                const expanded = item.id === expandedId;
+                const expanded = expandedIds.includes(item.id);
                 return (
                   <Fragment key={item.id}>
                     <NodeRow
@@ -375,12 +383,12 @@ export function StageItems({
                         ))}
                         {!item.protected && !readOnly && (
                           <TableRow>
-                            <TableCell colSpan={5}>
+                            <TableCell colSpan={4}>
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                className="ms-5 md:ms-7"
+                                className="ms-14"
                                 disabled={disabled}
                                 onClick={() => actions.onAddSub(item)}
                               >

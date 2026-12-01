@@ -16,7 +16,6 @@ import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { formatTimestamp } from "@/features/universities/format";
@@ -95,27 +94,45 @@ function Panel({
   action,
   children,
   className,
-  compact = false,
+  variant = "default",
 }: {
   title: string;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
-  /** Side-column cards: tighter padding and a smaller title. */
-  compact?: boolean;
+  /**
+   * compact: side-column cards, tighter padding and a smaller title.
+   * list: a nav-like card (Stages, History); a small label and rows that run nearly edge to edge.
+   */
+  variant?: "default" | "compact" | "list";
 }) {
   return (
     <Card className={cn("min-w-0", className)}>
       <CardHeader
         className={cn(
           "min-h-12 flex-row items-center justify-between gap-2 pb-2",
-          compact && "min-h-0 px-4 pt-4",
+          variant === "compact" && "min-h-0 px-4 pt-4",
+          variant === "list" && "min-h-9 px-4 pb-1 pt-3",
         )}
       >
-        <CardTitle className={cn(compact && "text-base")}>{title}</CardTitle>
+        <CardTitle
+          className={cn(
+            variant === "compact" && "text-base",
+            variant === "list" &&
+              "text-xs font-semibold uppercase tracking-wider text-muted-foreground",
+          )}
+        >
+          {title}
+        </CardTitle>
         {action}
       </CardHeader>
-      <CardContent className={cn("pt-0", compact && "px-4 pb-4")}>
+      <CardContent
+        className={cn(
+          "pt-0",
+          variant === "compact" && "px-4 pb-4",
+          variant === "list" && "px-2 pb-2",
+        )}
+      >
         {children}
       </CardContent>
     </Card>
@@ -131,27 +148,43 @@ function HistoryList({
   revisions,
   current,
   liveRevision,
-  onOpen,
 }: {
   revisions: Revision[];
   current: number | null;
   liveRevision: number | undefined;
-  onOpen?: () => void;
 }) {
   const { dictionary } = useLocale();
   const m = dictionary.taskTemplates.master;
   const pathname = usePathname();
   return (
-    <ul aria-label={m.history.label} className="-mx-2 space-y-0.5">
-      {revisions.map((r) => (
-        <li key={r.revision}>
+    <ul aria-label={m.history.label} className="space-y-0.5">
+      {revisions.map((r, i) => (
+        <li key={r.revision} className="relative">
+          {/* Timeline: a dot per revision, joined by a line to the next one. */}
+          {i < revisions.length - 1 && (
+            <span
+              aria-hidden="true"
+              className="absolute start-[0.8125rem] top-6 -bottom-3 w-px bg-border"
+            />
+          )}
+          <span
+            aria-hidden="true"
+            className={cn(
+              "absolute start-2 top-3 size-2.5 rounded-full border-2 border-card ring-1",
+              r.revision === liveRevision
+                ? "bg-primary ring-primary"
+                : "bg-card ring-muted-foreground/50",
+            )}
+          />
           <Link
             href={`${pathname}?revision=${r.revision}`}
-            onClick={onOpen}
             aria-current={r.revision === current || undefined}
-            aria-label={m.history.open.replace("{revision}", String(r.revision))}
+            aria-label={m.history.open.replace(
+              "{revision}",
+              String(r.revision),
+            )}
             className={cn(
-              "block rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
+              "block rounded-lg py-1.5 ps-7 pe-2 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
               r.revision === current && "bg-primary-tint text-primary-hover",
             )}
           >
@@ -164,8 +197,10 @@ function HistoryList({
               )}
             </span>
             <span className="block text-xs text-muted-foreground wrap-anywhere">
+              {r.publishedByName ?? m.history.seeded}
+            </span>
+            <span className="block text-xs text-muted-foreground wrap-anywhere">
               {[
-                r.publishedByName ?? m.history.seeded,
                 formatTimestamp(r.publishedAt),
                 r.publishedByName === null
                   ? null
@@ -183,8 +218,6 @@ function HistoryList({
     </ul>
   );
 }
-
-const HISTORY_SHOWN = 4;
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
@@ -237,7 +270,6 @@ export function MasterTemplateView() {
   >(null);
   const [applying, setApplying] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [deleting, setDeleting] = useState<{
     node: PageNode | PageItem;
@@ -249,24 +281,39 @@ export function MasterTemplateView() {
   const stage =
     data?.stages.find((s) => s.stage === params.get("stage")) ??
     data?.stages[0];
-  const itemRow = stage?.items.find((i) => i.id === params.get("item"));
-  // An item with sub-items shows its sub-items table; a single item (no sub-items) opens its dialog.
-  const item = itemRow && itemRow.subItems.length > 0 ? itemRow : null;
-  const singleId = itemRow && itemRow.subItems.length === 0 ? itemRow.id : null;
-  const hrefFor = (stageKey: string, itemId: string | null) => {
+  // `?item=a,b`: several items can be expanded at once.
+  const itemRows = [...new Set(params.get("item")?.split(",") ?? [])]
+    .map((id) => stage?.items.find((i) => i.id === id))
+    .filter((row) => row !== undefined);
+  // An item with sub-items expands in place; a single item (no sub-items) opens its dialog.
+  const expandedIds = itemRows
+    .filter((row) => row.subItems.length > 0)
+    .map((row) => row.id);
+  const singleId =
+    itemRows.find((row) => row.subItems.length === 0)?.id ?? null;
+  const hrefFor = (stageKey: string, itemIds: string[]) => {
     const query = new URLSearchParams();
     if (revision !== null) query.set("revision", String(revision));
     if (stageKey !== data?.stages[0]?.stage) query.set("stage", stageKey);
-    if (itemId) query.set("item", itemId);
+    if (itemIds.length > 0) query.set("item", itemIds.join(","));
     const qs = query.toString();
     return qs ? `${pathname}?${qs}` : pathname;
   };
   // A click is a history step, so Back undoes it.
-  const select = (next: { stage: string; item: string | null }) =>
-    router.push(hrefFor(next.stage, next.item), { scroll: false });
+  const select = (next: { stage: string; items: string[] }) =>
+    router.push(hrefFor(next.stage, next.items), { scroll: false });
+  /** Expands an item in the current stage, keeping the others open. */
+  const expand = (id: string) =>
+    !expandedIds.includes(id) &&
+    select({ stage: stage?.stage ?? "", items: [...expandedIds, id] });
 
   // An unknown stage or item in the URL is rewritten to what the page really shows (no history entry).
-  const canonical = stage ? hrefFor(stage.stage, itemRow?.id ?? null) : null;
+  const canonical = stage
+    ? hrefFor(
+        stage.stage,
+        itemRows.map((row) => row.id),
+      )
+    : null;
   const current = params.toString();
   useEffect(() => {
     if (canonical === null) return;
@@ -364,7 +411,9 @@ export function MasterTemplateView() {
   function openProblem(key: string | undefined) {
     setPublishing(false);
     const found = data && key ? locate(data, key) : undefined;
-    if (found) select({ stage: found.stage, item: found.item.id });
+    if (!found) return;
+    if (found.stage === stage?.stage) expand(found.item.id);
+    else select({ stage: found.stage, items: [found.item.id] });
   }
 
   /** A structure action: success text on ok, otherwise the shared message for its code. */
@@ -415,7 +464,9 @@ export function MasterTemplateView() {
       if (row.subItems.length > 0)
         select({
           stage: stage?.stage ?? "",
-          item: row.id === item?.id ? null : row.id,
+          items: expandedIds.includes(row.id)
+            ? expandedIds.filter((id) => id !== row.id)
+            : [...expandedIds, row.id],
         });
       else setViewing({ itemId: row.id, subId: null });
     },
@@ -463,8 +514,7 @@ export function MasterTemplateView() {
             m.toast.itemAdded,
           );
     // The new sub-item shows right away: open its item.
-    if (done && "item" in target && item?.id !== target.item.id)
-      select({ stage: stage?.stage ?? "", item: target.item.id });
+    if (done && "item" in target) expand(target.item.id);
     return done;
   }
 
@@ -556,10 +606,7 @@ export function MasterTemplateView() {
               </Button>
             </>
           ) : (
-            <Button
-              disabled={busy !== null}
-              onClick={() => void ensureDraft()}
-            >
+            <Button disabled={busy !== null} onClick={() => void ensureDraft()}>
               {busy === "start" ? (
                 <LoaderCircle className="animate-spin motion-reduce:animate-none" />
               ) : (
@@ -570,41 +617,91 @@ export function MasterTemplateView() {
           )
         }
       />
-      <div className="grid gap-5 px-4 pb-10 md:px-6 lg:grid-cols-[13rem_minmax(0,1fr)] xl:px-8 2xl:grid-cols-[13rem_minmax(0,1fr)_18rem]">
-        <Panel title={m.stages.title} className="self-start xl:sticky xl:top-36">
-          {!data ? (
-            <div aria-busy="true" className="space-y-2">
-              <LoadingStatus />
-              {Array.from({ length: 6 }, (_, i) => (
-                <SkeletonBlock key={i} className="h-9 w-full" />
-              ))}
-            </div>
-          ) : (
-            <nav aria-label={m.stages.label}>
-              <ul className="-mx-2 flex gap-1 overflow-x-auto px-2 lg:block lg:space-y-1 lg:overflow-visible">
-                {data.stages.map((s) => (
-                  <li key={s.stage}>
-                    <button
-                      type="button"
-                      aria-current={s.stage === stage?.stage || undefined}
-                      onClick={() => select({ stage: s.stage, item: null })}
-                      className={cn(
-                        "flex min-h-9 w-auto shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2 text-left text-sm lg:w-full font-medium transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
-                        s.stage === stage?.stage &&
-                          "bg-primary-tint text-primary-hover",
-                      )}
-                    >
-                      <span>{l.stage(s.stage)}</span>
-                      <span className="text-xs text-muted-foreground tabular-nums">
-                        {s.items.length}
-                      </span>
-                    </button>
-                  </li>
+      <div
+        className={cn(
+          "grid gap-5 px-4 pb-10 md:px-6 lg:grid-cols-[14rem_minmax(0,1fr)] xl:px-8",
+          !readOnly && "2xl:grid-cols-[14rem_minmax(0,1fr)_18rem]",
+        )}
+      >
+        {/* Stages and History; from xl it stays in view under the sticky header. */}
+        <div className="grid min-w-0 content-start gap-3 self-start xl:sticky xl:top-36 xl:max-h-[calc(100dvh-10rem)] xl:overflow-y-auto">
+          <Panel title={m.stages.title} variant="list">
+            {!data ? (
+              <div aria-busy="true" className="space-y-1 px-2">
+                <LoadingStatus />
+                {Array.from({ length: 6 }, (_, i) => (
+                  <SkeletonBlock key={i} className="h-8 w-full" />
                 ))}
-              </ul>
-            </nav>
-          )}
-        </Panel>
+              </div>
+            ) : (
+              <nav aria-label={m.stages.label}>
+                <ul className="flex gap-1 overflow-x-auto lg:block lg:space-y-0.5 lg:overflow-visible">
+                  {data.stages.map((s, i) => (
+                    <li key={s.stage}>
+                      <button
+                        type="button"
+                        aria-current={s.stage === stage?.stage || undefined}
+                        onClick={() => select({ stage: s.stage, items: [] })}
+                        className={cn(
+                          "group/stage flex min-h-9 w-auto shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg px-2 text-left text-sm font-medium transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring lg:w-full",
+                          s.stage === stage?.stage &&
+                            "bg-primary-tint text-primary-hover hover:bg-primary-tint",
+                        )}
+                      >
+                        {/* The stage's place in the student's journey. */}
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold tabular-nums text-muted-foreground",
+                            s.stage === stage?.stage &&
+                              "border-transparent bg-primary text-primary-foreground",
+                          )}
+                        >
+                          {i + 1}
+                        </span>
+                        <span className="flex-1">{l.stage(s.stage)}</span>
+                        <span
+                          className={cn(
+                            "min-w-5 rounded-full bg-muted px-1.5 text-center text-xs tabular-nums text-muted-foreground",
+                            s.stage === stage?.stage &&
+                              "bg-primary/15 text-primary-hover",
+                          )}
+                        >
+                          {s.items.length}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+          </Panel>
+          <Panel title={m.history.title} variant="list">
+            {historyQuery.isError ? (
+              <p role="alert" className="px-2 text-sm text-destructive">
+                {m.history.failed}
+              </p>
+            ) : !history ? (
+              <div aria-busy="true" className="px-2">
+                <LoadingStatus />
+                <SkeletonBlock className="h-5 w-full" />
+              </div>
+            ) : history.revisions.length === 0 ? (
+              <p className="px-2 text-sm text-muted-foreground">
+                {m.history.empty}
+              </p>
+            ) : (
+              // Every revision; the list scrolls inside the card.
+              <div className="max-h-72 overflow-y-auto overscroll-contain">
+                <HistoryList
+                  revisions={history.revisions}
+                  current={revision}
+                  liveRevision={live?.liveRevision}
+                />
+              </div>
+            )}
+          </Panel>
+        </div>
         <div className="min-w-0 space-y-5">
           {readOnly && data && (
             <div
@@ -637,17 +734,6 @@ export function MasterTemplateView() {
               </div>
             </div>
           )}
-          {draft && (
-            <p
-              role="note"
-              className="rounded-xl bg-primary-tint px-4 py-3 text-sm font-medium text-primary-hover"
-            >
-              {m.draftBanner.replace(
-                "{revision}",
-                String(data?.liveRevision ?? ""),
-              )}
-            </p>
-          )}
           {!data || !stage ? (
             <Card className="overflow-hidden">
               <CardContent className="p-0">
@@ -668,14 +754,9 @@ export function MasterTemplateView() {
                       width: "w-20",
                     },
                     {
-                      label: m.columns.who,
+                      label: m.columns.requirement,
                       placeholder: "text",
                       width: "w-16",
-                    },
-                    {
-                      label: m.columns.completion,
-                      placeholder: "text",
-                      width: "w-20",
                     },
                     {
                       label: m.columns.actions,
@@ -690,7 +771,7 @@ export function MasterTemplateView() {
             <StageItems
               stage={l.stage(stage.stage)}
               items={stage.items}
-              expandedId={item?.id ?? null}
+              expandedIds={expandedIds}
               actions={actions}
               disabled={busy !== null}
               readOnly={readOnly}
@@ -703,10 +784,10 @@ export function MasterTemplateView() {
           )}
         </div>
         {/* From 2xl it is a side column that stays in view under the sticky header. */}
-        <aside className="grid min-w-0 content-start gap-3 md:grid-cols-2 lg:col-span-2 2xl:sticky 2xl:top-36 2xl:col-span-1 2xl:max-h-[calc(100dvh-10rem)] 2xl:grid-cols-1 2xl:self-start 2xl:overflow-y-auto">
-          {!readOnly && (
+        {!readOnly && (
+          <aside className="grid min-w-0 content-start gap-3 md:grid-cols-2 lg:col-span-2 2xl:sticky 2xl:top-36 2xl:col-span-1 2xl:max-h-[calc(100dvh-10rem)] 2xl:grid-cols-1 2xl:self-start 2xl:overflow-y-auto">
             <>
-              <Panel title={m.revisionCard.title} compact>
+              <Panel title={m.revisionCard.title} variant="compact">
                 {data ? (
                   <Rows
                     rows={[
@@ -724,66 +805,14 @@ export function MasterTemplateView() {
               </Panel>
               <Panel
                 title={dictionary.taskTemplates.applies.preview.title}
-                compact
+                variant="compact"
               >
                 <SamplePlanCard />
               </Panel>
             </>
-          )}
-          <Panel
-            title={m.history.title}
-            compact
-            action={
-              history && history.revisions.length > HISTORY_SHOWN ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="-me-2 h-7 px-2 text-xs"
-                  onClick={() => setHistoryOpen(true)}
-                >
-                  {m.history.viewAll}
-                </Button>
-              ) : undefined
-            }
-          >
-            {historyQuery.isError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {m.history.failed}
-              </p>
-            ) : !history ? (
-              <div aria-busy="true" className="space-y-2">
-                <LoadingStatus />
-                <SkeletonBlock className="h-5 w-full" />
-              </div>
-            ) : history.revisions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {m.history.empty}
-              </p>
-            ) : (
-              <HistoryList
-                revisions={history.revisions.slice(0, HISTORY_SHOWN)}
-                current={revision}
-                liveRevision={live?.liveRevision}
-              />
-            )}
-          </Panel>
-        </aside>
+          </aside>
+        )}
       </div>
-      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent closeLabel={dictionary.taskTemplates.dialog.close}>
-          <DialogTitle>{m.history.title}</DialogTitle>
-          <div className="mt-4">
-            {history && (
-              <HistoryList
-                revisions={history.revisions}
-                current={revision}
-                liveRevision={live?.liveRevision}
-                onOpen={() => setHistoryOpen(false)}
-              />
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
       {viewing && viewedNode && (
         <NodeDialog
           key={`${viewing.itemId}/${viewing.subId}`}
@@ -793,7 +822,8 @@ export function MasterTemplateView() {
             if (next) return;
             setViewing(null);
             // Leave the link that opened it, so the URL matches the page again.
-            if (singleId && stage) router.replace(hrefFor(stage.stage, null));
+            if (singleId && stage)
+              router.replace(hrefFor(stage.stage, expandedIds));
           }}
           readOnly={readOnly}
           onEdit={readOnly ? undefined : () => void edit(viewing)}
@@ -899,7 +929,13 @@ export function MasterTemplateView() {
               ?.stages.find((s) => s.stage === stage.stage)
               ?.items.find((i) => i.id === parent.id)?.subItems.length;
             if (!left)
-              router.replace(hrefFor(stage.stage, null), { scroll: false });
+              router.replace(
+                hrefFor(
+                  stage.stage,
+                  expandedIds.filter((id) => id !== parent.id),
+                ),
+                { scroll: false },
+              );
           });
         }}
       />

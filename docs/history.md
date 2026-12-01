@@ -225,3 +225,15 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Table: Applies-to column removed (still in the item dialog and "Where is it used…"). The chevron expands sub-items; the title always opens the dialog; titles line up whether or not a row has a chevron.
 - Unused strings removed (`revisionBadge`, `liveBanner`, `draftCard.title/none`); added `master.history.viewAll` in en and my.
 - Validation: typecheck, lint, 391 tests, build; checked in the browser at 1600px.
+
+## 2026-12-01 — Master task template page UI pass 2; collapsible sidebar (small fix)
+
+- Items table uses a fixed layout, so expanding a row no longer shifts the columns. The Completion column is hidden (it's still in the dialog), sub-item rows are indented further, and the titles show a pointer cursor.
+- History moved under Stages in a compact left column that stays in view from xl. The right column (Revision, sample plan) shows only for the live view. The draft banner is removed (`draftBanner` string dropped).
+- `ConfirmDialog`'s confirm button is solid red-600 in both themes, because the dark theme's `--destructive` is a pale pink.
+- App sidebar: a collapse button sits beside the logo. Collapsed, it shows icons only (active one tinted, counts as dots, labels as tooltips) and the profile avatar. The state lives in `app-shell-store`, so it isn't kept across reloads.
+- Validation: typecheck, lint, 391 tests, build; checked in the browser at 1600px (column widths unchanged on expand).
+- Follow-up: the Who column is replaced by Requirement (a Required/Optional badge). Stages and History use a compact list card (a small uppercase label, rows close to the edge). Sub-item rows are indented more (`ms-14`). Unused `columns.who`/`columns.completion` strings were dropped and `columns.requirement` was added in en and my.
+- Follow-up: several items can stay expanded at once (`?item=a,b`). Expanding one no longer collapses the others, and Back still undoes each toggle.
+- Follow-up: the item dialog has a kind-icon header with a Protected badge and a monospace key, a facts strip (Kind, Who, Completion, Requirement), Applies-to in a tinted row, guidance as a two-column checklist (`TemplateTextCard` is no longer a card), a paper count, and a dashed empty state. Stages are numbered journey steps with count pills, and History is a timeline (the live revision has a filled dot). New strings `dialog.facts.*` and `dialog.protectedBadge` were added in en and my.
+- Follow-up: History lists every revision in a scrolling area (max 18rem). The "View all" dialog and its `history.viewAll` string are removed.

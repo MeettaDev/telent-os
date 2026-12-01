@@ -6,6 +6,8 @@ import {
   Landmark,
   ListChecks,
   MessageCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
   Route,
   Settings,
   ShieldCheck,
@@ -51,30 +53,71 @@ const items = [
   { key: "staff", href: "/staffs", icon: ShieldCheck, count: undefined },
 ] as const;
 
-function SidebarContent({ mobile = false }: { mobile?: boolean }) {
+function SidebarContent({
+  mobile = false,
+  collapsed = false,
+}: {
+  mobile?: boolean;
+  /** Desktop only: icons alone, labels in tooltips. */
+  collapsed?: boolean;
+}) {
   const { dictionary, locale } = useLocale();
   const pathname = usePathname();
   const waiting = useStudentsStore((state) => waitingCount(state.messages));
   const closeMobileSidebar = useAppShellStore(
     (state) => state.closeMobileSidebar,
   );
+  const toggleSidebar = useAppShellStore((state) => state.toggleSidebar);
 
   return (
-    <div className="flex h-full min-h-0 flex-col p-4">
-      <div className="flex min-h-12 items-center justify-between px-2">
-        <Link
-          href="/"
-          onClick={closeMobileSidebar}
-          aria-label={dictionary.sidebar.today}
-          className="flex items-baseline gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="text-2xl font-bold tracking-tight text-primary-hover">
-            {dictionary.appName}
-          </span>
-          <span className="text-base font-semibold text-muted-foreground">
-            OS
-          </span>
-        </Link>
+    <div
+      className={cn("flex h-full min-h-0 flex-col", collapsed ? "p-3" : "p-4")}
+    >
+      <div
+        className={cn(
+          "flex min-h-12 items-center",
+          collapsed ? "justify-center" : "justify-between gap-2 px-2",
+        )}
+      >
+        {!collapsed && (
+          <Link
+            href="/"
+            onClick={closeMobileSidebar}
+            aria-label={dictionary.sidebar.today}
+            className="flex items-baseline gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="text-2xl font-bold tracking-tight text-primary-hover">
+              {dictionary.appName}
+            </span>
+            <span className="text-base font-semibold text-muted-foreground">
+              OS
+            </span>
+          </Link>
+        )}
+        {!mobile && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={
+              collapsed
+                ? dictionary.sidebar.expand
+                : dictionary.sidebar.collapse
+            }
+            title={
+              collapsed
+                ? dictionary.sidebar.expand
+                : dictionary.sidebar.collapse
+            }
+            className="text-muted-foreground"
+            onClick={toggleSidebar}
+          >
+            {collapsed ? (
+              <PanelLeftOpen aria-hidden="true" />
+            ) : (
+              <PanelLeftClose aria-hidden="true" />
+            )}
+          </Button>
+        )}
         {mobile && (
           <SheetClose asChild>
             <Button
@@ -103,8 +146,11 @@ function SidebarContent({ mobile = false }: { mobile?: boolean }) {
               href={href}
               onClick={closeMobileSidebar}
               aria-current={active ? "page" : undefined}
+              aria-label={collapsed ? dictionary.sidebar[key] : undefined}
+              title={collapsed ? dictionary.sidebar[key] : undefined}
               className={cn(
-                "flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "relative flex min-h-11 items-center gap-3 rounded-xl py-3 text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                collapsed ? "justify-center px-0" : "px-3",
                 active
                   ? "bg-primary-tint font-semibold text-primary-hover"
                   : "text-foreground/80 hover:bg-muted",
@@ -118,10 +164,22 @@ function SidebarContent({ mobile = false }: { mobile?: boolean }) {
                 )}
                 strokeWidth={1.8}
               />
-              <span className={locale === "my" ? "text-sm" : undefined}>
-                {dictionary.sidebar[key]}
-              </span>
-              {badgeCount !== undefined && (
+              {!collapsed && (
+                <span className={locale === "my" ? "text-sm" : undefined}>
+                  {dictionary.sidebar[key]}
+                </span>
+              )}
+              {/* Collapsed: the count shrinks to a dot on the icon. */}
+              {collapsed && badgeCount !== undefined && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute right-2.5 top-2.5 size-2 rounded-full",
+                    key === "inbox" ? "bg-primary" : "bg-muted-foreground",
+                  )}
+                />
+              )}
+              {!collapsed && badgeCount !== undefined && (
                 <Badge
                   variant={key === "inbox" ? "default" : "secondary"}
                   className="ml-auto min-w-6 rounded-full px-2 py-0 text-sm"
@@ -138,8 +196,11 @@ function SidebarContent({ mobile = false }: { mobile?: boolean }) {
           href="/settings"
           onClick={closeMobileSidebar}
           aria-current={pathname === "/settings" ? "page" : undefined}
+          aria-label={collapsed ? dictionary.sidebar.settings : undefined}
+          title={collapsed ? dictionary.sidebar.settings : undefined}
           className={cn(
-            "flex items-center gap-3 rounded-xl px-3 py-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "flex items-center gap-3 rounded-xl py-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            collapsed ? "justify-center px-0" : "px-3",
             pathname === "/settings"
               ? "bg-primary-tint font-semibold text-primary-hover"
               : "text-foreground/80 hover:bg-muted",
@@ -150,9 +211,15 @@ function SidebarContent({ mobile = false }: { mobile?: boolean }) {
             className="size-5 shrink-0 text-muted-foreground"
             strokeWidth={1.8}
           />
-          {dictionary.sidebar.settings}
+          {!collapsed && dictionary.sidebar.settings}
         </Link>
-        <UserProfileMenu trigger="profile" align="start" />
+        {collapsed ? (
+          <div className="flex justify-center">
+            <UserProfileMenu trigger="avatar" align="start" />
+          </div>
+        ) : (
+          <UserProfileMenu trigger="profile" align="start" />
+        )}
       </div>
     </div>
   );
@@ -160,7 +227,8 @@ function SidebarContent({ mobile = false }: { mobile?: boolean }) {
 
 export function AppSidebar() {
   const { dictionary } = useLocale();
-  const { isMobileSidebarOpen, closeMobileSidebar } = useAppShellStore();
+  const { isMobileSidebarOpen, closeMobileSidebar, isSidebarCollapsed } =
+    useAppShellStore();
   const opener = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -183,8 +251,13 @@ export function AppSidebar() {
 
   return (
     <>
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 border-r bg-card lg:block">
-        <SidebarContent />
+      <aside
+        className={cn(
+          "sticky top-0 hidden h-dvh shrink-0 border-r bg-card transition-[width] duration-200 motion-reduce:transition-none lg:block",
+          isSidebarCollapsed ? "w-[4.5rem]" : "w-60",
+        )}
+      >
+        <SidebarContent collapsed={isSidebarCollapsed} />
       </aside>
       <Sheet
         open={isMobileSidebarOpen}

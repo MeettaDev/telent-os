@@ -76,7 +76,7 @@ export function ConfirmDialog({
               {cancelLabel}
             </Button>
             <Button
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-600/40"
               disabled={isPending}
               onClick={onConfirm}
               type="button"

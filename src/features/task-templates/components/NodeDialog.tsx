@@ -7,6 +7,7 @@ import {
   ArrowUp,
   EllipsisVertical,
   Lock,
+  MapPin,
   Pencil,
   Plus,
   Trash2,
@@ -165,46 +166,83 @@ export function NodeDialog({
         closeLabel={t.close}
         className="flex max-h-[calc(100dvh-2rem)] max-w-5xl flex-col overflow-hidden"
       >
-        <DialogTitle className="wrap-anywhere">
-          <TemplateText text={node.text.title} />
-        </DialogTitle>
-        <DialogDescription className="wrap-anywhere">
-          {l.itemId}: {node.stepKey ?? node.taskKey}
-        </DialogDescription>
-        <div className="-mx-6 mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4">
-          <div className="flex flex-wrap gap-2">
-            {Icon && node.kind && (
-              <Badge variant="tint" className="gap-1.5">
-                <Icon aria-hidden="true" className="size-4" />
-                {label.kind(node.kind)}
-              </Badge>
-            )}
-            <Badge variant="secondary">{label.actor(node.actor)}</Badge>
-            <Badge variant="secondary">
-              {label.completion(node.completion)}
-            </Badge>
-            <Badge variant={node.required ? "tint" : "secondary"}>
-              {label.requirement(node.required ? "required" : "optional")}
-            </Badge>
-          </div>
-          <section className="space-y-1.5">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {l.appliesToLabel}
-            </h3>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <AppliesTo applies={node.applies} warnings={node.warnings} />
-              {onEditApplies && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={onEditApplies}
+        {/* Header: the kind's icon, the title, its key and a lock when the app depends on it. */}
+        <div className="flex items-start gap-3 pe-8">
+          {Icon && (
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-tint text-primary-hover">
+              <Icon aria-hidden="true" className="size-5" />
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <DialogTitle className="pr-0 wrap-anywhere">
+                <TemplateText text={node.text.title} />
+              </DialogTitle>
+              {node.protected && (
+                <Badge
+                  variant="secondary"
+                  className="gap-1 text-xs"
+                  title={dictionary.taskTemplates.master.protected}
                 >
-                  <Pencil aria-hidden="true" />
-                  {t.editApplies}
-                </Button>
+                  <Lock aria-hidden="true" className="size-3" />
+                  {t.protectedBadge}
+                </Badge>
               )}
             </div>
+            <DialogDescription className="mt-0.5 font-mono text-xs wrap-anywhere">
+              {l.itemId}: {node.stepKey ?? node.taskKey}
+            </DialogDescription>
+          </div>
+        </div>
+        <div className="-mx-6 mt-5 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-5">
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4">
+            {(
+              [
+                [t.facts.kind, node.kind ? label.kind(node.kind) : "—"],
+                [t.facts.who, label.actor(node.actor)],
+                [t.facts.completion, label.completion(node.completion)],
+                [
+                  t.facts.requirement,
+                  <Badge
+                    key="req"
+                    variant={node.required ? "tint" : "secondary"}
+                    className="text-xs"
+                  >
+                    {label.requirement(node.required ? "required" : "optional")}
+                  </Badge>,
+                ],
+              ] as const
+            ).map(([name, value]) => (
+              <div key={name} className="min-w-0 bg-card px-4 py-3">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  {name}
+                </dt>
+                <dd className="mt-1 text-sm font-semibold wrap-anywhere">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/50 px-4 py-3">
+            <div className="min-w-0 space-y-1">
+              <h3 className="text-xs font-medium text-muted-foreground">
+                {l.appliesToLabel}
+              </h3>
+              <div className="text-sm font-semibold">
+                <AppliesTo applies={node.applies} warnings={node.warnings} />
+              </div>
+            </div>
+            {onEditApplies && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onEditApplies}
+              >
+                <MapPin aria-hidden="true" />
+                {t.editApplies}
+              </Button>
+            )}
           </section>
           {node.warnings.length > 0 && (
             <Alert
@@ -236,7 +274,14 @@ export function NodeDialog({
           {(node.papers.length > 0 || canEditPapers) && (
             <section className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <h3 className="text-base font-semibold">{t.papersTitle}</h3>
+                <h3 className="flex items-center gap-2 text-base font-semibold">
+                  {t.papersTitle}
+                  {node.papers.length > 0 && (
+                    <Badge variant="secondary" className="text-xs tabular-nums">
+                      {node.papers.length}
+                    </Badge>
+                  )}
+                </h3>
                 {canEditPapers && (
                   <Button
                     type="button"
@@ -251,7 +296,9 @@ export function NodeDialog({
                 )}
               </div>
               {node.papers.length === 0 && (
-                <p className="text-sm text-muted-foreground">{t.noPapers}</p>
+                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                  {t.noPapers}
+                </p>
               )}
               {node.papers.length > 0 && (
                 <div className="overflow-hidden rounded-xl border">
