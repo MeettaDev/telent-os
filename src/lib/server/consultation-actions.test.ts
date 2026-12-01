@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { consultationTodaySchema } from "@/features/consultations/types";
+import { createTestAuth, insertUser, signIn } from "./auth-test-utils";
+import type { BookingAction, BookingStore } from "./consultation-actions";
+
+let t: Awaited<ReturnType<typeof createTestAuth>>;
+let requestHeaders: Headers;
+let getStaff: () => Promise<{ userId: number } | null>;
+let mod: typeof import("./consultation-actions");
+let calls: unknown[][];
+let updated: unknown;
+let current: unknown;
+let todayCount: unknown;
+
+const ID = "6f1c2d3e-4a5b-4c6d-8e7f-8091a2b3c4d5";
+
+// As the store's SQL returns rows (day-sheet columns, plus `started` on a state read).
+const row = (overrides: Record<string, unknown> = {}) => ({
+  id: ID,
+  studentId: 13,
+  studentName: "Aung",
+  mode: "online",
+  status: "scheduled",
+  meetingLink: null,
+  completedAt: null,
+  completedByName: null,
+  ...overrides,
+});
+
+const store: BookingStore = {
+  async update(action, bookingId, userId, link) {
+    calls.push(["update", action, bookingId, userId, link]);
+    return updated;
+  },
+  async find(bookingId) {
+    calls.push(["find", bookingId]);
+    return current;
+  },
+  async todayOpen() {
+    calls.push(["todayOpen"]);
+    return todayCount;
+  },
+};
+
+beforeEach(async () => {
+  t = await createTestAuth();
+  requestHeaders = new Headers();
+  calls = [];
+  updated = null;
+  current = null;
+  todayCount = 0;
+  mod = await import("./consultation-actions");
+  const { createStaffGuards } = await import("./staff");
+  ({ getStaff } = createStaffGuards(() =>
+    t.auth.api.getSession({ headers: requestHeaders }),
+  ));
+  await insertUser(t.auth, {
+    email: "admin@meetta.test",
+    role: "admin",
+    password: "correct-horse",
+  });
+});
+
+async function signInAs(email: string) {
+  requestHeaders = await signIn(t.auth, email, "correct-horse");
+}
+
+// The admin refuses student sign-ins, so a student session is a staff session whose user is now a student.
+async function signInAsStudent() {
+  await signInAs("admin@meetta.test");
+  const user = t.store.user.find((row) => row.email === "admin@meetta.test");
+  assert.ok(user);
+  user.role = "student";
+}
+
+const actions = () => mod.createBookingActions({ getStaff, store });
+
+const byAction: Array<
+  [
+    BookingAction,
+    (a: ReturnType<typeof actions>) => (input: unknown) => Promise<unknown>,
+  ]
+> = [
+  ["complete", (a) => a.completeBooking],
+  ["no_show", (a) => a.markNoShow],
+  ["delayed", (a) => a.markDelayed],
+];
+
+test("signed out, or a student session: FORBIDDEN from every action, before any read or write", async () => {
+  for (const student of [false, true]) {
+    if (student) await signInAsStudent();
+    const a = actions();
+    for (const [, pick] of byAction)
+      assert.deepEqual(await pick(a)({ bookingId: ID }), {
+        ok: false,
+        code: "FORBIDDEN",
+      });
+    assert.deepEqual(await a.setMeetingLink({ bookingId: ID, link: null }), {
+      ok: false,
+      code: "FORBIDDEN",
+    });
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("bad input: INVALID, no read or write", async () => {
+  await signInAs("admin@meetta.test");
+  const a = actions();
+  for (const input of [
+    undefined,
+    {},
+    { bookingId: "b1" },
+    { bookingId: ID, extra: 1 },
+  ])
+    assert.deepEqual(await a.completeBooking(input), {
+      ok: false,
+      code: "INVALID",
+    });
+  for (const link of [
+    "http://meet.example.com/x",
+    "javascript:alert(1)",
+    "HTTPS://a.com",
+    "https:a.com",
+    "https://",
+    `https://a.com/${"x".repeat(490)}`,
+    5,
+  ])
+    assert.deepEqual(await a.setMeetingLink({ bookingId: ID, link }), {
+      ok: false,
+      code: "INVALID",
+    });
+  assert.deepEqual(calls, []);
+});
+
+test("complete: one conditional update as the session staff, returns the day-sheet booking", async () => {
+  await signInAs("admin@meetta.test");
+  const staff = await getStaff();
+  updated = row({
+    status: "completed",
+    completedAt: new Date("2026-12-01T08:00:00.000Z"),
+    completedByName: "Admin",
+  });
+  const result = await actions().completeBooking({ bookingId: ID });
+  assert.deepEqual(result, {
+    ok: true,
+    booking: row({
+      status: "completed",
+      completedAt: "2026-12-01T08:00:00.000Z",
+      completedByName: "Admin",
+    }),
+  });
+  assert.deepEqual(calls, [
+    ["update", "complete", ID, staff?.userId, undefined],
+  ]);
+});
+
+test("each action passes its own name to the single update", async () => {
+  await signInAs("admin@meetta.test");
+  updated = row();
+  for (const [action, pick] of byAction) {
+    calls = [];
+    await pick(actions())({ bookingId: ID });
+    assert.equal(calls.length, 1);
+    assert.equal((calls[0] as unknown[])[1], action);
+  }
+});
+
+test("retry after the state is already reached: returns the booking, no error (double-click)", async () => {
+  await signInAs("admin@meetta.test");
+  const reached: Record<BookingAction, string> = {
+    complete: "completed",
+    no_show: "no_show",
+    delayed: "delayed",
+  };
+  for (const [action, pick] of byAction) {
+    current = row({ status: reached[action], started: true });
+    const result = await pick(actions())({ bookingId: ID });
+    assert.deepEqual(result, {
+      ok: true,
+      booking: row({ status: reached[action] }),
+    });
+  }
+});
+
+test("no row updated: the current state picks the code", async () => {
+  await signInAs("admin@meetta.test");
+  const a = actions();
+  const cases: Array<[unknown, (input: unknown) => Promise<unknown>, string]> =
+    [
+      [null, a.completeBooking, "NOT_FOUND"],
+      [null, a.setMeetingLink, "NOT_FOUND"],
+      [
+        row({ status: "cancelled", started: true }),
+        a.completeBooking,
+        "BOOKING_CLOSED",
+      ],
+      [
+        row({ status: "no_show", started: true }),
+        a.completeBooking,
+        "BOOKING_CLOSED",
+      ],
+      [
+        row({ status: "completed", started: true }),
+        a.markNoShow,
+        "BOOKING_CLOSED",
+      ],
+      [
+        row({ status: "completed", started: true }),
+        a.markDelayed,
+        "BOOKING_CLOSED",
+      ],
+      [
+        row({ status: "cancelled", started: false }),
+        a.markDelayed,
+        "BOOKING_CLOSED",
+      ],
+      [
+        row({ status: "scheduled", started: false }),
+        a.completeBooking,
+        "NOT_STARTED",
+      ],
+      [row({ status: "delayed", started: false }), a.markNoShow, "NOT_STARTED"],
+      [
+        row({ status: "completed", started: true }),
+        a.setMeetingLink,
+        "BOOKING_CLOSED",
+      ],
+      [
+        row({ status: "scheduled", mode: "office", started: true }),
+        a.setMeetingLink,
+        "NOT_ONLINE",
+      ],
+    ];
+  for (const [state, run, code] of cases) {
+    current = state;
+    const input =
+      run === a.setMeetingLink
+        ? { bookingId: ID, link: "https://meet.example.com/x" }
+        : { bookingId: ID };
+    assert.deepEqual(
+      await run(input),
+      { ok: false, code },
+      `${JSON.stringify(state)} -> ${code}`,
+    );
+  }
+});
+
+test("meeting link: trimmed, empty clears it (null)", async () => {
+  await signInAs("admin@meetta.test");
+  updated = row({ meetingLink: "https://meet.example.com/x" });
+  const result = await actions().setMeetingLink({
+    bookingId: ID,
+    link: "  https://meet.example.com/x  ",
+  });
+  assert.deepEqual(result, {
+    ok: true,
+    booking: row({ meetingLink: "https://meet.example.com/x" }),
+  });
+  assert.deepEqual(
+    (calls[0] as unknown[]).slice(1, 3).concat((calls[0] as unknown[])[4]),
+    ["link", ID, "https://meet.example.com/x"],
+  );
+  calls = [];
+  await actions().setMeetingLink({ bookingId: ID, link: "  " });
+  assert.equal((calls[0] as unknown[])[4], null);
+});
+
+test("today: 401 for non-staff before any read; staff get { count }, no-store", async () => {
+  let response = await mod.consultationTodayResponse({ getStaff, store });
+  assert.equal(response.status, 401);
+  await signInAsStudent();
+  response = await mod.consultationTodayResponse({ getStaff, store });
+  assert.equal(response.status, 401);
+  assert.deepEqual(calls, []);
+  const user = t.store.user.find((row) => row.email === "admin@meetta.test");
+  assert.ok(user);
+  user.role = "admin";
+  todayCount = 3;
+  response = await mod.consultationTodayResponse({ getStaff, store });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(consultationTodaySchema.parse(await response.json()), {
+    count: 3,
+  });
+});

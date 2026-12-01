@@ -29,7 +29,11 @@ function SlotRow({ slot }: { slot: ConsultationDay["slots"][number] }) {
       </span>
       <div className="min-w-0 flex-1 space-y-2">
         {slot.bookings.map((booking) => (
-          <BookingCard key={booking.id} booking={booking} />
+          <BookingCard
+            key={booking.id}
+            booking={booking}
+            startsAt={slot.startsAt}
+          />
         ))}
         {slot.block ? (
           <p className="inline-flex items-center gap-1.5 rounded-lg bg-muted px-2.5 py-1 text-sm font-semibold text-muted-foreground">

@@ -4,7 +4,11 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import type { z } from "zod";
-import { consultationDaySchema, consultationMonthSchema } from "./types";
+import {
+  consultationDaySchema,
+  consultationMonthSchema,
+  consultationTodaySchema,
+} from "./types";
 
 type MonthParams = { month: string; cancelled: boolean };
 type DayParams = { date: string; cancelled: boolean };
@@ -14,6 +18,7 @@ export const consultationKeys = {
   all: ["consultations"] as const,
   month: (params: MonthParams) =>
     [...consultationKeys.all, "month", params] as const,
+  today: () => [...consultationKeys.all, "today"] as const,
   day: (params: DayParams) => [...consultationKeys.all, "day", params] as const,
 };
 
@@ -87,5 +92,20 @@ export function useConsultationDay({
         `/api/consultations/day?date=${date}&cancelled=${flag(cancelled)}`,
         consultationDaySchema,
       ),
+  });
+}
+
+/** Count of today's (Yangon) open bookings, for the My Work tile. */
+export function useConsultationsToday() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: consultationKeys.today(),
+    ...cached,
+    // Bookings come from the mobile app (and the Yangon day rolls over), so this count refreshes on its own.
+    staleTime: 60_000,
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
+    queryFn: () =>
+      getJson(queryClient, "/api/consultations/today", consultationTodaySchema),
   });
 }

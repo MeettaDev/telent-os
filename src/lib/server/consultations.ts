@@ -13,6 +13,7 @@ import {
   type MonthQuery,
 } from "@/features/consultations/types";
 import { db } from "./db";
+import { Prisma } from "./generated/prisma/client";
 
 // Consultations page reads (feature doc 03.4). Yangon day and month boundaries are computed in SQL
 // (the database runs in GMT); every read is for any staff member, checked first by the responses.
@@ -41,6 +42,18 @@ export const gridHours = {
 // The Yangon-boundary SQL below was checked by hand against Neon: bookings and blocks at the
 // 09:00 and 20:00 edges, and month and year edges (Dec -> Jan), land on the right Yangon day.
 
+/** A booking's day-sheet columns (`bookingRow`) plus `extra`; shared with the 03.5 staff actions. */
+export const bookingSelect = (
+  from: Prisma.Sql,
+  extra: Prisma.Sql,
+) => Prisma.sql`
+  SELECT b.id::text, j.student_id AS "studentId", s.name::text AS "studentName", b.mode, b.status::text,
+    b.meeting_link AS "meetingLink", b.completed_at AS "completedAt", c.name::text AS "completedByName", ${extra}
+  FROM ${from}
+    JOIN student_journeys j ON j.id = b.journey_id
+    JOIN users s ON s.id = j.student_id
+    LEFT JOIN users c ON c.id = b.completed_by`;
+
 const dbReader: ConsultationReader = {
   monthBookings: ({ month, cancelled }) => db.$queryRaw<unknown[]>`
     SELECT to_char(b.starts_at AT TIME ZONE ${YANGON}, 'YYYY-MM-DD') AS date, count(*)::int AS count
@@ -63,13 +76,7 @@ const dbReader: ConsultationReader = {
         AND cb.ends_at > (s.day + make_interval(hours => h.hour)) AT TIME ZONE ${YANGON})
     GROUP BY 1`,
   dayBookings: ({ date, cancelled }) => db.$queryRaw<unknown[]>`
-    SELECT b.id::text, to_char(b.starts_at AT TIME ZONE ${YANGON}, 'HH24:00') AS time,
-      j.student_id AS "studentId", s.name::text AS "studentName", b.mode, b.status::text,
-      b.meeting_link AS "meetingLink", b.completed_at AS "completedAt", c.name::text AS "completedByName"
-    FROM booking b
-      JOIN student_journeys j ON j.id = b.journey_id
-      JOIN users s ON s.id = j.student_id
-      LEFT JOIN users c ON c.id = b.completed_by
+    ${bookingSelect(Prisma.sql`booking b`, Prisma.sql`to_char(b.starts_at AT TIME ZONE ${YANGON}, 'HH24:00') AS time`)}
     WHERE b.starts_at >= (${date}::date)::timestamp AT TIME ZONE ${YANGON}
       AND b.starts_at < (${date}::date + 1)::timestamp AT TIME ZONE ${YANGON}
       AND (${cancelled} OR b.status <> 'cancelled')
@@ -95,22 +102,23 @@ const monthBlockedRow = z.object({
   date: z.string(),
   blocked: z.number().int(),
 });
-const dayBookingRow = z
-  .object({
-    id: z.string(),
-    time: z.string(),
-    studentId: z.number().int(),
-    studentName: z.string(),
-    mode: bookingModeSchema,
-    status: bookingStatusSchema,
-    // Only https links reach the page, so a stored javascript: or http: link is never rendered.
-    meetingLink: z
-      .string()
-      .nullable()
-      .transform((link) => (link?.startsWith("https://") ? link : null)),
-    completedAt: iso.nullable(),
-    completedByName: z.string().nullable(),
-  })
+/** One booking as the day sheet shows it; also the result of the 03.5 staff actions. */
+export const bookingRow = z.object({
+  id: z.string(),
+  studentId: z.number().int(),
+  studentName: z.string(),
+  mode: bookingModeSchema,
+  status: bookingStatusSchema,
+  // Only https links reach the page, so a stored javascript: or http: link is never rendered.
+  meetingLink: z
+    .string()
+    .nullable()
+    .transform((link) => (link?.startsWith("https://") ? link : null)),
+  completedAt: iso.nullable(),
+  completedByName: z.string().nullable(),
+});
+const dayBookingRow = bookingRow
+  .extend({ time: z.string() })
   .transform(({ time, ...booking }) => ({ time, booking }));
 const dayBlockRow = z.object({
   id: z.string(),

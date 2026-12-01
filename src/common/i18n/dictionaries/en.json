@@ -1092,7 +1092,7 @@
       },
       "consultations": {
         "label": "Consultations",
-        "hint": "1 call today · 1 plan to write"
+        "hint": "open calls today"
       },
       "noAction": {
         "label": "No next action",
@@ -2418,7 +2418,37 @@
     "loadError": "Could not load consultations.",
     "retry": "Try again",
     "meetingLink": "Meeting link",
-    "completedBy": "Completed by {name}",
+    "completedBy": "Completed by {name} at {time}",
+    "delayed": "Delayed",
+    "delayedDone": "Marked as delayed.",
+    "complete": {
+      "action": "Complete",
+      "title": "Complete the call with {name}?",
+      "description": "This can't be undone. The student's app will show the call as done."
+    },
+    "completeDone": "Call marked as completed.",
+    "noShow": {
+      "action": "No-show",
+      "title": "Mark {name} as no-show?",
+      "description": "This can't be undone. The student did not join the call."
+    },
+    "noShowDone": "Call marked as no-show.",
+    "notStartedHint": "Complete and No-show unlock once the call starts.",
+    "save": "Save",
+    "clear": "Clear",
+    "cancel": "Cancel",
+    "linkSaved": "Meeting link saved.",
+    "linkCleared": "Meeting link removed.",
+    "errors": {
+      "NOT_FOUND": "This booking no longer exists.",
+      "BOOKING_CLOSED": "This booking is already closed.",
+      "NOT_STARTED": "The call has not started yet.",
+      "NOT_ONLINE": "Only online bookings have a meeting link.",
+      "INVALID": "That request was not valid.",
+      "FORBIDDEN": "You do not have access to do this.",
+      "INVALID_LINK": "Enter a link that starts with https:// (500 characters at most).",
+      "failed": "Something went wrong. Please try again."
+    },
     "status": {
       "scheduled": "Scheduled",
       "delayed": "Delayed",

@@ -38,7 +38,7 @@ test("Today fixtures keep seven unique tasks with overdue work first", () => {
   assert.equal(todayTasks.filter(({ overdue }) => overdue).length, 1);
   assert.deepEqual(
     todayMetrics.map(({ count }) => count),
-    [3, 4, 2, 1],
+    [3, 4, 1],
   );
   assert.equal(todayTasks.filter(({ missingDate }) => missingDate).length, 1);
 });

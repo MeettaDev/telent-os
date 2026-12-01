@@ -2,6 +2,7 @@
 
 import { Building2, ExternalLink, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { BookingActions } from "@/features/consultations/components/BookingActions";
 import type { ConsultationBooking } from "@/features/consultations/types";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -13,12 +14,25 @@ const statusVariant = {
   no_show: "destructive",
 } as const;
 
-export function BookingCard({ booking }: { booking: ConsultationBooking }) {
+// Yangon is UTC+6:30; completedAt arrives as a UTC instant.
+const yangonTime = (iso: string) =>
+  new Date(Date.parse(iso) + 6.5 * 3_600_000).toISOString().slice(11, 16);
+
+export function BookingCard({
+  booking,
+  startsAt,
+}: {
+  booking: ConsultationBooking;
+  startsAt: string;
+}) {
   const t = useLocale().dictionary.consultations;
   const cancelled = booking.status === "cancelled";
   const ModeIcon = booking.mode === "online" ? Video : Building2;
   return (
-    <article className="space-y-2 rounded-xl border bg-card p-3">
+    <article
+      tabIndex={-1}
+      className="space-y-2 rounded-xl border bg-card p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p
           className={`min-w-0 font-semibold wrap-anywhere ${cancelled ? "text-muted-foreground line-through" : ""}`}
@@ -46,12 +60,16 @@ export function BookingCard({ booking }: { booking: ConsultationBooking }) {
           </a>
         )}
       </div>
-      {booking.completedByName && (
+      {booking.completedByName && booking.completedAt && (
         <p className="text-sm text-muted-foreground">
-          {t.completedBy.replace("{name}", booking.completedByName)}
+          {t.completedBy
+            .replace("{name}", booking.completedByName)
+            .replace("{time}", yangonTime(booking.completedAt))}
         </p>
       )}
-      {/* 03.5: Complete / No-show / Delayed / meeting link field go here. */}
+      {(booking.status === "scheduled" || booking.status === "delayed") && (
+        <BookingActions booking={booking} startsAt={startsAt} />
+      )}
     </article>
   );
 }

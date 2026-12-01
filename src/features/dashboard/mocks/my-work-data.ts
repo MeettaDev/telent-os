@@ -6,7 +6,6 @@ import type {
 export const todayMetrics: TodayMetric[] = [
   { id: "reviews", count: 3, tone: "destructive" },
   { id: "replies", count: 4, tone: "warning" },
-  { id: "consultations", count: 2, tone: "primary" },
   { id: "noAction", count: 1, tone: "destructive" },
 ];
 

@@ -92,3 +92,44 @@ export type ConsultationMonth = z.infer<typeof consultationMonthSchema>;
 export type ConsultationDay = z.infer<typeof consultationDaySchema>;
 export type ConsultationBooking = z.infer<typeof consultationBookingSchema>;
 export type ConsultationBlock = z.infer<typeof consultationBlockSchema>;
+
+// ---- 03.5 staff actions and the My Work tile (feature doc 03.5) ----
+
+export const bookingActionInputSchema = z.strictObject({ bookingId: z.uuid() });
+/** Trimmed; empty clears the link (null). Otherwise an https URL of at most 500 characters. */
+export const meetingLinkInputSchema = z.strictObject({
+  bookingId: z.uuid(),
+  link: z
+    .string()
+    .trim()
+    .transform((link) => link || null)
+    // startsWith: z.url also accepts "HTTPS://" and "https:a.com", which the https-only display would hide.
+    .pipe(
+      z
+        .url({ protocol: /^https$/ })
+        .startsWith("https://")
+        .max(500)
+        .nullable(),
+    )
+    .nullable(),
+});
+export type BookingActionInput = z.input<typeof bookingActionInputSchema>;
+export type MeetingLinkInput = z.input<typeof meetingLinkInputSchema>;
+
+export const bookingActionErrorSchema = z.enum([
+  "NOT_FOUND",
+  "BOOKING_CLOSED",
+  "NOT_STARTED",
+  "NOT_ONLINE",
+  "INVALID",
+  "FORBIDDEN",
+]);
+export type BookingActionError = z.infer<typeof bookingActionErrorSchema>;
+/** Every staff action returns the booking as the day sheet shows it, or an error code. */
+export type BookingActionResult =
+  | { ok: true; booking: ConsultationBooking }
+  | { ok: false; code: BookingActionError };
+
+/** GET /api/consultations/today: open (scheduled or delayed) bookings in today's Yangon grid hours. */
+export const consultationTodaySchema = z.object({ count: z.number().int() });
+export type ConsultationToday = z.infer<typeof consultationTodaySchema>;
