@@ -197,3 +197,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - Publish no longer blocks on missing Myanmar: `MISSING_MYANMAR` is removed from `publishProblems`, the problem codes, `describeProblem` and both dictionaries. English stays required for every title, description, guidance line and paper title (`tree-schema.ts`); an empty Myanmar shows English in the admin, and the app must do the same (decision #11, `06-checklist-process-view.md`).
 - Validation: lint, 369 tests. Not rechecked in the browser (UAT step 5).
+
+## 2026-12-01 — Area 18 Task templates: UAT and retro
+
+- UAT passed, including the first real publish on Neon. One UAT change: English required, Myanmar optional with English fallback (`MISSING_MYANMAR` removed).
+- Keep: agent-browser self-tests before review, edge-cases and security on every step, risky writes proven on a throwaway local database with the user doing the first real one.
+- Lessons, applied to `meetta/AGENTS.md` and `/build-feature`: parallel lead sessions each use their own worktree and branch (shared checkouts caused index races, a lost staged rename and a build blocked by another session's unfinished files); grills settle an editing area's whole screen hierarchy and its required fields and languages before step 1 (18.1 was re-cut, and Myanmar-required was a lead's call reversed at UAT); teammate reports list the files they wrote and the lead checks `git status` (the 18.5 backend agent stopped twice without code).
+- Open: native review of the new Myanmar text (ROADMAP reminder); `MasterTemplateView.tsx` is 872 lines (thermonuclear review, not split).
