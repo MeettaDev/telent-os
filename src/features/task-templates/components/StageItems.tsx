@@ -34,7 +34,6 @@ import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { kindIcon, useTemplateLabels } from "../labels";
 import type { PageItem, PageNode } from "../schemas";
-import { AppliesTo } from "./AppliesTo";
 import { PencilButton } from "./PencilButton";
 import { TemplateText } from "./TemplateText";
 import { WarningMark } from "./Warnings";
@@ -52,7 +51,7 @@ export type RowActions = {
   onDelete: (node: PageNode, parent: PageItem | null) => void;
 };
 
-// Who, completion and applies-to drop out of the table on narrow screens; the dialog still shows them.
+// Who and completion drop out of the table on narrow screens; the dialog still shows them.
 // The content column is about 560px wide at 1024, so the extra columns wait for room.
 const wide = "hidden xl:table-cell";
 const fromSm = "hidden sm:table-cell";
@@ -102,27 +101,38 @@ function NodeRow({
             parent && "ms-5 md:ms-7",
           )}
         >
-          <button
-            type="button"
-            aria-expanded={expandable ? expanded : undefined}
-            className="flex min-w-0 items-center gap-1.5 rounded text-left font-semibold text-primary-hover break-words hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={(event) => {
-              event.stopPropagation();
-              open();
-            }}
-          >
-            {expandable && (
+          {/* The chevron expands; the title always opens the dialog. Top-level rows keep the chevron's room so titles line up. */}
+          {expandable ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-label={m.subItems.label.replace("{item}", () => name)}
+              className="-ms-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={(event) => {
+                event.stopPropagation();
+                open();
+              }}
+            >
               <ChevronRight
                 aria-hidden="true"
                 className={cn(
-                  "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+                  "size-4 transition-transform motion-reduce:transition-none",
                   expanded && "rotate-90",
                 )}
               />
-            )}
-            <span className="min-w-0">
-              <TemplateText text={node.text.title} />
-            </span>
+            </button>
+          ) : (
+            !parent && <span aria-hidden="true" className="-ms-1 size-6 shrink-0" />
+          )}
+          <button
+            type="button"
+            className="min-w-0 rounded text-left font-semibold text-primary-hover break-words hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={(event) => {
+              event.stopPropagation();
+              actions.onDetails(node, parent);
+            }}
+          >
+            <TemplateText text={node.text.title} />
           </button>
           {expandable && (
             <span className="shrink-0 text-xs font-normal text-muted-foreground">
@@ -177,9 +187,6 @@ function NodeRow({
       </TableCell>
       <TableCell className={wide}>{l.actor(node.actor)}</TableCell>
       <TableCell className={wide}>{l.completion(node.completion)}</TableCell>
-      <TableCell className={wide}>
-        <AppliesTo applies={node.applies} warnings={node.warnings} />
-      </TableCell>
       {!readOnly && (
         <TableCell className={actionsCell}>
           <DropdownMenu>
@@ -323,11 +330,12 @@ export function StageItems({
           >
             <TableHeader>
               <TableRow>
-                <TableHead className="min-w-44">{m.columns.item}</TableHead>
+                <TableHead className="min-w-44">
+                  <span className="ms-[1.625rem]">{m.columns.item}</span>
+                </TableHead>
                 <TableHead className={fromSm}>{m.columns.kind}</TableHead>
                 <TableHead className={wide}>{m.columns.who}</TableHead>
                 <TableHead className={wide}>{m.columns.completion}</TableHead>
-                <TableHead className={wide}>{m.columns.appliesTo}</TableHead>
                 {!readOnly && (
                   <TableHead className="sticky end-0 w-12 bg-muted">
                     <span className="sr-only">{m.columns.actions}</span>
@@ -367,7 +375,7 @@ export function StageItems({
                         ))}
                         {!item.protected && !readOnly && (
                           <TableRow>
-                            <TableCell colSpan={6}>
+                            <TableCell colSpan={5}>
                               <Button
                                 type="button"
                                 variant="ghost"

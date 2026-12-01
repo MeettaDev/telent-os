@@ -217,3 +217,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Keep: agent-browser self-tests before review, edge-cases and security on every step, risky writes proven on a throwaway local database with the user doing the first real one.
 - Lessons, applied to `meetta/AGENTS.md` and `/build-feature`: parallel lead sessions each use their own worktree and branch (shared checkouts caused index races, a lost staged rename and a build blocked by another session's unfinished files); grills settle an editing area's whole screen hierarchy and its required fields and languages before step 1 (18.1 was re-cut, and Myanmar-required was a lead's call reversed at UAT); teammate reports list the files they wrote and the lead checks `git status` (the 18.5 backend agent stopped twice without code).
 - Open: native review of the new Myanmar text (ROADMAP reminder); `MasterTemplateView.tsx` is 872 lines (thermonuclear review, not split).
+
+## 2026-12-01 — Master task template page UI pass (small fix)
+
+- `/task-templates/master`: Draft badge sits beside the title; the revision badge and live-revision banner are gone. Edit (no draft) or Discard/Publish with "edited by" (draft) sit in the header's top-right; the Draft card is removed.
+- Side column is narrower (18rem) with compact cards and sticky from 2xl; the Stages card is sticky from xl. History shows the last 4 revisions with a "View all" dialog.
+- Table: Applies-to column removed (still in the item dialog and "Where is it used…"). The chevron expands sub-items; the title always opens the dialog; titles line up whether or not a row has a chevron.
+- Unused strings removed (`revisionBadge`, `liveBanner`, `draftCard.title/none`); added `master.history.viewAll` in en and my.
+- Validation: typecheck, lint, 391 tests, build; checked in the browser at 1600px.

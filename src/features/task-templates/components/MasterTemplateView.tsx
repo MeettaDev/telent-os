@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import {
@@ -16,6 +16,7 @@ import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { formatTimestamp } from "@/features/universities/format";
@@ -91,22 +92,99 @@ function titleIn(
 
 function Panel({
   title,
+  action,
   children,
   className,
+  compact = false,
 }: {
   title: string;
+  action?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Side-column cards: tighter padding and a smaller title. */
+  compact?: boolean;
 }) {
   return (
     <Card className={cn("min-w-0", className)}>
-      <CardHeader className="min-h-12 flex-row items-center pb-2">
-        <CardTitle>{title}</CardTitle>
+      <CardHeader
+        className={cn(
+          "min-h-12 flex-row items-center justify-between gap-2 pb-2",
+          compact && "min-h-0 px-4 pt-4",
+        )}
+      >
+        <CardTitle className={cn(compact && "text-base")}>{title}</CardTitle>
+        {action}
       </CardHeader>
-      <CardContent className="pt-0">{children}</CardContent>
+      <CardContent className={cn("pt-0", compact && "px-4 pb-4")}>
+        {children}
+      </CardContent>
     </Card>
   );
 }
+
+type Revision = NonNullable<
+  ReturnType<typeof useTemplateHistory>["data"]
+>["revisions"][number];
+
+/** Published revisions, newest first; each links to its read-only view. */
+function HistoryList({
+  revisions,
+  current,
+  liveRevision,
+  onOpen,
+}: {
+  revisions: Revision[];
+  current: number | null;
+  liveRevision: number | undefined;
+  onOpen?: () => void;
+}) {
+  const { dictionary } = useLocale();
+  const m = dictionary.taskTemplates.master;
+  const pathname = usePathname();
+  return (
+    <ul aria-label={m.history.label} className="-mx-2 space-y-0.5">
+      {revisions.map((r) => (
+        <li key={r.revision}>
+          <Link
+            href={`${pathname}?revision=${r.revision}`}
+            onClick={onOpen}
+            aria-current={r.revision === current || undefined}
+            aria-label={m.history.open.replace("{revision}", String(r.revision))}
+            className={cn(
+              "block rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
+              r.revision === current && "bg-primary-tint text-primary-hover",
+            )}
+          >
+            <span className="flex items-center gap-2 font-semibold">
+              v{r.revision}
+              {r.revision === liveRevision && (
+                <Badge variant="tint" className="text-xs">
+                  {m.history.live}
+                </Badge>
+              )}
+            </span>
+            <span className="block text-xs text-muted-foreground wrap-anywhere">
+              {[
+                r.publishedByName ?? m.history.seeded,
+                formatTimestamp(r.publishedAt),
+                r.publishedByName === null
+                  ? null
+                  : (r.changes === 1
+                      ? m.history.changesOne
+                      : m.history.changesMany
+                    ).replace("{count}", String(r.changes)),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const HISTORY_SHOWN = 4;
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
@@ -114,7 +192,7 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
       {rows.map(([label, value]) => (
         <div
           key={label}
-          className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 py-3 text-sm first:pt-1 last:pb-1"
+          className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 py-2 text-sm first:pt-0 last:pb-0"
         >
           <dt className="text-muted-foreground">{label}</dt>
           <dd className="font-medium">{value}</dd>
@@ -159,6 +237,7 @@ export function MasterTemplateView() {
   >(null);
   const [applying, setApplying] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [deleting, setDeleting] = useState<{
     node: PageNode | PageItem;
@@ -435,33 +514,64 @@ export function MasterTemplateView() {
   return (
     <main id="main-content">
       <WorkspacePageHeader
-        title={m.title}
+        title={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {m.title}
+            {draft && !readOnly && (
+              <Badge variant="warning" className="text-xs">
+                {m.draftBadge}
+              </Badge>
+            )}
+          </span>
+        }
         description={m.description}
         breadcrumbLabel={dictionary.sidebar.taskTemplates}
         breadcrumbs={[
           { label: dictionary.sidebar.taskTemplates, href: "/task-templates" },
           { label: m.title },
         ]}
-      >
-        {data ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {draft && (
-              <Badge variant="warning" className="text-xs">
-                {m.draftBadge}
-              </Badge>
-            )}
-            <Badge variant="secondary" className="text-xs">
-              {m.revisionBadge
-                .replace("{revision}", String(revision ?? data.liveRevision))
-                .replace("{date}", published)}
-            </Badge>
-          </div>
-        ) : (
-          <SkeletonBlock className="h-[22px] w-48 rounded-full" />
-        )}
-      </WorkspacePageHeader>
-      <div className="grid gap-5 px-4 pb-10 md:px-6 lg:grid-cols-[13rem_minmax(0,1fr)] xl:px-8 2xl:grid-cols-[13rem_minmax(0,1fr)_20rem]">
-        <Panel title={m.stages.title} className="self-start">
+        actions={
+          readOnly ? undefined : !data ? (
+            <SkeletonBlock className="h-9 w-24 rounded-lg" />
+          ) : draft ? (
+            <>
+              {/* Beside the buttons, so the sticky header keeps one height. */}
+              <p className="text-xs text-muted-foreground wrap-anywhere">
+                {m.draftCard.info
+                  .replace("{name}", () => draft.updatedByName)
+                  .replace("{date}", formatTimestamp(draft.updatedAt))}
+              </p>
+              <Button
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => setDiscardOpen(true)}
+              >
+                {m.draftCard.discard}
+              </Button>
+              <Button
+                disabled={busy !== null}
+                onClick={() => setPublishing(true)}
+              >
+                {m.draftCard.publish}
+              </Button>
+            </>
+          ) : (
+            <Button
+              disabled={busy !== null}
+              onClick={() => void ensureDraft()}
+            >
+              {busy === "start" ? (
+                <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+              ) : (
+                <Pencil aria-hidden="true" />
+              )}
+              {busy === "start" ? m.draftCard.starting : m.draftCard.start}
+            </Button>
+          )
+        }
+      />
+      <div className="grid gap-5 px-4 pb-10 md:px-6 lg:grid-cols-[13rem_minmax(0,1fr)] xl:px-8 2xl:grid-cols-[13rem_minmax(0,1fr)_18rem]">
+        <Panel title={m.stages.title} className="self-start xl:sticky xl:top-36">
           {!data ? (
             <div aria-busy="true" className="space-y-2">
               <LoadingStatus />
@@ -527,14 +637,6 @@ export function MasterTemplateView() {
               </div>
             </div>
           )}
-          {data && !draft && !readOnly && (
-            <p
-              role="note"
-              className="rounded-xl bg-muted/60 px-4 py-3 text-sm font-medium text-muted-foreground"
-            >
-              {m.liveBanner.replace("{revision}", String(data.liveRevision))}
-            </p>
-          )}
           {draft && (
             <p
               role="note"
@@ -576,11 +678,6 @@ export function MasterTemplateView() {
                       width: "w-20",
                     },
                     {
-                      label: m.columns.appliesTo,
-                      placeholder: "text",
-                      width: "w-24",
-                    },
-                    {
                       label: m.columns.actions,
                       placeholder: "text",
                       width: "w-8",
@@ -605,10 +702,11 @@ export function MasterTemplateView() {
             />
           )}
         </div>
-        <div className="grid min-w-0 content-start gap-5 md:grid-cols-2 lg:col-span-2 xl:grid-cols-4 2xl:col-span-1 2xl:grid-cols-1">
+        {/* From 2xl it is a side column that stays in view under the sticky header. */}
+        <aside className="grid min-w-0 content-start gap-3 md:grid-cols-2 lg:col-span-2 2xl:sticky 2xl:top-36 2xl:col-span-1 2xl:max-h-[calc(100dvh-10rem)] 2xl:grid-cols-1 2xl:self-start 2xl:overflow-y-auto">
           {!readOnly && (
             <>
-              <Panel title={m.revisionCard.title}>
+              <Panel title={m.revisionCard.title} compact>
                 {data ? (
                   <Rows
                     rows={[
@@ -617,128 +715,75 @@ export function MasterTemplateView() {
                     ]}
                   />
                 ) : (
-                  <div aria-busy="true" className="space-y-3">
+                  <div aria-busy="true" className="space-y-2">
                     <LoadingStatus />
                     <SkeletonBlock className="h-5 w-full" />
                     <SkeletonBlock className="h-5 w-full" />
                   </div>
                 )}
               </Panel>
-              <Panel title={m.draftCard.title}>
-                {!data ? (
-                  <div aria-busy="true" className="space-y-3">
-                    <LoadingStatus />
-                    <SkeletonBlock className="h-5 w-full" />
-                    <SkeletonBlock className="h-9 w-24" />
-                  </div>
-                ) : draft ? (
-                  <div className="space-y-4">
-                    <p className="text-sm font-medium wrap-anywhere">
-                      {m.draftCard.info
-                        .replace("{name}", () => draft.updatedByName)
-                        .replace("{date}", formatTimestamp(draft.updatedAt))}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        disabled={busy !== null}
-                        onClick={() => setPublishing(true)}
-                      >
-                        {m.draftCard.publish}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={busy !== null}
-                        onClick={() => setDiscardOpen(true)}
-                      >
-                        {m.draftCard.discard}
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <p className="text-sm text-muted-foreground">
-                      {m.draftCard.none}
-                    </p>
-                    <Button
-                      disabled={busy !== null}
-                      onClick={() => void ensureDraft()}
-                    >
-                      {busy === "start" && (
-                        <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-                      )}
-                      {busy === "start"
-                        ? m.draftCard.starting
-                        : m.draftCard.start}
-                    </Button>
-                  </div>
-                )}
-              </Panel>
-              <Panel title={dictionary.taskTemplates.applies.preview.title}>
+              <Panel
+                title={dictionary.taskTemplates.applies.preview.title}
+                compact
+              >
                 <SamplePlanCard />
               </Panel>
             </>
           )}
-          <Panel title={m.history.title}>
+          <Panel
+            title={m.history.title}
+            compact
+            action={
+              history && history.revisions.length > HISTORY_SHOWN ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-me-2 h-7 px-2 text-xs"
+                  onClick={() => setHistoryOpen(true)}
+                >
+                  {m.history.viewAll}
+                </Button>
+              ) : undefined
+            }
+          >
             {historyQuery.isError ? (
-              <p role="alert" className="py-2 text-sm text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 {m.history.failed}
               </p>
             ) : !history ? (
-              <div aria-busy="true" className="space-y-3">
+              <div aria-busy="true" className="space-y-2">
                 <LoadingStatus />
                 <SkeletonBlock className="h-5 w-full" />
               </div>
             ) : history.revisions.length === 0 ? (
-              <p className="py-2 text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 {m.history.empty}
               </p>
             ) : (
-              <ul aria-label={m.history.label} className="-mx-2 space-y-1">
-                {history.revisions.map((r) => (
-                  <li key={r.revision}>
-                    <Link
-                      href={`${pathname}?revision=${r.revision}`}
-                      aria-current={r.revision === revision || undefined}
-                      aria-label={m.history.open.replace(
-                        "{revision}",
-                        String(r.revision),
-                      )}
-                      className={cn(
-                        "block rounded-lg px-2 py-2 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
-                        r.revision === revision &&
-                          "bg-primary-tint text-primary-hover",
-                      )}
-                    >
-                      <span className="flex items-center gap-2 font-semibold">
-                        v{r.revision}
-                        {r.revision === live?.liveRevision && (
-                          <Badge variant="tint" className="text-xs">
-                            {m.history.live}
-                          </Badge>
-                        )}
-                      </span>
-                      <span className="block text-muted-foreground wrap-anywhere">
-                        {[
-                          r.publishedByName ?? m.history.seeded,
-                          formatTimestamp(r.publishedAt),
-                          r.publishedByName === null
-                            ? null
-                            : (r.changes === 1
-                                ? m.history.changesOne
-                                : m.history.changesMany
-                              ).replace("{count}", String(r.changes)),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              <HistoryList
+                revisions={history.revisions.slice(0, HISTORY_SHOWN)}
+                current={revision}
+                liveRevision={live?.liveRevision}
+              />
             )}
           </Panel>
-        </div>
+        </aside>
       </div>
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent closeLabel={dictionary.taskTemplates.dialog.close}>
+          <DialogTitle>{m.history.title}</DialogTitle>
+          <div className="mt-4">
+            {history && (
+              <HistoryList
+                revisions={history.revisions}
+                current={revision}
+                liveRevision={live?.liveRevision}
+                onOpen={() => setHistoryOpen(false)}
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
       {viewing && viewedNode && (
         <NodeDialog
           key={`${viewing.itemId}/${viewing.subId}`}

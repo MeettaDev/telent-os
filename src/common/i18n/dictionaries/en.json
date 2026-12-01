@@ -821,7 +821,6 @@
     "master": {
       "title": "Master task template",
       "description": "Every item a student can get, by stage. Changes go into a draft first.",
-      "revisionBadge": "Revision {revision} · published {date}",
       "draftBadge": "Draft",
       "stages": {
         "title": "Stages",
@@ -853,8 +852,6 @@
         "published": "Published"
       },
       "draftCard": {
-        "title": "Draft",
-        "none": "No draft. Edit starts a draft from the live revision; students are not affected until it is published.",
         "start": "Edit",
         "starting": "Starting…",
         "info": "Draft · edited by {name} on {date}",
@@ -894,9 +891,9 @@
         "changesOne": "{count} change",
         "changesMany": "{count} changes",
         "open": "Open revision {revision}",
+        "viewAll": "View all",
         "failed": "Could not load the history. Reload the page to try again."
       },
-      "liveBanner": "You are viewing the live revision (read only). Any change starts a draft first; students are not affected until it is published.",
       "subItemsOne": "{count} sub-item",
       "subItemsMany": "{count} sub-items",
       "protected": "Later steps depend on this",
