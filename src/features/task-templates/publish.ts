@@ -5,9 +5,7 @@ import { FILTER_PARTS, itemApplicability, normalizeApplies } from "./select";
 import {
   isSingleItem,
   PROTECTED_KEYS,
-  type Content,
   type Filter,
-  type Localized,
   type TemplateTree,
   type TreeStep,
   type TreeTask,
@@ -37,8 +35,6 @@ const topLevel = (task: TreeTask) =>
   task.steps.filter((s) => s.parentKey === null);
 const everyone = (filters: readonly Filter[]) =>
   normalizeApplies(filters).length === 0;
-const missingMm = (text: Localized) =>
-  text.en.trim() !== "" && text.mm.trim() === "";
 
 const PART_REF = {
   routeId: "route",
@@ -146,29 +142,6 @@ export function publishProblems(
           paperCode: paper.code,
         });
 
-  // Myanmar text wherever English exists (a single item's step shares its task's text).
-  const contentMm = (nodeKey: string, content: Content) => {
-    if (missingMm(content.title))
-      add({ code: "MISSING_MYANMAR", nodeKey, detail: "title" });
-    if (content.description && missingMm(content.description))
-      add({ code: "MISSING_MYANMAR", nodeKey, detail: "description" });
-    if (content.guidance?.some(missingMm))
-      add({ code: "MISSING_MYANMAR", nodeKey, detail: "guidance" });
-  };
-  for (const task of tree.tasks) {
-    contentMm(task.key, task.content);
-    for (const step of task.steps) {
-      if (!isSingleItem(task)) contentMm(step.key, step.content);
-      for (const paper of step.papers)
-        if (missingMm(paper.config.title))
-          add({
-            code: "MISSING_MYANMAR",
-            nodeKey: step.key,
-            paperCode: paper.code,
-            detail: "title",
-          });
-    }
-  }
 
   // Protected nodes: present, same kind and completion as the base.
   const baseSteps = new Map(

@@ -31,7 +31,7 @@ import {
 // The draft's tree edits: pure functions on a parsed tree, changed in place. Each returns a
 // code or its result; task-template-draft.ts loads, re-validates and saves around them.
 
-// Myanmar may be empty in a draft; 18.5's publish must require it.
+// Myanmar may be empty: the admin and the app show English instead.
 const toContent = ({ title, description, guidance }: TextInput): Content => ({
   title,
   ...(description && { description }),

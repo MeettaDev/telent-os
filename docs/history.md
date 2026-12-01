@@ -192,3 +192,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-12-01 — Template source references point at revision-1.json (docs and comments)
 
 - meetta-v3 deleted `server/task-templates/` and seeds from `prisma/task-templates/revision-1.json`. Comments in `tree-schema.ts` and `task-template-edits.ts`, and docs 05, 06, 07, 08, 09, 11 and 18 now name revision 1 / the JSON (05 names `selectForPlan` as the selection rule). `10-university-application-review.md` still names the old path (another session has it open). No behavior change.
+
+## 2026-12-01 — Area 18 UAT: Myanmar optional, English required
+
+- Publish no longer blocks on missing Myanmar: `MISSING_MYANMAR` is removed from `publishProblems`, the problem codes, `describeProblem` and both dictionaries. English stays required for every title, description, guidance line and paper title (`tree-schema.ts`); an empty Myanmar shows English in the admin, and the app must do the same (decision #11, `06-checklist-process-view.md`).
+- Validation: lint, 369 tests. Not rechecked in the browser (UAT step 5).

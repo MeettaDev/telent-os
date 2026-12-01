@@ -83,8 +83,6 @@ export function describeProblem(
     );
   const word = (map: object, k: string) => label(map, k);
   switch (problem.code) {
-    case "MISSING_MYANMAR":
-      return fill(t.MISSING_MYANMAR, { title, field: word(t.field, detail) });
     case "PROTECTED_CHANGED":
       return fill(t.PROTECTED_CHANGED, {
         title,

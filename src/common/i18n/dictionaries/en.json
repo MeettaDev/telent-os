@@ -687,12 +687,6 @@
       "CYCLE": "{title} depends on itself through other steps. Remove one dependency.",
       "NO_REQUIRED_CHILDREN": "{title} is done when its sub-items are done, but none of them is required.",
       "TOO_FEW_FILES": "{title}: the minimum number of files must be at least the number of slots, and at least 1.",
-      "MISSING_MYANMAR": "{title} has no Myanmar {field}.",
-      "field": {
-        "title": "title",
-        "description": "description",
-        "guidance": "guidance"
-      },
       "PROTECTED_MISSING": "{title} was removed, but the app depends on it. Restore it.",
       "PROTECTED_CHANGED": "The {field} of {title} was changed, but the app depends on it.",
       "changedField": {

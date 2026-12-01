@@ -18,7 +18,7 @@ export const TEXT_LIMITS = {
   guidanceLines: 20,
 } as const;
 
-/** English must have text; Myanmar may be empty in a draft (the admin falls back to English). */
+/** English must have text; Myanmar may be empty (the admin and the app show English instead). */
 const localized = (max: number) =>
   z.strictObject({
     en: z

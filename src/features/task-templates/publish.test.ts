@@ -164,7 +164,7 @@ test("CYCLE through prerequisites and children edges; MISSING_REFERENCE", () => 
   assert.equal(problems.filter((p) => p.code === "CYCLE").length, 1);
 });
 
-test("TOO_FEW_FILES and MISSING_MYANMAR (title, description, guidance, paper title)", () => {
+test("TOO_FEW_FILES; an empty Myanmar text is not a problem (English is shown)", () => {
   const t = tree();
   const paper = t.tasks[0].steps[0].papers[0];
   paper.config.minimumFiles = 1;
@@ -180,22 +180,7 @@ test("TOO_FEW_FILES and MISSING_MYANMAR (title, description, guidance, paper tit
       nodeKey: "passport-copy:upload",
       paperCode: "passport",
     },
-    {
-      code: "MISSING_MYANMAR",
-      nodeKey: "passport-copy:upload",
-      paperCode: "passport",
-      detail: "title",
-    },
-    { code: "MISSING_MYANMAR", nodeKey: "medical", detail: "title" },
-    { code: "MISSING_MYANMAR", nodeKey: "medical", detail: "description" },
-    { code: "MISSING_MYANMAR", nodeKey: "medical", detail: "guidance" },
   ]);
-});
-
-test("a single item's step text is checked once (with its task)", () => {
-  const t = tree();
-  t.tasks[0].steps[0].content.title.mm = "";
-  assert.deepEqual(check(t), []);
 });
 
 test("PROTECTED_MISSING and PROTECTED_CHANGED against the base", () => {

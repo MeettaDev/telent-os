@@ -151,13 +151,13 @@ test("publishDraft: a clean draft publishes at the master's revision, with the s
 test("publishDraft: blocked drafts are refused with the problem count; nothing is written", async () => {
   await signInAs("admin");
   const tree = revisionTwo();
-  tree.tasks[0].content.title.mm = "";
+  tree.tasks[0].content.title.mm = ""; // empty Myanmar is allowed: not counted
   tree.tasks[1].steps[0].applicability = [{ routeId: "gone" }];
   draft = { tree, version: 7 };
   assert.deepEqual(await actions.publishDraft({ version: 7 }), {
     ok: false,
     error: "PUBLISH_BLOCKED",
-    problems: 2,
+    problems: 1,
   });
   assert.ok(!calls.some((c) => c.startsWith("publish ")));
 });
@@ -256,9 +256,7 @@ test("publish check: version, live revision, problems and the change summary vs 
   assert.deepEqual(check, {
     version: 9,
     liveRevision: 2,
-    problems: [
-      { code: "MISSING_MYANMAR", nodeKey: "passport-copy", detail: "title" },
-    ],
+    problems: [],
     changes: [
       {
         kind: "changed",
