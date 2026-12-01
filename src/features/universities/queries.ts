@@ -4,6 +4,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
+import { taskTemplateKeys } from "@/features/task-templates/queries";
 import {
   catalogRoutePageSchema,
   currencyRateSchema,
@@ -51,12 +52,20 @@ export const universityKeys = {
 export function invalidateRoute(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({ queryKey: universityKeys.route(id) });
   void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
+  // A route turned on or off changes the task-template picker's suggestions.
+  void queryClient.invalidateQueries({
+    queryKey: taskTemplateKeys.catalogOptions(),
+  });
 }
 
 /** After a university or program save: the page (awaitable), every list page and the route counts. */
 export function invalidateUniversity(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({ queryKey: universityKeys.lists() });
   void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
+  // The task-template picker suggests the catalog's universities and programs.
+  void queryClient.invalidateQueries({
+    queryKey: taskTemplateKeys.catalogOptions(),
+  });
   // A program save may add department names.
   void queryClient.invalidateQueries({
     queryKey: universityKeys.departments(),

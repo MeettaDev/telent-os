@@ -28,6 +28,13 @@ import {
   paperFieldsSchema,
   type PaperFields,
 } from "../tree-schema";
+import {
+  AppliesPicker,
+  hasEmptyCondition,
+  keepDialogWhileListOpen,
+  toAppliesInput,
+} from "./AppliesPicker";
+import { AppliesTo } from "./AppliesTo";
 import { TemplateText } from "./TemplateText";
 
 const REQUIREMENTS = [
@@ -105,6 +112,7 @@ export function PaperDialog({
     >
       <DialogContent
         closeLabel={t.close}
+        onEscapeKeyDown={keepDialogWhileListOpen}
         className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden"
       >
         <DialogTitle>{paper ? t.editTitle : t.addTitle}</DialogTitle>
@@ -160,6 +168,10 @@ function PaperForm({
   const [reloading, setReloading] = useState(false);
   const [reloadFailed, setReloadFailed] = useState(false);
   const [formError, setFormError] = useState("");
+  const [initialApplies] = useState(() => toAppliesInput(paper?.applies ?? []));
+  const [applies, setApplies] = useState(initialApplies);
+  const appliesDirty =
+    JSON.stringify(applies) !== JSON.stringify(initialApplies);
   const {
     register,
     control,
@@ -196,6 +208,7 @@ function PaperForm({
       if (v === null) {
         setFormError(draftErrorMessage("FAILED", dictionary));
       } else {
+        // Fields and conditions go in one atomic, version-checked write.
         const result = paper
           ? await updatePaper({
               version: v,
@@ -205,11 +218,13 @@ function PaperForm({
                 code: paper.code,
               },
               paper: values,
+              ...(appliesDirty && { applies }),
             })
           : await addPaper({
               version: v,
               step: { taskKey: node.taskKey, stepKey: node.stepKey ?? "" },
               paper: values,
+              applies,
             });
         if (result.ok) {
           pendingRef.current = false;
@@ -226,6 +241,8 @@ function PaperForm({
           return;
         }
         if (result.error === "STALE_VERSION") setStale(true);
+        else if (result.error === "INVALID" && appliesDirty)
+          setFormError(t.appliesInvalid);
         else setFormError(draftErrorMessage(result.error, dictionary));
       }
     } catch {
@@ -452,6 +469,25 @@ function PaperForm({
               ),
             )}
           </div>
+          <section className="space-y-2 border-t pt-4">
+            <h3 className="text-base font-semibold">{t.whereTitle}</h3>
+            <p className="text-xs text-muted-foreground">{t.whereHint}</p>
+            <div className="space-y-1 rounded-lg bg-muted/50 p-3 text-sm">
+              <p className="text-xs font-semibold text-muted-foreground">
+                {t.itemAppliesTo}
+              </p>
+              <AppliesTo applies={node.applies} />
+            </div>
+            <AppliesPicker
+              value={applies}
+              onChange={(next) => {
+                setApplies(next);
+                setFormError("");
+              }}
+              disabled={isPending}
+              hideEmptySummary
+            />
+          </section>
         </fieldset>
       </div>
       {stale && (
@@ -486,7 +522,15 @@ function PaperForm({
         >
           {t.cancel}
         </Button>
-        <Button type="submit" disabled={isPending || stale || !isDirty}>
+        <Button
+          type="submit"
+          disabled={
+            isPending ||
+            stale ||
+            !(isDirty || appliesDirty) ||
+            hasEmptyCondition(applies)
+          }
+        >
           {isPending && (
             <LoaderCircle className="animate-spin motion-reduce:animate-none" />
           )}

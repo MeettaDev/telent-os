@@ -10,6 +10,8 @@ import {
   moveNodeInputSchema,
   movePaperInputSchema,
   saveTextInputSchema,
+  setAppliesInputSchema,
+  setPaperAppliesInputSchema,
   templateTreeSchema,
   updatePaperInputSchema,
   withinLimits,
@@ -24,15 +26,19 @@ import {
   type DiscardDraftResult,
   type DraftError,
   type DraftResult,
+  type Filter,
   type MoveNodeInput,
   type MovePaperInput,
   type NodeTarget,
   type SaveTextInput,
+  type SetAppliesInput,
+  type SetPaperAppliesInput,
   type StartDraftResult,
   type TemplateTree,
   type UpdatePaperInput,
 } from "@/features/task-templates/tree-schema";
 import * as edits from "./task-template-edits";
+import { appliesValid, type CatalogReader } from "./task-template-applies";
 import { oneRow, runDb, type RunSql } from "./catalog-history";
 import { Prisma } from "./generated/prisma/client";
 import { isCheckViolation } from "./pg-errors";
@@ -171,6 +177,8 @@ export const dbDraftWriter: DraftWriter = createDraftWriter(runDb);
 export function createTemplateDraftActions(deps: {
   requireStaff: () => Promise<{ userId: number }>;
   writer: DraftWriter;
+  /** The live catalog: Applies-to ids must exist and be active. */
+  catalog: CatalogReader;
   log: (line: string) => void;
 }) {
   /**
@@ -211,10 +219,15 @@ export function createTemplateDraftActions(deps: {
     input: unknown,
     change: (tree: TemplateTree, input: I) => T | DraftError,
     detail: (input: I, result: T) => string,
+    /** Applies-to conditions in the input, checked against the live catalog first. */
+    appliesOf?: (input: I) => readonly Filter[],
   ) {
     const { userId } = await deps.requireStaff();
     const parsed = schema.safeParse(input);
     if (!parsed.success)
+      return { ok: false as const, error: "INVALID" as const };
+    const applies = appliesOf?.(parsed.data) ?? [];
+    if (applies.length > 0 && !(await appliesValid(deps.catalog, applies)))
       return { ok: false as const, error: "INVALID" as const };
     const outcome = await edit(parsed.data.version, userId, (tree) =>
       change(tree, parsed.data),
@@ -239,6 +252,7 @@ export function createTemplateDraftActions(deps: {
         input,
         edits.addItem,
         (i, r) => `stage=${i.stage} id=${r.id}`,
+        (i) => i.applies,
       );
     },
     async addSubItem(input: AddSubItemInput): Promise<AddNodeResult> {
@@ -276,6 +290,7 @@ export function createTemplateDraftActions(deps: {
         edits.addPaper,
         (i, r) =>
           `task=${i.step.taskKey} step=${i.step.stepKey} paper=${r.code}`,
+        (i) => i.applies,
       );
     },
     async updatePaper(input: UpdatePaperInput): Promise<DraftResult> {
@@ -285,6 +300,7 @@ export function createTemplateDraftActions(deps: {
         input,
         edits.updatePaper,
         (i) => `${paper(i)}`,
+        (i) => i.applies ?? [],
       );
     },
     async deletePaper(input: DeletePaperInput): Promise<DraftResult> {
@@ -303,6 +319,28 @@ export function createTemplateDraftActions(deps: {
         input,
         edits.movePaper,
         (i) => `${paper(i)} direction=${i.direction}`,
+      );
+    },
+
+    /** An item's conditions; a sub-item is INVALID (it follows its item). */
+    async setApplies(input: SetAppliesInput): Promise<DraftResult> {
+      return run(
+        "set_applies",
+        setAppliesInputSchema,
+        input,
+        edits.setApplies,
+        (i) => `${node(i)} conditions=${i.applies.length}`,
+        (i) => i.applies,
+      );
+    },
+    async setPaperApplies(input: SetPaperAppliesInput): Promise<DraftResult> {
+      return run(
+        "set_paper_applies",
+        setPaperAppliesInputSchema,
+        input,
+        edits.setPaperApplies,
+        (i) => `${paper(i)} conditions=${i.applies.length}`,
+        (i) => i.applies,
       );
     },
 

@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -6,16 +7,29 @@ import {
 import { useState } from "react";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { templatePageSchema, templateSummarySchema } from "./schemas";
+import {
+  catalogOptionsSchema,
+  planPreviewSchema,
+  templatePageSchema,
+  templateSummarySchema,
+  type SamplePlan,
+} from "./schemas";
 
 // The one key factory for task templates. Never build these keys inline.
 export const taskTemplateKeys = {
   all: ["task-templates"] as const,
   summary: () => [...taskTemplateKeys.all, "summary"] as const,
   page: () => [...taskTemplateKeys.all, "page"] as const,
+  // Not under `all`: a draft write never changes the catalog, so it must not refetch it.
+  catalogOptions: () => ["task-template-catalog-options"] as const,
+  // Under `all`: every draft write invalidates it, so an open preview follows the draft.
+  preview: (plan: SamplePlan) =>
+    [...taskTemplateKeys.all, "preview", plan] as const,
 };
 
 class NotFoundError extends Error {}
+/** A 404 from a task-template endpoint (an id that is not in the catalog any more). */
+export const isNotFound = (error: unknown) => error instanceof NotFoundError;
 class SessionError extends Error {}
 
 // A missing key or an ended session will not change on retry.
@@ -90,3 +104,41 @@ export const useTemplatePage = () =>
 /** After any draft action: one invalidation covers the page and the list's summary. */
 export const invalidateTemplates = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: taskTemplateKeys.all });
+
+/** GET /api/task-templates/catalog-options: what the Applies-to picker suggests. A failure shows in the picker, not the error page. */
+export function useCatalogOptions() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: taskTemplateKeys.catalogOptions(),
+    queryFn: () =>
+      getJson(
+        queryClient,
+        "/api/task-templates/catalog-options",
+        catalogOptionsSchema,
+      ),
+  });
+}
+
+/** GET /api/task-templates/master/preview: runs only while `plan` is set; a failure shows in the preview panel. */
+export function usePlanPreview(plan: SamplePlan | null) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: taskTemplateKeys.preview(plan ?? {}),
+    enabled: plan !== null,
+    // Stale only once a draft write invalidated it; then reopening must refetch.
+    refetchOnMount: true,
+    placeholderData: keepPreviousData,
+    queryFn: () => {
+      const query = new URLSearchParams(
+        Object.entries(plan ?? {}).filter(([, v]) => v),
+      );
+      return getJson(
+        queryClient,
+        `/api/task-templates/master/preview?${query}`,
+        planPreviewSchema,
+      );
+    },
+  });
+}

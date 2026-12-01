@@ -5,6 +5,7 @@ import {
   createTemplateDraftActions,
   dbDraftWriter,
 } from "@/lib/server/task-template-draft";
+import { dbCatalog } from "@/lib/server/task-template-applies";
 import type {
   AddItemInput,
   AddNodeResult,
@@ -20,12 +21,15 @@ import type {
   DiscardDraftResult,
   DraftResult,
   SaveTextInput,
+  SetAppliesInput,
+  SetPaperAppliesInput,
   StartDraftResult,
 } from "./tree-schema";
 
 const draft = createTemplateDraftActions({
   requireStaff,
   writer: dbDraftWriter,
+  catalog: dbCatalog,
   log: (line) => console.info(line),
 });
 
@@ -92,4 +96,18 @@ export async function deletePaper(
 /** Swaps with the neighbouring paper of the same step; INVALID at either end. */
 export async function movePaper(input: MovePaperInput): Promise<DraftResult> {
   return draft.movePaper(input);
+}
+
+// ---- 18.4: Applies to. Any staff member; version-checked; ids must exist and be active. ----
+
+/** An item's conditions ([] = all students); a sub-item is INVALID (it follows its item). */
+export async function setApplies(input: SetAppliesInput): Promise<DraftResult> {
+  return draft.setApplies(input);
+}
+
+/** A paper's conditions: they only narrow its item. */
+export async function setPaperApplies(
+  input: SetPaperAppliesInput,
+): Promise<DraftResult> {
+  return draft.setPaperApplies(input);
 }

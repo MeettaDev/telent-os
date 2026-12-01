@@ -588,6 +588,9 @@
         "appliesTo": "Applies to"
       },
       "columnActions": "Actions",
+      "warningsTitle": "Check this item",
+      "warningLabel": "Warning",
+      "editApplies": "Where is it used…",
       "addPaper": "Add paper",
       "noPapers": "No papers yet.",
       "rowActions": "Actions for {title}",
@@ -634,6 +637,10 @@
       "reuseEarlierEvidence": "Can reuse earlier evidence",
       "reload": "Reload",
       "reloadFailed": "Could not reload. Try again.",
+      "whereTitle": "Where is it used",
+      "whereHint": "A paper can only narrow its item: students see it only if the item applies to them too. Leave empty to follow the item.",
+      "itemAppliesTo": "The item applies to",
+      "appliesInvalid": "A condition uses a route, visa, university or program that is missing, inactive or retired. Change it and save again.",
       "errors": {
         "required": "Required.",
         "tooLong": "Too long.",
@@ -682,6 +689,24 @@
       "itemId": "Key",
       "allStudents": "All students",
       "notFound": "Not found",
+      "and": "and",
+      "or": "or",
+      "allPrograms": "all programs",
+      "inactive": "inactive",
+      "retired": "retired",
+      "warning": {
+        "paperNeverShows": "This paper never shows because its item doesn’t apply to the students it is limited to.",
+        "planMismatch": "The program is offered on a different {ref} ({name}) than the sample plan’s.",
+        "inactive": "Uses an inactive {ref}: {name}",
+        "retired": "Uses a retired {ref}: {name}",
+        "missing": "Uses a {ref} that no longer exists: {name}",
+        "ref": {
+          "route": "route",
+          "visa": "visa",
+          "university": "university",
+          "program": "program"
+        }
+      },
       "stage": {
         "consultation": "Consultation",
         "documents": "Documents",
@@ -819,7 +844,8 @@
         "deleted": "Deleted from the draft.",
         "movedUp": "Moved up.",
         "movedDown": "Moved down.",
-        "joined": "Someone else has a draft open. Review it and try again."
+        "joined": "Someone else has a draft open. Review it and try again.",
+        "appliesSaved": "Where it is used was saved."
       },
       "history": {
         "title": "History",
@@ -835,7 +861,8 @@
         "moveUp": "Move up",
         "moveDown": "Move down",
         "delete": "Delete",
-        "openDetails": "Open details"
+        "openDetails": "Open details",
+        "appliesAction": "Where is it used…"
       },
       "delete": {
         "title": "Delete “{title}”?",
@@ -844,7 +871,8 @@
         "papers": "{count} papers go with it.",
         "confirm": "Delete",
         "pending": "Deleting…"
-      }
+      },
+      "paperWarning": "A paper here has a problem."
     },
     "add": {
       "itemTitle": "Add item",
@@ -857,7 +885,7 @@
       "titleField": "Title",
       "english": "English",
       "myanmar": "Myanmar",
-      "myanmarHint": "Leave Myanmar empty to show the English title. Where it is used comes later.",
+      "myanmarHint": "Leave Myanmar empty to show the English title.",
       "required": "Students must complete this",
       "cancel": "Cancel",
       "add": "Add",
@@ -867,6 +895,82 @@
         "required": "Required.",
         "tooLong": "Too long."
       }
+    },
+    "applies": {
+      "title": "Where is it used",
+      "all": "All students",
+      "allHint": "Everyone gets this. Add a condition to limit it.",
+      "addCondition": "Add a condition",
+      "addAnother": "Or another condition",
+      "condition": "Condition {n}",
+      "orLabel": "Or",
+      "conditionHint": "A student matches a condition when every field filled in matches their plan. Any one condition is enough.",
+      "remove": "Remove condition {n}",
+      "emptyCondition": "Pick at least one field, or remove this condition.",
+      "fields": {
+        "route": "Route",
+        "visa": "Visa",
+        "university": "University",
+        "program": "Program"
+      },
+      "placeholder": {
+        "route": "Any route",
+        "visa": "Any visa",
+        "university": "Any university",
+        "program": "Any program"
+      },
+      "listLabel": "Suggestions",
+      "noMatches": "Nothing matches.",
+      "unavailable": {
+        "route": "This route is inactive.",
+        "program": "This program is retired.",
+        "missing": "Not found in the catalog.",
+        "visa": "This visa is inactive."
+      },
+      "loadFailed": "Could not load the catalog.",
+      "retry": "Try again",
+      "close": "Close",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…",
+      "dialogTitle": "Where is it used",
+      "dialogDescription": "Who gets {title}. With no conditions it is used for all students.",
+      "summary": {
+        "all": "All students",
+        "or": " or ",
+        "and": " and ",
+        "route": "route {name}",
+        "visa": "visa {code}",
+        "university": "all programs of {name}",
+        "program": "{university} · {program}",
+        "unknown": "not found"
+      },
+      "preview": {
+        "title": "Show for a sample plan",
+        "description": "Pick a student's plan to see which items and papers they would get.",
+        "route": "Route",
+        "visa": "Visa",
+        "program": "University program",
+        "pick": "Choose one",
+        "show": "Show items",
+        "noPlan": "A plan with nothing picked",
+        "sheetTitle": "Sample plan",
+        "fromDraft": "From the draft",
+        "fromLive": "From the live revision",
+        "loading": "Loading…",
+        "failed": "Could not show the plan.",
+        "retry": "Try again",
+        "empty": "This plan gets no items.",
+        "catalogFailed": "Could not load the catalog.",
+        "close": "Close",
+        "notInCatalog": "That route, visa or program isn't in the catalog any more.",
+        "mismatchRoute": "This program is offered on {expected}, not on the route in this plan.",
+        "mismatchVisa": "This program is offered with visa {expected}, not the visa in this plan.",
+        "optional": "Optional"
+      },
+      "duplicate": "Same as condition {n}. One of them can go.",
+      "reload": "Reload",
+      "reloadFailed": "Could not reload. Try again."
     }
   },
   "systemStates": {

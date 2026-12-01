@@ -67,15 +67,32 @@ const prerequisiteSchema = z.strictObject({
   outcome: slug.optional(),
 });
 
-const applicabilitySchema = z
+/** universities.id (bigint) as a string. */
+const universityIdSchema = z.string().regex(/^[1-9][0-9]{0,18}$/);
+
+/**
+ * One Applies-to condition: every set part must match the student's plan; a university covers
+ * all its programs. In a list any one condition is enough; [] (or a {} in it) = everyone.
+ */
+export const filterSchema = z.strictObject({
+  routeId: short.optional(),
+  visaId: short.optional(),
+  universityId: universityIdSchema.optional(),
+  universityProgramId: short.optional(),
+});
+export type Filter = z.infer<typeof filterSchema>;
+
+const applicabilitySchema = z.array(filterSchema).max(100);
+
+/** What the picker sends: [] = all students; each condition has at least one part. */
+export const appliesInputSchema = z
   .array(
-    z.strictObject({
-      routeId: short.optional(),
-      visaId: short.optional(),
-      universityProgramId: short.optional(),
-    }),
+    filterSchema.refine(
+      (filter) => Object.values(filter).some((value) => value !== undefined),
+      "empty",
+    ),
   )
-  .max(100);
+  .max(20);
 
 const taskConfigSchema = z.strictObject({
   runsBeforeChecklistAssignment: z.boolean().optional(),
@@ -330,7 +347,12 @@ const milestoneActorOnly = (input: { kind: NewKind; actor: string }) =>
 
 /** Adds an item to a stage: a Documents task with its first step, elsewhere a top-level step of the stage's task. */
 export const addItemInputSchema = z
-  .strictObject({ ...newNode, stage: stageSchema })
+  .strictObject({
+    ...newNode,
+    stage: stageSchema,
+    /** "Where is it used": [] = all students. */
+    applies: appliesInputSchema.default([]),
+  })
   .refine(milestoneActorOnly, { path: ["actor"] });
 
 /** `itemId` is the page item's id (a Documents item's task key, otherwise its step key). */
@@ -393,12 +415,16 @@ export const addPaperInputSchema = z.strictObject({
   version,
   step: z.strictObject({ taskKey: keySchema, stepKey: keySchema }),
   paper: paperFieldsSchema,
+  /** 18.4: the paper's conditions; [] = everyone its item reaches. */
+  applies: appliesInputSchema.default([]),
 });
 
 export const updatePaperInputSchema = z.strictObject({
   version,
   target: paperTargetSchema,
   paper: paperFieldsSchema,
+  /** 18.4: replaces the paper's conditions; left out = unchanged. */
+  applies: appliesInputSchema.optional(),
 });
 
 export const deletePaperInputSchema = z.strictObject({
@@ -412,13 +438,33 @@ export const movePaperInputSchema = z.strictObject({
   direction: moveDirectionSchema,
 });
 
+// ---- 18.4 Applies to (catalog ids are checked by the action, INVALID otherwise) ----
+
+/** An item's conditions (a sub-item target is INVALID: sub-items follow their item). */
+export const setAppliesInputSchema = z.strictObject({
+  version,
+  target: nodeTargetSchema,
+  applies: appliesInputSchema,
+});
+
+/** A paper's conditions: they only narrow its item. */
+export const setPaperAppliesInputSchema = z.strictObject({
+  version,
+  target: paperTargetSchema,
+  applies: appliesInputSchema,
+});
+
+export type AppliesInput = z.infer<typeof appliesInputSchema>;
+export type SetAppliesInput = z.infer<typeof setAppliesInputSchema>;
+export type SetPaperAppliesInput = z.infer<typeof setPaperAppliesInputSchema>;
+
 export type AddItemInput = z.input<typeof addItemInputSchema>;
 export type AddSubItemInput = z.input<typeof addSubItemInputSchema>;
 export type NodeTarget = z.infer<typeof nodeTargetSchema>;
 export type DeleteNodeInput = z.infer<typeof deleteNodeInputSchema>;
 export type MoveNodeInput = z.infer<typeof moveNodeInputSchema>;
 export type PaperFields = z.infer<typeof paperFieldsSchema>;
-export type AddPaperInput = z.infer<typeof addPaperInputSchema>;
+export type AddPaperInput = z.input<typeof addPaperInputSchema>;
 export type UpdatePaperInput = z.infer<typeof updatePaperInputSchema>;
 export type DeletePaperInput = z.infer<typeof deletePaperInputSchema>;
 export type MovePaperInput = z.infer<typeof movePaperInputSchema>;

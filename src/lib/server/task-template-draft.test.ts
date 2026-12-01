@@ -7,6 +7,7 @@ import {
   type AddSubItemInput,
   type PaperFields,
   type SaveTextInput,
+  type SetAppliesInput,
   type TemplateTree,
   type TextInput,
 } from "@/features/task-templates/tree-schema";
@@ -128,9 +129,96 @@ beforeEach(async () => {
       t.auth.api.getSession({ headers: requestHeaders }),
     ).requireStaff,
     writer,
+    catalog: fakeCatalog,
     log: (line) => void logged.push(line),
   });
 });
+
+/** The live catalog the Applies-to checks read: active/inactive routes, a retired program. */
+const catalogRows = [
+  {
+    kind: "route",
+    id: "d2",
+    label: "routes.d2",
+    university: null,
+    universityId: null,
+    active: true,
+  },
+  {
+    kind: "route",
+    id: "old",
+    label: "routes.old",
+    university: null,
+    universityId: null,
+    active: false,
+  },
+  {
+    kind: "visa",
+    id: "D-2",
+    label: "D-2",
+    university: null,
+    universityId: null,
+    active: true,
+  },
+  {
+    kind: "visa",
+    id: "D-old",
+    label: "D-old",
+    university: null,
+    universityId: null,
+    active: false,
+  },
+  {
+    kind: "university",
+    id: "3",
+    label: "Hongik",
+    university: null,
+    universityId: null,
+    active: true,
+  },
+  {
+    kind: "university",
+    id: "2",
+    label: "Sogang",
+    university: null,
+    universityId: null,
+    active: true,
+  },
+  {
+    kind: "program",
+    id: "hongik-vd",
+    label: "Visual Design",
+    university: "Hongik",
+    universityId: "3",
+    active: true,
+  },
+  {
+    kind: "program",
+    id: "hongik-old",
+    label: "Old",
+    university: "Hongik",
+    universityId: "3",
+    active: false,
+  },
+];
+let catalogReads = 0;
+const KIND = {
+  routes: "route",
+  visas: "visa",
+  universities: "university",
+  programs: "program",
+};
+const fakeCatalog = {
+  catalog: async (ids: Record<keyof typeof KIND, string[]>) => {
+    catalogReads++;
+    return catalogRows.filter((row) =>
+      Object.entries(KIND).some(
+        ([list, kind]) =>
+          row.kind === kind && ids[list as keyof typeof KIND].includes(row.id),
+      ),
+    );
+  },
+};
 
 async function signInAs(role: string, email = `${role}@meetta.test`) {
   const user = await insertUser(t.auth, {
@@ -274,6 +362,18 @@ test("signed-out and student callers are sent to /login and nothing is written",
           version: V,
           target: passportPaper,
           direction: "up",
+        }),
+      () =>
+        actions.setApplies({
+          version: V,
+          target: { taskKey: "topik" },
+          applies: [],
+        }),
+      () =>
+        actions.setPaperApplies({
+          version: V,
+          target: passportPaper,
+          applies: [],
         }),
     ])
       assert.equal(await redirectTarget(run), "/login", String(role));
@@ -1257,4 +1357,234 @@ test("size guard: an add that would pass the total caps is TOO_LARGE", async () 
     error: "TOO_LARGE",
   });
   assert.equal(draftRow()?.version, V);
+});
+
+// ---- 18.4 Applies to ----
+
+test("setApplies writes an item's conditions (every top-level step of a Documents task), version-checked and logged", async () => {
+  const userId = await startedDraft();
+  const applies = [
+    { routeId: "d2" },
+    { universityId: "3", universityProgramId: "hongik-vd" },
+  ];
+  assert.deepEqual(
+    await actions.setApplies({
+      version: V,
+      target: { taskKey: "topik" },
+      applies,
+    }),
+    { ok: true, version: V + 1 },
+  );
+  for (const key of ["topik:study", "topik:take"])
+    assert.deepEqual(draftStep(key)?.applicability, applies);
+  assert.deepEqual(logged, [
+    `task_template.set_applies actor=${userId} task=topik step=- conditions=2 version=${V + 1}`,
+  ]);
+  // A retry of the same call is stale.
+  assert.deepEqual(
+    await actions.setApplies({
+      version: V,
+      target: { taskKey: "topik" },
+      applies,
+    }),
+    { ok: false, error: "STALE_VERSION" },
+  );
+  // Protected nodes can have their applies set; [] is all students again.
+  assert.deepEqual(
+    await actions.setApplies({
+      version: V + 1,
+      target: passportStep,
+      applies: [],
+    }),
+    { ok: true, version: V + 2 },
+  );
+  assert.deepEqual(draftStep("passport-copy:upload")?.applicability, []);
+});
+
+test("setApplies: unknown, inactive, retired or mismatched ids are INVALID and save nothing", async () => {
+  await startedDraft();
+  const target = { taskKey: "topik" };
+  for (const applies of [
+    [{ routeId: "nope" }],
+    [{ routeId: "old" }],
+    [{ visaId: "D-9" }],
+    [{ visaId: "D-old" }],
+    [{ routeId: undefined }],
+    [{ universityId: "99" }],
+    [{ universityProgramId: "hongik-old" }],
+    [{ universityProgramId: "ghost" }],
+    [{ universityId: "2", universityProgramId: "hongik-vd" }],
+    [{}],
+    [{ routeId: "d2", extra: "x" }],
+    [{ universityId: "03" }],
+  ])
+    assert.deepEqual(
+      await actions.setApplies({
+        version: V,
+        target,
+        applies,
+      } as SetAppliesInput),
+      invalid,
+      JSON.stringify(applies),
+    );
+  assert.deepEqual(draftStep("topik:study")?.applicability, []);
+  assert.deepEqual(logged, []);
+});
+
+test("setApplies: a sub-item is INVALID; NOT_FOUND, NO_DRAFT; no catalog read for []", async () => {
+  await startedDraft();
+  assert.deepEqual(
+    await actions.setApplies({
+      version: V,
+      target: { taskKey: "topik", stepKey: "topik:study" },
+      applies: [{ routeId: "d2" }],
+    }),
+    invalid,
+  );
+  assert.deepEqual(
+    await actions.setApplies({
+      version: V,
+      target: {
+        taskKey: "university-application",
+        stepKey: "school-interview",
+      },
+      applies: [],
+    }),
+    invalid,
+  );
+  assert.deepEqual(
+    await actions.setApplies({
+      version: V,
+      target: { taskKey: "ghost" },
+      applies: [],
+    }),
+    { ok: false, error: "NOT_FOUND" },
+  );
+  const reads = catalogReads;
+  await actions.setApplies({
+    version: V,
+    target: { taskKey: "topik" },
+    applies: [],
+  });
+  assert.equal(catalogReads, reads);
+  rows = rows.filter((row) => row.revision !== null);
+  assert.deepEqual(
+    await actions.setApplies({
+      version: V + 1,
+      target: { taskKey: "topik" },
+      applies: [],
+    }),
+    { ok: false, error: "NO_DRAFT" },
+  );
+});
+
+test("setPaperApplies narrows one paper (protected too); bad ids INVALID", async () => {
+  await startedDraft();
+  assert.deepEqual(
+    await actions.setPaperApplies({
+      version: V,
+      target: passportPaper,
+      applies: [{ visaId: "D-2" }],
+    }),
+    { ok: true, version: V + 1 },
+  );
+  assert.deepEqual(draftStep("passport-copy:upload")?.papers[0].applicability, [
+    { visaId: "D-2" },
+  ]);
+  assert.deepEqual(
+    await actions.setPaperApplies({
+      version: V + 1,
+      target: passportPaper,
+      applies: [{ routeId: "old" }],
+    }),
+    invalid,
+  );
+  assert.deepEqual(
+    await actions.setPaperApplies({
+      version: V + 1,
+      target: { ...passportPaper, code: "nope" },
+      applies: [],
+    }),
+    { ok: false, error: "NOT_FOUND" },
+  );
+});
+
+test("addItem takes its conditions (checked); addSubItem copies a Documents item's conditions", async () => {
+  await startedDraft();
+  assert.deepEqual(
+    await actions.addItem(item({ applies: [{ routeId: "old" }] })),
+    invalid,
+  );
+  const added = await actions.addItem(item({ applies: [{ routeId: "d2" }] }));
+  assert.ok(added.ok);
+  assert.deepEqual(draftTask(added.id)?.steps[0].applicability, [
+    { routeId: "d2" },
+  ]);
+  const subAdded = await actions.addSubItem({
+    ...sub({ version: added.version }),
+    itemId: added.id,
+  });
+  assert.ok(subAdded.ok);
+  assert.deepEqual(draftStep(subAdded.id)?.applicability, [{ routeId: "d2" }]);
+});
+
+test("addPaper and updatePaper take conditions in the same checked write; update without them keeps them", async () => {
+  await startedDraft();
+  assert.deepEqual(
+    await actions.addPaper({
+      version: V,
+      step: passportStep,
+      paper: nrc(),
+      applies: [{ visaId: "D-old" }],
+    }),
+    invalid,
+  );
+  const added = await actions.addPaper({
+    version: V,
+    step: passportStep,
+    paper: nrc(),
+    applies: [{ routeId: "d2" }],
+  });
+  assert.ok(added.ok);
+  const stored = () =>
+    draftStep("passport-copy:upload")?.papers.find((p) => p.code === added.code)
+      ?.applicability;
+  assert.deepEqual(stored(), [{ routeId: "d2" }]);
+  const target = { ...passportStep, code: added.code };
+  const kept = await actions.updatePaper({
+    version: added.version,
+    target,
+    paper: nrc({ minimumFiles: 3 }),
+  });
+  assert.ok(kept.ok);
+  assert.deepEqual(stored(), [{ routeId: "d2" }]);
+  assert.deepEqual(
+    await actions.updatePaper({
+      version: kept.version,
+      target,
+      paper: nrc(),
+      applies: [{ routeId: "old" }],
+    }),
+    invalid,
+  );
+  const cleared = await actions.updatePaper({
+    version: kept.version,
+    target,
+    paper: nrc(),
+    applies: [],
+  });
+  assert.ok(cleared.ok);
+  assert.deepEqual(stored(), []);
+  // Without applies an add is for everyone.
+  const plain = await actions.addPaper({
+    version: cleared.version,
+    step: passportStep,
+    paper: nrc({ title: text("Plain") }),
+  });
+  assert.ok(plain.ok);
+  assert.deepEqual(
+    draftStep("passport-copy:upload")?.papers.find((p) => p.code === plain.code)
+      ?.applicability,
+    [],
+  );
 });

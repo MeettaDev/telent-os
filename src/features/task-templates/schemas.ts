@@ -59,6 +59,10 @@ export const appliesFilterSchema = z.object({
   visa: z
     .object({ id: z.string(), code: z.string().nullable(), found: z.boolean() })
     .nullable(),
+  /** 18.4: a university covers all its programs. */
+  university: z
+    .object({ id: z.string(), name: z.string().nullable(), found: z.boolean() })
+    .nullable(),
   program: z
     .object({
       id: z.string(),
@@ -71,6 +75,23 @@ export const appliesFilterSchema = z.object({
 });
 /** [] = all students. */
 export const appliesSchema = z.array(appliesFilterSchema);
+
+/**
+ * 18.4 draft warnings. PAPER_NEVER_SHOWS (papers only): no student can meet the item's, the
+ * step's and the paper's conditions together. INACTIVE_REFERENCE: `filter` is the condition's
+ * index in `applies`; a route inactive, a program retired, or any id missing from the catalog.
+ */
+export const warningSchema = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("PAPER_NEVER_SHOWS") }),
+  z.object({
+    code: z.literal("INACTIVE_REFERENCE"),
+    filter: z.number().int(),
+    ref: z.enum(["route", "visa", "university", "program"]),
+    id: z.string(),
+    reason: z.enum(["inactive", "retired", "missing"]),
+  }),
+]);
+export type Warning = z.infer<typeof warningSchema>;
 
 const counts = z.object({
   tasks: z.number().int(),
@@ -111,6 +132,7 @@ export const pagePaperSchema = z.object({
   requiresFreshIssueDate: z.boolean(),
   reuseEarlierEvidence: z.boolean(),
   applies: appliesSchema,
+  warnings: z.array(warningSchema),
   /** In PROTECTED_KEYS: can't be deleted (show a lock). */
   protected: z.boolean(),
 });
@@ -128,6 +150,8 @@ export const pageNodeSchema = z.object({
   required: z.boolean(),
   text: nodeText,
   applies: appliesSchema,
+  /** On items only; a sub-item follows its item and carries []. */
+  warnings: z.array(warningSchema),
   /** By `order`; [] unless an upload step. */
   papers: z.array(pagePaperSchema),
   /** In PROTECTED_KEYS: can't be deleted; key, kind and completion fixed (show a lock). */
@@ -138,6 +162,10 @@ export const pageItemSchema = pageNodeSchema.extend({
   /** By order. [] = the item has no sub-items: a row click opens its dialog. */
   subItems: z.array(pageNodeSchema),
 });
+
+const stagesSchema = z.array(
+  z.object({ stage: stageSchema, items: z.array(pageItemSchema) }),
+);
 
 /** GET /api/task-templates/master/page. */
 export const templatePageSchema = z.object({
@@ -152,11 +180,68 @@ export const templatePageSchema = z.object({
     })
     .nullable(),
   /** All six stages in journey order, each with its items by order (possibly []). */
-  stages: z.array(
-    z.object({ stage: stageSchema, items: z.array(pageItemSchema) }),
+  stages: stagesSchema,
+});
+
+// ---- 18.4: the Applies-to picker's options and the sample-plan preview ----
+
+/** GET /api/task-templates/catalog-options. Inactive routes and retired programs are included, flagged. */
+export const catalogOptionsSchema = z.object({
+  routes: z.array(
+    z.object({ id: z.string(), labelKey: z.string(), active: z.boolean() }),
+  ),
+  visas: z.array(
+    z.object({ id: z.string(), code: z.string(), active: z.boolean() }),
+  ),
+  universities: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      programs: z.array(
+        z.object({ id: z.string(), name: z.string(), retired: z.boolean() }),
+      ),
+    }),
   ),
 });
 
+/** The preview's query: `?routeId=&visaId=&universityProgramId=`. */
+export const planPreviewQuerySchema = z.strictObject({
+  routeId: z.string().min(1).max(200),
+  visaId: z.string().min(1).max(200),
+  universityProgramId: z.string().min(1).max(200).optional(),
+});
+
+/** GET /api/task-templates/master/preview: what a student with this plan gets, from the draft (or live). */
+export const planPreviewSchema = z.object({
+  source: z.enum(["draft", "live"]),
+  plan: z.object({
+    routeId: z.string(),
+    visaId: z.string(),
+    /** From the program; null without one. */
+    universityId: z.string().nullable(),
+    universityProgramId: z.string().nullable(),
+  }),
+  /** The program is offered on another route or visa (`expected`) than the plan's. */
+  warnings: z.array(
+    z.object({
+      code: z.literal("PLAN_MISMATCH"),
+      ref: z.enum(["route", "visa"]),
+      expected: z.string(),
+    }),
+  ),
+  stages: stagesSchema,
+});
+
+export type CatalogOptions = z.infer<typeof catalogOptionsSchema>;
+export type PlanPreviewQuery = z.infer<typeof planPreviewQuerySchema>;
+export type PlanPreview = z.infer<typeof planPreviewSchema>;
 export type PageNode = z.infer<typeof pageNodeSchema>;
 export type PageItem = z.infer<typeof pageItemSchema>;
 export type TemplatePage = z.infer<typeof templatePageSchema>;
+
+/** The preview form while staff pick (any part may still be empty). */
+export type SamplePlan = {
+  routeId?: string;
+  visaId?: string;
+  universityProgramId?: string;
+};

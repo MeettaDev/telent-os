@@ -145,3 +145,134 @@ test("deleteNode codes: PROTECTED, LAST_ITEM, REFERENCED", () => {
     "LAST_ITEM",
   );
 });
+
+// ---- 18.4 Applies to ----
+
+/** The sample plus a Documents task with two top-level steps. */
+function withTopik() {
+  const tree = sampleTree();
+  const topik = structuredClone(tree.tasks[0]);
+  topik.key = "topik";
+  topik.steps = [
+    { ...topik.steps[0], key: "topik:study", papers: [] },
+    { ...topik.steps[0], key: "topik:take", sortOrder: 2, papers: [] },
+  ];
+  tree.tasks.push(topik);
+  return templateTreeSchema.parse(tree);
+}
+const d2 = [{ routeId: "d2" }, { routeId: "d4" }, { routeId: "d2" }];
+
+test("setApplies on a Documents item writes onto every top-level step (deduped); single items too", () => {
+  const tree = withTopik();
+  assert.deepEqual(
+    edits.setApplies(tree, { target: { taskKey: "topik" }, applies: d2 }),
+    {},
+  );
+  for (const step of tree.tasks[2].steps)
+    assert.deepEqual(step.applicability, [
+      { routeId: "d2" },
+      { routeId: "d4" },
+    ]);
+  // Each step gets its own copy.
+  assert.notEqual(
+    tree.tasks[2].steps[0].applicability,
+    tree.tasks[2].steps[1].applicability,
+  );
+  const single = { taskKey: "passport-copy", stepKey: "passport-copy:upload" };
+  assert.deepEqual(
+    edits.setApplies(tree, { target: single, applies: [{ visaId: "D-4" }] }),
+    {},
+  );
+  assert.deepEqual(tree.tasks[0].steps[0].applicability, [{ visaId: "D-4" }]);
+  assert.deepEqual(edits.setApplies(tree, { target: single, applies: [] }), {});
+  assert.deepEqual(tree.tasks[0].steps[0].applicability, []);
+});
+
+test("setApplies elsewhere writes the item's step; a sub-item target is INVALID; unknown is NOT_FOUND", () => {
+  const tree = withTopik();
+  const item = {
+    taskKey: "university-application",
+    stepKey: "application-submit",
+  };
+  assert.deepEqual(
+    edits.setApplies(tree, { target: item, applies: [{ universityId: "3" }] }),
+    {},
+  );
+  assert.deepEqual(tree.tasks[1].steps[0].applicability, [
+    { universityId: "3" },
+  ]);
+  assert.equal(
+    edits.setApplies(tree, {
+      target: {
+        taskKey: "university-application",
+        stepKey: "school-interview",
+      },
+      applies: [],
+    }),
+    "INVALID",
+  );
+  assert.equal(
+    edits.setApplies(tree, {
+      target: { taskKey: "topik", stepKey: "topik:study" },
+      applies: [],
+    }),
+    "INVALID",
+  );
+  assert.equal(
+    edits.setApplies(tree, { target: { taskKey: "nope" }, applies: [] }),
+    "NOT_FOUND",
+  );
+});
+
+test("setPaperApplies narrows one paper, protected or not", () => {
+  const tree = withTopik();
+  const target = {
+    taskKey: "passport-copy",
+    stepKey: "passport-copy:upload",
+    code: "passport",
+  };
+  assert.deepEqual(
+    edits.setPaperApplies(tree, { target, applies: [{ routeId: "d2" }] }),
+    {},
+  );
+  assert.deepEqual(tree.tasks[0].steps[0].papers[0].applicability, [
+    { routeId: "d2" },
+  ]);
+  assert.equal(
+    edits.setPaperApplies(tree, {
+      target: { ...target, code: "nope" },
+      applies: [],
+    }),
+    "NOT_FOUND",
+  );
+});
+
+test("addItem sets its conditions; addSubItem in Documents copies the item's conditions", () => {
+  const tree = withTopik();
+  const added = edits.addItem(tree, item({ applies: [{ routeId: "d2" }] }));
+  assert.ok(typeof added === "object");
+  const task = tree.tasks.find((t) => t.key === added.id);
+  assert.deepEqual(task?.steps[0].applicability, [{ routeId: "d2" }]);
+  const elsewhere = edits.addItem(
+    tree,
+    item({ stage: "application", applies: [{ visaId: "D-2" }] }),
+  );
+  assert.ok(typeof elsewhere === "object");
+  assert.deepEqual(
+    tree.tasks[1].steps.find((s) => s.key === elsewhere.id)?.applicability,
+    [{ visaId: "D-2" }],
+  );
+  const subAdded = edits.addSubItem(tree, sub(added.id, "Second step"));
+  assert.ok(typeof subAdded === "object");
+  assert.deepEqual(
+    task?.steps.find((s) => s.key === subAdded.id)?.applicability,
+    [{ routeId: "d2" }],
+  );
+  // Elsewhere a sub-item follows its parent through the tree: its own list stays [].
+  const child = edits.addSubItem(tree, sub(elsewhere.id, "Child"));
+  assert.ok(typeof child === "object");
+  assert.deepEqual(
+    tree.tasks[1].steps.find((s) => s.key === child.id)?.applicability,
+    [],
+  );
+});

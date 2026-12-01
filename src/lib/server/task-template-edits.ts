@@ -13,7 +13,9 @@ import {
   type MovePaperInput,
   type NodeTarget,
   type PaperFields,
+  type AppliesInput,
   type SaveTextInput,
+  type SetPaperAppliesInput,
   type TemplateTree,
   type TextInput,
   type TreePaper,
@@ -21,6 +23,10 @@ import {
   type TreeTask,
   type UpdatePaperInput,
 } from "@/features/task-templates/tree-schema";
+import {
+  itemApplicability,
+  normalizeApplies,
+} from "@/features/task-templates/select";
 
 // The draft's tree edits: pure functions on a parsed tree, changed in place. Each returns a
 // code or its result; task-template-draft.ts loads, re-validates and saves around them.
@@ -79,6 +85,7 @@ function newStep(
   key: string,
   parentKey: string | null,
   sortOrder: number,
+  applicability: TreeStep["applicability"] = [],
 ): TreeStep {
   return {
     key,
@@ -91,7 +98,7 @@ function newStep(
     content: { title: input.title },
     config: input.kind === "upload" ? { ...UPLOAD_CONFIG } : {},
     prerequisites: [],
-    applicability: [],
+    applicability,
     papers: [],
   };
 }
@@ -165,6 +172,7 @@ export function addItem(
   tree: TemplateTree,
   input: AddItemInput & { actor: TreeStep["actor"] },
 ) {
+  const applies = normalizeApplies(input.applies ?? []);
   const keys = treeKeys(tree);
   const slug = slugOf(input.title.en);
   if (input.stage === "documents") {
@@ -190,6 +198,7 @@ export function addItem(
           uniqueIn(`${key}:${input.kind.replace("_", "-")}`, keys),
           null,
           0,
+          applies,
         ),
       ],
     });
@@ -206,6 +215,7 @@ export function addItem(
       key,
       null,
       nextOrder(topLevel(task).map((s) => s.sortOrder)),
+      applies,
     ),
   );
   return { id: key };
@@ -213,7 +223,7 @@ export function addItem(
 
 export function addSubItem(
   tree: TemplateTree,
-  input: Omit<AddItemInput, "stage"> & {
+  input: Omit<AddItemInput, "stage" | "applies"> & {
     itemId: string;
     actor: TreeStep["actor"];
   },
@@ -234,6 +244,8 @@ export function addSubItem(
         key,
         null,
         nextOrder(topLevel(documents).map((s) => s.sortOrder)),
+        // The item's conditions live on every top-level step: a new one carries them too.
+        itemApplicability(topLevel(documents)),
       ),
     );
     return { id: key };
@@ -326,7 +338,11 @@ const paperConfig = (
 
 export function addPaper(
   tree: TemplateTree,
-  { step: target, paper }: Pick<AddPaperInput, "step" | "paper">,
+  {
+    step: target,
+    paper,
+    applies = [],
+  }: Pick<AddPaperInput, "step" | "paper" | "applies">,
 ) {
   const step = findStep(tree, target.taskKey, target.stepKey);
   if (!step) return "NOT_FOUND";
@@ -342,7 +358,7 @@ export function addPaper(
       paper,
       nextOrder(step.papers.map((p) => p.config.order)),
     ),
-    applicability: [],
+    applicability: normalizeApplies(applies),
   });
   return { code };
 }
@@ -355,12 +371,17 @@ function findPaper(tree: TemplateTree, target: DeletePaperInput["target"]) {
 
 export function updatePaper(
   tree: TemplateTree,
-  { target, paper: fields }: Pick<UpdatePaperInput, "target" | "paper">,
+  {
+    target,
+    paper: fields,
+    applies,
+  }: Pick<UpdatePaperInput, "target" | "paper" | "applies">,
 ) {
   const found = findPaper(tree, target);
   if (typeof found === "string") return found;
   found.paper.requirement = fields.requirement;
   found.paper.config = paperConfig(fields, found.paper.config.order);
+  if (applies) found.paper.applicability = normalizeApplies(applies);
   return {};
 }
 
@@ -410,5 +431,34 @@ export function saveText(
     return "INVALID";
   const content = toContent(text);
   for (const node of targets) node.content = content;
+  return {};
+}
+
+// ---- 18.4 Applies to (catalog ids are checked by the action before these run) ----
+
+/** An item's conditions: on every top-level step of a Documents task, else on the item's step. */
+export function setApplies(
+  tree: TemplateTree,
+  { target, applies }: { target: NodeTarget; applies: AppliesInput },
+) {
+  const node = findNode(tree, target);
+  if (typeof node === "string") return node;
+  const { task, step } = node;
+  // Sub-items follow their item: a Documents task's step (several) or a child step.
+  if (step && (task.stage === "documents" || step.parentKey !== null))
+    return "INVALID";
+  const list = normalizeApplies(applies);
+  for (const s of step ? [step] : topLevel(task))
+    s.applicability = structuredClone(list);
+  return {};
+}
+
+export function setPaperApplies(
+  tree: TemplateTree,
+  { target, applies }: Pick<SetPaperAppliesInput, "target" | "applies">,
+) {
+  const found = findPaper(tree, target);
+  if (typeof found === "string") return found;
+  found.paper.applicability = normalizeApplies(applies);
   return {};
 }

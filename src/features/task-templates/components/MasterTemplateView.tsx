@@ -24,6 +24,7 @@ import {
   deleteNode,
   discardDraft,
   moveNode,
+  setApplies,
   startDraft,
 } from "../actions";
 import { draftErrorMessage, useTemplateLabels } from "../labels";
@@ -35,6 +36,9 @@ import {
 import type { PageItem, PageNode, TemplatePage } from "../schemas";
 type StageKey = TemplatePage["stages"][number]["stage"];
 import { AddNodeDialog, type NewNode } from "./AddNodeDialog";
+import { AppliesDialog } from "./AppliesDialog";
+import type { AppliesInput } from "./AppliesPicker";
+import { SamplePlanCard } from "./SamplePlanCard";
 import { NodeDialog } from "./NodeDialog";
 import { StageItems, type RowActions } from "./StageItems";
 import { TextEditDialog } from "./TextEditDialog";
@@ -105,6 +109,7 @@ export function MasterTemplateView() {
   const [adding, setAdding] = useState<
     { stage: StageKey } | { item: PageItem } | null
   >(null);
+  const [applying, setApplying] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{
     node: PageNode | PageItem;
     parent: PageItem | null;
@@ -154,8 +159,9 @@ export function MasterTemplateView() {
 
   // If the draft goes away while its editor is open (someone discarded it), close the editor and say so.
   const [goneCount, setGoneCount] = useState(0);
-  if (editing !== null && data && !data.draft) {
+  if ((editing !== null || applying !== null) && data && !data.draft) {
     setEditing(null);
+    setApplying(null);
     setGoneCount(goneCount + 1);
   }
   useEffect(() => {
@@ -253,6 +259,8 @@ export function MasterTemplateView() {
       }),
     onAddSub: (row) =>
       void ensureDraft().then((v) => v !== null && setAdding({ item: row })),
+    onApplies: (row) =>
+      void ensureDraft().then((v) => v !== null && setApplying(row.id)),
     onMove: (node, _parent, direction) =>
       void ensureDraft().then(
         (version) =>
@@ -288,6 +296,24 @@ export function MasterTemplateView() {
     return done;
   }
 
+  /** The dialog shows stale, gone and other failures itself, so this only toasts the success. */
+  async function submitApplies(applies: AppliesInput): Promise<Outcome> {
+    const node = applyingNode;
+    if (!draft || !node) return { ok: false, error: "NO_DRAFT" };
+    let outcome: Outcome = { ok: false, error: "FAILED" };
+    await run(
+      "edit",
+      async () =>
+        (outcome = await setApplies({
+          version: draft.version,
+          target: targetOf(node),
+          applies,
+        })),
+      (result) => result.ok && toast.success(m.toast.appliesSaved),
+    );
+    return outcome;
+  }
+
   // What a delete takes with it, named in the confirm: sub-items and papers.
   const deleteText = (() => {
     if (!deleting) return "";
@@ -310,6 +336,8 @@ export function MasterTemplateView() {
 
   const viewedNode = data && viewing ? findNode(data, viewing) : null;
   const editedNode = data && editing ? findNode(data, editing) : null;
+  const applyingNode =
+    data && applying ? findNode(data, { itemId: applying, subId: null }) : null;
 
   return (
     <main id="main-content">
@@ -452,7 +480,7 @@ export function MasterTemplateView() {
             />
           )}
         </div>
-        <div className="grid min-w-0 content-start gap-5 md:grid-cols-3 lg:col-span-2 2xl:col-span-1 2xl:grid-cols-1">
+        <div className="grid min-w-0 content-start gap-5 md:grid-cols-2 lg:col-span-2 xl:grid-cols-4 2xl:col-span-1 2xl:grid-cols-1">
           <Panel title={m.revisionCard.title}>
             {data ? (
               <Rows
@@ -508,6 +536,9 @@ export function MasterTemplateView() {
               </div>
             )}
           </Panel>
+          <Panel title={dictionary.taskTemplates.applies.preview.title}>
+            <SamplePlanCard />
+          </Panel>
           <Panel title={m.history.title}>
             <p className="py-2 text-sm text-muted-foreground">
               {m.history.empty}
@@ -527,6 +558,14 @@ export function MasterTemplateView() {
             if (singleId && stage) router.replace(hrefFor(stage.stage, null));
           }}
           onEdit={() => void edit(viewing)}
+          onEditApplies={
+            viewing.subId === null
+              ? () =>
+                  void ensureDraft().then(
+                    (v) => v !== null && setApplying(viewing.itemId),
+                  )
+              : undefined
+          }
           version={draft?.version ?? null}
           onEnsureDraft={ensureDraft}
           onSaved={() => invalidateTemplates(queryClient)}
@@ -541,6 +580,16 @@ export function MasterTemplateView() {
           onOpenChange={(next) => !next && setEditing(null)}
           onSaved={() => invalidateTemplates(queryClient)}
           onDraftGone={() => void invalidateTemplates(queryClient)}
+        />
+      )}
+      {applyingNode && draft && (
+        <AppliesDialog
+          key={applyingNode.id}
+          title={l.text(applyingNode.text.title)}
+          applies={applyingNode.applies}
+          open
+          onOpenChange={(next) => !next && setApplying(null)}
+          onSubmit={submitApplies}
         />
       )}
       {adding && draft && (

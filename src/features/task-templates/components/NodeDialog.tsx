@@ -10,9 +10,11 @@ import {
   Pencil,
   Plus,
   Trash2,
+  TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppliesTo } from "./AppliesTo";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -41,6 +43,7 @@ import { useLocale } from "@/providers/locale-provider";
 import { deletePaper, movePaper } from "../actions";
 import { taskTemplateKeys } from "../queries";
 import {
+  describeWarning,
   draftErrorMessage,
   kindIcon,
   requirementVariant,
@@ -62,6 +65,7 @@ export function NodeDialog({
   open,
   onOpenChange,
   onEdit,
+  onEditApplies,
   version,
   onEnsureDraft,
   onSaved,
@@ -71,6 +75,8 @@ export function NodeDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onEdit: () => void;
+  /** Opens the item's Applies-to editor; given for items only (a sub-item follows its item). */
+  onEditApplies?: () => void;
   /** The draft's version; null while there is no draft (paper controls then start it first). */
   version: number | null;
   /** Starts (or joins) the draft and returns its version; null when it could not. */
@@ -152,7 +158,7 @@ export function NodeDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         closeLabel={t.close}
-        className="flex max-h-[calc(100dvh-2rem)] max-w-4xl flex-col overflow-hidden"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-5xl flex-col overflow-hidden"
       >
         <DialogTitle className="wrap-anywhere">
           <TemplateText text={node.text.title} />
@@ -180,8 +186,42 @@ export function NodeDialog({
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {l.appliesToLabel}
             </h3>
-            <AppliesTo applies={node.applies} />
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <AppliesTo applies={node.applies} warnings={node.warnings} />
+              {onEditApplies && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onEditApplies}
+                >
+                  <Pencil aria-hidden="true" />
+                  {t.editApplies}
+                </Button>
+              )}
+            </div>
           </section>
+          {node.warnings.length > 0 && (
+            <Alert
+              role="note"
+              className="bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+            >
+              <TriangleAlert
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0"
+              />
+              <AlertDescription>
+                <p className="font-semibold">{t.warningsTitle}</p>
+                <ul className="mt-1 list-disc ps-4">
+                  {node.warnings.map((w, i) => (
+                    <li key={i} className="wrap-anywhere">
+                      {describeWarning(w, node.applies, dictionary)}
+                    </li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
           <TemplateTextCard
             content={{
               description: node.text.description,
@@ -246,8 +286,21 @@ export function NodeDialog({
                             <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
                               {paper.code}
                             </p>
+                            {paper.warnings.map((w, i) => (
+                              <p
+                                key={i}
+                                className="mt-1 flex items-start gap-1.5 text-xs font-medium text-amber-800 wrap-anywhere dark:text-amber-300"
+                              >
+                                <TriangleAlert
+                                  role="img"
+                                  aria-label={t.warningLabel}
+                                  className="mt-px size-3.5 shrink-0"
+                                />
+                                {describeWarning(w, paper.applies, dictionary)}
+                              </p>
+                            ))}
                           </TableCell>
-                          <TableCell className="whitespace-nowrap">
+                          <TableCell className="min-w-36">
                             {paper.group ? (
                               label.group(paper.group)
                             ) : (
@@ -270,7 +323,10 @@ export function NodeDialog({
                           </TableCell>
                           <TableCell>{paper.minimumFiles}</TableCell>
                           <TableCell>
-                            <AppliesTo applies={paper.applies} />
+                            <AppliesTo
+                              applies={paper.applies}
+                              warnings={paper.warnings}
+                            />
                           </TableCell>
                           {canEditPapers && (
                             <TableCell className="sticky end-0 bg-card text-end">

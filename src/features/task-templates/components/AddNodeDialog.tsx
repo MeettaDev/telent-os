@@ -13,6 +13,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useLocale } from "@/providers/locale-provider";
+import {
+  AppliesPicker,
+  hasEmptyCondition,
+  keepDialogWhileListOpen,
+  type AppliesInput,
+} from "./AppliesPicker";
 import { useTemplateLabels } from "../labels";
 import {
   NEW_KINDS,
@@ -27,6 +33,8 @@ export type NewNode = {
   actor: (typeof newActorSchema.options)[number];
   required: boolean;
   title: { en: string; mm: string };
+  /** Items only: where it is used ([] = all students). Sub-items follow their item. */
+  applies?: AppliesInput;
 };
 
 /** Adds an item (to a stage) or a sub-item (to an item). The caller runs the action and says whether it worked. */
@@ -55,6 +63,8 @@ export function AddNodeDialog({
   const [required, setRequired] = useState(true);
   const [title, setTitle] = useState({ en: "", mm: "" });
   const [error, setError] = useState<string | null>(null);
+  const [applies, setApplies] = useState<AppliesInput>([]);
+  const appliesLabel = useLocale().dictionary.taskTemplates.applies;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -73,6 +83,7 @@ export function AddNodeDialog({
         actor: kind === "external_milestone" ? actor : "student",
         required,
         title: parsed.data,
+        ...(mode === "item" && { applies }),
       });
       if (ok) onOpenChange(false);
     } finally {
@@ -88,7 +99,11 @@ export function AddNodeDialog({
         if (!pending.current) onOpenChange(next);
       }}
     >
-      <DialogContent closeLabel={t.close} className="max-w-xl">
+      <DialogContent
+        closeLabel={t.close}
+        className="max-w-xl"
+        onEscapeKeyDown={keepDialogWhileListOpen}
+      >
         <DialogTitle>
           {mode === "item" ? t.itemTitle : t.subItemTitle}
         </DialogTitle>
@@ -184,6 +199,18 @@ export function AddNodeDialog({
             />
             {t.required}
           </label>
+          {mode === "item" && (
+            <fieldset className="space-y-2" disabled={isPending}>
+              <legend className="text-sm font-semibold">
+                {appliesLabel.title}
+              </legend>
+              <AppliesPicker
+                value={applies}
+                onChange={setApplies}
+                disabled={isPending}
+              />
+            </fieldset>
+          )}
           <DialogFooter className="mt-2">
             <Button
               type="button"
@@ -193,7 +220,10 @@ export function AddNodeDialog({
             >
               {t.cancel}
             </Button>
-            <Button type="submit" disabled={isPending}>
+            <Button
+              type="submit"
+              disabled={isPending || hasEmptyCondition(applies)}
+            >
               {isPending && (
                 <LoaderCircle className="animate-spin motion-reduce:animate-none" />
               )}

@@ -8,6 +8,7 @@ import {
   Ellipsis,
   Info,
   Lock,
+  MapPin,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -36,6 +37,7 @@ import type { PageItem, PageNode } from "../schemas";
 import { AppliesTo } from "./AppliesTo";
 import { PencilButton } from "./PencilButton";
 import { TemplateText } from "./TemplateText";
+import { WarningMark } from "./Warnings";
 
 export type Direction = "up" | "down";
 export type RowActions = {
@@ -44,6 +46,8 @@ export type RowActions = {
   onDetails: (node: PageNode, parent: PageItem | null) => void;
   onEdit: (node: PageNode, parent: PageItem | null) => void;
   onAddSub: (item: PageItem) => void;
+  /** Items only: opens "Where is it used". */
+  onApplies: (item: PageItem) => void;
   onMove: (node: PageNode, parent: PageItem | null, dir: Direction) => void;
   onDelete: (node: PageNode, parent: PageItem | null) => void;
 };
@@ -138,6 +142,17 @@ function NodeRow({
               <Lock aria-hidden="true" className="size-3.5" />
             </span>
           )}
+          <WarningMark
+            warnings={node.warnings}
+            applies={node.applies}
+            extra={
+              [node, ...("subItems" in node ? node.subItems : [])].some((n) =>
+                n.papers.some((p) => p.warnings.length > 0),
+              )
+                ? [m.paperWarning]
+                : []
+            }
+          />
           {/* From md the pencil sits over the cell's end, so it takes no room while hidden. */}
           <PencilButton
             title={name}
@@ -159,7 +174,7 @@ function NodeRow({
       <TableCell className={wide}>{l.actor(node.actor)}</TableCell>
       <TableCell className={wide}>{l.completion(node.completion)}</TableCell>
       <TableCell className={wide}>
-        <AppliesTo applies={node.applies} />
+        <AppliesTo applies={node.applies} warnings={node.warnings} />
       </TableCell>
       <TableCell className={actionsCell}>
         <DropdownMenu>
@@ -184,6 +199,12 @@ function NodeRow({
               <Info aria-hidden="true" />
               {m.row.openDetails}
             </DropdownMenuItem>
+            {!parent && "subItems" in node && (
+              <DropdownMenuItem onSelect={() => actions.onApplies(node)}>
+                <MapPin aria-hidden="true" />
+                {m.row.appliesAction}
+              </DropdownMenuItem>
+            )}
             {!parent && "subItems" in node && !node.protected && (
               <DropdownMenuItem onSelect={() => actions.onAddSub(node)}>
                 <Plus aria-hidden="true" />
