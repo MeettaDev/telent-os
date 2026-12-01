@@ -1,6 +1,6 @@
 # UAT — Area 05 Plan confirmation
 
-Area docs: [admin](../features/05-plan-confirmation.md) · [mobile](../../../meetta-v3/docs/features/05-plan-confirmation.md). Built 2026-12-02: telent-os `81daa45` (05.1), 05.4 commit; meetta-v3 `141d364` (05.2), `20b5af8` (05.3), 05.4 commit (local). Run after [04 Send plan](04-send-plan.md) on the same test student. Mark each line ✅ or note what went wrong.
+Area docs: [admin](../features/05-plan-confirmation.md) · [mobile](../../../meetta-v3/docs/features/05-plan-confirmation.md). Built 2026-12-02: telent-os `81daa45` (05.1), `e841888` (05.4); meetta-v3 `141d364` (05.2), `20b5af8` (05.3), `2674dc8` (05.4, local). Run after [04 Send plan](04-send-plan.md) on the same test student. Mark each line ✅ or note what went wrong.
 
 Confirming creates a permanent checklist, and requests and declines stay as history. Use one test student for the whole run.
 
