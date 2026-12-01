@@ -39,7 +39,7 @@ _Details at this step's grill._
 | `task_steps` | `step_key`, `parent_step_id`, `kind`, `actor`, `status`, `submitted_at`, `completed_at`, `recorded_by` |
 | `task_papers` | `paper_code`, `requirement`, `requirement_reason` |
 
-- `content` JSON is `{ title, description?, guidance? }`, each `{ en, mm }` (mobile `server/task-templates/definition.ts`). The admin locale is `my`, so map admin `my` → content `mm`.
+- `content` JSON is `{ title, description?, guidance? }`, each `{ en, mm }` (mobile revision 1 (`prisma/task-templates/revision-1.json`)). The admin locale is `my`, so map admin `my` → content `mm`.
 
 ## API contract
 Mobile checklist read endpoint lives in the [mobile doc](../../../meetta-v3/docs/features/06-shared-checklist.md).

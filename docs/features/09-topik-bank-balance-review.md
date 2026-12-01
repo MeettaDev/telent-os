@@ -13,7 +13,7 @@ Staff see each student's long-term TOPIK and bank-balance progress (student-repo
 - Documents rows `topik` and `bank` start `longTerm` ("Fills from the TOPIK/bank goal"); `DocumentReviewView` blocks decisions while `longTerm`. The review route accepts `topik`/`bank` and treats each as one paper with the generic 3 legalized checks.
 - Dashboard "From the app · no action needed" (`src/features/dashboard/components/AppActivityPanel.tsx`, mock `appActivities` in `src/features/dashboard/mocks/my-work-data.ts`): "ticked TOPIK registered", "updated bank amount 30M → 36M MMK". Note: "Student ticks never become Meetta approvals."
 - Student `now` keys `topik` ("TOPIK registration") and `bank` ("Bank: saving") exist only as fixtures.
-- DB template (`meetta-v3/server/task-templates/documents.ts`), both `config.duration=long_term`:
+- DB template (revision 1 (`meetta-v3/prisma/task-templates/revision-1.json`)), both `config.duration=long_term`:
   - TOPIK: `topik:register` upload `submission` (registration slip, no review) · `topik:test` manual (opens at test date) · `topik:score` `recorded_outcome` `target-level-reached` · `topik:upload` `review`, `reviewScope=attempt`, prerequisite score reached.
   - Bank: `bank-balance:plan` manual · `bank-balance:save` `goal_check_in` · `bank-balance:hold` manual · `bank-balance:upload` `review` with `expectedPapers` bank certificate + statement (required) and parent support (required when account owner is father/mother); approval completes `bank-balance:certificate`. Reviewed as one submission today (ponytail note in code).
 - Student-reported values (target level, balance, sponsor) live in `tasks.progress` / `task_steps.progress` jsonb (dbml guide).

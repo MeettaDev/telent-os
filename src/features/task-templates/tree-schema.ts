@@ -99,7 +99,7 @@ const taskConfigSchema = z.strictObject({
   duration: z.literal("long_term").optional(),
 });
 
-/** Every config field the mobile step types read (meetta-v3 server/task-templates/). */
+/** Every config field the mobile step types read (revision 1, meetta-v3 prisma/task-templates/revision-1.json). */
 const stepConfigSchema = z.strictObject({
   owner: slug.optional(),
   action: z.union([slug, titleSchema]).optional(),
@@ -506,7 +506,7 @@ export type AddPaperResult =
   | { ok: false; error: DraftError };
 
 /**
- * Keys that app code or later areas rely on (from meetta-v3/server/task-templates/, the mobile
+ * Keys that app code or later areas rely on (from revision 1, the mobile
  * screens and feature docs 05–12). These nodes can't be deleted, and their key, kind and
  * completion never change. Papers are `<stepKey>/<code>`.
  */

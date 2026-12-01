@@ -17,7 +17,7 @@ Staff review a student's real Passport submission attempt: open the uploaded fil
 - The preview is a grey placeholder (no file). The 3 check labels in `en.json` (`studentWorkspace.review.checks`: names match NRC, clear photo, both sides) are legalized-paper checks shown for every document, including Passport.
 - **Staff note leaks to the student today.** The "note" field is labelled "Add a note for the student" and is merged into the fix message preview and the dialog's default message. There is no staff-only note.
 - Store tests: `src/features/students/stores/students-store.test.mjs`.
-- DB: `tasks`, `task_steps` exist (`meetta-v3/prisma/consultation/checklist.prisma`). The template step `passport-copy:upload` is `kind=upload`, `completion=review`, `reviewScope=attempt` (`meetta-v3/server/task-templates/documents.ts`). Submission, evidence file and review tables are only planned in `meetta-v3/docs/reference/meetta.dbml` (`submission`, `evidence_files`, `submission_file`, `submission_reviews`); the mobile 07 doc owns adding them.
+- DB: `tasks`, `task_steps` exist (`meetta-v3/prisma/consultation/checklist.prisma`). The template step `passport-copy:upload` is `kind=upload`, `completion=review`, `reviewScope=attempt` (revision 1, `meetta-v3/prisma/task-templates/revision-1.json`). Submission, evidence file and review tables are only planned in `meetta-v3/docs/reference/meetta.dbml` (`submission`, `evidence_files`, `submission_file`, `submission_reviews`); the mobile 07 doc owns adding them.
 
 ## Steps
 

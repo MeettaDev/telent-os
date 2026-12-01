@@ -139,7 +139,7 @@ COMMIT;
 
 - **Add item** in a stage (Documents: a new task with its first step; other stages: a new top-level step) with the five kinds, title en/my, who, required, and "Where is it used" (Applies to, 18.4's picker). Starts as a single step. **Add sub-item** under an item. Papers: add, rename, reorder, requirement, slots, minimum files, the two flags.
 - **Delete** item, sub-item or paper (confirm; removes children). **Reorder** within a stage, item or step with up/down controls. No moving between stages.
-- Protected items (read from `meetta-v3/server/task-templates/` at build time) show a lock: key, kind and completion fixed; can't be deleted.
+- Protected items (`PROTECTED_KEYS` in `tree-schema.ts`, taken from revision 1) show a lock: key, kind and completion fixed; can't be deleted.
 - Keys come from the English title (unique, never edited).
 - Acceptance: add, delete and reorder at each level on the draft; protected items refuse deletion; a stale save is rejected; tested signed in.
 

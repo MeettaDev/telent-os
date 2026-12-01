@@ -15,7 +15,7 @@ Staff review the student's TB test result and the visa paper set (per paper, reu
   - `JourneyProgress.tsx` stage 4 "Visa" with hardcoded "Feb 15".
   - Universities program field `visa` (free text, e.g. "D-2") in `src/features/universities/university-record.ts`.
 - `en.json` also holds unused legacy keys from the old admin (`visaChecklist`, `visaDocumentSet`, `tbTestAppointment`), not rendered by any current screen.
-- DB template (`meetta-v3/server/task-templates/tasks.ts`), task `visa-application`, prerequisite `acceptance-tuition` = `admission-certificate-received`. Sequential steps:
+- DB template (revision 1 (`meetta-v3/prisma/task-templates/revision-1.json`)), task `visa-application`, prerequisite `acceptance-tuition` = `admission-certificate-received`. Sequential steps:
 
 | Step | Kind / actor | Completion | Notes |
 |---|---|---|---|

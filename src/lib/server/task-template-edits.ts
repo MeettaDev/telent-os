@@ -38,7 +38,7 @@ const toContent = ({ title, description, guidance }: TextInput): Content => ({
   ...(guidance.length > 0 && { guidance }),
 });
 
-/** The mobile documentUpload config (meetta-v3 server/task-templates/definition.ts). */
+/** The mobile documentUpload config (as in revision 1, meetta-v3 prisma/task-templates/revision-1.json). */
 const UPLOAD_CONFIG = {
   formats: ["image", "pdf"],
   maxFileBytes: 10 * 1024 * 1024,

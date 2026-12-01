@@ -11,7 +11,7 @@ When a student taps **Confirm plan**, the mobile Expo API calls this admin's int
 - Nothing exists in the admin: no `src/app/api/`, no server code, no DB client (feature 01 adds them).
 - Only mock confirmation: the student preview in `StudentPlanView.tsx` calls `savePlan(..., "confirmed")`, which sets the student's school and journey step in the zustand store. No tasks are created.
 - DB (from `meetta-v3/prisma`): `student_checklists`, `student_checklist_tasks`, `tasks`, `task_steps`, `task_papers` exist and are empty. `student_journeys` has `active_checklist_id`, `previous_checklist_id`, `revision`. Master revision 1 is published (11 tasks, 46 steps, 51 papers per `meetta-v3/docs/reference/task-mock-alignment-plan.md`).
-- Template selection already exists in mobile: `selectTemplates` + `validateMaster` in `meetta-v3/server/task-templates/preview.ts` (applicability matched on `{ routeId, visaId, universityProgramId }`; filtered parent drops descendants). Publisher lock: `pg_advisory_xact_lock(hashtext('meetta-task-template'))` in `meetta-v3/prisma/task-templates/publish-task-templates.ts`.
+- Template selection lives in the admin: `selectForPlan` in `src/features/task-templates/select.ts` (18.4; all parts of a condition match, any condition is enough, a filtered parent drops descendants). Publisher lock: `pg_advisory_xact_lock(hashtext('meetta-task-template'))` in `meetta-v3/prisma/task-templates/publish-task-templates.ts`.
 - Old doc `admin-plan-confirmation-api.md` assumes existing consultation pages; they were removed in the Nov 17 redesign. The endpoint design itself is unaffected.
 
 ## Steps

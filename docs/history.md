@@ -188,3 +188,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Security: no blockers; fixed the revision guard, Postgres errors mapped to codes, route param read after the staff check. Edge cases: fixed the list page staying stale after publish or discard (`refetchOnMount`), phantom lines in the change summary, dialog recovery when the draft is gone, paper titles looked up within their own step, one scroll area.
 - Open: the first real publish (on Neon, over the WebSocket transaction) happens in the user's UAT. History loads every published tree (`shortcut:` note, revisit past ~50 revisions). New Myanmar text (problems, changes, publish, history) needs native review. Task-level changes outside Documents don't appear in the change summary.
 - Next: area 18 UAT, then retro.
+
+## 2026-12-01 — Template source references point at revision-1.json (docs and comments)
+
+- meetta-v3 deleted `server/task-templates/` and seeds from `prisma/task-templates/revision-1.json`. Comments in `tree-schema.ts` and `task-template-edits.ts`, and docs 05, 06, 07, 08, 09, 11 and 18 now name revision 1 / the JSON (05 names `selectForPlan` as the selection rule). `10-university-application-review.md` still names the old path (another session has it open). No behavior change.

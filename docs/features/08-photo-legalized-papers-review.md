@@ -15,7 +15,7 @@ Staff review the Photo ×2 attempt as a whole, and review Legalized papers paper
 - Inbox file sheet (`src/features/inbox/components/InboxFileSheet.tsx`) can request one paper (`fatherNrc`) again; `requestInboxFile` marks only that paper `fix`.
 - Header copy is hardcoded "step 1 of 4" and "upload v2 · received Oct 1" (`en.json` `studentWorkspace.review.subtitle`); dashboard task `mofa` says "MOFA papers · step 3 of 4". The UI does not model the 4 phases.
 - Photo: single paper `photo`, same 3 legalized checks (see 07 gap).
-- DB template (`meetta-v3/server/task-templates/documents.ts`): `photo-x2:upload` is `reviewScope=attempt`. Legalized papers is one task with 4 sequential upload steps `legalized-papers:<phase>` (`reviewScope=paper`), each with `task_papers` rows (`paper_code`, `requirement`, `config.slots` for front/back, `minimumFiles`, `group`). Phase list and paper keys come from mobile mock `multi-stage-workflows`.
+- DB template (revision 1 (`meetta-v3/prisma/task-templates/revision-1.json`)): `photo-x2:upload` is `reviewScope=attempt`. Legalized papers is one task with 4 sequential upload steps `legalized-papers:<phase>` (`reviewScope=paper`), each with `task_papers` rows (`paper_code`, `requirement`, `config.slots` for front/back, `minimumFiles`, `group`). Phase list and paper keys come from mobile mock `multi-stage-workflows`.
 
 ## Steps
 
