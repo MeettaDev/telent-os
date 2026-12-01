@@ -574,23 +574,11 @@
     }
   },
   "taskTemplates": {
-    "task": {
-      "stepsTitle": "Steps",
-      "stepsLabel": "Steps in this task",
-      "columns": {
-        "number": "#",
-        "step": "Step",
-        "kind": "Kind",
-        "who": "Who",
-        "completion": "Completion",
-        "papers": "Papers",
-        "appliesTo": "Applies to"
-      }
-    },
-    "step": {
+    "dialog": {
+      "close": "Close",
+      "editText": "Edit text",
       "papersTitle": "Papers",
-      "papersLabel": "Papers in this step",
-      "noPapers": "This step has no papers.",
+      "papersLabel": "Papers in this item",
       "columns": {
         "paper": "Paper",
         "group": "Group",
@@ -600,6 +588,41 @@
         "appliesTo": "Applies to"
       }
     },
+    "edit": {
+      "title": "Edit text",
+      "editLabel": "Edit {title}",
+      "close": "Close",
+      "english": "English",
+      "myanmar": "Myanmar",
+      "titleField": "Title",
+      "descriptionField": "Description",
+      "guidanceField": "Guidance points",
+      "addDescription": "Add a description",
+      "removeDescription": "Remove description",
+      "addPoint": "Add a point",
+      "pointN": "Point {n}",
+      "removePoint": "Remove point {n}",
+      "moveUp": "Move point {n} up",
+      "moveDown": "Move point {n} down",
+      "placeholderHint": "Keep every {{name}} placeholder as it is. The app fills it in for each student.",
+      "preview": "Preview",
+      "myanmarHint": "Leave Myanmar empty to show the English text.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Text saved to the draft.",
+      "stale": "This draft changed. Reload to see the latest. Reload replaces your unsaved text.",
+      "reload": "Reload",
+      "reloadFailed": "Could not reload. Try again.",
+      "invalid": "Some values are not valid. Check the fields, and keep every {{name}} placeholder as it was.",
+      "noDraft": "The draft was discarded by someone else.",
+      "notFound": "This item is no longer in the draft. Close this dialog and reload the page.",
+      "failed": "Could not save. Try again.",
+      "errors": {
+        "required": "Required.",
+        "tooLong": "Too long."
+      }
+    },
     "labels": {
       "taskTemplates": "Task templates",
       "master": "Master",
@@ -607,6 +630,8 @@
       "guidance": "Guidance",
       "noDescription": "No description.",
       "noGuidance": "No guidance points.",
+      "appliesToLabel": "Applies to",
+      "itemId": "Key",
       "allStudents": "All students",
       "notFound": "Not found",
       "stage": {
@@ -664,6 +689,7 @@
       "description": "The task list every student's checklist is copied from.",
       "tableLabel": "Task templates",
       "masterName": "Master task template",
+      "draftBadge": "Draft",
       "columns": {
         "template": "Template",
         "revision": "Revision",
@@ -675,21 +701,53 @@
     },
     "master": {
       "title": "Master task template",
-      "description": "Every task, step and paper a student can get. Read only.",
+      "description": "Every item a student can get, by stage. Changes go into a draft first.",
       "revisionBadge": "Revision {revision} · published {date}",
-      "tasksLabel": "Tasks in the master task template",
+      "draftBadge": "Draft",
+      "stages": { "title": "Stages", "label": "Stages of the journey" },
+      "items": {
+        "title": "Items",
+        "label": "Items in {stage}",
+        "empty": "No items in this stage yet."
+      },
+      "subItems": { "label": "Sub-items of {item}" },
       "columns": {
-        "stage": "Stage",
-        "task": "Task",
+        "item": "Item",
+        "kind": "Kind",
         "who": "Who",
         "completion": "Completion",
-        "steps": "Steps",
+        "subItems": "Sub-items",
         "appliesTo": "Applies to"
       },
       "revisionCard": {
         "title": "Revision",
         "live": "Live revision",
         "published": "Published"
+      },
+      "draftCard": {
+        "title": "Draft",
+        "none": "No draft. Edit starts a draft from the live revision; students are not affected until it is published.",
+        "start": "Edit",
+        "starting": "Starting…",
+        "info": "Draft · edited by {name} on {date}",
+        "discard": "Discard draft"
+      },
+      "draftBanner": "You are viewing the draft. Students keep revision {revision} until a draft is published.",
+      "discard": {
+        "title": "Discard the draft?",
+        "description": "Every unpublished change in the draft is lost for everyone. The live revision stays as it is.",
+        "confirm": "Discard draft",
+        "pending": "Discarding…",
+        "cancel": "Cancel"
+      },
+      "toast": {
+        "existing": "You’re editing the existing draft.",
+        "gone": "The draft was discarded.",
+        "alreadyGone": "The draft was already gone.",
+        "started": "Draft started.",
+        "discarded": "Draft discarded.",
+        "stale": "Someone changed the draft. The page was refreshed.",
+        "failed": "That didn’t work. Try again."
       },
       "history": {
         "title": "History",

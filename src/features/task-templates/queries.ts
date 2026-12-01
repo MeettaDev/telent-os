@@ -6,21 +6,13 @@ import {
 import { useState } from "react";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import {
-  masterTemplateSchema,
-  stepDetailSchema,
-  taskDetailSchema,
-  templateSummarySchema,
-} from "./schemas";
+import { templatePageSchema, templateSummarySchema } from "./schemas";
 
 // The one key factory for task templates. Never build these keys inline.
 export const taskTemplateKeys = {
   all: ["task-templates"] as const,
   summary: () => [...taskTemplateKeys.all, "summary"] as const,
-  master: () => [...taskTemplateKeys.all, "master"] as const,
-  task: (key: string) => [...taskTemplateKeys.all, "task", key] as const,
-  step: (taskKey: string, stepKey: string) =>
-    [...taskTemplateKeys.all, "step", taskKey, stepKey] as const,
+  page: () => [...taskTemplateKeys.all, "page"] as const,
 };
 
 class NotFoundError extends Error {}
@@ -87,26 +79,14 @@ export const useTemplateSummary = () =>
     templateSummarySchema,
   );
 
-/** GET /api/task-templates/master: the tasks table. */
-export const useMasterTemplate = () =>
+/** GET /api/task-templates/master/page: stages, items and sub-items, from the draft when one exists. */
+export const useTemplatePage = () =>
   useTemplateQuery(
-    taskTemplateKeys.master(),
-    "/api/task-templates/master",
-    masterTemplateSchema,
+    taskTemplateKeys.page(),
+    "/api/task-templates/master/page",
+    templatePageSchema,
   );
 
-/** GET /api/task-templates/master/tasks/[taskKey]. */
-export const useTemplateTask = (taskKey: string) =>
-  useTemplateQuery(
-    taskTemplateKeys.task(taskKey),
-    `/api/task-templates/master/tasks/${encodeURIComponent(taskKey)}`,
-    taskDetailSchema,
-  );
-
-/** GET /api/task-templates/master/tasks/[taskKey]/steps/[stepKey]. */
-export const useTemplateStep = (taskKey: string, stepKey: string) =>
-  useTemplateQuery(
-    taskTemplateKeys.step(taskKey, stepKey),
-    `/api/task-templates/master/tasks/${encodeURIComponent(taskKey)}/steps/${encodeURIComponent(stepKey)}`,
-    stepDetailSchema,
-  );
+/** After any draft action: one invalidation covers the page and the list's summary. */
+export const invalidateTemplates = (queryClient: QueryClient) =>
+  queryClient.invalidateQueries({ queryKey: taskTemplateKeys.all });

@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-// Task template response shapes (18.1, read-only): the server layer returns these, client hooks parse them.
-// Content is shown in the admin language (`my` → `mm`), falling back to `en` when `mm` is null.
+// Task template response shapes: the server layer returns these, client hooks parse them.
+// Content is shown in the admin language (`my` → `mm`), falling back to `en` when `mm` is empty.
 
-/** journey_stage in enum order: the master's task order is stage, then `order`. */
+/** journey_stage in enum order: the page's stage order. */
 export const stageSchema = z.enum([
   "consultation",
   "documents",
@@ -45,11 +45,8 @@ export const requirementSchema = z.enum([
   "pending_decision",
 ]);
 
-/** Localized text; `mm` is null when the Myanmar text is missing or empty. */
-export const textSchema = z.object({
-  en: z.string(),
-  mm: z.string().nullable(),
-});
+/** Localized text exactly as stored: `mm` may be "" in a draft (show `en` then). */
+export const textSchema = z.object({ en: z.string(), mm: z.string() });
 
 /**
  * One applicability filter with its ids resolved from the live catalog. A student matches a
@@ -86,92 +83,74 @@ export const templateSummarySchema = z.object({
   revision: z.number().int(),
   publishedAt: z.iso.datetime(),
   counts,
-});
-
-const content = {
-  title: textSchema,
-  description: textSchema.nullable(),
-  guidance: z.array(textSchema),
-};
-
-/** GET /api/task-templates/master: tasks in stage order, then `order`. */
-export const masterTemplateSchema = templateSummarySchema.extend({
-  tasks: z.array(
-    z.object({
-      key: z.string(),
-      stage: stageSchema,
-      order: z.number().int(),
-      actor: actorSchema,
-      completion: completionSchema,
-      required: z.boolean(),
-      title: textSchema,
-      stepCount: z.number().int(),
-      /** The task's top-level steps' filters; [] when any top-level step applies to all. */
-      applies: appliesSchema,
-    }),
-  ),
-});
-
-/** GET /api/task-templates/master/tasks/[taskKey]: steps depth-first, siblings by `order`. */
-export const taskDetailSchema = z.object({
-  key: z.string(),
-  stage: stageSchema,
-  order: z.number().int(),
-  actor: actorSchema,
-  completion: completionSchema,
-  required: z.boolean(),
-  ...content,
-  applies: appliesSchema,
-  steps: z.array(
-    z.object({
-      key: z.string(),
-      parentKey: z.string().nullable(),
-      /** 0 = top-level step, 1 = its sub-step, … */
-      depth: z.number().int(),
-      order: z.number().int(),
-      kind: kindSchema,
-      actor: actorSchema,
-      completion: completionSchema,
-      required: z.boolean(),
-      ...content,
-      paperCount: z.number().int(),
-      applies: appliesSchema,
-    }),
-  ),
-});
-
-/** GET /api/task-templates/master/tasks/[taskKey]/steps/[stepKey]: papers by `config.order`. */
-export const stepDetailSchema = z.object({
-  taskKey: z.string(),
-  taskTitle: textSchema,
-  key: z.string(),
-  parentKey: z.string().nullable(),
-  kind: kindSchema,
-  actor: actorSchema,
-  completion: completionSchema,
-  required: z.boolean(),
-  ...content,
-  applies: appliesSchema,
-  papers: z.array(
-    z.object({
-      code: z.string(),
-      title: textSchema,
-      /** A group key such as "group-family"; null when ungrouped. */
-      group: z.string().nullable(),
-      order: z.number().int(),
-      requirement: requirementSchema,
-      /** e.g. ["front", "back"]; [] = one unnamed file slot. */
-      slots: z.array(z.string()),
-      minimumFiles: z.number().int(),
-      applies: appliesSchema,
-    }),
-  ),
+  /** The shared draft, if one exists (the list's "Draft" badge). */
+  draft: z.object({ version: z.number().int() }).nullable(),
 });
 
 export type Text = z.infer<typeof textSchema>;
 export type AppliesFilter = z.infer<typeof appliesFilterSchema>;
 export type Applies = z.infer<typeof appliesSchema>;
 export type TemplateSummary = z.infer<typeof templateSummarySchema>;
-export type MasterTemplate = z.infer<typeof masterTemplateSchema>;
-export type TaskDetail = z.infer<typeof taskDetailSchema>;
-export type StepDetail = z.infer<typeof stepDetailSchema>;
+
+// ---- 18.2: the master page (Stage → Item → Sub-item → dialog), from the draft or the live revision ----
+
+const nodeText = z.object({
+  title: textSchema,
+  description: textSchema.nullable(),
+  guidance: z.array(textSchema),
+});
+
+export const pagePaperSchema = z.object({
+  code: z.string(),
+  title: textSchema,
+  group: z.string().nullable(),
+  order: z.number().int(),
+  requirement: requirementSchema,
+  slots: z.array(z.string()),
+  minimumFiles: z.number().int(),
+  applies: appliesSchema,
+});
+
+/** An item or sub-item. `taskKey` + `stepKey` are the save target (saveText). */
+export const pageNodeSchema = z.object({
+  /** Selection id for `?item=`: a Documents item's task key, otherwise the step key. */
+  id: z.string(),
+  taskKey: z.string(),
+  /** null = a Documents item with several steps (a task: no kind, no papers of its own). */
+  stepKey: z.string().nullable(),
+  kind: kindSchema.nullable(),
+  actor: actorSchema,
+  completion: completionSchema,
+  required: z.boolean(),
+  text: nodeText,
+  applies: appliesSchema,
+  /** By `order`; [] unless an upload step. */
+  papers: z.array(pagePaperSchema),
+});
+
+export const pageItemSchema = pageNodeSchema.extend({
+  /** By order. [] = the item has no sub-items: a row click opens its dialog. */
+  subItems: z.array(pageNodeSchema),
+});
+
+/** GET /api/task-templates/master/page. */
+export const templatePageSchema = z.object({
+  liveRevision: z.number().int(),
+  publishedAt: z.iso.datetime(),
+  /** The shared draft the page shows; null = the page shows the live revision. */
+  draft: z
+    .object({
+      version: z.number().int(),
+      updatedAt: z.iso.datetime(),
+      updatedByName: z.string(),
+    })
+    .nullable(),
+  /** All six stages in journey order, each with its items by order (possibly []). */
+  stages: z.array(
+    z.object({ stage: stageSchema, items: z.array(pageItemSchema) }),
+  ),
+});
+
+export type PageNode = z.infer<typeof pageNodeSchema>;
+export type PageItem = z.infer<typeof pageItemSchema>;
+export type TemplatePage = z.infer<typeof templatePageSchema>;

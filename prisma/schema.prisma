@@ -514,33 +514,35 @@ model university_submissions {
 }
 
 model users {
-  id                                                              Int                      @id @default(autoincrement())
-  name                                                            String                   @db.VarChar(255)
-  email                                                           String?                  @unique
-  emailVerified                                                   Boolean                  @default(false)
-  image                                                           String?
-  createdAt                                                       DateTime                 @default(now())
-  updatedAt                                                       DateTime                 @default(now())
-  role                                                            account_role             @default(student)
-  profile                                                         Json?
-  accounts                                                        accounts[]
-  booking                                                         booking[]
-  currency_rates                                                  currency_rates[]
-  onboarding_submissions                                          onboarding_submissions[]
-  route_change_requests_route_change_requests_requested_byTousers route_change_requests[]  @relation("route_change_requests_requested_byTousers")
-  route_change_requests_route_change_requests_resolved_byTousers  route_change_requests[]  @relation("route_change_requests_resolved_byTousers")
-  routes                                                          routes[]
-  sessions                                                        sessions[]
-  student_checklists                                              student_checklists[]
-  student_journeys_student_journeys_owner_idTousers               student_journeys[]       @relation("student_journeys_owner_idTousers")
-  student_journeys_student_journeys_student_idTousers             student_journeys?        @relation("student_journeys_student_idTousers")
-  student_plans_student_plans_confirmed_byTousers                 student_plans[]          @relation("student_plans_confirmed_byTousers")
-  student_plans_student_plans_sent_byTousers                      student_plans[]          @relation("student_plans_sent_byTousers")
-  task_steps                                                      task_steps[]
-  universities                                                    universities[]
-  university_histories                                            university_histories[]
-  university_programs_university_programs_retired_byTousers       university_programs[]    @relation("university_programs_retired_byTousers")
-  university_programs_university_programs_updated_byTousers       university_programs[]    @relation("university_programs_updated_byTousers")
+  id                                                                  Int                       @id @default(autoincrement())
+  name                                                                String                    @db.VarChar(255)
+  email                                                               String?                   @unique
+  emailVerified                                                       Boolean                   @default(false)
+  image                                                               String?
+  createdAt                                                           DateTime                  @default(now())
+  updatedAt                                                           DateTime                  @default(now())
+  role                                                                account_role              @default(student)
+  profile                                                             Json?
+  accounts                                                            accounts[]
+  booking                                                             booking[]
+  currency_rates                                                      currency_rates[]
+  onboarding_submissions                                              onboarding_submissions[]
+  route_change_requests_route_change_requests_requested_byTousers     route_change_requests[]   @relation("route_change_requests_requested_byTousers")
+  route_change_requests_route_change_requests_resolved_byTousers      route_change_requests[]   @relation("route_change_requests_resolved_byTousers")
+  routes                                                              routes[]
+  sessions                                                            sessions[]
+  student_checklists                                                  student_checklists[]
+  student_journeys_student_journeys_owner_idTousers                   student_journeys[]        @relation("student_journeys_owner_idTousers")
+  student_journeys_student_journeys_student_idTousers                 student_journeys?         @relation("student_journeys_student_idTousers")
+  student_plans_student_plans_confirmed_byTousers                     student_plans[]           @relation("student_plans_confirmed_byTousers")
+  student_plans_student_plans_sent_byTousers                          student_plans[]           @relation("student_plans_sent_byTousers")
+  task_steps                                                          task_steps[]
+  task_template_revisions_task_template_revisions_published_byTousers task_template_revisions[] @relation("task_template_revisions_published_byTousers")
+  task_template_revisions_task_template_revisions_updated_byTousers   task_template_revisions[] @relation("task_template_revisions_updated_byTousers")
+  universities                                                        universities[]
+  university_histories                                                university_histories[]
+  university_programs_university_programs_retired_byTousers           university_programs[]     @relation("university_programs_retired_byTousers")
+  university_programs_university_programs_updated_byTousers           university_programs[]     @relation("university_programs_updated_byTousers")
 }
 
 model verifications {
@@ -609,6 +611,21 @@ model university_histories {
   university_programs   university_programs? @relation(fields: [university_program_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([university_id, changed_at(sort: Desc), id(sort: Desc)], map: "university_histories_university_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model task_template_revisions {
+  id                                                BigInt    @id @default(autoincrement())
+  revision                                          Int?      @unique(map: "task_template_revisions_revision", where: raw("(revision IS NOT NULL)"))
+  tree                                              Json
+  version                                           Int       @default(1)
+  updated_by                                        Int
+  updated_at                                        DateTime  @default(now()) @db.Timestamptz(6)
+  published_by                                      Int?
+  published_at                                      DateTime? @db.Timestamptz(6)
+  users_task_template_revisions_published_byTousers users?    @relation("task_template_revisions_published_byTousers", fields: [published_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_task_template_revisions_updated_byTousers   users     @relation("task_template_revisions_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 enum account_role {

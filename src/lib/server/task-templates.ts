@@ -1,32 +1,30 @@
 import "server-only";
 import { z } from "zod";
 import {
-  actorSchema,
-  completionSchema,
-  kindSchema,
-  requirementSchema,
   stageSchema,
   type Applies,
-  type MasterTemplate,
-  type StepDetail,
-  type TaskDetail,
+  type PageItem,
+  type PageNode,
+  type TemplatePage,
   type TemplateSummary,
-  type Text,
 } from "@/features/task-templates/schemas";
+import {
+  isSingleItem,
+  templateTreeSchema,
+  type Content,
+  type TreeStep,
+  type TreeTask,
+} from "@/features/task-templates/tree-schema";
 import { db } from "./db";
 
-// The master task template for staff (18.1, read-only). Tables are owned by meetta-v3
-// (docs/features/00-task-templates.md). Reads leave the role check to callers.
+// The master task template for staff: the list's summary (live tables, owned by meetta-v3,
+// docs/features/00-task-templates.md) and the 18.2 page model (task_template_revisions).
+// Reads leave the role check to callers.
 
 type CatalogIds = { routes: string[]; visas: string[]; programs: string[] };
 
-/** Raw rows; ordering happens here, not in SQL. */
 export type TaskTemplateReader = {
   master(): Promise<unknown[]>;
-  tasks(taskKey: string | null): Promise<unknown[]>;
-  /** With each step's paper count. */
-  steps(taskKey: string | null): Promise<unknown[]>;
-  papers(stepKey: string): Promise<unknown[]>;
   /** Routes, visas and university programs by id, in one read. */
   catalog(ids: CatalogIds): Promise<unknown[]>;
 };
@@ -36,21 +34,9 @@ const dbReader: TaskTemplateReader = {
     SELECT m.revision, m.updated_at AS "publishedAt",
       (SELECT count(*)::int FROM tasks_template) AS tasks,
       (SELECT count(*)::int FROM task_steps_template) AS steps,
-      (SELECT count(*)::int FROM task_papers_template) AS papers
+      (SELECT count(*)::int FROM task_papers_template) AS papers,
+      (SELECT version FROM task_template_revisions WHERE revision IS NULL) AS "draftVersion"
     FROM task_template_master m`,
-  tasks: (taskKey) => db.$queryRaw<unknown[]>`
-    SELECT task_key AS key, stage::text, sort_order AS "order", actor::text, completion::text,
-      required, content
-    FROM tasks_template WHERE ${taskKey}::text IS NULL OR task_key = ${taskKey}::text`,
-  steps: (taskKey) => db.$queryRaw<unknown[]>`
-    SELECT s.step_key AS key, s.task_key AS "taskKey", s.parent_step_key AS "parentKey",
-      s.kind::text, s.sort_order AS "order", s.actor::text, s.completion::text, s.required,
-      s.content, s.applicability,
-      (SELECT count(*)::int FROM task_papers_template p WHERE p.step_key = s.step_key) AS "paperCount"
-    FROM task_steps_template s WHERE ${taskKey}::text IS NULL OR s.task_key = ${taskKey}::text`,
-  papers: (stepKey) => db.$queryRaw<unknown[]>`
-    SELECT paper_code AS code, requirement::text, config, applicability
-    FROM task_papers_template WHERE step_key = ${stepKey}`,
   catalog: ({ routes, visas, programs }) => db.$queryRaw<unknown[]>`
     SELECT 'route' AS kind, id, NULL::text AS label, NULL::text AS university, false AS retired
       FROM routes WHERE id = ANY(${routes}::text[])
@@ -63,17 +49,7 @@ const dbReader: TaskTemplateReader = {
       WHERE p.id = ANY(${programs}::text[])`,
 };
 
-const localized = z.object({ en: z.string(), mm: z.string().optional() });
-const toText = ({ en, mm }: z.infer<typeof localized>): Text => ({
-  en,
-  mm: mm?.trim() || null,
-});
-const contentSchema = z.object({
-  title: localized,
-  description: localized.optional(),
-  guidance: z.array(localized).optional(),
-});
-// A filter with no parts (unknown keys are stripped) matches everyone, as on mobile: the row applies to all.
+// A filter with no parts matches everyone, as on mobile: the row applies to all.
 const applicabilitySchema = z
   .array(
     z.object({
@@ -93,40 +69,7 @@ const masterRow = z.object({
   tasks: z.number().int(),
   steps: z.number().int(),
   papers: z.number().int(),
-});
-const taskRow = z.object({
-  key: z.string(),
-  stage: stageSchema,
-  order: z.number().int(),
-  actor: actorSchema,
-  completion: completionSchema,
-  required: z.boolean(),
-  content: contentSchema,
-});
-const stepRow = z.object({
-  key: z.string(),
-  taskKey: z.string(),
-  parentKey: z.string().nullable(),
-  kind: kindSchema,
-  order: z.number().int(),
-  actor: actorSchema,
-  completion: completionSchema,
-  required: z.boolean(),
-  content: contentSchema,
-  applicability: applicabilitySchema,
-  paperCount: z.number().int(),
-});
-const paperRow = z.object({
-  code: z.string(),
-  requirement: requirementSchema,
-  config: z.object({
-    title: localized,
-    group: z.string().optional(),
-    order: z.number().int(),
-    slots: z.array(z.string()).optional(),
-    minimumFiles: z.number().int(),
-  }),
-  applicability: applicabilitySchema,
+  draftVersion: z.number().int().nullable(),
 });
 const catalogRow = z.object({
   kind: z.enum(["route", "visa", "program"]),
@@ -135,18 +78,12 @@ const catalogRow = z.object({
   university: z.string().nullable(),
   retired: z.boolean(),
 });
-type StepRow = z.infer<typeof stepRow>;
-
-function content(row: z.infer<typeof contentSchema>) {
-  return {
-    title: toText(row.title),
-    description: row.description ? toText(row.description) : null,
-    guidance: (row.guidance ?? []).map(toText),
-  };
-}
 
 /** Resolves every filter's ids with one catalog read (none when nothing is filtered). */
-async function resolver(reader: TaskTemplateReader, lists: Filter[][]) {
+async function resolver(
+  reader: Pick<TaskTemplateReader, "catalog">,
+  lists: Filter[][],
+) {
   const filters = lists.flat();
   const ids = (pick: (filter: Filter) => string | undefined) => [
     ...new Set(filters.map(pick).filter((id) => id !== undefined)),
@@ -191,11 +128,10 @@ async function resolver(reader: TaskTemplateReader, lists: Filter[][]) {
 }
 
 /** A task applies where any top-level step does (mobile selectTemplates keeps a task with any matching step). */
-function taskApplicability(steps: StepRow[]): Filter[] {
-  const roots = steps.filter((step) => step.parentKey === null);
-  if (roots.some((step) => step.applicability.length === 0)) return [];
+function taskApplicability(roots: Filter[][]): Filter[] {
+  if (roots.some((filters) => filters.length === 0)) return [];
   const seen = new Map<string, Filter>();
-  for (const filter of roots.flatMap((step) => step.applicability))
+  for (const filter of roots.flat())
     seen.set(
       JSON.stringify([
         filter.routeId,
@@ -207,26 +143,6 @@ function taskApplicability(steps: StepRow[]): Filter[] {
   return [...seen.values()];
 }
 
-const byOrder = (
-  a: { order: number; key: string },
-  b: { order: number; key: string },
-) => a.order - b.order || a.key.localeCompare(b.key);
-
-/** Depth-first: each step by order, followed by its sub-steps. */
-function stepTree(steps: StepRow[]) {
-  const out: { step: StepRow; depth: number }[] = [];
-  const visit = (parentKey: string | null, depth: number) => {
-    for (const step of steps
-      .filter((row) => row.parentKey === parentKey)
-      .sort(byOrder)) {
-      out.push({ step, depth });
-      visit(step.key, depth + 1);
-    }
-  };
-  visit(null, 0);
-  return out;
-}
-
 export async function getTemplateSummary(
   reader: TaskTemplateReader = dbReader,
 ): Promise<TemplateSummary | null> {
@@ -236,134 +152,151 @@ export async function getTemplateSummary(
     revision: row.revision,
     publishedAt: row.publishedAt.toISOString(),
     counts: { tasks: row.tasks, steps: row.steps, papers: row.papers },
+    draft: row.draftVersion === null ? null : { version: row.draftVersion },
   };
 }
 
-export async function getMaster(
-  reader: TaskTemplateReader = dbReader,
-): Promise<MasterTemplate | null> {
-  const [summary, taskRows, stepRows] = await Promise.all([
-    getTemplateSummary(reader),
-    reader.tasks(null),
-    reader.steps(null),
-  ]);
-  if (!summary) return null;
-  const tasks = z.array(taskRow).parse(taskRows);
-  const steps = z.array(stepRow).parse(stepRows);
-  const stepsOf = (key: string) => steps.filter((step) => step.taskKey === key);
-  const filters = new Map(
-    tasks.map((task) => [task.key, taskApplicability(stepsOf(task.key))]),
+// ---- 18.2: the master page, from the shared draft or the latest published revision ----
+
+export type PageReader = Pick<TaskTemplateReader, "catalog"> & {
+  /** The draft (revision NULL) and the latest published row, each with its editor's name. */
+  revisions(): Promise<unknown[]>;
+};
+
+export const dbPageReader: PageReader = {
+  catalog: dbReader.catalog,
+  revisions: () => db.$queryRaw<unknown[]>`
+    SELECT r.revision, r.tree, r.version, r.updated_at AS "updatedAt",
+      u.name AS "updatedByName", r.published_at AS "publishedAt"
+    FROM task_template_revisions r JOIN users u ON u.id = r.updated_by
+    WHERE r.revision IS NULL
+      OR r.revision = (SELECT max(revision) FROM task_template_revisions)`,
+};
+
+const revisionRow = z.object({
+  revision: z.number().int().nullable(),
+  tree: z.unknown(),
+  version: z.number().int(),
+  updatedAt: z.date(),
+  updatedByName: z.string(),
+  publishedAt: z.date().nullable(),
+});
+
+const nodeText = ({ title, description, guidance }: Content) => ({
+  title,
+  description: description ?? null,
+  guidance: guidance ?? [],
+});
+
+const bySortOrder = (
+  a: { sortOrder: number; key: string },
+  b: { sortOrder: number; key: string },
+) => a.sortOrder - b.sortOrder || a.key.localeCompare(b.key);
+
+/** Stage → Item → Sub-item. Documents items are tasks; elsewhere items are the stage's top-level steps. */
+export async function getTemplatePage(
+  reader: PageReader = dbPageReader,
+): Promise<TemplatePage | null> {
+  const rows = z.array(revisionRow).parse(await reader.revisions());
+  const live = rows.find((row) => row.revision !== null);
+  if (!live?.revision || !live.publishedAt) return null;
+  const draft = rows.find((row) => row.revision === null) ?? null;
+  // A stored tree that breaks the schema is a server error (500), never shown half-parsed.
+  const tree = templateTreeSchema.parse((draft ?? live).tree);
+  const filtersOf = (step: TreeStep) =>
+    applicabilitySchema.parse(step.applicability);
+  const stepsOf = (task: TreeTask, parentKey: string | null) =>
+    task.steps.filter((step) => step.parentKey === parentKey).sort(bySortOrder);
+  const applies = await resolver(
+    reader,
+    tree.tasks.flatMap((task) =>
+      task.steps.flatMap((step) => [
+        filtersOf(step),
+        ...step.papers.map((paper) =>
+          applicabilitySchema.parse(paper.applicability),
+        ),
+      ]),
+    ),
   );
-  const applies = await resolver(reader, [...filters.values()]);
-  const stages = stageSchema.options;
-  return {
-    ...summary,
-    tasks: tasks
-      .sort(
-        (a, b) =>
-          stages.indexOf(a.stage) - stages.indexOf(b.stage) || byOrder(a, b),
-      )
-      .map((task) => ({
-        key: task.key,
-        stage: task.stage,
-        order: task.order,
-        actor: task.actor,
-        completion: task.completion,
-        required: task.required,
-        title: toText(task.content.title),
-        stepCount: stepsOf(task.key).length,
-        applies: applies(filters.get(task.key) ?? []),
-      })),
-  };
-}
 
-export async function getTask(
-  taskKey: string,
-  reader: TaskTemplateReader = dbReader,
-): Promise<TaskDetail | null> {
-  const [taskRows, stepRows] = await Promise.all([
-    reader.tasks(taskKey),
-    reader.steps(taskKey),
-  ]);
-  const [task] = z.array(taskRow).parse(taskRows);
-  if (!task) return null;
-  const steps = z.array(stepRow).parse(stepRows);
-  const own = taskApplicability(steps);
-  const applies = await resolver(reader, [
-    own,
-    ...steps.map((step) => step.applicability),
-  ]);
-  return {
-    key: task.key,
-    stage: task.stage,
-    order: task.order,
-    actor: task.actor,
-    completion: task.completion,
-    required: task.required,
-    ...content(task.content),
-    applies: applies(own),
-    steps: stepTree(steps).map(({ step, depth }) => ({
-      key: step.key,
-      parentKey: step.parentKey,
-      depth,
-      order: step.order,
-      kind: step.kind,
-      actor: step.actor,
-      completion: step.completion,
-      required: step.required,
-      ...content(step.content),
-      paperCount: step.paperCount,
-      applies: applies(step.applicability),
-    })),
-  };
-}
-
-export async function getStep(
-  taskKey: string,
-  stepKey: string,
-  reader: TaskTemplateReader = dbReader,
-): Promise<StepDetail | null> {
-  const [taskRows, stepRows, paperRows] = await Promise.all([
-    reader.tasks(taskKey),
-    reader.steps(taskKey),
-    reader.papers(stepKey),
-  ]);
-  const [task] = z.array(taskRow).parse(taskRows);
-  const step = z
-    .array(stepRow)
-    .parse(stepRows)
-    .find((row) => row.key === stepKey);
-  if (!task || !step) return null;
-  const papers = z
-    .array(paperRow)
-    .parse(paperRows)
-    .sort(
-      (a, b) => a.config.order - b.config.order || a.code.localeCompare(b.code),
-    );
-  const applies = await resolver(reader, [
-    step.applicability,
-    ...papers.map((paper) => paper.applicability),
-  ]);
-  return {
+  const stepNode = (
+    task: TreeTask,
+    step: TreeStep,
+    id = step.key,
+  ): PageNode => ({
+    id,
     taskKey: task.key,
-    taskTitle: toText(task.content.title),
-    key: step.key,
-    parentKey: step.parentKey,
+    stepKey: step.key,
     kind: step.kind,
     actor: step.actor,
     completion: step.completion,
     required: step.required,
-    ...content(step.content),
-    applies: applies(step.applicability),
-    papers: papers.map((paper) => ({
-      code: paper.code,
-      title: toText(paper.config.title),
-      group: paper.config.group ?? null,
-      order: paper.config.order,
-      requirement: paper.requirement,
-      slots: paper.config.slots ?? [],
-      minimumFiles: paper.config.minimumFiles,
-      applies: applies(paper.applicability),
-    })),
+    text: nodeText(step.content),
+    applies: applies(filtersOf(step)),
+    papers: [...step.papers]
+      .sort(
+        (a, b) =>
+          a.config.order - b.config.order || a.code.localeCompare(b.code),
+      )
+      .map((paper) => ({
+        code: paper.code,
+        title: paper.config.title,
+        group: paper.config.group ?? null,
+        order: paper.config.order,
+        requirement: paper.requirement,
+        slots: paper.config.slots ?? [],
+        minimumFiles: paper.config.minimumFiles,
+        applies: applies(applicabilitySchema.parse(paper.applicability)),
+      })),
+  });
+  const withChildren = (task: TreeTask, step: TreeStep): PageItem => ({
+    ...stepNode(task, step),
+    subItems: stepsOf(task, step.key).map((child) => stepNode(task, child)),
+  });
+  const documentsItem = (task: TreeTask): PageItem => {
+    const top = stepsOf(task, null);
+    if (isSingleItem(task))
+      return {
+        ...stepNode(task, task.steps[0], task.key),
+        text: nodeText(task.content),
+        subItems: [],
+      };
+    return {
+      id: task.key,
+      taskKey: task.key,
+      stepKey: null,
+      kind: null,
+      actor: task.actor,
+      completion: task.completion,
+      required: task.required,
+      text: nodeText(task.content),
+      applies: applies(taskApplicability(top.map(filtersOf))),
+      papers: [],
+      subItems: top.map((step) => stepNode(task, step)),
+    };
+  };
+
+  return {
+    liveRevision: live.revision,
+    publishedAt: live.publishedAt.toISOString(),
+    draft: draft && {
+      version: draft.version,
+      updatedAt: draft.updatedAt.toISOString(),
+      updatedByName: draft.updatedByName,
+    },
+    stages: stageSchema.options.map((stage) => {
+      const tasks = tree.tasks
+        .filter((task) => task.stage === stage)
+        .sort(bySortOrder);
+      return {
+        stage,
+        items:
+          stage === "documents"
+            ? tasks.map(documentsItem)
+            : tasks.flatMap((task) =>
+                stepsOf(task, null).map((step) => withChildren(task, step)),
+              ),
+      };
+    }),
   };
 }

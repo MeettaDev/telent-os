@@ -50,7 +50,7 @@ export const requirementVariant = {
 
 /** Admin `my` shows the Myanmar text; a missing one falls back to English. */
 export const localized = (text: Text, locale: Locale) =>
-  (locale === "my" ? text.mm : null) || text.en;
+  (locale === "my" ? text.mm?.trim() : null) || text.en;
 
 /** Dictionary-backed labels for the template enums. */
 export function useTemplateLabels() {

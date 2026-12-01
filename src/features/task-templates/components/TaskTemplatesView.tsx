@@ -86,6 +86,11 @@ export function TaskTemplatesView() {
                       >
                         {t.masterName}
                       </Link>
+                      {data.draft && (
+                        <Badge variant="warning" className="ml-2 text-xs">
+                          {t.draftBadge}
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Badge variant="secondary" className="text-xs">
