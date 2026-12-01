@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import {
+  CalendarCheck,
   CalendarDays,
   Landmark,
   ListChecks,
@@ -35,6 +36,12 @@ const items = [
   { key: "today", href: "/", icon: CalendarDays, count: 7 },
   { key: "students", href: "/students", icon: UsersRound, count: 24 },
   { key: "inbox", href: "/inbox", icon: MessageCircle, count: undefined },
+  {
+    key: "consultations",
+    href: "/consultations",
+    icon: CalendarCheck,
+    count: undefined,
+  },
   {
     key: "universities",
     href: "/universities",

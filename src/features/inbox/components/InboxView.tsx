@@ -43,12 +43,11 @@ import { useLocale } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
 import { inboxThreads, isWaiting, waitingCount } from "../mocks/inbox-data";
 import { InboxActionDialog } from "./InboxActionDialog";
-import { InboxCallSheet } from "./InboxCallSheet";
 import { InboxFileSheet } from "./InboxFileSheet";
 
 // shortcut: "mine" chip hidden until the inbox has real owner data (feature 13)
 const filters = ["waiting", "all"] as const;
-const actions = ["file", "call", "guide"] as const;
+const actions = ["file", "guide"] as const;
 
 function Avatar({ initials }: { initials: string }) {
   return (
@@ -705,33 +704,6 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
                     window.setTimeout(
                       () => toast.dismiss(confirmation),
                       10_000,
-                    );
-                  }}
-                />
-              )}
-              {action === "call" && (
-                <InboxCallSheet
-                  key={id}
-                  studentId={id}
-                  studentName={student.name}
-                  host={
-                    student.owner === "H"
-                      ? "Hsu Wai"
-                      : student.owner === "N"
-                        ? "Nway Nway"
-                        : user.name
-                  }
-                  onClose={() => setAction(null)}
-                  onRestoreFocus={() => drawerTrigger.current?.focus()}
-                  onSend={(booking) => {
-                    send(id, t.callBooking.booked, user.name, booking);
-                    setSelectedId(id);
-                    setError("");
-                    toast.success(
-                      t.callBooking.confirmation.replace(
-                        "{student}",
-                        student.name,
-                      ),
                     );
                   }}
                 />

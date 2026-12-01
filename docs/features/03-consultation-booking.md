@@ -167,6 +167,7 @@ Settled in the main session's grill on 2026-12-01 and approved by the user, SQL 
 6. **Dashboard.** The My Work "consultations" tile becomes a real count of today's open bookings and links to `/consultations`.
 7. **Language.** English required, Myanmar optional with English fallback; the block note is free staff text stored as typed.
 8. **Lead decisions (low-stakes).** The day panel is a right-side `Sheet` at every width (full width on phone); Complete and No-show are allowed only once the call has started; `setMeetingLink` only on open online bookings; page state in the URL (`month`, `day`, `cancelled`).
+9. **Build notes (03.4).** Bookings are written by the mobile app, not admin actions, so the page has a **Refresh** button (invalidates `consultationKeys.all`) and the day query refetches each time a day opens; everything else keeps `staleTime: Infinity`. The month count covers only the 09:00–20:00 grid hours, so it always matches the day panel. A meeting link is returned only when it starts with `https://`. Month and weekday names come from the dictionaries (the browser may lack Myanmar date data). Old Inbox "call" chat messages saved in the browser by the mock still render; only the booking sheet was removed.
 
 ## Links
 - [Mobile booking/cancel + endpoints](../../../meetta-v3/docs/features/03-consultation-booking.md)
