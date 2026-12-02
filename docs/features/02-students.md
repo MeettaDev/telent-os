@@ -143,7 +143,57 @@ Grilled 2026-12-02 (user, during the 02–06 UAT) from the design `meetta/studen
 
 **Editing:** the Contact and intake pencil edits phone, contact channel, contact person, came in by and heard from for any student; name and Gmail stay editable only while unclaimed (02.2).
 
-**SQL (additive, reviewed and applied by hand in `meetta-v3/prisma`, then the Prisma models):** intake columns on `student_journeys` (phone, contact person, came in by, heard from; `contact_channel` exists) and a new contact-history table; exact SQL written at docs approval.
+**SQL (additive, `meetta-v3/prisma`, reviewed by security; applied by hand in one transaction with `lock_timeout = '5s'` after a rolled-back dry run that exercises every CHECK and the trigger).** Live data (2026-12-02): 4 journeys, all `contact_channel` NULL, no intake columns, no contact table. Intake lives on the active journey (it already holds `contact_channel`); history is keyed by the student (`users.id`) so it outlives a journey.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE student_journeys
+  ADD COLUMN phone          text CHECK (phone IS NULL OR char_length(btrim(phone)) BETWEEN 1 AND 40),
+  ADD COLUMN contact_person text CHECK (contact_person IN ('student', 'guardian')),
+  ADD COLUMN came_in_by     text CHECK (came_in_by IN ('phone', 'office', 'viber', 'facebook', 'tiktok', 'referral', 'other')),
+  ADD COLUMN heard_from     text CHECK (heard_from IN ('tiktok', 'facebook', 'friend_family', 'event', 'other'));
+ALTER TABLE student_journeys
+  ADD CONSTRAINT student_journeys_contact_channel_check
+  CHECK (contact_channel IN ('phone', 'viber', 'facebook', 'other'));
+
+CREATE TABLE student_contacts (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  student_id  integer NOT NULL REFERENCES users(id),
+  channel     text NOT NULL CHECK (channel IN ('phone', 'office', 'viber', 'facebook', 'tiktok', 'referral', 'other')),
+  note        text CHECK (note IS NULL OR char_length(btrim(note)) BETWEEN 1 AND 1000),
+  recorded_by integer NOT NULL REFERENCES users(id),
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  request_id  uuid NOT NULL,
+  UNIQUE (student_id, request_id)
+);
+CREATE INDEX student_contacts_student ON student_contacts (student_id, recorded_at DESC);
+
+CREATE FUNCTION student_contacts_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'student_contacts rows are append-only';
+END $$;
+CREATE TRIGGER student_contacts_append_only BEFORE UPDATE OR DELETE ON student_contacts
+  FOR EACH ROW EXECUTE FUNCTION student_contacts_append_only();
+CREATE TRIGGER student_contacts_no_truncate BEFORE TRUNCATE ON student_contacts
+  FOR EACH STATEMENT EXECUTE FUNCTION student_contacts_append_only();
+
+COMMIT;
+```
+
+Notes: CHECKs with `IN` pass NULL, so every intake column stays optional in SQL; required fields (contact channel, contact person, came in by on Add student) live in one zod schema, `src/features/students/types/create.ts`, shared by the dialog and the Server Action. The contact channel set drops `other` from the dialog (design: Viber, Phone, Facebook) but keeps it valid for rows written earlier by code. A self-signed-up student has no rows and shows "App sign-up" as first channel (derived, not stored). The duplicate check needs no index at this size (one `lower(regexp_replace(btrim(name), '\s+', ' ', 'g'))` scan over `role = 'student'` users). Prisma: four optional fields on `StudentJourney` and model `StudentContact` (`student_contacts`) in `prisma/catalog.prisma`.
+
+**Server rules (security review, 2026-12-02):**
+- **Record contact** (`recordContact`): staff session required; `recorded_by` from the session, never input. `INSERT … SELECT … WHERE EXISTS (SELECT 1 FROM users WHERE id = $student AND role = 'student')`, so a staff id gets `NOT_FOUND`. zod checks `channel` against the 7 values and trims the note (blank → NULL, ≤ 1000). The client makes a `request_id` (uuid) when the card opens and keeps it across retries; the insert uses `ON CONFLICT (student_id, request_id) DO NOTHING` and succeeds either way; Save is disabled while pending. The "I confirmed this is <name>" checkbox is UI only. The toast name comes from the server row. Log `student.contact_recorded student=<id> by=<id>` (no note, no phone).
+- **Add student:** the first contact row is a third CTE in today's single `create` statement (`student-intake-actions.ts`), with a server-made `request_id`, so user, journey and first entry commit together; the button is disabled while pending (a second submit hits the Gmail check or unique email index, no second row).
+- **Save as new student** sends `{ ...form, overrideReason }`; the server re-runs the full check. The reason (trimmed, 1–500) skips only a name match; a Gmail match and the unique email index still refuse. The note `Not <name>: <reason>` is built from the server's own lookup of the matched name, never a client-sent name.
+- **Duplicate-check response:** id, name, first contact, channel and phone of the match only (no email, no note). The name match covers `role = 'student'` only. A Gmail match reuses 02.2's `STUDENT_EXISTS` (id for `role = 'student'` only); a staff Gmail stays `EMAIL_IN_USE` with no id or name.
+- **Phone:** trimmed; blank stored as NULL (never `''`), ≤ 40.
+- **Known gap:** two staff adding the same name at the same moment can both pass the name check; accepted at this size (the fix would be an advisory lock on the normalized name).
+- **No journey:** a self-signed-up student without onboarding has no journey row, so the intake pencil is hidden until one exists (lead call); Record contact works (keyed by student).
+- **History order:** `recorded_at DESC, id DESC`.
+- **Guard test:** a meetta-v3 test (style of `server/catalog/program-reads.test.ts`) fails if `server/` or `src/app/api/` references `student_contacts`, `came_in_by`, `heard_from`, `contact_person` or `j.phone`.
 
 **Acceptance.**
 - [ ] Adding a student with only the required fields works; the first history entry shows on their page.
