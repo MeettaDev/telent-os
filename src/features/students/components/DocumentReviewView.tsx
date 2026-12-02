@@ -59,6 +59,7 @@ export function DocumentReviewView({
         <LoadingStatus />
         <WorkspacePageHeader
           title={t.review.title}
+          back={{ href: "/students", label: t.breadcrumb }}
           breadcrumbs={[
             { label: t.breadcrumb, href: "/students" },
             {
@@ -213,6 +214,7 @@ function ReviewWorkspace({
     <main id="main-content">
       <WorkspacePageHeader
         title={t.review.title + " · " + label(paper.id)}
+        back={{ href: "/students/" + student.id, label: student.name }}
         description={
           awaitingUpload
             ? t.review.awaitingUpload

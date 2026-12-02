@@ -1,8 +1,8 @@
 "use client";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Menu } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowLeft, Menu } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useAppShellStore } from "@/common/stores/app-shell-store";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
@@ -16,6 +16,7 @@ export function WorkspacePageHeader({
   breadcrumbLabel,
   children,
   toolbar,
+  back,
 }: {
   title: ReactNode;
   avatar?: ReactNode;
@@ -25,6 +26,7 @@ export function WorkspacePageHeader({
   breadcrumbLabel?: string;
   children?: ReactNode;
   toolbar?: ReactNode;
+  back?: { href: string; label: string };
 }) {
   const { dictionary } = useLocale();
   const toggle = useAppShellStore((state) => state.toggleMobileSidebar);
@@ -74,6 +76,21 @@ export function WorkspacePageHeader({
           >
             <Menu aria-hidden="true" />
           </Button>
+          {back && (
+            <Link
+              href={back.href}
+              aria-label={dictionary.sidebar.backTo.replace(
+                "{name}",
+                () => back.label,
+              )}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "icon" }),
+                "shrink-0",
+              )}
+            >
+              <ArrowLeft aria-hidden="true" />
+            </Link>
+          )}
           {avatar}
           <div className="min-w-0 flex-1">
             <h1

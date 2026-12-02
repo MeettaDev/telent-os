@@ -576,6 +576,10 @@ export function MasterTemplateView() {
         }
         description={m.description}
         breadcrumbLabel={dictionary.sidebar.taskTemplates}
+        back={{
+          href: "/task-templates",
+          label: dictionary.sidebar.taskTemplates,
+        }}
         breadcrumbs={[
           { label: dictionary.sidebar.taskTemplates, href: "/task-templates" },
           { label: m.title },

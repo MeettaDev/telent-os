@@ -100,6 +100,7 @@ export function PlanEditor({ data }: { data: PlanPage }) {
       <WorkspacePageHeader
         title={p.title}
         description={p.description}
+        back={{ href: "/students/" + student.id, label: student.name }}
         breadcrumbs={[
           { label: t.breadcrumb, href: "/students" },
           { label: student.name, href: "/students/" + student.id },

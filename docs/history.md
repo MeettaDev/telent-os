@@ -378,3 +378,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Student detail: once the consultation is done and no plan has been sent, **Plan** is the primary button and the hint adds "Next: write and send the plan." The detail read gains `planSent` (a non-draft `student_plans` row on the active journey); sending a plan already invalidates `studentKeys.all`.
 - New keys `consultations.writePlan`, `students.recordNextPlan` (Myanmar needs a native read).
 - Validation: typecheck, lint, 538 tests; `planSent` read proven on Neon (read-only). Build skipped: the user's dev server was running for UAT.
+
+## 2026-12-02 — Back button on detail pages (small fix, UAT)
+
+- `WorkspacePageHeader` takes `back={{ href, label }}`: a ghost arrow link before the title ("Back to <label>", `sidebar.backTo`). Used on the student detail (→ Students), plan and checklist (→ the student), document review, university detail (→ Universities), route settings (→ Routes) and the master template (→ Task templates). Always the parent page; keeping the Students list filters on Back would need a history tracker (not done).
+- Validation: typecheck, lint, 538 tests; checked in the browser on six pages (en/my, dark, 375 px). Build skipped: the user's dev server was running for UAT.

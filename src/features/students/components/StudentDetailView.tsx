@@ -33,10 +33,15 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   if (id === null || (isError && isNotFoundError(error))) notFound();
   if (!data) {
     const breadcrumbs = [{ label: t.breadcrumb, href: "/students" }];
+    const back = { href: "/students", label: t.breadcrumb };
     if (isError)
       return (
         <main id="main-content">
-          <WorkspacePageHeader title={t.breadcrumb} breadcrumbs={breadcrumbs} />
+          <WorkspacePageHeader
+            title={t.breadcrumb}
+            breadcrumbs={breadcrumbs}
+            back={back}
+          />
           <div role="alert" className="px-4 py-12 text-center">
             <p className="text-sm text-muted-foreground">{s.detailLoadError}</p>
             <Button
@@ -56,6 +61,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
         <WorkspacePageHeader
           title={<SkeletonBlock className="h-8 w-48 max-w-full" />}
           breadcrumbs={breadcrumbs}
+          back={back}
         />
         <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
           <SkeletonBlock className="h-20 rounded-2xl" />

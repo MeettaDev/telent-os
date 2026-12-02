@@ -299,6 +299,10 @@ export function UniversityDetail({ id }: { id: string }) {
         <WorkspacePageHeader
           title={<SkeletonBlock className="h-8 w-56" />}
           breadcrumbLabel={dictionary.sidebar.universities}
+          back={{
+            href: "/universities",
+            label: dictionary.sidebar.universities,
+          }}
           breadcrumbs={[
             { label: dictionary.sidebar.universities, href: "/universities" },
           ]}
@@ -487,6 +491,7 @@ export function UniversityDetail({ id }: { id: string }) {
         title={university.name}
         description={facts || undefined}
         breadcrumbLabel={dictionary.sidebar.universities}
+        back={{ href: "/universities", label: dictionary.sidebar.universities }}
         breadcrumbs={[
           { label: dictionary.sidebar.universities, href: "/universities" },
           { label: university.name },

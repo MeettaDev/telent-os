@@ -50,6 +50,11 @@ export function StudentChecklistView({ studentId }: { studentId: string }) {
     <WorkspacePageHeader
       title={t.title}
       description={t.description}
+      back={
+        student
+          ? { href: "/students/" + student.id, label: student.name }
+          : { href: "/students", label: dictionary.studentWorkspace.breadcrumb }
+      }
       breadcrumbs={[
         { label: dictionary.studentWorkspace.breadcrumb, href: "/students" },
         ...(student

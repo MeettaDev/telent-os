@@ -18,6 +18,7 @@
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
     "open": "Open navigation",
+    "backTo": "Back to {name}",
     "close": "Close navigation",
     "profileMenu": "Open profile menu",
     "language": "Language",

@@ -35,6 +35,7 @@ export function StudentDetailHeader({
     <>
       <WorkspacePageHeader
         title={student.name}
+        back={{ href: "/students", label: t.breadcrumb }}
         avatar={
           student.image ? (
             // eslint-disable-next-line @next/next/no-img-element -- remote Google photo, no loader configured
@@ -84,7 +85,9 @@ export function StudentDetailHeader({
             </Link>
             <Link
               href={"/students/" + student.id + "/checklist"}
-              className={buttonVariants({ variant: "outline", size: "sm" }) + " text-sm"}
+              className={
+                buttonVariants({ variant: "outline", size: "sm" }) + " text-sm"
+              }
             >
               {s.checklistLink}
             </Link>

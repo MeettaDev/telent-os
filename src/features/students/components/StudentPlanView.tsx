@@ -22,10 +22,18 @@ export function StudentPlanView({ studentId }: { studentId: string }) {
     { label: t.breadcrumb, href: "/students" },
     { label: t.plan.title },
   ];
+  const back = {
+    href: "/students/" + studentId,
+    label: dictionary.students.student,
+  };
   if (isError)
     return (
       <main id="main-content">
-        <WorkspacePageHeader title={t.plan.title} breadcrumbs={breadcrumbs} />
+        <WorkspacePageHeader
+          title={t.plan.title}
+          breadcrumbs={breadcrumbs}
+          back={back}
+        />
         <div role="alert" className="px-4 py-12 text-center">
           <p className="text-sm text-muted-foreground">{t.plan.loadError}</p>
           <Button
@@ -42,7 +50,11 @@ export function StudentPlanView({ studentId }: { studentId: string }) {
   return (
     <main id="main-content" aria-busy="true">
       <LoadingStatus />
-      <WorkspacePageHeader title={t.plan.title} breadcrumbs={breadcrumbs} />
+      <WorkspacePageHeader
+        title={t.plan.title}
+        breadcrumbs={breadcrumbs}
+        back={back}
+      />
       <div className="grid items-start gap-5 px-4 pb-10 md:px-6 xl:grid-cols-3 xl:px-8">
         <div className="grid gap-5 rounded-2xl border bg-card p-5 sm:grid-cols-2 xl:col-span-2">
           {Array.from({ length: 4 }, (_, index) => (
