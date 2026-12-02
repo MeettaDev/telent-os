@@ -2584,8 +2584,35 @@
     },
     "stage": {
       "notConfirmed": "The checklist starts after {name} confirms the plan.",
-      "noTasks": "No tasks in this stage."
-    }
+      "noTasks": "No tasks in this stage.",
+      "columns": {
+        "document": "Document",
+        "appShows": "App shows",
+        "turn": "Whose turn",
+        "due": "Due"
+      },
+      "groups": {
+        "checking": "Checking",
+        "todo": "To do · student",
+        "longTerm": "Long-term",
+        "later": "Later",
+        "done": "Done"
+      },
+      "appStatus": {
+        "locked": "Locked",
+        "current": "To do",
+        "submitted": "Waiting for review",
+        "changes_requested": "Needs changes",
+        "completed": "Done"
+      },
+      "turns": {
+        "meetta": "Meetta",
+        "student": "Student"
+      },
+      "stepsDone": "{done} of {total} done",
+      "needsChanges": "Needs changes"
+    },
+    "by": "by {date}"
   },
   "detailBanner": {
     "noJourney": "No active journey",

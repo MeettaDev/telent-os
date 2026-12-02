@@ -14,11 +14,7 @@ const statusBadgeVariant = {
   notBooked: "secondary",
 } as const;
 
-export function StudentStatusBadge({
-  kind,
-}: {
-  kind: StatusBadgeKind | null;
-}) {
+export function StudentStatusBadge({ kind }: { kind: StatusBadgeKind | null }) {
   const { dictionary } = useLocale();
   if (!kind) return null;
   return (

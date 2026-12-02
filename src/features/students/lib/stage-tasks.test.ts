@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type {
+  ChecklistStep,
+  ChecklistTask,
+  WorkflowStatus,
+} from "../types/checklist";
+import {
+  groupStageTasks,
+  hasLongTermStep,
+  stageDueDates,
+  taskGroup,
+} from "./stage-tasks";
+
+const text = (en: string) => ({ en, mm: "" });
+const step = (
+  id: string,
+  status: WorkflowStatus = "locked",
+  kind: ChecklistStep["kind"] = "upload",
+  steps: ChecklistStep[] = [],
+): ChecklistStep => ({
+  id,
+  stepKey: id,
+  kind,
+  status,
+  dueAt: null,
+  completedAt: null,
+  content: { title: text(id) },
+  papers: [],
+  steps,
+});
+const task = (
+  id: string,
+  status: WorkflowStatus,
+  patch: Partial<ChecklistTask> = {},
+): ChecklistTask => ({
+  id,
+  taskKey: id,
+  stage: "documents",
+  status,
+  dueAt: null,
+  completedAt: null,
+  content: { title: text(id) },
+  steps: [],
+  ...patch,
+});
+
+describe("taskGroup", () => {
+  it("maps every status", () => {
+    assert.equal(taskGroup(task("a", "submitted")), "checking");
+    assert.equal(taskGroup(task("a", "current")), "todo");
+    assert.equal(taskGroup(task("a", "changes_requested")), "todo");
+    assert.equal(taskGroup(task("a", "locked")), "later");
+    assert.equal(taskGroup(task("a", "completed")), "done");
+  });
+  it("an active task with a long-term step is Long-term, at any depth", () => {
+    const goal = [step("s", "current", "goal_check_in")];
+    const nested = [
+      step("s", "current", "task", [step("t", "locked", "external_milestone")]),
+    ];
+    assert.equal(taskGroup(task("a", "current", { steps: goal })), "longTerm");
+    assert.equal(
+      taskGroup(task("a", "changes_requested", { steps: nested })),
+      "longTerm",
+    );
+  });
+  it("a locked or completed task is never Long-term; Long-term wins over Checking", () => {
+    const steps = [step("s", "locked", "external_milestone")];
+    assert.equal(taskGroup(task("a", "locked", { steps })), "later");
+    assert.equal(taskGroup(task("a", "completed", { steps })), "done");
+    assert.equal(taskGroup(task("a", "submitted")), "checking");
+    assert.equal(taskGroup(task("a", "submitted", { steps })), "longTerm");
+    assert.equal(
+      taskGroup(
+        task("a", "submitted", {
+          steps: [step("s", "current", "goal_check_in")],
+        }),
+      ),
+      "longTerm",
+    );
+  });
+  it("TOPIK and Bank balance are Long-term by task key, whatever their steps", () => {
+    const steps = [step("s", "current", "confirmation")];
+    for (const key of [
+      "topik",
+      "bank-balance",
+      "topik-level-3",
+      "bank-balance-48m",
+    ])
+      for (const status of [
+        "current",
+        "changes_requested",
+        "submitted",
+      ] as const)
+        assert.equal(
+          taskGroup(task(key, status, { taskKey: key, steps })),
+          "longTerm",
+        );
+  });
+  it("a completed TOPIK is Done, a locked one is Later", () => {
+    assert.equal(
+      taskGroup(task("t", "completed", { taskKey: "topik" })),
+      "done",
+    );
+    assert.equal(
+      taskGroup(task("t", "locked", { taskKey: "bank-balance" })),
+      "later",
+    );
+  });
+  it("matches the key exactly or by a dash prefix, not by similar text", () => {
+    for (const key of [
+      "topikal",
+      "my-topik",
+      "bank-balances",
+      "bank",
+      "passport-copy",
+    ])
+      assert.equal(taskGroup(task(key, "current", { taskKey: key })), "todo");
+  });
+  it("other kinds are not long-term", () => {
+    assert.equal(
+      hasLongTermStep([step("s", "current", "confirmation")]),
+      false,
+    );
+  });
+});
+
+describe("groupStageTasks", () => {
+  it("orders groups, hides empty ones and keeps only the stage", () => {
+    const tasks = [
+      task("done", "completed"),
+      task("later", "locked"),
+      task("todo", "current"),
+      task("check", "submitted"),
+      task("other", "current", { stage: "visa" }),
+    ];
+    assert.deepEqual(
+      groupStageTasks(tasks, "documents").map((g) => [
+        g.group,
+        g.rows.map((r) => r.id),
+      ]),
+      [
+        ["checking", ["check"]],
+        ["todo", ["todo"]],
+        ["later", ["later"]],
+        ["done", ["done"]],
+      ],
+    );
+  });
+  it("an empty stage has no groups", () => {
+    assert.deepEqual(groupStageTasks([task("a", "current")], "visa"), []);
+    assert.deepEqual(groupStageTasks([], "documents"), []);
+  });
+  it("counts completed top-level steps, not sub-steps", () => {
+    const [group] = groupStageTasks(
+      [
+        task("a", "current", {
+          steps: [
+            step("1", "completed", "upload", [step("1a", "completed")]),
+            step("2", "current"),
+            step("3", "locked"),
+          ],
+        }),
+      ],
+      "documents",
+    );
+    assert.equal(group.rows[0].stepsDone, 1);
+    assert.equal(group.rows[0].stepsTotal, 3);
+    assert.deepEqual(
+      group.rows[0].steps.map((s) => s.status),
+      ["completed", "current", "locked"],
+    );
+  });
+});
+
+describe("stageDueDates", () => {
+  it("takes the latest due date per stage", () => {
+    assert.deepEqual(
+      stageDueDates([
+        task("a", "current", { dueAt: "2026-10-03T00:00:00Z" }),
+        task("b", "current", { dueAt: "2026-12-20T00:00:00Z" }),
+        task("c", "current", { dueAt: null }),
+        task("d", "locked", { stage: "visa", dueAt: "2027-02-15T00:00:00Z" }),
+      ]),
+      { documents: "2026-12-20T00:00:00Z", visa: "2027-02-15T00:00:00Z" },
+    );
+  });
+  it("is empty without due dates", () => {
+    assert.deepEqual(stageDueDates([task("a", "current")]), {});
+  });
+});

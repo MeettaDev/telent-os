@@ -1,0 +1,121 @@
+import type {
+  ChecklistStep,
+  ChecklistTask,
+  WorkflowStatus,
+} from "../types/checklist";
+import type { JourneyStage } from "../types/list";
+
+// The stage card on the student detail page (feature doc 02.5): one stage's checklist tasks,
+// grouped by who has to act. Pure, so it is tested without the UI.
+
+export const taskGroups = [
+  "checking",
+  "todo",
+  "longTerm",
+  "later",
+  "done",
+] as const;
+export type TaskGroup = (typeof taskGroups)[number];
+
+export type StageTaskStep = {
+  id: string;
+  title: ChecklistStep["content"]["title"];
+  status: WorkflowStatus;
+};
+
+export type StageTaskRow = {
+  id: string;
+  title: ChecklistTask["content"]["title"];
+  status: WorkflowStatus;
+  dueAt: string | null;
+  /** Top-level steps completed, and how many there are. */
+  stepsDone: number;
+  stepsTotal: number;
+  /** Top-level steps, for the long-term progress bar. */
+  steps: StageTaskStep[];
+};
+
+export type StageTaskGroup = { group: TaskGroup; rows: StageTaskRow[] };
+
+const longTermKinds: ReadonlySet<ChecklistStep["kind"]> = new Set([
+  "goal_check_in",
+  "external_milestone",
+]);
+
+/** Any step, at any depth, that is a goal check-in or an external milestone. */
+export function hasLongTermStep(steps: ChecklistStep[]): boolean {
+  return steps.some(
+    (step) => longTermKinds.has(step.kind) || hasLongTermStep(step.steps),
+  );
+}
+
+/** TOPIK and Bank balance are long-term whatever their steps: matched by the task key, exact or a `-` suffix. */
+const longTermKeys = ["topik", "bank-balance"];
+const isLongTermKey = (taskKey: string) =>
+  longTermKeys.some((key) => taskKey === key || taskKey.startsWith(key + "-"));
+
+/**
+ * completed: Done. locked: Later. Otherwise Long-term when the task is TOPIK or Bank balance or any
+ * step is a goal check-in or external milestone (Long-term wins over Checking and To do), else
+ * submitted: Checking, current or changes_requested: To do.
+ */
+export function taskGroup(task: ChecklistTask): TaskGroup {
+  switch (task.status) {
+    case "completed":
+      return "done";
+    case "locked":
+      return "later";
+    case "submitted":
+    case "current":
+    case "changes_requested":
+      if (isLongTermKey(task.taskKey) || hasLongTermStep(task.steps))
+        return "longTerm";
+      return task.status === "submitted" ? "checking" : "todo";
+  }
+}
+
+/** The selected stage's tasks as ordered, non-empty groups. */
+export function groupStageTasks(
+  tasks: ChecklistTask[],
+  stage: JourneyStage,
+): StageTaskGroup[] {
+  const groups = new Map<TaskGroup, StageTaskRow[]>();
+  for (const task of tasks) {
+    if (task.stage !== stage) continue;
+    const group = taskGroup(task);
+    const rows = groups.get(group) ?? [];
+    rows.push({
+      id: task.id,
+      title: task.content.title,
+      status: task.status,
+      dueAt: task.dueAt,
+      stepsDone: task.steps.filter((step) => step.status === "completed")
+        .length,
+      stepsTotal: task.steps.length,
+      steps: task.steps.map((step) => ({
+        id: step.id,
+        title: step.content.title,
+        status: step.status,
+      })),
+    });
+    groups.set(group, rows);
+  }
+  return taskGroups.flatMap((group) => {
+    const rows = groups.get(group);
+    return rows ? [{ group, rows }] : [];
+  });
+}
+
+/** Each stage's latest task due date (ISO strings compare in time order); stages without one are absent. */
+export function stageDueDates(
+  tasks: ChecklistTask[],
+): Partial<Record<JourneyStage, string>> {
+  const latest: Partial<Record<JourneyStage, string>> = {};
+  for (const task of tasks) {
+    if (!task.dueAt) continue;
+    const current = latest[task.stage];
+    if (!current || Date.parse(task.dueAt) > Date.parse(current))
+      latest[task.stage] = task.dueAt;
+  }
+  return latest;
+}

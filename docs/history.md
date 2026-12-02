@@ -395,3 +395,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Removed `JourneyProgress.tsx`, `CaseDetails`, the `planNext` hint and unused `students.*` keys.
 - Validation: typecheck, lint, 552 tests; security and edge-cases reviews with no blocking findings; live on :3000 for students 6, 9, 13, 21 in en/my, light/dark, 375 px; Mark as completed tested live on a seeded booking for student 13, then deleted and the journey checked identical. `npm run build` not run (user's dev server on :3000).
 - Not seen live: plan sent, change requested, no-journey banners (no dev rows). Myanmar strings need a native read.
+
+## 2026-12-02 — 02.5 follow-up: shared stage card, sticky tabs (UAT)
+
+- Every stage tab but Consultation now shows one shared `StageTasksCard` from the active checklist: Document · App shows · Whose turn · Due, grouped Checking / To do · student / Long-term (TOPIK and Bank balance by task key, plus goal or milestone steps, with a step bar) / Later / Done (`lib/stage-tasks.ts`, unit-tested). Stepper pill fully rounded with stage dates; tabs and stepper sticky.
+- Validation: typecheck, lint, 564 tests; live on students 9 and 21 in en/my, light/dark, 375 px. Myanmar strings need a native read. No due dates in dev data yet, so Due shows —.

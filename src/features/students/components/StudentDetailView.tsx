@@ -18,7 +18,8 @@ import { BannerAction } from "@/features/students/components/detail/BannerAction
 import { ConsultationSteps } from "@/features/students/components/detail/ConsultationSteps";
 import { DetailBanner } from "@/features/students/components/detail/DetailBanner";
 import { JourneyStepper } from "@/features/students/components/detail/JourneyStepper";
-import { StageChecklistCard } from "@/features/students/components/detail/StageChecklistCard";
+import { stageDueDates } from "@/features/students/lib/stage-tasks";
+import { StageTasksCard } from "@/features/students/components/detail/StageTasksCard";
 import { PlanSummaryCard } from "@/features/students/components/detail/PlanSummaryCard";
 import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
 import { NextActionDialog } from "@/features/students/components/NextActionDialog";
@@ -36,7 +37,11 @@ import {
   yangonDay,
   yangonTime,
 } from "@/features/students/lib/detail-labels";
-import { isNotFoundError, useStudent } from "@/features/students/queries";
+import {
+  isNotFoundError,
+  useStudent,
+  useStudentChecklist,
+} from "@/features/students/queries";
 import {
   journeyStages,
   type JourneyStage,
@@ -71,6 +76,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const s = dictionary.students;
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
   const { data, error, isError, refetch } = useStudent(id);
+  // Same query as the stage card: the stepper's "by <date>" lines come from the task due dates.
+  const checklist = useStudentChecklist(id, "active").data?.checklist ?? null;
   // The journey as it was when the dialog opened: a refetch never closes or reopens the dialog.
   const [editing, setEditing] = useState<StudentJourney | null>(null);
   const [editingStudent, setEditingStudent] = useState(false);
@@ -210,7 +217,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
       ? ({ state: "booked", day: openBooking.date } as const)
       : ({ state: "notBooked" } as const);
   return (
-    <main id="main-content">
+    <main id="main-content" className="[&>header]:static">
       <StudentDetailHeader
         student={data}
         banner={banner}
@@ -220,32 +227,46 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
         }}
       />
       <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
-        <div
-          role="tablist"
-          aria-label={b.tabsLabel}
-          className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border bg-card p-1 shadow-sm"
-        >
-          {tabs.map((name, index) => (
-            <button
-              key={name}
-              id={"student-tab-" + name}
-              type="button"
-              role="tab"
-              aria-selected={tab === name}
-              aria-controls={"student-panel-" + name}
-              tabIndex={tab === name ? 0 : -1}
-              onClick={() => selectTab(name)}
-              onKeyDown={(event) => onTabKey(event, index)}
-              className={
-                "shrink-0 rounded-full px-5 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " +
-                (tab === name
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground")
-              }
-            >
-              {tabLabel[name]}
-            </button>
-          ))}
+        {/* The page header scrolls away here (static above); the tabs and the stepper stay at the top. */}
+        <div className="sticky top-0 z-20 -mx-4 space-y-1.5 bg-background px-4 pb-2 pt-1.5 md:-mx-6 md:px-6 xl:-mx-8 xl:px-8 sm:space-y-3">
+          <div
+            role="tablist"
+            aria-label={b.tabsLabel}
+            className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border bg-card p-1 shadow-sm"
+          >
+            {tabs.map((name, index) => (
+              <button
+                key={name}
+                id={"student-tab-" + name}
+                type="button"
+                role="tab"
+                aria-selected={tab === name}
+                aria-controls={"student-panel-" + name}
+                tabIndex={tab === name ? 0 : -1}
+                onClick={() => selectTab(name)}
+                onKeyDown={(event) => onTabKey(event, index)}
+                className={
+                  "shrink-0 rounded-full px-5 py-1.5 text-sm sm:py-2 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " +
+                  (tab === name
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:text-foreground")
+                }
+              >
+                {tabLabel[name]}
+              </button>
+            ))}
+          </div>
+          {tab === "overview" && journey && (
+            <JourneyStepper
+              stage={journey.stage}
+              selected={stage ?? journey.stage}
+              onSelect={(next) => go("overview", next)}
+              badge={banner.badge}
+              consultation={consultation}
+              consultationDoneAt={lastCompleted?.completedAt ?? null}
+              dueByStage={checklist ? stageDueDates(checklist.tasks) : {}}
+            />
+          )}
         </div>
         {tab === "overview" ? (
           <div
@@ -254,26 +275,17 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
             aria-labelledby="student-tab-overview"
             className="space-y-5"
           >
-            {journey && (
-              <JourneyStepper
-                stage={journey.stage}
-                selected={stage ?? journey.stage}
-                onSelect={(next) => go("overview", next)}
-                badge={banner.badge}
-                consultation={consultation}
-              />
-            )}
             <DetailBanner
               badge={banner.badge}
               text={text}
               sub={note}
               action={action}
             />
-            <div className="grid items-start gap-5 lg:grid-cols-2">
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <div className="min-w-0 space-y-5">
                 {journey && stage && stage !== "consultation" && (
                   <div id="student-stage-panel" role="tabpanel">
-                    <StageChecklistCard
+                    <StageTasksCard
                       studentId={data.id}
                       studentName={data.name}
                       stage={stage}

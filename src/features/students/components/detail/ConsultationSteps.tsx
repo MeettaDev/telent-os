@@ -110,7 +110,10 @@ export function ConsultationSteps({
             title={d.steps.plan}
             detail={
               planSent
-                ? d.steps.planSent.replace("{version}", String(planSent.version))
+                ? d.steps.planSent.replace(
+                    "{version}",
+                    String(planSent.version),
+                  )
                 : d.steps.planNone
             }
           />
