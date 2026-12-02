@@ -400,3 +400,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - Every stage tab but Consultation now shows one shared `StageTasksCard` from the active checklist: Document · App shows · Whose turn · Due, grouped Checking / To do · student / Long-term (TOPIK and Bank balance by task key, plus goal or milestone steps, with a step bar) / Later / Done (`lib/stage-tasks.ts`, unit-tested). Stepper pill fully rounded with stage dates; tabs and stepper sticky.
 - Validation: typecheck, lint, 564 tests; live on students 9 and 21 in en/my, light/dark, 375 px. Myanmar strings need a native read. No due dates in dev data yet, so Due shows —.
+
+## 2026-12-02 — 07 doc: files on the student stage card
+
+- `docs/features/07-passport-review.md` 07.2 gains the user's request from 02.5: the student page stage card (`StageTasksCard.tsx`) shows each task's uploads under its row (image thumbnails, file chips, labelled by paper type) and opens them through short-lived signed URLs; one acceptance check added. Docs only; lands with the first file storage in 07.

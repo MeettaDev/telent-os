@@ -27,6 +27,8 @@ The ordered step list lives in [07-passport.md](../../../meetta-v3/docs/features
 
 _Details at this step's grill._
 
+**Added scope (user request, 2026-12-02, from 02.5):** the student page's shared stage card (`src/features/students/components/detail/StageTasksCard.tsx`: Document · App shows · Whose turn · Due, grouped by status) shows each task's uploaded files under its row, grouped or labelled by paper type (passport, photo, NRC, …): images as small thumbnails, PDFs and other files as file chips. Clicking a file opens a preview through the same short-lived signed URLs as the review page; a task with no upload shows nothing extra. Built here because 07.1 adds the first file storage; 08–11 papers appear on the same card as their uploads go real.
+
 ## User flow
 1. Staff opens a student (02) → Documents row "Passport" shows `Checking` when the latest attempt is `submitted`.
 2. Staff opens `/students/[studentId]/review/passport`. Page loads the latest attempt, its files (short-lived signed preview URLs), the student's ticked checklist, and earlier attempts with their decisions.
@@ -76,6 +78,7 @@ Upload and student-read endpoints are owned by the [mobile doc](../../../meetta-
 - [ ] Deciding a stale attempt returns `STALE_ATTEMPT`; double submit creates one review row.
 - [ ] Decision history shows reviewer name and time.
 - [ ] `decideSubmission` logic has `node --test` tests; UI checked in en and my.
+- [ ] The student page stage card shows a real student's Passport upload under its task row (image thumbnail or file chip, labelled by paper type) and opens it through a short-lived signed URL; staff only, never in an Expo response.
 
 ## Decisions from grilling
 _Empty until this feature's /grill-me._
