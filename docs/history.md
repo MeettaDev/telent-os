@@ -340,3 +340,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, 522 tests, build; rolled-back Neon proofs for decline, replacement, stale sends and confirm. Security: no blocking. Edge-cases: 1 blocking fixed and re-verified (a stale page could replace a just-confirmed plan). Accepted: in the exact send-vs-confirm race staff may see STALE_PLAN instead of PLAN_CONFIRMED (plan stays confirmed).
 - Not seen in a browser: the request box, Decline dialog, replacement and confirmed states (no plans exist in the dev data) — UAT: `docs/uat/05-plan-confirmation.md`.
 - Next: area 05 UAT (with 02 and 04), then 06 Shared checklist.
+
+## 2026-12-02 — Area 05 Plan confirmation: retro (UAT pending)
+
+- Area 05 built (telent-os `81daa45`, `e841888`, `b67060a`; meetta-v3 `141d364`, `20b5af8`, `2674dc8`); the user runs the UAT next (`telent-os/docs/uat/05-plan-confirmation.md`). Retro held first at the user's request.
+- Keep: rolled-back Neon proofs of every SQL path; the edge-cases review (all 6 blocking findings, each a stale page or version); the area grill settling the big rules first (staff confirm, a fresh checklist on replacement).
+- Lessons, applied to `/build-feature` and `edge-cases.md`: the doc's visa check refused every real program (none has a visa), a change request relocked a confirmed plan's tasks, and sending over a confirmed plan was undefined until review. Grills now run every rule against real rows, make a status table (each status against student and staff) that edge-cases reviews before the docs are shown, and settle per action what happens on a stale page or a simultaneous action. The 06 docs open the carry-over question.

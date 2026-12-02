@@ -57,6 +57,7 @@ Errors: `NOT_FOUND` when the checklist does not belong to the journey.
 - Always verify `checklist.journey_id = journeyId` before returning detail (composite FKs already enforce row ownership).
 - Status comes only from stored rows; no derived or mock status.
 - Previous checklist and its snapshot are read-only in UI and server.
+- **Open:** when a replacement plan is confirmed, does finished work carry over to the new checklist, or does it start fresh? Area 05 creates a fresh checklist and keeps the old one read-only; decided with the mobile 06 doc.
 - Large tree: one query per level or a single ordered query; no N+1 per task.
 - Older checklists beyond `previous_checklist_id` are still in `student_checklists`. **Open:** show full history list or only active + previous?
 - **Open:** does `JourneyProgress` switch to `current_stage` from the journey (feature 02) or derive from task statuses?
