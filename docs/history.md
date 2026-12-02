@@ -424,7 +424,3 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - Students list rows open the student on click; detail header buttons are Plan, Record consultation, Set next action (Checklist button removed, banner and stage tabs cover it); `WorkspacePageHeader` shows a small "← Back to …" link above the title instead of breadcrumbs + icon on every detail page; Consultation card has numbered green/blue/grey circles. Not built yet (with their areas): Open review/View/Ask for a file (07–11), Remind (19), Message (13), Record the outcome (new step 02.7).
 - Validation: typecheck, lint, 571 tests. Not checked in a browser (needs a signed-in session).
-
-## 2026-12-02 — Area 05 UAT passed
-
-- User accepted the 05 Plan confirmation UAT; `docs/uat/05-plan-confirmation.md` ticked. 06 UAT can run on the same student.
