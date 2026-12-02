@@ -1,36 +1,50 @@
 "use client";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { Pencil } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
-import { ProgressBadges } from "@/features/students/components/StudentStatus";
+import { StudentStatusBadge } from "@/features/students/components/detail/StudentStatusBadge";
 import { RecordConsultationDialog } from "@/features/students/components/RecordConsultationDialog";
-import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
+import {
+  channelLabel,
+  yangonDate,
+} from "@/features/students/lib/detail-labels";
+import type { DetailBannerState } from "@/features/students/lib/detail-banner";
 import type { StudentDetail } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
 
 export function StudentDetailHeader({
   student,
+  banner,
   onSetNext,
 }: {
   student: StudentDetail;
+  banner: DetailBannerState;
   onSetNext: (opener: HTMLElement) => void;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
   const s = dictionary.students;
-  const [editing, setEditing] = useState(false);
   const [recording, setRecording] = useState(false);
   const recordButton = useRef<HTMLButtonElement | null>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const recordBlocked =
-    !student.journey || !!student.openBookingDate || student.consultationDone;
-  const planNext =
-    student.consultationDone && !!student.journey && !student.planSent;
-  const signedUp = student.signUp.state === "signedUp";
+  // Record consultation only while it can work: a journey, no open booking, no consultation yet.
+  const canRecord =
+    !!student.journey && !student.openBookingDate && !student.consultationDone;
   const initial = (Array.from(student.name.trim())[0] ?? "?").toUpperCase();
+  const channels: Record<string, string> = s.addChannels;
+  const channel = student.journey?.contactChannel;
+  const origin = student.addedBy
+    ? dictionary.detailBanner.addedBy
+        .replace("{date}", yangonDate(student.addedBy.at, locale))
+        .replace("{name}", student.addedBy.name)
+    : student.signUp.state === "signedUp"
+      ? s.signUpAt.replace("{date}", yangonDate(student.signUp.at, locale))
+      : s.signUpNot;
+  const contact = [
+    channelLabel(channels, channel),
+    student.onboarding?.phone,
+    origin,
+  ].filter(Boolean);
   return (
     <>
       <WorkspacePageHeader
@@ -48,7 +62,7 @@ export function StudentDetailHeader({
           ) : (
             <span
               aria-hidden="true"
-              className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-tint text-xl font-semibold text-primary-hover sm:size-14 sm:text-2xl"
+              className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-xl font-semibold text-primary-foreground sm:size-14 sm:text-2xl"
             >
               {initial}
             </span>
@@ -60,25 +74,20 @@ export function StudentDetailHeader({
         ]}
         actions={
           <>
-            <Button
-              ref={recordButton}
-              type="button"
-              size="sm"
-              variant="outline"
-              className="text-sm"
-              disabled={recordBlocked}
-              aria-describedby={recordBlocked ? "record-hint" : undefined}
-              onClick={() => setRecording(true)}
-            >
-              {s.recordAction}
-            </Button>
+            {student.journey && (
+              <Button
+                type="button"
+                size="sm"
+                className="text-sm"
+                onClick={(event) => onSetNext(event.currentTarget)}
+              >
+                {s.detailSetNext}
+              </Button>
+            )}
             <Link
               href={"/students/" + student.id + "/plan"}
               className={
-                buttonVariants({
-                  variant: planNext ? "default" : "outline",
-                  size: "sm",
-                }) + " text-sm"
+                buttonVariants({ variant: "outline", size: "sm" }) + " text-sm"
               }
             >
               {s.planLink}
@@ -91,86 +100,27 @@ export function StudentDetailHeader({
             >
               {s.checklistLink}
             </Link>
-            {student.journey && (
+            {canRecord && (
               <Button
+                ref={recordButton}
                 type="button"
                 size="sm"
+                variant="outline"
                 className="text-sm"
-                onClick={(event) => onSetNext(event.currentTarget)}
+                onClick={() => setRecording(true)}
               >
-                {s.detailSetNext}
+                {s.recordAction}
               </Button>
             )}
           </>
         }
       >
-        <div className="flex flex-wrap items-center gap-2">
-          {student.signUp.state === "signedUp" ? (
-            <Badge
-              variant="tint"
-              className="whitespace-normal px-2 text-sm leading-4"
-            >
-              {s.signUpAt.replace(
-                "{date}",
-                new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                  timeZone: "Asia/Yangon",
-                }).format(new Date(student.signUp.at)),
-              )}
-            </Badge>
-          ) : (
-            <>
-              <Badge
-                variant="secondary"
-                className="whitespace-normal px-2 text-sm leading-4"
-              >
-                {s.signUpNot}
-              </Badge>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8"
-                aria-label={s.editAction.replace("{name}", student.name)}
-                onClick={(event) => {
-                  opener.current = event.currentTarget;
-                  setEditing(true);
-                }}
-              >
-                <Pencil aria-hidden="true" className="size-4" />
-              </Button>
-            </>
-          )}
-          <span className="min-w-0 text-sm text-muted-foreground wrap-anywhere">
-            {student.email ?? "—"}
-          </span>
-        </div>
-        <ProgressBadges
-          className="mt-2"
-          onboardingDone={student.onboardingDone}
-          consultationDone={student.consultationDone}
-        />
-        {recordBlocked && (
-          <p id="record-hint" className="mt-2 text-sm text-muted-foreground">
-            {!student.journey
-              ? s.recordHintNoJourney.replace("{name}", student.name)
-              : student.consultationDone
-                ? planNext
-                  ? s.recordAlreadyDone + " " + s.recordNextPlan
-                  : s.recordAlreadyDone
-                : s.recordHintOpenBooking}{" "}
-            {student.journey && student.openBookingDate && (
-              <Link
-                href={"/consultations?day=" + student.openBookingDate}
-                className="font-semibold underline"
-              >
-                {s.recordHintLink}
-              </Link>
-            )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <StudentStatusBadge kind={banner.badge} />
+          <p className="min-w-0 text-sm text-muted-foreground wrap-anywhere">
+            {contact.join(" · ")}
           </p>
-        )}
+        </div>
       </WorkspacePageHeader>
       {recording && (
         <RecordConsultationDialog
@@ -179,13 +129,6 @@ export function StudentDetailHeader({
           openBookingDate={student.openBookingDate}
           onClose={() => setRecording(false)}
           returnFocus={() => recordButton.current?.focus()}
-        />
-      )}
-      {editing && !signedUp && (
-        <EditUnclaimedStudentDialog
-          student={student}
-          onClose={() => setEditing(false)}
-          returnFocus={() => opener.current?.focus()}
         />
       )}
     </>

@@ -1,25 +1,69 @@
 "use client";
-import { useRef, useState } from "react";
-import { notFound } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import {
+  notFound,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
+import { Pencil } from "lucide-react";
 import {
   LoadingStatus,
   SkeletonBlock,
 } from "@/common/components/RegionSkeleton";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { JourneyProgress } from "@/features/students/components/JourneyProgress";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { BannerAction } from "@/features/students/components/detail/BannerAction";
+import { ConsultationSteps } from "@/features/students/components/detail/ConsultationSteps";
+import { DetailBanner } from "@/features/students/components/detail/DetailBanner";
+import { JourneyStepper } from "@/features/students/components/detail/JourneyStepper";
+import { StageChecklistCard } from "@/features/students/components/detail/StageChecklistCard";
+import { PlanSummaryCard } from "@/features/students/components/detail/PlanSummaryCard";
+import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
 import { NextActionDialog } from "@/features/students/components/NextActionDialog";
 import { StudentDetailHeader } from "@/features/students/components/StudentDetailHeader";
 import {
-  CaseDetails,
+  ContactIntake,
+  NextActionCard,
   OnboardingAnswers,
   SavedUniversities,
 } from "@/features/students/components/StudentDetailPanels";
-import { yangonToday } from "@/features/students/lib/student-workflow";
+import { detailBannerState } from "@/features/students/lib/detail-banner";
+import {
+  stageKey,
+  yangonDateDay,
+  yangonDay,
+  yangonTime,
+} from "@/features/students/lib/detail-labels";
 import { isNotFoundError, useStudent } from "@/features/students/queries";
+import {
+  journeyStages,
+  type JourneyStage,
+} from "@/features/students/types/list";
 import type { StudentJourney } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
+
+const tabs = ["overview", "profile"] as const;
+type Tab = (typeof tabs)[number];
+
+/** The current time; ticks when `startsAt` passes, so Mark as completed appears without a reload. */
+function useNowAt(startsAt: string | undefined) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!startsAt) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      setNow(Date.now());
+      const wait = Date.parse(startsAt) - Date.now();
+      // setTimeout caps at 2^31 ms; a long wait re-arms itself.
+      if (wait > 0) timer = setTimeout(tick, Math.min(wait, 2 ** 31 - 1));
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [startsAt]);
+  return now;
+}
 
 export function StudentDetailView({ studentId }: { studentId: string }) {
   const { dictionary, locale } = useLocale();
@@ -29,7 +73,18 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const { data, error, isError, refetch } = useStudent(id);
   // The journey as it was when the dialog opened: a refetch never closes or reopens the dialog.
   const [editing, setEditing] = useState<StudentJourney | null>(null);
+  const [editingStudent, setEditingStudent] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const tab: Tab = params.get("tab") === "profile" ? "profile" : "overview";
+  // ?stage= picks the stage shown under the stepper; an invalid value means the current stage.
+  const stage: JourneyStage | null = data?.journey
+    ? (journeyStages.find((item) => item === params.get("stage")) ??
+      data.journey.stage)
+    : null;
+  const now = useNowAt(data?.openBooking?.startsAt);
   if (id === null || (isError && isNotFoundError(error))) notFound();
   if (!data) {
     const breadcrumbs = [{ label: t.breadcrumb, href: "/students" }];
@@ -75,75 +130,241 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
     );
   }
   const journey = data.journey;
-  const dueDate =
-    journey?.nextCheck &&
-    (journey.nextCheck === yangonToday()
-      ? t.today
-      : new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          timeZone: "UTC",
-        }).format(new Date(journey.nextCheck + "T00:00:00Z")));
+  const d = dictionary.detailLayout;
+  const b = dictionary.detailBanner;
+  const banner = detailBannerState(data, now);
+  const { openBooking, lastCompleted, lastClosed, plan } = data;
+  const modeLabel: Record<string, string> = dictionary.consultations.mode;
+  const text = {
+    noJourney: b.noJourney,
+    confirmed: journey ? t.stages[stageKey(journey.stage)] : "",
+    changeRequested: b.changeRequested.replace("{name}", data.name),
+    planSent: b.planSent
+      .replace("{name}", data.name)
+      .replace("{version}", String(plan?.version ?? "")),
+    planToWrite: b.planToWrite.replace("{name}", data.name),
+    booked: openBooking
+      ? b.booked
+          .replace("{day}", yangonDay(openBooking.startsAt, locale))
+          .replace("{time}", yangonTime(openBooking.startsAt, locale))
+          .replace("{mode}", modeLabel[openBooking.mode] ?? openBooking.mode)
+      : "",
+    notBooked: b.notBooked,
+  }[banner.kind];
+  const note =
+    banner.kind === "notBooked" && lastClosed
+      ? (lastClosed.status === "no_show"
+          ? b.lastNoShow
+          : b.lastCancelled
+        ).replace("{day}", yangonDateDay(lastClosed.date, locale))
+      : undefined;
+  const planHref = "/students/" + data.id + "/plan";
+  const action =
+    banner.button === "markCompleted" && openBooking ? (
+      <BannerAction bookingId={openBooking.id} studentName={data.name} />
+    ) : banner.button ? (
+      <Link
+        href={
+          banner.button === "openPlan"
+            ? planHref
+            : "/students/" + data.id + "/checklist"
+        }
+        className={buttonVariants({ size: "sm" }) + " text-sm"}
+      >
+        {banner.button === "openPlan" ? b.openPlan : b.openChecklist}
+      </Link>
+    ) : undefined;
+  // The tab and the stage share the URL; the default of each is left out.
+  const go = (nextTab: Tab, nextStage: JourneyStage | null) => {
+    const query = new URLSearchParams();
+    if (nextTab === "profile") query.set("tab", "profile");
+    if (nextStage && nextStage !== journey?.stage)
+      query.set("stage", nextStage);
+    const qs = query.toString();
+    router.replace(qs ? pathname + "?" + qs : pathname, { scroll: false });
+  };
+  const selectTab = (next: Tab) => {
+    go(next, stage);
+    document.getElementById("student-tab-" + next)?.focus();
+  };
+  const onTabKey = (event: React.KeyboardEvent, index: number) => {
+    const step =
+      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? tabs.length - 1
+          : (index + step + tabs.length) % tabs.length;
+    if (event.key !== "Home" && event.key !== "End" && step === 0) return;
+    event.preventDefault();
+    selectTab(tabs[next]);
+  };
+  const tabLabel: Record<Tab, string> = {
+    overview: d.tabOverview,
+    profile: d.tabProfile,
+  };
+  const consultation = lastCompleted
+    ? ({ state: "done" } as const)
+    : openBooking
+      ? ({ state: "booked", day: openBooking.date } as const)
+      : ({ state: "notBooked" } as const);
   return (
     <main id="main-content">
       <StudentDetailHeader
         student={data}
+        banner={banner}
         onSetNext={(element) => {
           opener.current = element;
           setEditing(journey);
         }}
       />
       <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
-        {journey ? (
-          <>
-            <JourneyProgress stage={journey.stage} />
-            <Card className="border-primary/40 bg-primary-tint/60">
-              <CardContent className="flex flex-col gap-4 px-5 py-4.5 lg:flex-row lg:items-center lg:justify-between">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold uppercase leading-4 text-primary-hover">
-                    {s.detailNow} · {t[journey.turn]} · {s.detailDue}{" "}
-                    {dueDate || t.noDate}
-                  </p>
-                  <h2 className="mt-1 text-lg font-bold leading-6 wrap-anywhere">
-                    {journey.customAction || s.detailNoAction}
-                  </h2>
-                  {!journey.customAction && (
-                    <p className="mt-1 text-sm leading-5 text-muted-foreground">
-                      {s.detailNoActionHint}
-                    </p>
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="shrink-0 text-sm"
-                  onClick={(event) => {
-                    opener.current = event.currentTarget;
-                    setEditing(journey);
-                  }}
-                >
-                  {s.detailSetNext}
-                </Button>
-              </CardContent>
-            </Card>
-          </>
-        ) : (
-          <Card>
-            <CardContent className="px-5 py-4.5 text-sm text-muted-foreground">
-              {s.detailNoJourney}
-            </CardContent>
-          </Card>
-        )}
-        <div className="grid items-start gap-5 xl:grid-cols-3">
-          <div className="min-w-0 xl:col-span-2">
-            <OnboardingAnswers onboarding={data.onboarding} />
-          </div>
-          <div className="min-w-0 space-y-5">
-            <SavedUniversities items={data.savedUniversities} />
-            <CaseDetails journey={journey} />
-          </div>
+        <div
+          role="tablist"
+          aria-label={b.tabsLabel}
+          className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border bg-card p-1 shadow-sm"
+        >
+          {tabs.map((name, index) => (
+            <button
+              key={name}
+              id={"student-tab-" + name}
+              type="button"
+              role="tab"
+              aria-selected={tab === name}
+              aria-controls={"student-panel-" + name}
+              tabIndex={tab === name ? 0 : -1}
+              onClick={() => selectTab(name)}
+              onKeyDown={(event) => onTabKey(event, index)}
+              className={
+                "shrink-0 rounded-full px-5 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " +
+                (tab === name
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground")
+              }
+            >
+              {tabLabel[name]}
+            </button>
+          ))}
         </div>
+        {tab === "overview" ? (
+          <div
+            role="tabpanel"
+            id="student-panel-overview"
+            aria-labelledby="student-tab-overview"
+            className="space-y-5"
+          >
+            {journey && (
+              <JourneyStepper
+                stage={journey.stage}
+                selected={stage ?? journey.stage}
+                onSelect={(next) => go("overview", next)}
+                badge={banner.badge}
+                consultation={consultation}
+              />
+            )}
+            <DetailBanner
+              badge={banner.badge}
+              text={text}
+              sub={note}
+              action={action}
+            />
+            <div className="grid items-start gap-5 lg:grid-cols-2">
+              <div className="min-w-0 space-y-5">
+                {journey && stage && stage !== "consultation" && (
+                  <div id="student-stage-panel" role="tabpanel">
+                    <StageChecklistCard
+                      studentId={data.id}
+                      studentName={data.name}
+                      stage={stage}
+                    />
+                  </div>
+                )}
+                {journey && stage === "consultation" && (
+                  <div id="student-stage-panel" role="tabpanel">
+                    <ConsultationSteps
+                      booking={
+                        openBooking
+                          ? {
+                              startsAt: openBooking.startsAt,
+                              mode: openBooking.mode,
+                            }
+                          : null
+                      }
+                      completed={
+                        lastCompleted
+                          ? {
+                              at: lastCompleted.completedAt,
+                              byName: lastCompleted.completedByName,
+                            }
+                          : null
+                      }
+                      planSent={plan ? { version: plan.version } : null}
+                      confirmed={
+                        plan?.status === "confirmed" && plan.confirmedAt
+                          ? {
+                              at: plan.confirmedAt,
+                              method: plan.confirmationMethod ?? "",
+                            }
+                          : null
+                      }
+                    />
+                  </div>
+                )}
+                <ContactIntake
+                  channel={journey?.contactChannel ?? null}
+                  phone={data.onboarding?.phone ?? null}
+                  onboarding={data.onboarding}
+                  action={
+                    data.signUp.state !== "signedUp" && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        aria-label={s.editAction.replace("{name}", data.name)}
+                        onClick={(event) => {
+                          opener.current = event.currentTarget;
+                          setEditingStudent(true);
+                        }}
+                      >
+                        <Pencil aria-hidden="true" className="size-4" />
+                      </Button>
+                    )
+                  }
+                />
+              </div>
+              <div className="min-w-0 space-y-5">
+                {journey && <NextActionCard journey={journey} />}
+                {plan && (
+                  <PlanSummaryCard
+                    href={planHref}
+                    version={plan.version}
+                    status={plan.status}
+                    school={plan.university || null}
+                    program={plan.program || null}
+                    start={plan.start || null}
+                    topik={plan.topik || null}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            role="tabpanel"
+            id="student-panel-profile"
+            aria-labelledby="student-tab-profile"
+            className="grid items-start gap-5 xl:grid-cols-3"
+          >
+            <div className="min-w-0 xl:col-span-2">
+              <OnboardingAnswers onboarding={data.onboarding} />
+            </div>
+            <div className="min-w-0">
+              <SavedUniversities items={data.savedUniversities} />
+            </div>
+          </div>
+        )}
       </div>
       {editing && (
         <NextActionDialog
@@ -151,6 +372,13 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
           studentName={data.name}
           journey={editing}
           onClose={() => setEditing(null)}
+          returnFocus={() => opener.current?.focus()}
+        />
+      )}
+      {editingStudent && data.signUp.state !== "signedUp" && (
+        <EditUnclaimedStudentDialog
+          student={data}
+          onClose={() => setEditingStudent(false)}
           returnFocus={() => opener.current?.focus()}
         />
       )}

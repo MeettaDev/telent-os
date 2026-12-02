@@ -1,4 +1,7 @@
 "use client";
+import type { ReactNode } from "react";
+import { channelLabel } from "@/features/students/lib/detail-labels";
+import { yangonToday } from "@/features/students/lib/student-workflow";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type {
   StudentDetail,
@@ -120,36 +123,91 @@ export function SavedUniversities({
   );
 }
 
-export function CaseDetails({
-  journey,
+export function ContactIntake({
+  channel,
+  phone,
+  onboarding,
+  action,
 }: {
-  journey: StudentDetail["journey"];
+  channel: string | null;
+  phone: string | null;
+  onboarding: StudentOnboarding | null;
+  action?: ReactNode;
 }) {
   const { dictionary } = useLocale();
   const s = dictionary.students;
   const channels: Record<string, string> = s.addChannels;
-  if (!journey) return null;
+  const opts: Record<string, Record<string, string>> = s.detailOptions;
+  const label = (group: string, code: string | null | undefined) => {
+    if (!code) return dash;
+    const options = Object.hasOwn(opts, group) ? opts[group] : undefined;
+    return options && Object.hasOwn(options, code) ? options[code] : code;
+  };
   const rows = [
-    [s.detailOwner, journey.owner?.name ?? dash],
-    [s.detailTurn, dictionary.studentWorkspace[journey.turn]],
     [
       s.detailContact,
-      journey.contactChannel
-        ? Object.hasOwn(channels, journey.contactChannel)
-          ? channels[journey.contactChannel]
-          : journey.contactChannel
-        : dash,
+      channelLabel(channels, channel) ?? dash,
     ],
+    [s.detailLabels.phone, phone ?? dash],
+    [s.detailLabels.goal, label("goal", onboarding?.goal)],
+    [s.detailLabels.timing, label("timing", onboarding?.timing)],
+    [s.detailLabels.education, label("edu", onboarding?.education)],
+  ];
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between gap-2 pb-4">
+        <CardTitle>{dictionary.detailLayout.contactTitle}</CardTitle>
+        {action}
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+          {rows.map(([name, value]) => (
+            <div key={name} className="min-w-0">
+              <dt className="text-xs font-semibold text-muted-foreground">
+                {name}
+              </dt>
+              <dd className="mt-1 text-sm leading-5 wrap-anywhere">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function NextActionCard({
+  journey,
+}: {
+  journey: StudentDetail["journey"];
+}) {
+  const { dictionary, locale } = useLocale();
+  const s = dictionary.students;
+  const t = dictionary.studentWorkspace;
+  if (!journey) return null;
+  const due = journey.nextCheck
+    ? journey.nextCheck === yangonToday()
+      ? t.today
+      : new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "UTC",
+        }).format(new Date(journey.nextCheck + "T00:00:00Z"))
+    : t.noDate;
+  const rows = [
+    [dictionary.detailLayout.nextAction, journey.customAction || s.detailNoAction],
+    [s.detailDue, due],
+    [s.detailOwner, journey.owner?.name ?? dash],
   ];
   return (
     <Card>
       <CardHeader className="pb-4">
-        <CardTitle>{s.detailCase}</CardTitle>
+        <CardTitle>{dictionary.detailLayout.nextTitle}</CardTitle>
       </CardHeader>
       <CardContent>
         <dl className="space-y-4">
           {rows.map(([name, value]) => (
-            <div key={name}>
+            <div key={name} className="min-w-0">
               <dt className="text-xs font-semibold text-muted-foreground">
                 {name}
               </dt>

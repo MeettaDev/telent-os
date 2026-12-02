@@ -387,3 +387,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-12-02 — 02.6 Add student intake and contact history grilled (docs only)
 
 - From `meetta/student-adding.png`: the dialog gains phone (optional), contact person, came in by and heard from, and loses next action and due date; Gmail stays required, typed twice. A name or Gmail match opens "Possible existing record" (save as new needs a reason; never for a Gmail match); Open record → Record this contact. Contact history is a new staff-only, append-only table. Written into `docs/features/02-students.md` §02.6; builds after 02.5. No code changed.
+
+## 2026-12-02 — 02.5 Student detail layout (added during the 02–06 UAT)
+
+- Student page rebuilt from the user's design (`meetta/student-detail.png`), real data only: header with status badge, contact line (channel · phone · added by / signed up), pill Overview/Profile tabs (`?tab=profile`), numbered 6-stage stepper whose stages are clickable tabs (`?stage=`; Consultation card, or that stage's tasks from the active checklist), one-state banner (`lib/detail-banner.ts`, unit-tested, doc table order), Consultation steps, Contact and intake, Next action, Plan summary.
+- `GET /api/students/[id]` adds `openBooking`, `lastCompleted`, `lastClosed`, `plan` summary, `changePending`, `addedBy` (one query, read-only; `planSent` and `openBooking` subquery duplicate removed). Mark as completed on the banner reuses `completeBooking` (server refuses before start time; a booking already completed elsewhere returns success and refetches).
+- Removed `JourneyProgress.tsx`, `CaseDetails`, the `planNext` hint and unused `students.*` keys.
+- Validation: typecheck, lint, 552 tests; security and edge-cases reviews with no blocking findings; live on :3000 for students 6, 9, 13, 21 in en/my, light/dark, 375 px; Mark as completed tested live on a seeded booking for student 13, then deleted and the journey checked identical. `npm run build` not run (user's dev server on :3000).
+- Not seen live: plan sent, change requested, no-journey banners (no dev rows). Myanmar strings need a native read.

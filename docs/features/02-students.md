@@ -80,14 +80,15 @@ Checked read-only on 2026-12-01: no mixed-case emails, no duplicate (`providerId
 - [ ] Setting a next action persists across reload and another browser; a stale save gets a clear message.
 - [ ] Hidden panels leave no gaps; phone width and Myanmar look right.
 
-### 02.5 Student detail layout
+### 02.5 Student detail layout (done 2026-12-02)
 
 Added during the 02–06 UAT (user, 2026-12-02), from the design `meetta/student-detail.png`. Real data only; parts of the design without data stay hidden until their areas (Message → 13, Ask for a file and document review → 07–11, Activity log, People, Legalization tab, staff booking, Record outcome tags and notes, the `M-…` student id).
 
 **Layout** (the design is the reference; reuse existing cards, badges and buttons):
 - **Header:** avatar, name, a status badge (from the banner state below), a contact line (contact channel · phone if any · "added <date> by <staff>" for staff-created students, else the sign-up date), the back button. Buttons: Set next action (primary, existing dialog), Plan, Checklist, Record consultation (existing, shown only when allowed).
 - **Tabs:** Overview and Profile (`?tab=profile`). Profile holds today's onboarding answers and saved universities.
-- **Stepper:** the 6 journey stages from the stored `current_stage` (before = done, equal = current, after = upcoming). Consultation's sub-label: Not booked / Booked · <day> / Done.
+- **Stepper:** the 6 journey stages from the stored `current_stage` (before = done, equal = current, after = upcoming); numbered circles, the current stage's sub-label is the status badge label. The stages are clickable tabs (`?stage=<stage>`, default `current_stage`, user's call in UAT): Consultation shows the Consultation card; every other stage shows that stage's tasks from the active checklist (06.3 read), or "The checklist starts after <name> confirms the plan". Banner, Next action, Plan and Contact and intake show under every stage.
+- **Tabs look:** pill segmented control as in the design.
 - **Banner:** one line for the current state and at most one button (table below).
 - **Overview left:** **Consultation** card with 4 steps from real rows — Book the first consultation (booked day, time, mode), Consultation call (done: completed at · by), Write the plan (sent: version), Student confirms (confirmed: date, in app / in person) — and **Contact and intake** (contact channel, phone, goal, timing, education; the pencil edit stays as today for unclaimed students).
 - **Overview right:** **Next action** (action, due, owner; existing data), **Plan** summary once a plan was sent (school, program, start, TOPIK, status vN, link to the plan page).
@@ -112,7 +113,7 @@ Added during the 02–06 UAT (user, 2026-12-02), from the design `meetta/student
 **Acceptance.**
 - [ ] Each banner state shows its text, button and badge (unit-tested state function, including a completed booking plus an open one, and a change request on a confirmed plan; live on the states the dev data has).
 - [ ] The detail query key sits under `studentKeys.all`, so a booking action anywhere refreshes the page; a booking changed elsewhere returns its error and the page refetches.
-- [ ] Mark as completed completes the booking and the banner moves to "Write the plan"; a stale page shows the error and refreshes.
+- [ ] Mark as completed completes the booking and the banner moves to "Write the plan"; a booking cancelled or no-show elsewhere shows the error and refreshes; one already completed elsewhere returns success and refreshes (existing `completeBooking`).
 - [ ] Profile tab shows onboarding answers and saved universities; Back and reload keep the tab.
 - [ ] en/my, dark mode, phone width.
 

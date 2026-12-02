@@ -1,7 +1,11 @@
 import { z } from "zod";
-import { consultationTimes } from "@/features/consultations/types";
+import {
+  bookingModeSchema,
+  consultationTimes,
+} from "@/features/consultations/types";
 import { yangonToday } from "../lib/student-workflow";
 import { journeyStages, studentListRowSchema } from "./list";
+import { confirmationMethods, planStatuses } from "./plan";
 import { actorSchema, dateSchema } from "./student";
 
 // Student detail contract (feature doc 02.3). Client-safe: the dialog validates with the same
@@ -40,6 +44,43 @@ export const savedUniversitySchema = z.object({
   routeId: z.string().nullable(),
 });
 
+/** 02.5: the active journey's scheduled or delayed booking. `date`/`time` are Yangon wall time. */
+export const detailOpenBookingSchema = z.object({
+  id: z.string(),
+  startsAt: z.iso.datetime(),
+  date: dateSchema,
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+  mode: bookingModeSchema,
+  status: z.enum(["scheduled", "delayed"]),
+});
+
+/** 02.5: the journey's latest completed booking (Record consultation saves one too). */
+export const detailLastCompletedSchema = z.object({
+  completedAt: z.iso.datetime(),
+  completedByName: z.string().nullable(),
+});
+
+/** 02.5: the journey's latest no-show or cancelled booking; `date` is its Yangon day. */
+export const detailLastClosedSchema = z.object({
+  status: z.enum(["no_show", "cancelled"]),
+  date: dateSchema,
+});
+
+/**
+ * 02.5: the journey's plan once sent (never a draft). Text is the stored snapshot, shown as is
+ * (the plan page shows the same strings); `start` is the plan's schedule text.
+ */
+export const detailPlanSchema = z.object({
+  version: z.number().int(),
+  status: z.enum(planStatuses).exclude(["draft"]),
+  university: z.string(),
+  program: z.string(),
+  start: z.string(),
+  topik: z.string(),
+  confirmedAt: z.iso.datetime().nullable(),
+  confirmationMethod: z.enum(confirmationMethods).nullable(),
+});
+
 /** GET /api/students/[id] */
 export const studentDetailSchema = studentListRowSchema
   .pick({
@@ -58,8 +99,15 @@ export const studentDetailSchema = studentListRowSchema
     // 04.1: Yangon day of the active journey's scheduled or delayed booking, else null
     // (Record consultation is disabled and links to /consultations?day=<date>).
     openBookingDate: dateSchema.nullable(),
-    // A plan version has been sent (any status but draft): Plan stops being the highlighted next step.
-    planSent: z.boolean(),
+    // 02.5 layout. All null/false when there is no active journey.
+    openBooking: detailOpenBookingSchema.nullable(),
+    lastCompleted: detailLastCompletedSchema.nullable(),
+    lastClosed: detailLastClosedSchema.nullable(),
+    plan: detailPlanSchema.nullable(),
+    // Any pending change request on the journey: the Change requests tile's rule.
+    changePending: z.boolean(),
+    // Staff-created students: who added them and when (users.createdAt); else null.
+    addedBy: z.object({ name: z.string(), at: z.iso.datetime() }).nullable(),
   });
 
 export const setNextActionInputSchema = z

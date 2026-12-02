@@ -32,6 +32,41 @@ const journeyRow = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+// 02.5 columns as Postgres returns them: json_build_object timestamps carry an offset.
+const layoutRow = () => ({
+  openBooking: {
+    id: "b-open",
+    startsAt: "2026-12-09T11:00:00+06:30",
+    date: "2026-12-09",
+    time: "11:00",
+    mode: "online",
+    status: "scheduled",
+  },
+  lastCompleted: { completedAt: "2026-11-28T05:10:00+00:00", completedByName: "Hnin" },
+  lastClosed: { status: "no_show", date: "2026-11-25" },
+  plan: {
+    version: 2,
+    status: "sent",
+    university: "Busan U",
+    program: "Korean language",
+    schedule: "March 2027",
+    topik: "TOPIK 2",
+    confirmedAt: null,
+    confirmationMethod: null,
+  },
+  changePending: false,
+  addedByName: "Hnin",
+});
+
+const layoutNulls = {
+  openBooking: null,
+  lastCompleted: null,
+  lastClosed: null,
+  plan: null,
+  changePending: false,
+  addedByName: null,
+};
+
 const detailRow = (overrides: Record<string, unknown> = {}) => ({
   id: 21,
   name: "Aye Aye",
@@ -56,8 +91,7 @@ const detailRow = (overrides: Record<string, unknown> = {}) => ({
   internalNote: "never shown",
   onboardingDone: true,
   consultationDone: true,
-  planSent: false,
-  openBookingDate: "2026-12-09",
+  ...layoutRow(),
   ...overrides,
 });
 
@@ -126,8 +160,29 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
     signUp: { state: "notSignedUp", at: null },
     onboardingDone: true,
     consultationDone: true,
-    planSent: false,
     openBookingDate: "2026-12-09",
+    openBooking: {
+      id: "b-open",
+      startsAt: "2026-12-09T04:30:00.000Z",
+      date: "2026-12-09",
+      time: "11:00",
+      mode: "online",
+      status: "scheduled",
+    },
+    lastCompleted: { completedAt: "2026-11-28T05:10:00.000Z", completedByName: "Hnin" },
+    lastClosed: { status: "no_show", date: "2026-11-25" },
+    plan: {
+      version: 2,
+      status: "sent",
+      university: "Busan U",
+      program: "Korean language",
+      start: "March 2027",
+      topik: "TOPIK 2",
+      confirmedAt: null,
+      confirmationMethod: null,
+    },
+    changePending: false,
+    addedBy: { name: "Hnin", at: "2026-11-20T08:15:00.000Z" },
     journey: {
       id: "j-1",
       stage: "consultation",
@@ -161,7 +216,7 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
 test("GET detail: no journey and no submission are null; google image kept", async () => {
   found = detailRow({
     ...Object.fromEntries(Object.keys(journeyRow()).map((key) => [key, null])),
-    openBookingDate: null,
+    ...layoutNulls,
     submittedAt: null,
     goal: null,
     timing: null,
@@ -184,6 +239,60 @@ test("GET detail: no journey and no submission are null; google image kept", asy
   assert.deepEqual(body.savedUniversities, []);
   assert.equal(body.image, "https://lh3.googleusercontent.com/a/x");
   assert.deepEqual(body.signUp, { state: "signedUp", at: "2026-11-20T08:15:00.000Z" });
+  assert.equal(body.openBooking, null);
+  assert.equal(body.lastCompleted, null);
+  assert.equal(body.lastClosed, null);
+  assert.equal(body.plan, null);
+  assert.equal(body.changePending, false);
+  assert.equal(body.addedBy, null);
+});
+
+test("GET detail 02.5: a confirmed plan maps its date and method; a change request shows", async () => {
+  found = detailRow({
+    plan: {
+      ...layoutRow().plan,
+      status: "confirmed",
+      confirmedAt: "2026-12-01T10:00:00+06:30",
+      confirmationMethod: "admin_confirmation",
+    },
+    changePending: true,
+    lastCompleted: { completedAt: "2026-11-28T05:10:00+00:00", completedByName: null },
+    lastClosed: { status: "cancelled", date: "2026-11-26" },
+    openBooking: { ...layoutRow().openBooking, status: "delayed", mode: "office" },
+  });
+  const body = studentDetailSchema.parse(await (await get("21")).json());
+  assert.equal(body.plan?.status, "confirmed");
+  assert.equal(body.plan?.confirmedAt, "2026-12-01T03:30:00.000Z");
+  assert.equal(body.plan?.confirmationMethod, "admin_confirmation");
+  assert.equal(body.changePending, true);
+  assert.equal(body.lastCompleted?.completedByName, null);
+  assert.deepEqual(body.lastClosed, { status: "cancelled", date: "2026-11-26" });
+  assert.equal(body.openBooking?.status, "delayed");
+  assert.equal(body.openBooking?.mode, "office");
+});
+
+test("GET detail 02.5: a draft plan is not shown (it was never sent)", async () => {
+  found = detailRow({ plan: { ...layoutRow().plan, status: "draft" } });
+  const body = studentDetailSchema.parse(await (await get("21")).json());
+  assert.equal(body.plan, null);
+});
+
+test("GET detail 02.5: an app sign-up or a missing creator name has no addedBy", async () => {
+  found = detailRow({ staffCreated: false, addedByName: null });
+  assert.equal(studentDetailSchema.parse(await (await get("21")).json()).addedBy, null);
+  found = detailRow({ staffCreated: true, addedByName: null });
+  assert.equal(studentDetailSchema.parse(await (await get("21")).json()).addedBy, null);
+});
+
+test("GET detail 02.5: an unknown booking or plan value fails loudly instead of guessing", async () => {
+  for (const bad of [
+    { openBooking: { ...layoutRow().openBooking, status: "completed" } },
+    { lastClosed: { status: "scheduled", date: "2026-11-26" } },
+    { plan: { ...layoutRow().plan, confirmationMethod: "phone" } },
+  ]) {
+    found = detailRow(bad);
+    await assert.rejects(get("21"), Error, JSON.stringify(bad));
+  }
 });
 
 // setNextAction

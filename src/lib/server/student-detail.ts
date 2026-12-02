@@ -1,15 +1,19 @@
 import "server-only";
 import { z } from "zod";
 import {
+  detailLastClosedSchema,
+  detailLastCompletedSchema,
+  detailOpenBookingSchema,
   savedUniversitySchema,
   setNextActionInputSchema,
   type SetNextActionResult,
   type StudentDetail,
 } from "@/features/students/types/detail";
 import { journeyStages } from "@/features/students/types/list";
+import { confirmationMethods, planStatuses } from "@/features/students/types/plan";
 import { actorSchema } from "@/features/students/types/student";
 import { db } from "./db";
-import { googleImage, signUpOf } from "./students";
+import { googleImage, OPEN_CHANGE_REQUEST, signUpOf } from "./students";
 
 // Student detail read and set next action (feature doc 02.3). Any staff member may do both.
 
@@ -54,11 +58,31 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
         s.id IS NOT NULL AS "onboardingDone",
         EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
           AS "consultationDone",
-        EXISTS (SELECT 1 FROM student_plans sp WHERE sp.journey_id = j.id AND sp.status <> 'draft')
-          AS "planSent",
-        (SELECT to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD') FROM booking b
-          WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed')
-          ORDER BY b.starts_at LIMIT 1) AS "openBookingDate"
+        -- 02.5 layout. openBookingDate (04.1) is this booking's date.
+        (SELECT json_build_object('id', b.id, 'startsAt', b.starts_at,
+            'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'),
+            'time', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'HH24:MI'),
+            'mode', b.mode, 'status', b.status)
+          FROM booking b WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed')
+          ORDER BY b.starts_at LIMIT 1) AS "openBooking",
+        (SELECT json_build_object('completedAt', COALESCE(b.completed_at, b.starts_at),
+            'completedByName', cb.name)
+          FROM booking b LEFT JOIN users cb ON cb.id = b.completed_by
+          WHERE b.journey_id = j.id AND b.status = 'completed'
+          ORDER BY COALESCE(b.completed_at, b.starts_at) DESC, b.id LIMIT 1) AS "lastCompleted",
+        (SELECT json_build_object('status', b.status,
+            'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'))
+          FROM booking b WHERE b.journey_id = j.id AND b.status IN ('no_show', 'cancelled')
+          ORDER BY b.starts_at DESC, b.id LIMIT 1) AS "lastClosed",
+        -- One plan row per journey; a draft was never sent.
+        (SELECT json_build_object('version', sp.version, 'status', sp.status,
+            'university', sp.university, 'program', sp.program, 'schedule', sp.schedule,
+            'topik', sp.topik, 'confirmedAt', sp.confirmed_at,
+            'confirmationMethod', sp.confirmation_method)
+          FROM student_plans sp WHERE sp.journey_id = j.id AND sp.status <> 'draft') AS plan,
+        -- The Change requests tile's rule (students.ts), as a boolean.
+        (TRUE ${OPEN_CHANGE_REQUEST}) AS "changePending",
+        (SELECT c.name::text FROM users c WHERE c.id = u."createdById") AS "addedByName"
       FROM users u
         LEFT JOIN LATERAL (SELECT * FROM student_journeys WHERE student_id = u.id AND status = 'active'
           ORDER BY created_at DESC LIMIT 1) j ON true
@@ -124,6 +148,33 @@ const rawOnboarding = z.object({
   contactBy: blankToNull,
 });
 
+const instant = z.coerce.date().transform((at) => at.toISOString());
+
+const rawLayout = z.object({
+  openBooking: detailOpenBookingSchema.extend({ startsAt: instant }).nullable(),
+  lastCompleted: detailLastCompletedSchema.extend({ completedAt: instant }).nullable(),
+  lastClosed: detailLastClosedSchema.nullable(),
+  plan: z
+    .object({
+      version: z.number().int(),
+      status: z.enum(planStatuses),
+      university: z.string(),
+      program: z.string(),
+      schedule: z.string(),
+      topik: z.string(),
+      confirmedAt: instant.nullable(),
+      confirmationMethod: z.enum(confirmationMethods).nullable(),
+    })
+    .nullable()
+    .transform((plan) => {
+      if (plan === null || plan.status === "draft") return null;
+      const { schedule, status, ...rest } = plan;
+      return { ...rest, status, start: schedule };
+    }),
+  changePending: z.boolean(),
+  addedByName: z.string().nullable(),
+});
+
 const rawDetail = z
   .looseObject({
     id: z.number().int(),
@@ -138,8 +189,6 @@ const rawDetail = z
     saved: z.array(savedUniversitySchema),
     onboardingDone: z.boolean(),
     consultationDone: z.boolean(),
-    planSent: z.boolean(),
-    openBookingDate: z.string().nullable(),
   })
   .transform((row): StudentDetail => ({
     id: row.id,
@@ -149,12 +198,23 @@ const rawDetail = z
     signUp: signUpOf(row.staffCreated, row.claimedAt, row.createdAt),
     onboardingDone: row.onboardingDone,
     consultationDone: row.consultationDone,
-    planSent: row.planSent,
-    openBookingDate: row.openBookingDate,
     journey: row.journeyId === null ? null : rawJourney.parse(row),
     onboarding: row.submittedAt === null ? null : rawOnboarding.parse(row),
     savedUniversities: row.saved,
+    ...layoutOf(rawLayout.parse(row), row.staffCreated, row.createdAt),
   }));
+
+function layoutOf(
+  { addedByName, ...layout }: z.output<typeof rawLayout>,
+  staffCreated: boolean,
+  createdAt: Date,
+) {
+  // addedByName is null only for app sign-ups: the creator FK nulls createdById on delete, and
+  // users.name is NOT NULL.
+  const addedBy =
+    staffCreated && addedByName !== null ? { name: addedByName, at: createdAt.toISOString() } : null;
+  return { ...layout, openBookingDate: layout.openBooking?.date ?? null, addedBy };
+}
 
 const headers = { "Cache-Control": "no-store" };
 const notFound = () => Response.json({ error: "not_found" }, { status: 404, headers });
