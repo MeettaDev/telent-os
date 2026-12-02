@@ -90,6 +90,7 @@ export const planPageSchema = z.object({
   counselorName: z.string().nullable(),
   // From the latest onboarding's first saved university (on an active route): the route, plus its
   // program and that program's visa only when the university has exactly one live program there.
+  // 02.7: the latest Completed outcome's route (while active) wins; program and visa stay only on the same route.
   prefill: z
     .object({
       routeId: z.string(),

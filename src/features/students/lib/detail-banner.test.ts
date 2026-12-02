@@ -10,6 +10,7 @@ const base: DetailBannerInput = {
   changePending: false,
   openBooking: null,
   lastCompleted: null,
+  latestOutcome: null,
   plan: null,
 };
 const of = (patch: Partial<DetailBannerInput>) =>
@@ -49,27 +50,39 @@ describe("detailBannerState", () => {
       badge: "planSent",
     });
   });
-  it("consultation done, no plan sent (a draft is no plan)", () => {
+  it("completed booking without an outcome, no plan sent: Record outcome", () => {
     assert.deepEqual(of({ lastCompleted: {} }), {
+      kind: "recordOutcome",
+      button: "recordOutcome",
+      badge: "planToWrite",
+    });
+  });
+  it("consultation done with an outcome, no plan sent (a draft is no plan): Open plan editor", () => {
+    assert.deepEqual(of({ lastCompleted: {}, latestOutcome: {} }), {
       kind: "planToWrite",
       button: "openPlan",
       badge: "planToWrite",
     });
   });
-  it("a completed booking and an open one: write the plan", () => {
+  it("a plan sent without an outcome stays Plan sent (old rows)", () => {
+    assert.equal(of({ lastCompleted: {}, plan: { status: "sent" } }).kind, "planSent");
+    assert.equal(of({ lastCompleted: {}, plan: { status: "confirmed" } }).kind, "confirmed");
+  });
+  it("a completed booking and an open one: the completed one wins", () => {
     assert.equal(
-      of({ lastCompleted: {}, openBooking: { startsAt: past } }).kind,
+      of({ lastCompleted: {}, latestOutcome: {}, openBooking: { startsAt: past } }).kind,
       "planToWrite",
     );
+    assert.equal(of({ lastCompleted: {}, openBooking: { startsAt: past } }).kind, "recordOutcome");
   });
-  it("open booking started: Mark as completed", () => {
+  it("open booking started: Record outcome", () => {
     assert.deepEqual(of({ openBooking: { startsAt: past } }), {
       kind: "booked",
-      button: "markCompleted",
+      button: "recordOutcome",
       badge: "booked",
     });
   });
-  it("Mark as completed is hidden before the start time", () => {
+  it("Record outcome is hidden before the start time", () => {
     assert.deepEqual(of({ openBooking: { startsAt: future } }), {
       kind: "booked",
       button: null,

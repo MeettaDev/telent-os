@@ -1,8 +1,6 @@
 import { z } from "zod";
-import {
-  bookingModeSchema,
-  consultationTimes,
-} from "@/features/consultations/types";
+import { bookingModeSchema } from "@/features/consultations/types";
+import { consultationOutcomes, consultationResults } from "../lib/consultation-outcome";
 import { yangonToday } from "../lib/student-workflow";
 import { journeyStages, studentListRowSchema } from "./list";
 import { APP_SIGNUP, cameInByChannels, heardFromOptions } from "./create";
@@ -69,10 +67,61 @@ export const detailOpenBookingSchema = z.object({
   status: z.enum(["scheduled", "delayed"]),
 });
 
-/** 02.5: the journey's latest completed booking (Record consultation saves one too). */
+/** 02.5: the journey's latest completed booking (a walk-in saves one too). 02.7 adds the booking. */
 export const detailLastCompletedSchema = z.object({
+  bookingId: z.string(),
+  startsAt: z.iso.datetime(),
+  date: dateSchema,
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+  mode: bookingModeSchema,
   completedAt: z.iso.datetime(),
   completedByName: z.string().nullable(),
+});
+
+/** 02.7: one consultation outcome row (staff only; never in a student response). */
+export const outcomeEntrySchema = z.object({
+  id: z.string(),
+  bookingId: z.string(),
+  result: z.enum(consultationResults),
+  outcome: z.enum(consultationOutcomes).nullable(),
+  routeId: z.string().nullable(),
+  notes: z.string().nullable(),
+  // Moved only: the old and new start.
+  previousStartsAt: z.iso.datetime().nullable(),
+  newStartsAt: z.iso.datetime().nullable(),
+  recordedAt: z.iso.datetime(),
+  recordedByName: z.string(),
+});
+
+export const activityKinds = [
+  "added",
+  "signed_up",
+  "booked",
+  "completed",
+  "no_show",
+  "cancelled",
+  "outcome",
+  "plan_sent",
+  "plan_confirmed",
+] as const;
+
+/**
+ * 02.7: one Activity card row, built from existing rows. `startsAt`: the booking's time (booked,
+ * completed, no_show, cancelled). Outcome rows carry result/outcome/route and, for moved, old/new
+ * start. Plan rows carry `version`; plan_confirmed also `method`. Unused fields are null.
+ */
+export const activityEntrySchema = z.object({
+  kind: z.enum(activityKinds),
+  at: z.iso.datetime(),
+  byName: z.string().nullable(),
+  startsAt: z.iso.datetime().nullable(),
+  result: z.enum(consultationResults).nullable(),
+  outcome: z.enum(consultationOutcomes).nullable(),
+  routeId: z.string().nullable(),
+  previousStartsAt: z.iso.datetime().nullable(),
+  newStartsAt: z.iso.datetime().nullable(),
+  version: z.number().int().nullable(),
+  method: z.enum(confirmationMethods).nullable(),
 });
 
 /** 02.5: the journey's latest no-show or cancelled booking; `date` is its Yangon day. */
@@ -111,9 +160,6 @@ export const studentDetailSchema = studentListRowSchema
     journey: studentJourneySchema.nullable(),
     onboarding: studentOnboardingSchema.nullable(),
     savedUniversities: z.array(savedUniversitySchema),
-    // 04.1: Yangon day of the active journey's scheduled or delayed booking, else null
-    // (Record consultation is disabled and links to /consultations?day=<date>).
-    openBookingDate: dateSchema.nullable(),
     // 02.5 layout. All null/false when there is no active journey.
     openBooking: detailOpenBookingSchema.nullable(),
     lastCompleted: detailLastCompletedSchema.nullable(),
@@ -127,6 +173,12 @@ export const studentDetailSchema = studentListRowSchema
     // after staff record contacts); else the oldest entry's channel, null when there is none.
     contacts: z.array(contactEntrySchema),
     firstChannel: z.enum([...cameInByChannels, APP_SIGNUP]).nullable(),
+    // 02.7: the latest `completed` outcome row of lastCompleted's booking (step 3, banner, View notes).
+    latestOutcome: outcomeEntrySchema.nullable(),
+    // 02.7: every outcome row on the journey, newest first (View notes history).
+    outcomes: z.array(outcomeEntrySchema),
+    // 02.7: the Activity card, newest first, every row (the card shows 20, then Show all).
+    activity: z.array(activityEntrySchema),
   });
 
 export const setNextActionInputSchema = z
@@ -163,6 +215,8 @@ export type StudentJourney = z.infer<typeof studentJourneySchema>;
 export type StudentOnboarding = z.infer<typeof studentOnboardingSchema>;
 export type SavedUniversity = z.infer<typeof savedUniversitySchema>;
 export type ContactEntry = z.infer<typeof contactEntrySchema>;
+export type OutcomeEntry = z.infer<typeof outcomeEntrySchema>;
+export type ActivityEntry = z.infer<typeof activityEntrySchema>;
 export type StudentDetail = z.infer<typeof studentDetailSchema>;
 export type SetNextActionInput = z.input<typeof setNextActionInputSchema>;
 
@@ -170,27 +224,3 @@ export type SetNextActionInput = z.input<typeof setNextActionInputSchema>;
 export type SetNextActionResult =
   | { ok: true }
   | { ok: false; code: "STALE" | "INVALID" | "NOT_FOUND" | "FORBIDDEN" };
-
-/**
- * recordConsultation (04.1): a walk-in consultation that already happened, as a completed booking.
- * The server refuses a Yangon date+hour in the future (INVALID).
- */
-export const recordConsultationInputSchema = z.strictObject({
-  studentId: z.number().int().positive().max(2147483647),
-  date: dateSchema,
-  // The Consultations grid hours (09-20), so the record always shows on that page.
-  hour: z
-    .number()
-    .int()
-    .min(Number(consultationTimes[0].slice(0, 2)))
-    .max(Number(consultationTimes[consultationTimes.length - 1].slice(0, 2))),
-  mode: z.enum(["office", "online"]),
-});
-
-export type RecordConsultationInput = z.input<typeof recordConsultationInputSchema>;
-export type RecordConsultationResult =
-  | { ok: true }
-  | {
-      ok: false;
-      code: "INVALID" | "NO_JOURNEY" | "OPEN_BOOKING" | "ALREADY_DONE" | "FORBIDDEN";
-    };

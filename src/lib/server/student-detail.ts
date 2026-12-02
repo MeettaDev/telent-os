@@ -1,7 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import {
+  activityEntrySchema,
   contactEntrySchema,
+  outcomeEntrySchema,
   detailLastClosedSchema,
   detailLastCompletedSchema,
   detailOpenBookingSchema,
@@ -17,6 +19,7 @@ import { journeyStages } from "@/features/students/types/list";
 import { confirmationMethods, planStatuses } from "@/features/students/types/plan";
 import { actorSchema } from "@/features/students/types/student";
 import { db } from "./db";
+import { Prisma } from "./generated/prisma/client";
 import { googleImage, OPEN_CHANGE_REQUEST, signUpOf } from "./students";
 
 // Student detail read and set next action (feature doc 02.3). Any staff member may do both.
@@ -36,6 +39,41 @@ export type DetailStore = {
   /** The active journey's current revision when it belongs to the student, else null. */
   journeyRevision(journeyId: string, studentId: number): Promise<{ revision: number } | null>;
 };
+
+const NO_OUTCOME = Prisma.sql`NULL::text AS result, NULL::text AS outcome, NULL::text AS "routeId",
+  NULL::timestamptz AS "previousStartsAt", NULL::timestamptz AS "newStartsAt"`;
+const NO_PLAN = Prisma.sql`NULL::int AS version, NULL::text AS method`;
+// One row per event: added or signed up (users), bookings (booked: created_at, NULL on old rows and
+// walk-ins; completed; no-show/cancelled at their start, a no-show only without its no_show outcome
+// row), outcome rows, plan sent and confirmed (one plan row per journey: its current version).
+const ACTIVITY = Prisma.sql`
+  SELECT CASE WHEN u."createdById" IS NULL THEN 'signed_up' ELSE 'added' END AS kind, u."createdAt" AS at,
+    (SELECT c.name::text FROM users c WHERE c.id = u."createdById") AS "byName",
+    NULL::timestamptz AS "startsAt", ${NO_OUTCOME}, ${NO_PLAN}
+  UNION ALL
+  SELECT 'booked', b.created_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}
+    FROM booking b WHERE b.journey_id = j.id AND b.created_at IS NOT NULL
+  UNION ALL
+  SELECT 'completed', COALESCE(b.completed_at, b.starts_at), cb.name::text, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}
+    FROM booking b LEFT JOIN users cb ON cb.id = b.completed_by
+    WHERE b.journey_id = j.id AND b.status = 'completed'
+  UNION ALL
+  SELECT b.status::text, b.starts_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}
+    FROM booking b WHERE b.journey_id = j.id AND (b.status = 'cancelled' OR (b.status = 'no_show'
+      AND NOT EXISTS (SELECT 1 FROM consultation_outcomes o WHERE o.booking_id = b.id AND o.result = 'no_show')))
+  UNION ALL
+  SELECT 'outcome', o.recorded_at, rb.name::text, NULL, o.result::text, o.outcome::text, o.route_id,
+      o.previous_starts_at, o.new_starts_at, ${NO_PLAN}
+    FROM consultation_outcomes o JOIN users rb ON rb.id = o.recorded_by WHERE o.journey_id = j.id
+  UNION ALL
+  SELECT 'plan_sent', sp.sent_at, sb.name::text, NULL, ${NO_OUTCOME}, sp.version, NULL
+    FROM student_plans sp LEFT JOIN users sb ON sb.id = sp.sent_by
+    WHERE sp.journey_id = j.id AND sp.status <> 'draft' AND sp.sent_at IS NOT NULL
+  UNION ALL
+  SELECT 'plan_confirmed', sp.confirmed_at, cf.name::text, NULL, ${NO_OUTCOME}, sp.version,
+      sp.confirmation_method::text
+    FROM student_plans sp LEFT JOIN users cf ON cf.id = sp.confirmed_by
+    WHERE sp.journey_id = j.id AND sp.confirmed_at IS NOT NULL`;
 
 /**
  * The SQL store on a client. To prove the SQL by hand, run it on a `db.$transaction` client
@@ -64,15 +102,17 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
         s.id IS NOT NULL AS "onboardingDone",
         EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
           AS "consultationDone",
-        -- 02.5 layout. openBookingDate (04.1) is this booking's date.
+        -- 02.5 layout.
         (SELECT json_build_object('id', b.id, 'startsAt', b.starts_at,
             'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'),
             'time', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'HH24:MI'),
             'mode', b.mode, 'status', b.status)
           FROM booking b WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed')
           ORDER BY b.starts_at LIMIT 1) AS "openBooking",
-        (SELECT json_build_object('completedAt', COALESCE(b.completed_at, b.starts_at),
-            'completedByName', cb.name)
+        (SELECT json_build_object('bookingId', b.id, 'startsAt', b.starts_at,
+            'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'),
+            'time', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'HH24:MI'), 'mode', b.mode,
+            'completedAt', COALESCE(b.completed_at, b.starts_at), 'completedByName', cb.name)
           FROM booking b LEFT JOIN users cb ON cb.id = b.completed_by
           WHERE b.journey_id = j.id AND b.status = 'completed'
           ORDER BY COALESCE(b.completed_at, b.starts_at) DESC, b.id LIMIT 1) AS "lastCompleted",
@@ -95,6 +135,16 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
             ORDER BY sc.recorded_at DESC, sc.id DESC)
           FROM student_contacts sc JOIN users rb ON rb.id = sc.recorded_by
           WHERE sc.student_id = u.id), '[]') AS contacts,
+        -- 02.7 outcome rows on the journey, newest first (latest = max recorded_at, then id).
+        COALESCE((SELECT json_agg(json_build_object('id', o.id, 'bookingId', o.booking_id,
+            'result', o.result, 'outcome', o.outcome, 'routeId', o.route_id, 'notes', o.notes,
+            'previousStartsAt', o.previous_starts_at, 'newStartsAt', o.new_starts_at,
+            'recordedAt', o.recorded_at, 'recordedByName', rb.name::text)
+            ORDER BY o.recorded_at DESC, o.id DESC)
+          FROM consultation_outcomes o JOIN users rb ON rb.id = o.recorded_by
+          WHERE o.journey_id = j.id), '[]') AS outcomes,
+        -- 02.7 Activity card from existing rows, newest first.
+        COALESCE((SELECT json_agg(a ORDER BY a.at DESC) FROM (${ACTIVITY}) a), '[]') AS activity,
         -- A self-signed-up student came in by the app, whatever staff record later.
         CASE WHEN u."createdById" IS NULL THEN ${APP_SIGNUP}
           ELSE (SELECT sc.channel FROM student_contacts sc WHERE sc.student_id = u.id
@@ -168,10 +218,11 @@ const rawOnboarding = z.object({
 });
 
 const instant = z.coerce.date().transform((at) => at.toISOString());
+const instantOrNull = instant.nullable();
 
 const rawLayout = z.object({
   openBooking: detailOpenBookingSchema.extend({ startsAt: instant }).nullable(),
-  lastCompleted: detailLastCompletedSchema.extend({ completedAt: instant }).nullable(),
+  lastCompleted: detailLastCompletedSchema.extend({ startsAt: instant, completedAt: instant }).nullable(),
   lastClosed: detailLastClosedSchema.nullable(),
   plan: z
     .object({
@@ -193,6 +244,15 @@ const rawLayout = z.object({
   changePending: z.boolean(),
   addedByName: z.string().nullable(),
   contacts: z.array(contactEntrySchema.extend({ recordedAt: instant })),
+  outcomes: z.array(outcomeEntrySchema.extend({ previousStartsAt: instantOrNull, newStartsAt: instantOrNull, recordedAt: instant })),
+  activity: z.array(
+    activityEntrySchema.extend({
+      at: instant,
+      startsAt: instantOrNull,
+      previousStartsAt: instantOrNull,
+      newStartsAt: instantOrNull,
+    }),
+  ),
   firstChannel: studentDetailSchema.shape.firstChannel,
 });
 
@@ -234,7 +294,10 @@ function layoutOf(
   // users.name is NOT NULL.
   const addedBy =
     staffCreated && addedByName !== null ? { name: addedByName, at: createdAt.toISOString() } : null;
-  return { ...layout, openBookingDate: layout.openBooking?.date ?? null, addedBy };
+  const bookingId = layout.lastCompleted?.bookingId;
+  const latestOutcome =
+    layout.outcomes.find((o) => o.result === "completed" && o.bookingId === bookingId) ?? null;
+  return { ...layout, addedBy, latestOutcome };
 }
 
 const headers = { "Cache-Control": "no-store" };

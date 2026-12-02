@@ -1,9 +1,9 @@
 "use client";
-import type { BannerKind } from "@/features/students/lib/detail-banner";
+import type { BannerBadge } from "@/features/students/lib/detail-banner";
 import { Badge } from "@/components/ui/badge";
 import { useLocale } from "@/providers/locale-provider";
 
-export type StatusBadgeKind = Exclude<BannerKind, "noJourney">;
+export type StatusBadgeKind = BannerBadge;
 
 const statusBadgeVariant = {
   confirmed: "success",

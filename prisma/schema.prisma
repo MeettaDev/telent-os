@@ -30,19 +30,21 @@ model accounts {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model booking {
-  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  journey_id         String               @unique(map: "booking_one_open_per_journey", where: raw("(status = ANY (ARRAY['scheduled'::booking_status, 'delayed'::booking_status]))"))
-  mode               String
-  meeting_link       String?
-  starts_at          DateTime             @unique(map: "booking_one_open_per_slot", where: raw("(status = ANY (ARRAY['scheduled'::booking_status, 'delayed'::booking_status]))")) @db.Timestamptz(6)
-  timezone           String               @default("Asia/Yangon")
-  status             booking_status       @default(scheduled)
-  completed_at       DateTime?            @db.Timestamptz(6)
-  completed_by       Int?
-  users              users?               @relation(fields: [completed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  student_journeys   student_journeys     @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  student_checklists student_checklists[]
-  student_plans      student_plans[]
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id            String                  @unique(map: "booking_one_open_per_journey", where: raw("(status = ANY (ARRAY['scheduled'::booking_status, 'delayed'::booking_status]))"))
+  mode                  String
+  meeting_link          String?
+  starts_at             DateTime                @unique(map: "booking_one_open_per_slot", where: raw("(status = ANY (ARRAY['scheduled'::booking_status, 'delayed'::booking_status]))")) @db.Timestamptz(6)
+  timezone              String                  @default("Asia/Yangon")
+  status                booking_status          @default(scheduled)
+  completed_at          DateTime?               @db.Timestamptz(6)
+  completed_by          Int?
+  created_at            DateTime?               @default(now()) @db.Timestamptz(6)
+  users                 users?                  @relation(fields: [completed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  student_journeys      student_journeys        @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  consultation_outcomes consultation_outcomes[]
+  student_checklists    student_checklists[]
+  student_plans         student_plans[]
 
   @@unique([id, journey_id])
   @@index([journey_id, starts_at])
@@ -146,6 +148,7 @@ model routes {
   version                 Int                      @default(1)
   updated_by              Int?
   updated_at              DateTime?                @db.Timestamptz(6)
+  consultation_outcomes   consultation_outcomes[]
   route_tags              route_tags[]
   users                   users?                   @relation(fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   student_checklists      student_checklists[]
@@ -539,6 +542,7 @@ model users {
   booking                                                             booking[]
   consultation_blocks_consultation_blocks_created_byTousers           consultation_blocks[]     @relation("consultation_blocks_created_byTousers")
   consultation_blocks_consultation_blocks_removed_byTousers           consultation_blocks[]     @relation("consultation_blocks_removed_byTousers")
+  consultation_outcomes                                               consultation_outcomes[]
   currency_rates                                                      currency_rates[]
   evidence_files                                                      evidence_files[]
   onboarding_submissions                                              onboarding_submissions[]
@@ -771,6 +775,27 @@ model submission_reviews {
   @@unique([submission_id, sequence])
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model consultation_outcomes {
+  id                 String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  booking_id         String                @db.Uuid
+  journey_id         String
+  result             consultation_result
+  outcome            consultation_outcome?
+  route_id           String?
+  notes              String?
+  previous_starts_at DateTime?             @db.Timestamptz(6)
+  new_starts_at      DateTime?             @db.Timestamptz(6)
+  recorded_by        Int
+  recorded_at        DateTime              @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  booking            booking               @relation(fields: [booking_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  users              users                 @relation(fields: [recorded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  routes             routes?               @relation(fields: [route_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([booking_id, recorded_at(sort: Desc)], map: "consultation_outcomes_booking")
+  @@index([journey_id, recorded_at(sort: Desc)], map: "consultation_outcomes_journey")
+}
+
 enum account_role {
   admin
   student
@@ -885,4 +910,17 @@ enum submission_status {
   submitted
   changes_requested
   approved
+}
+
+enum consultation_outcome {
+  ready_for_plan
+  needs_help_choosing
+  not_now
+  not_eligible
+}
+
+enum consultation_result {
+  completed
+  no_show
+  moved
 }

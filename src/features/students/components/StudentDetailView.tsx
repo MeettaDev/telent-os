@@ -15,6 +15,9 @@ import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BannerAction } from "@/features/students/components/detail/BannerAction";
+import { OutcomeNotesSheet } from "@/features/students/components/detail/OutcomeNotesSheet";
+import { RescheduleDialog } from "@/features/students/components/detail/RescheduleDialog";
+import { ActivityCard } from "@/features/students/components/detail/ActivityCard";
 import { ConsultationSteps } from "@/features/students/components/detail/ConsultationSteps";
 import { DetailBanner } from "@/features/students/components/detail/DetailBanner";
 import { JourneyStepper } from "@/features/students/components/detail/JourneyStepper";
@@ -84,6 +87,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const [editing, setEditing] = useState<StudentJourney | null>(null);
   const [editingStudent, setEditingStudent] = useState(false);
   const [editingIntake, setEditingIntake] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+  const [viewingNotes, setViewingNotes] = useState(false);
   // The Set next action button the card hangs under.
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -154,7 +159,14 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
     planSent: b.planSent
       .replace("{name}", data.name)
       .replace("{version}", String(plan?.version ?? "")),
-    planToWrite: b.planToWrite.replace("{name}", data.name),
+    recordOutcome: dictionary.consultationCard.banner.recordOutcome.replace(
+      "{name}",
+      data.name,
+    ),
+    planToWrite: dictionary.consultationCard.banner.planToWrite.replace(
+      "{name}",
+      data.name,
+    ),
     booked: openBooking
       ? b.booked
           .replace("{day}", yangonDay(openBooking.startsAt, locale))
@@ -172,8 +184,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
       : undefined;
   const planHref = "/students/" + data.id + "/plan";
   const action =
-    banner.button === "markCompleted" && openBooking ? (
-      <BannerAction bookingId={openBooking.id} studentName={data.name} />
+    banner.button === "recordOutcome" ? (
+      <BannerAction student={data} />
     ) : banner.button ? (
       <Link
         href={
@@ -183,7 +195,11 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
         }
         className={buttonVariants({ size: "sm" }) + " text-sm"}
       >
-        {banner.button === "openPlan" ? b.openPlan : b.openChecklist}
+        {banner.button === "openPlan"
+          ? banner.kind === "planToWrite"
+            ? dictionary.consultationCard.banner.openPlanEditor
+            : b.openPlan
+          : b.openChecklist}
       </Link>
     ) : undefined;
   // The tab and the stage share the URL; the default of each is left out.
@@ -309,23 +325,28 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                             }
                           : null
                       }
+                      ownerName={journey.owner?.name ?? null}
                       completed={
                         lastCompleted
                           ? {
                               at: lastCompleted.completedAt,
                               byName: lastCompleted.completedByName,
+                              startsAt: lastCompleted.startsAt,
+                              mode: lastCompleted.mode,
                             }
                           : null
                       }
+                      outcome={data.latestOutcome}
                       planSent={plan ? { version: plan.version } : null}
-                      confirmed={
-                        plan?.status === "confirmed" && plan.confirmedAt
-                          ? {
-                              at: plan.confirmedAt,
-                              method: plan.confirmationMethod ?? "",
-                            }
-                          : null
-                      }
+                      nextCheck={journey.nextCheck}
+                      onReschedule={(element) => {
+                        opener.current = element;
+                        setRescheduling(true);
+                      }}
+                      onViewNotes={(element) => {
+                        opener.current = element;
+                        setViewingNotes(true);
+                      }}
                     />
                   </div>
                 )}
@@ -356,6 +377,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
               </div>
               <div className="min-w-0 space-y-5">
                 {journey && <NextActionCard journey={journey} />}
+                {journey && <ActivityCard entries={data.activity} />}
                 {plan && (
                   <PlanSummaryCard
                     href={planHref}
@@ -396,6 +418,18 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
           returnFocus={() => opener.current?.focus()}
         />
       )}
+      <RescheduleDialog
+        student={data}
+        open={rescheduling}
+        onOpenChange={setRescheduling}
+        returnFocus={() => opener.current?.focus()}
+      />
+      <OutcomeNotesSheet
+        student={data}
+        open={viewingNotes}
+        onOpenChange={setViewingNotes}
+        returnFocus={() => opener.current?.focus()}
+      />
       {editingIntake && journey && (
         <EditIntakeDialog
           studentId={data.id}

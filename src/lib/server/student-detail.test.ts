@@ -42,6 +42,51 @@ const contactsRow = () => [
   { id: "c-1", channel: "office", note: null, recordedAt: "2026-11-20T08:15:00+00:00", recordedByName: "Ko Ko" },
 ];
 
+// 02.7 outcome rows (json_agg, newest first): a later change of outcome, the first outcome, a move.
+const outcome = (overrides: Record<string, unknown> = {}) => ({
+  id: "o-3",
+  bookingId: "b-done",
+  result: "completed",
+  outcome: "needs_help_choosing",
+  routeId: null,
+  notes: null,
+  previousStartsAt: null,
+  newStartsAt: null,
+  recordedAt: "2026-11-28T12:00:00+06:30",
+  recordedByName: "Ko Ko",
+  ...overrides,
+});
+const outcomesRow = () => [
+  outcome(),
+  outcome({ id: "o-2", outcome: "ready_for_plan", routeId: "d2", notes: "Wants D-2", recordedAt: "2026-11-28T11:00:00+06:30", recordedByName: "Hnin" }),
+  outcome({
+    id: "o-1",
+    result: "moved",
+    outcome: null,
+    previousStartsAt: "2026-11-27T10:00:00+06:30",
+    newStartsAt: "2026-11-28T10:00:00+06:30",
+    recordedAt: "2026-11-26T09:00:00+06:30",
+    recordedByName: "Hnin",
+  }),
+];
+const activityNulls = {
+  byName: null,
+  startsAt: null,
+  result: null,
+  outcome: null,
+  routeId: null,
+  previousStartsAt: null,
+  newStartsAt: null,
+  version: null,
+  method: null,
+};
+const activityRow = () => [
+  { ...activityNulls, kind: "plan_sent", at: "2026-11-29T09:00:00+06:30", byName: "Hnin", version: 2 },
+  { ...activityNulls, kind: "outcome", at: "2026-11-28T11:00:00+06:30", byName: "Hnin", result: "completed", outcome: "ready_for_plan", routeId: "d2" },
+  { ...activityNulls, kind: "booked", at: "2026-11-24T08:00:00+06:30", startsAt: "2026-11-27T10:00:00+06:30" },
+  { ...activityNulls, kind: "added", at: "2026-11-20T08:15:00+00:00", byName: "Hnin" },
+];
+
 // 02.5 columns as Postgres returns them: json_build_object timestamps carry an offset.
 const layoutRow = () => ({
   openBooking: {
@@ -52,8 +97,18 @@ const layoutRow = () => ({
     mode: "online",
     status: "scheduled",
   },
-  lastCompleted: { completedAt: "2026-11-28T05:10:00+00:00", completedByName: "Hnin" },
+  lastCompleted: {
+    bookingId: "b-done",
+    startsAt: "2026-11-28T10:00:00+06:30",
+    date: "2026-11-28",
+    time: "10:00",
+    mode: "office",
+    completedAt: "2026-11-28T05:10:00+00:00",
+    completedByName: "Hnin",
+  },
   lastClosed: { status: "no_show", date: "2026-11-25" },
+  outcomes: outcomesRow(),
+  activity: activityRow(),
   plan: {
     version: 2,
     status: "sent",
@@ -75,6 +130,8 @@ const layoutNulls = {
   plan: null,
   changePending: false,
   addedByName: null,
+  outcomes: [],
+  activity: [],
 };
 
 const detailRow = (overrides: Record<string, unknown> = {}) => ({
@@ -172,7 +229,6 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
     signUp: { state: "notSignedUp", at: null },
     onboardingDone: true,
     consultationDone: true,
-    openBookingDate: "2026-12-09",
     openBooking: {
       id: "b-open",
       startsAt: "2026-12-09T04:30:00.000Z",
@@ -181,8 +237,80 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
       mode: "online",
       status: "scheduled",
     },
-    lastCompleted: { completedAt: "2026-11-28T05:10:00.000Z", completedByName: "Hnin" },
+    lastCompleted: {
+      bookingId: "b-done",
+      startsAt: "2026-11-28T03:30:00.000Z",
+      date: "2026-11-28",
+      time: "10:00",
+      mode: "office",
+      completedAt: "2026-11-28T05:10:00.000Z",
+      completedByName: "Hnin",
+    },
     lastClosed: { status: "no_show", date: "2026-11-25" },
+    latestOutcome: {
+      id: "o-3",
+      bookingId: "b-done",
+      result: "completed",
+      outcome: "needs_help_choosing",
+      routeId: null,
+      notes: null,
+      previousStartsAt: null,
+      newStartsAt: null,
+      recordedAt: "2026-11-28T05:30:00.000Z",
+      recordedByName: "Ko Ko",
+    },
+    outcomes: [
+      {
+        id: "o-3",
+        bookingId: "b-done",
+        result: "completed",
+        outcome: "needs_help_choosing",
+        routeId: null,
+        notes: null,
+        previousStartsAt: null,
+        newStartsAt: null,
+        recordedAt: "2026-11-28T05:30:00.000Z",
+        recordedByName: "Ko Ko",
+      },
+      {
+        id: "o-2",
+        bookingId: "b-done",
+        result: "completed",
+        outcome: "ready_for_plan",
+        routeId: "d2",
+        notes: "Wants D-2",
+        previousStartsAt: null,
+        newStartsAt: null,
+        recordedAt: "2026-11-28T04:30:00.000Z",
+        recordedByName: "Hnin",
+      },
+      {
+        id: "o-1",
+        bookingId: "b-done",
+        result: "moved",
+        outcome: null,
+        routeId: null,
+        notes: null,
+        previousStartsAt: "2026-11-27T03:30:00.000Z",
+        newStartsAt: "2026-11-28T03:30:00.000Z",
+        recordedAt: "2026-11-26T02:30:00.000Z",
+        recordedByName: "Hnin",
+      },
+    ],
+    activity: [
+      { ...activityNulls, kind: "plan_sent", at: "2026-11-29T02:30:00.000Z", byName: "Hnin", version: 2 },
+      {
+        ...activityNulls,
+        kind: "outcome",
+        at: "2026-11-28T04:30:00.000Z",
+        byName: "Hnin",
+        result: "completed",
+        outcome: "ready_for_plan",
+        routeId: "d2",
+      },
+      { ...activityNulls, kind: "booked", at: "2026-11-24T01:30:00.000Z", startsAt: "2026-11-27T03:30:00.000Z" },
+      { ...activityNulls, kind: "added", at: "2026-11-20T08:15:00.000Z", byName: "Hnin" },
+    ],
     plan: {
       version: 2,
       status: "sent",
@@ -270,7 +398,6 @@ test("GET detail: no journey and no submission are null; google image kept", asy
   const body = studentDetailSchema.parse(await (await get("21")).json());
   assert.equal(body.journey, null);
   assert.equal(body.onboarding, null);
-  assert.equal(body.openBookingDate, null);
   assert.deepEqual(body.savedUniversities, []);
   assert.equal(body.image, "https://lh3.googleusercontent.com/a/x");
   assert.deepEqual(body.signUp, { state: "signedUp", at: "2026-11-20T08:15:00.000Z" });
@@ -300,7 +427,7 @@ test("GET detail 02.5: a confirmed plan maps its date and method; a change reque
       confirmationMethod: "admin_confirmation",
     },
     changePending: true,
-    lastCompleted: { completedAt: "2026-11-28T05:10:00+00:00", completedByName: null },
+    lastCompleted: { ...layoutRow().lastCompleted, completedByName: null },
     lastClosed: { status: "cancelled", date: "2026-11-26" },
     openBooking: { ...layoutRow().openBooking, status: "delayed", mode: "office" },
   });
@@ -437,6 +564,33 @@ test("setNextAction: same revision but no row updated means the owner isn't staf
 });
 
 // The rule lives in the SQL: a self-signed-up student came in by the app, whatever staff record later.
+test("GET detail 02.7: latestOutcome is the newest completed row of the last completed booking only", async () => {
+  const cases: Array<[Record<string, unknown>, string | null]> = [
+    // Only a move and a no-show on other bookings: no outcome recorded for the completed call.
+    [{ outcomes: [outcome({ id: "o-9", bookingId: "b-old", result: "no_show", outcome: null })] }, null],
+    // A completed row on an older booking doesn't count for the latest completed one.
+    [{ outcomes: [outcome({ id: "o-8", bookingId: "b-old" })] }, null],
+    [{ outcomes: [outcome({ id: "o-1", result: "moved", outcome: null, previousStartsAt: "2026-11-27T10:00:00+06:30", newStartsAt: "2026-11-28T10:00:00+06:30" }), outcome({ id: "o-0" })] }, "o-0"],
+    // No completed booking: nothing to record against.
+    [{ lastCompleted: null, outcomes: [outcome()] }, null],
+  ];
+  for (const [overrides, id] of cases) {
+    found = detailRow(overrides);
+    const json = studentDetailSchema.parse(await (await get("21")).json());
+    assert.equal(json.latestOutcome?.id ?? null, id, JSON.stringify(overrides));
+  }
+});
+
+test("GET detail 02.7: an unknown activity kind or outcome value fails loudly", async () => {
+  for (const overrides of [
+    { activity: [{ ...activityNulls, kind: "deleted", at: "2026-11-20T08:15:00+00:00" }] },
+    { outcomes: [outcome({ outcome: "maybe" })] },
+  ]) {
+    found = detailRow(overrides);
+    await assert.rejects(get("21"));
+  }
+});
+
 test("sqlDetailStore: firstChannel is app_signup for any self-signed-up student", async () => {
   let sql = "";
   const client = {

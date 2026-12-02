@@ -113,7 +113,12 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
             JOIN routes r ON r.id = first.route_id AND r.active
             LEFT JOIN university_programs up ON up.university_id = first.university_id
               AND up.route_id = first.route_id AND up.retired_at IS NULL
-          GROUP BY first.route_id) AS prefill
+          GROUP BY first.route_id) AS prefill,
+        -- 02.7: Program interest of the latest Completed outcome, while its route is active.
+        (SELECT o.route_id FROM consultation_outcomes o JOIN routes r ON r.id = o.route_id AND r.active
+          WHERE o.journey_id = j.id AND o.result = 'completed' AND o.id = (SELECT o2.id
+            FROM consultation_outcomes o2 WHERE o2.journey_id = j.id AND o2.result = 'completed'
+            ORDER BY o2.recorded_at DESC, o2.id DESC LIMIT 1)) AS "outcomeRouteId"
       FROM users u
         LEFT JOIN LATERAL (SELECT id, owner_id FROM student_journeys WHERE student_id = u.id
           AND status = 'active' ORDER BY created_at DESC LIMIT 1) j ON true
@@ -263,6 +268,7 @@ const rawStudent = z.object({
   counselorName: z.string().nullable(),
   plan: rawPlan.nullable(),
   prefill: planPageSchema.shape.prefill,
+  outcomeRouteId: z.string().nullable().default(null),
   changePending: z.boolean(),
   changeRequest: changeRequestSchema
     .extend({ requestedAt: z.coerce.date().transform((d) => d.toISOString()) })
@@ -281,6 +287,12 @@ const rawProgram = z
   .transform((p) => ({ ...p, label: planProgramLabel(p.programName, p.track) }));
 
 const rawOptions = planPageSchema.shape.options.extend({ programs: z.array(rawProgram) });
+
+/** The outcome's route wins; the saved university's program and visa stay only on the same route. */
+function prefillOf(prefill: PlanPage["prefill"], outcomeRouteId: string | null): PlanPage["prefill"] {
+  if (outcomeRouteId === null || prefill?.routeId === outcomeRouteId) return prefill;
+  return { routeId: outcomeRouteId, universityProgramId: null, visaId: null };
+}
 
 type LogError = (line: string, error: unknown) => void;
 // Server log only, and only the error's name and code: a raw Prisma error can carry SQL values.
@@ -307,8 +319,13 @@ export async function planPageResponse(
   try {
     const [row, options] = await Promise.all([store.find(studentId.data), store.options()]);
     if (row === null) return notFound();
-    const { id: sid, name, journeyId, ...rest } = rawStudent.parse(row);
-    const body: PlanPage = { student: { id: sid, name, journeyId }, ...rest, options: rawOptions.parse(options) };
+    const { id: sid, name, journeyId, prefill, outcomeRouteId, ...rest } = rawStudent.parse(row);
+    const body: PlanPage = {
+      student: { id: sid, name, journeyId },
+      ...rest,
+      prefill: prefillOf(prefill, outcomeRouteId),
+      options: rawOptions.parse(options),
+    };
     return Response.json(body, { headers });
   } catch (error) {
     logError(`plan.read_failed student=${studentId.data}`, error);

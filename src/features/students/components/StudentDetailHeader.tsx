@@ -6,7 +6,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { StudentStatusBadge } from "@/features/students/components/detail/StudentStatusBadge";
 import { RecordContactDialog } from "@/features/students/components/RecordContactDialog";
-import { RecordConsultationDialog } from "@/features/students/components/RecordConsultationDialog";
+import { RecordOutcomeSheet } from "@/features/students/components/detail/RecordOutcomeSheet";
+import { recordOutcomeTarget } from "@/features/students/lib/consultation-outcome";
 import {
   channelLabel,
   yangonDate,
@@ -54,9 +55,17 @@ export function StudentDetailHeader({
     if (fromParam !== null && paramChannel === undefined) dropParam();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the param changes
   }, [fromParam]);
-  // Record consultation only while it can work: a journey, no open booking, no consultation yet.
-  const canRecord =
-    !!student.journey && !student.openBookingDate && !student.consultationDone;
+  // Header Record outcome per the doc's rule (hidden before the booking starts, or once recorded).
+  const [now, setNow] = useState(() => Date.now());
+  const startsAt = student.openBooking?.startsAt;
+  useEffect(() => {
+    // Record outcome appears when the open booking starts, without a reload.
+    const delay = startsAt ? Date.parse(startsAt) - Date.now() : 0;
+    if (delay <= 0 || delay > 2 ** 31 - 1) return;
+    const timer = setTimeout(() => setNow(Date.now()), delay + 500);
+    return () => clearTimeout(timer);
+  }, [startsAt]);
+  const canRecord = recordOutcomeTarget(student, now, "header") !== null;
   const initial = (Array.from(student.name.trim())[0] ?? "?").toUpperCase();
   const channels: Record<string, string> = s.addChannels;
   const channel = student.journey?.contactChannel;
@@ -129,7 +138,7 @@ export function StudentDetailHeader({
                 className="rounded-full px-4 text-sm"
                 onClick={() => setRecording(true)}
               >
-                {s.recordAction}
+                {dictionary.recordOutcome.title}
               </Button>
             )}
             {student.journey && (
@@ -161,15 +170,12 @@ export function StudentDetailHeader({
           returnFocus={() => contactButton.current?.focus()}
         />
       )}
-      {recording && (
-        <RecordConsultationDialog
-          studentId={student.id}
-          studentName={student.name}
-          openBookingDate={student.openBookingDate}
-          onClose={() => setRecording(false)}
-          returnFocus={() => recordButton.current?.focus()}
-        />
-      )}
+      <RecordOutcomeSheet
+        student={student}
+        open={recording}
+        onOpenChange={setRecording}
+        returnFocus={() => recordButton.current?.focus()}
+      />
     </>
   );
 }

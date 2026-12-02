@@ -200,6 +200,29 @@ test("plan page: a route-only prefill (no single live program) passes through", 
   assert.deepEqual(body.prefill, { routeId: "e7m", universityProgramId: null, visaId: null });
 });
 
+test("plan page 02.7: the latest completed outcome's active route leads the prefill", async () => {
+  const row = {
+    id: 21, name: "A", journeyId: "j-1", consultationDone: true, counselorName: null, plan: null,
+    changePending: false,
+    changeRequest: null,
+  };
+  const cases: Array<[unknown, string | null, unknown]> = [
+    // Same route as the saved university: its program and visa stay.
+    [{ routeId: "d2", universityProgramId: "hanyang-d2", visaId: "D-2-2" }, "d2", { routeId: "d2", universityProgramId: "hanyang-d2", visaId: "D-2-2" }],
+    // Another route: the outcome's route alone.
+    [{ routeId: "d2", universityProgramId: "hanyang-d2", visaId: null }, "e7", { routeId: "e7", universityProgramId: null, visaId: null }],
+    // Nothing saved: the outcome's route alone.
+    [null, "e7", { routeId: "e7", universityProgramId: null, visaId: null }],
+    // No outcome route (none recorded, or the route is no longer active): the saved university's prefill.
+    [{ routeId: "d2", universityProgramId: null, visaId: null }, null, { routeId: "d2", universityProgramId: null, visaId: null }],
+  ];
+  for (const [prefill, outcomeRouteId, expected] of cases) {
+    found = { ...row, prefill, outcomeRouteId };
+    const body = planPageSchema.parse(await (await page()).json());
+    assert.deepEqual(body.prefill, expected, JSON.stringify({ prefill, outcomeRouteId }));
+  }
+});
+
 test("plan page: a store failure is a 500 JSON with no-store, not the raw error", async () => {
   const failing: PlanStore = { ...store, async find() { throw new Error("connection refused at 10.0.0.1"); } };
   const response = await mod.planPageResponse("21", { getStaff: async () => staff, store: failing, logError: () => {} });

@@ -1,0 +1,597 @@
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import { testEnv } from "./auth-test-utils";
+import type {
+  LockedBooking,
+  LockedJourney,
+  OutcomeRow,
+  OutcomeStore,
+  WalkInState,
+} from "./consultation-outcome";
+
+let mod: typeof import("./consultation-outcome");
+
+before(async () => {
+  Object.assign(process.env, testEnv);
+  mod = await import("./consultation-outcome");
+});
+
+const BOOKING = "7330b90e-a655-4607-a528-403ee4e66c63";
+const STARTS = "2026-10-05T03:30:00.000Z"; // Oct 5 10:00 Yangon
+const NOW = Date.parse("2026-10-05T06:00:00.000Z"); // Oct 5 12:30 Yangon
+const STAFF = 7;
+
+let staff: { userId: number } | null;
+let booking: LockedBooking | null;
+let journey: LockedJourney | null;
+let walkIn: WalkInState;
+let routeActive: boolean;
+let slot: { taken: boolean; blocked: boolean };
+let failMove: unknown;
+let events: string[];
+let outcomes: OutcomeRow[];
+let nextActions: unknown[];
+let journeyActive: boolean;
+let logged: string[];
+
+const store: OutcomeStore = {
+  async transact(fn) {
+    events.push("begin");
+    const result = await fn({
+      async lockBooking(studentId, bookingId) {
+        events.push(`lock:${studentId}:${bookingId}`);
+        return booking;
+      },
+      async lockJourney(studentId) {
+        events.push(`lockJourney:${studentId}`);
+        return journey;
+      },
+      async walkInState(journeyId, startsAt) {
+        events.push(`walkInState:${journeyId}:${startsAt}`);
+        return walkIn;
+      },
+      async routeActive(routeId) {
+        events.push(`route:${routeId}`);
+        return routeActive;
+      },
+      async slot(startsAt, bookingId) {
+        events.push(`slot:${startsAt}:${bookingId}`);
+        return slot;
+      },
+      async setBooking(bookingId, change) {
+        if ("startsAt" in change && failMove) throw failMove;
+        events.push(`setBooking:${bookingId}:${JSON.stringify(change)}`);
+      },
+      async insertWalkIn(row) {
+        events.push(`insertWalkIn:${JSON.stringify(row)}`);
+        return "b-new";
+      },
+      async insertOutcome(row) {
+        outcomes.push(row);
+      },
+      async setNextAction(journeyId, staffId, next) {
+        nextActions.push({ journeyId, staffId, next });
+        return journeyActive;
+      },
+    });
+    events.push("commit");
+    return result;
+  },
+};
+
+beforeEach(() => {
+  staff = { userId: STAFF };
+  booking = {
+    bookingId: BOOKING,
+    journeyId: "j-1",
+    status: "scheduled",
+    startsAt: STARTS,
+    started: true,
+    planSent: false,
+    latest: null,
+  };
+  journey = { journeyId: "j-1", planSent: false };
+  walkIn = { future: false, open: false, recorded: null, done: false };
+  routeActive = true;
+  slot = { taken: false, blocked: false };
+  failMove = null;
+  events = [];
+  outcomes = [];
+  nextActions = [];
+  journeyActive = true;
+  logged = [];
+});
+
+const actions = () =>
+  mod.createOutcomeActions({
+    getStaff: async () => staff,
+    store,
+    log: (line) => logged.push(line),
+    now: () => NOW,
+  });
+
+const completed = (over: Record<string, unknown> = {}) => ({
+  studentId: 21,
+  bookingId: BOOKING,
+  expectedStartsAt: STARTS,
+  result: "completed",
+  outcome: "ready_for_plan",
+  routeId: "d2",
+  notes: "  Wants D-2 caregiver.  ",
+  ...over,
+});
+const noShow = (over: Record<string, unknown> = {}) => ({
+  studentId: 21,
+  bookingId: BOOKING,
+  expectedStartsAt: STARTS,
+  result: "no_show",
+  ...over,
+});
+const move = (over: Record<string, unknown> = {}) => ({
+  studentId: 21,
+  bookingId: BOOKING,
+  expectedStartsAt: STARTS,
+  date: "2026-10-06",
+  hour: 14,
+  ...over,
+});
+const walk = (over: Record<string, unknown> = {}) => ({
+  studentId: 21,
+  date: "2026-10-05",
+  hour: 10,
+  mode: "office",
+  outcome: "not_now",
+  ...over,
+});
+const walkInRow = (over: Partial<NonNullable<WalkInState["recorded"]>> = {}) => ({
+  result: "completed" as const,
+  outcome: "not_now" as const,
+  routeId: null,
+  notes: null,
+  recordedBy: STAFF,
+  fresh: true,
+  ...over,
+});
+const fresh = (over: Partial<NonNullable<LockedBooking["latest"]>> = {}) => ({
+  result: "completed" as const,
+  outcome: "ready_for_plan" as const,
+  routeId: "d2",
+  notes: "Wants D-2 caregiver.",
+  recordedBy: STAFF,
+  fresh: true,
+  ...over,
+});
+
+// --- access and input ---
+
+test("no staff session is FORBIDDEN before validation or any read", async () => {
+  staff = null;
+  const a = actions();
+  for (const call of [
+    a.recordOutcome({ junk: 1 }),
+    a.changeOutcome({}),
+    a.rescheduleBooking({}),
+    a.recordWalkIn({}),
+  ])
+    assert.deepEqual(await call, { ok: false, code: "FORBIDDEN" });
+  assert.deepEqual(events, []);
+});
+
+test("bad input is INVALID without opening a transaction", async () => {
+  const bad = [
+    completed({ outcome: undefined }),
+    completed({ outcome: "maybe" }),
+    completed({ routeId: null }), // Ready for a plan needs a route
+    completed({ routeId: "  " }),
+    completed({ notes: "x".repeat(2001) }),
+    completed({ bookingId: "b-1" }),
+    completed({ expectedStartsAt: "yesterday" }),
+    completed({ studentId: 0 }),
+    completed({ recordedBy: 1 }),
+    completed({ result: "cancelled" }),
+    noShow({ outcome: "not_now" }),
+    noShow({ routeId: "d2" }),
+  ];
+  for (const value of bad)
+    assert.deepEqual(await actions().recordOutcome(value), { ok: false, code: "INVALID" }, JSON.stringify(value));
+  assert.deepEqual(events, []);
+});
+
+test("notes are trimmed, blank is null, and 2000 characters after trimming pass", async () => {
+  await actions().recordOutcome(completed({ notes: `  ${"x".repeat(2000)}  ` }));
+  assert.equal(outcomes[0].notes, "x".repeat(2000));
+  booking = { ...booking!, status: "scheduled" };
+  await actions().recordOutcome(completed({ outcome: "not_now", routeId: undefined, notes: "   " }));
+  assert.equal(outcomes[1].notes, null);
+  assert.equal(outcomes[1].routeId, null);
+});
+
+// --- record outcome on a booked call ---
+
+test("Completed: completes the booking, adds the row and sets Write your plan +2 days", async () => {
+  const result = await actions().recordOutcome(completed());
+  assert.deepEqual(result, { ok: true, next: { key: "writePlan", due: "2026-10-07" }, kept: false });
+  assert.deepEqual(events, [
+    "begin",
+    `lock:21:${BOOKING}`,
+    "route:d2",
+    `setBooking:${BOOKING}:${JSON.stringify({ status: "completed", staffId: STAFF })}`,
+    "commit",
+  ]);
+  assert.deepEqual(outcomes, [
+    {
+      bookingId: BOOKING,
+      journeyId: "j-1",
+      result: "completed",
+      outcome: "ready_for_plan",
+      routeId: "d2",
+      notes: "Wants D-2 caregiver.",
+      previousStartsAt: null,
+      newStartsAt: null,
+      recordedBy: STAFF,
+    },
+  ]);
+  assert.deepEqual(nextActions, [
+    { journeyId: "j-1", staffId: STAFF, next: { text: "Write your plan", due: "2026-10-07" } },
+  ]);
+  assert.deepEqual(logged, [
+    `consultation.outcome_recorded student=21 booking=${BOOKING} result=completed by=${STAFF}`,
+  ]);
+});
+
+test("each outcome sets the next action in the table; Not eligible clears it", async () => {
+  const cases: Array<[string, unknown]> = [
+    ["needs_help_choosing", { text: "Follow-up call", due: "2026-10-08" }],
+    ["not_now", { text: "Check back", due: "2026-11-04" }],
+    ["not_eligible", null],
+  ];
+  for (const [outcome, next] of cases) {
+    nextActions = [];
+    booking = { ...booking!, status: "scheduled" };
+    const result = await actions().recordOutcome(completed({ outcome, routeId: null }));
+    assert.equal(result.ok, true, outcome);
+    assert.deepEqual(nextActions, [{ journeyId: "j-1", staffId: STAFF, next }], outcome);
+  }
+});
+
+test("Completed before the start time is NOT_STARTED; a changed start is BOOKING_CHANGED", async () => {
+  booking = { ...booking!, started: false };
+  assert.deepEqual(await actions().recordOutcome(completed()), { ok: false, code: "NOT_STARTED" });
+  booking = { ...booking!, startsAt: "2026-10-06T07:30:00.000Z", started: true };
+  assert.deepEqual(await actions().recordOutcome(completed()), { ok: false, code: "BOOKING_CHANGED" });
+  assert.deepEqual(outcomes, []);
+  assert.deepEqual(nextActions, []);
+});
+
+test("Completed on a booking cancelled or no-show elsewhere is BOOKING_CHANGED", async () => {
+  for (const status of ["cancelled", "no_show"] as const) {
+    booking = { ...booking!, status };
+    assert.deepEqual(await actions().recordOutcome(completed()), { ok: false, code: "BOOKING_CHANGED" }, status);
+  }
+  assert.deepEqual(outcomes, []);
+});
+
+test("Completed on a booking already completed elsewhere still adds the row (latest wins)", async () => {
+  booking = { ...booking!, status: "completed" };
+  const result = await actions().recordOutcome(completed());
+  assert.equal(result.ok, true);
+  assert.equal(outcomes.length, 1);
+  assert.ok(!events.some((e) => e.startsWith("setBooking")));
+});
+
+test("a booking of another student or a staff id is NOT_FOUND", async () => {
+  booking = null;
+  assert.deepEqual(await actions().recordOutcome(completed({ studentId: 3 })), { ok: false, code: "NOT_FOUND" });
+});
+
+test("an inactive route is ROUTE_UNAVAILABLE and writes nothing", async () => {
+  routeActive = false;
+  assert.deepEqual(await actions().recordOutcome(completed()), { ok: false, code: "ROUTE_UNAVAILABLE" });
+  assert.deepEqual(outcomes, []);
+  assert.ok(!events.some((e) => e.startsWith("setBooking")));
+});
+
+test("a double tap is a no-op success: same row by the same staff under 60 s", async () => {
+  booking = { ...booking!, status: "completed", latest: fresh() };
+  const result = await actions().recordOutcome(completed());
+  assert.deepEqual(result, { ok: true, next: { key: "writePlan", due: "2026-10-07" }, kept: false });
+  assert.deepEqual(outcomes, []);
+  assert.deepEqual(nextActions, []);
+  assert.deepEqual(logged, []);
+});
+
+test("not a retry: older than 60 s, other staff, or other notes add a row", async () => {
+  for (const latest of [fresh({ fresh: false }), fresh({ recordedBy: 9 }), fresh({ notes: null }), fresh({ routeId: "e7" })]) {
+    outcomes = [];
+    booking = { ...booking!, status: "completed", latest };
+    await actions().recordOutcome(completed());
+    assert.equal(outcomes.length, 1, JSON.stringify(latest));
+  }
+});
+
+test("two staff save at once: both rows stored (the second sees the first, by other staff)", async () => {
+  booking = { ...booking!, status: "completed", latest: fresh({ recordedBy: 9 }) };
+  assert.equal((await actions().recordOutcome(completed())).ok, true);
+  assert.equal(outcomes.length, 1);
+});
+
+test("after a plan was sent the row is added and the next action stays", async () => {
+  booking = { ...booking!, status: "completed", planSent: true };
+  const result = await actions().recordOutcome(completed());
+  assert.deepEqual(result, { ok: true, next: null, kept: true });
+  assert.equal(outcomes.length, 1);
+  assert.deepEqual(nextActions, []);
+});
+
+// --- no-show ---
+
+test("No-show marks the booking, adds the row and sets Rebook consultation +1 day", async () => {
+  const result = await actions().recordOutcome(noShow({ notes: " No answer " }));
+  assert.deepEqual(result, { ok: true, next: { key: "rebook", due: "2026-10-06" }, kept: false });
+  assert.ok(events.includes(`setBooking:${BOOKING}:${JSON.stringify({ status: "no_show" })}`));
+  assert.equal(outcomes[0].result, "no_show");
+  assert.equal(outcomes[0].outcome, null);
+  assert.equal(outcomes[0].notes, "No answer");
+  assert.deepEqual(nextActions, [
+    { journeyId: "j-1", staffId: STAFF, next: { text: "Rebook consultation", due: "2026-10-06" } },
+  ]);
+});
+
+test("No-show before the start is NOT_STARTED", async () => {
+  booking = { ...booking!, started: false };
+  assert.deepEqual(await actions().recordOutcome(noShow()), { ok: false, code: "NOT_STARTED" });
+});
+
+test("No-show on a booking marked no-show on the Consultations page adds the row and next action", async () => {
+  booking = { ...booking!, status: "no_show" };
+  assert.equal((await actions().recordOutcome(noShow())).ok, true);
+  assert.equal(outcomes.length, 1);
+  assert.equal(nextActions.length, 1);
+  assert.ok(!events.some((e) => e.startsWith("setBooking")));
+});
+
+test("No-show on a booking completed or cancelled elsewhere is BOOKING_CHANGED", async () => {
+  for (const status of ["completed", "cancelled"] as const) {
+    booking = { ...booking!, status };
+    assert.deepEqual(await actions().recordOutcome(noShow()), { ok: false, code: "BOOKING_CHANGED" }, status);
+  }
+  booking = { ...booking!, status: "no_show", latest: fresh({ result: "no_show", outcome: null, routeId: null, recordedBy: 9, notes: null }) };
+  assert.deepEqual(await actions().recordOutcome(noShow()), { ok: false, code: "BOOKING_CHANGED" });
+  assert.deepEqual(outcomes, []);
+});
+
+test("No-show retry is a no-op success", async () => {
+  booking = {
+    ...booking!,
+    status: "no_show",
+    latest: fresh({ result: "no_show", outcome: null, routeId: null, notes: null }),
+  };
+  assert.deepEqual(await actions().recordOutcome(noShow()), {
+    ok: true,
+    next: { key: "rebook", due: "2026-10-06" },
+    kept: false,
+  });
+  assert.deepEqual(outcomes, []);
+});
+
+// --- change outcome ---
+
+test("Change outcome adds a new row on the completed booking and resets the next action", async () => {
+  booking = { ...booking!, status: "completed", latest: fresh({ fresh: false }) };
+  const result = await actions().changeOutcome({
+    studentId: 21,
+    bookingId: BOOKING,
+    outcome: "needs_help_choosing",
+  });
+  assert.deepEqual(result, { ok: true, next: { key: "followUpCall", due: "2026-10-08" }, kept: false });
+  assert.equal(outcomes[0].outcome, "needs_help_choosing");
+});
+
+test("Change outcome on a booking that is not completed is BOOKING_CHANGED", async () => {
+  assert.deepEqual(
+    await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now" }),
+    { ok: false, code: "BOOKING_CHANGED" },
+  );
+});
+
+// --- reschedule / moved ---
+
+const NEW = "2026-10-06T07:30:00.000Z"; // Oct 6 14:00 Yangon
+
+test("reschedule moves the same booking and records moved with old and new times", async () => {
+  booking = { ...booking!, status: "delayed", started: false };
+  const result = await actions().rescheduleBooking(move());
+  assert.deepEqual(result, { ok: true, next: null, kept: true });
+  assert.deepEqual(events, [
+    "begin",
+    `lock:21:${BOOKING}`,
+    `slot:${NEW}:${BOOKING}`,
+    `setBooking:${BOOKING}:${JSON.stringify({ startsAt: NEW })}`,
+    "commit",
+  ]);
+  assert.deepEqual(outcomes[0], {
+    bookingId: BOOKING,
+    journeyId: "j-1",
+    result: "moved",
+    outcome: null,
+    routeId: null,
+    notes: null,
+    previousStartsAt: STARTS,
+    newStartsAt: NEW,
+    recordedBy: STAFF,
+  });
+  assert.deepEqual(nextActions, []);
+  assert.deepEqual(logged, [
+    `consultation.rescheduled student=21 booking=${BOOKING} by=${STAFF}`,
+  ]);
+});
+
+test("Moved in the Record outcome sheet is the same reschedule", async () => {
+  assert.deepEqual(await actions().recordOutcome({ ...move(), result: "moved" }), {
+    ok: true,
+    next: null,
+    kept: true,
+  });
+  assert.equal(outcomes[0].result, "moved");
+});
+
+test("reschedule input: same time, past time, off-grid hour or bad date is INVALID", async () => {
+  for (const value of [
+    move({ date: "2026-10-05", hour: 10 }), // same as the current start
+    move({ date: "2026-10-05", hour: 12 }), // 12:00 Yangon is before now (12:30)
+    move({ hour: 8 }),
+    move({ hour: 21 }),
+    move({ hour: 14.5 }),
+    move({ date: "2026-02-30" }),
+  ])
+    assert.deepEqual(await actions().rescheduleBooking(value), { ok: false, code: "INVALID" }, JSON.stringify(value));
+  assert.deepEqual(events, []);
+});
+
+test("reschedule retry: the booking already starts at the new time is a no-op success", async () => {
+  booking = { ...booking!, startsAt: NEW };
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: true, next: null, kept: true });
+  assert.deepEqual(outcomes, []);
+});
+
+test("reschedule a booking completed, cancelled or moved elsewhere is BOOKING_CHANGED", async () => {
+  const changed: LockedBooking[] = [
+    { ...booking!, status: "completed" },
+    { ...booking!, status: "cancelled" },
+    { ...booking!, status: "no_show" },
+    { ...booking!, startsAt: "2026-10-07T03:30:00.000Z" },
+  ];
+  for (const b of changed) {
+    booking = b;
+    assert.deepEqual(await actions().rescheduleBooking(move()), { ok: false, code: "BOOKING_CHANGED" }, JSON.stringify(b));
+  }
+  // The student cancelled and rebooked: the old booking is cancelled, the new one is never touched.
+  assert.ok(!events.some((e) => e.startsWith("setBooking")));
+});
+
+test("reschedule into a blocked or taken slot is refused", async () => {
+  slot = { taken: false, blocked: true };
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: false, code: "BLOCKED" });
+  slot = { taken: true, blocked: false };
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: false, code: "SLOT_TAKEN" });
+  assert.deepEqual(outcomes, []);
+});
+
+test("reschedule: a slot taken between the check and the write (unique violation) is SLOT_TAKEN", async () => {
+  failMove = { code: "P2002" };
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: false, code: "SLOT_TAKEN" });
+});
+
+test("reschedule: other errors reject (the transaction rolls back)", async () => {
+  failMove = new Error("boom");
+  await assert.rejects(actions().rescheduleBooking(move()), /boom/);
+});
+
+// --- walk-in ---
+
+test("walk-in creates the completed booking and the outcome together", async () => {
+  const result = await actions().recordWalkIn(walk({ notes: " walked in " }));
+  assert.deepEqual(result, { ok: true, next: { key: "checkBack", due: "2026-11-04" }, kept: false });
+  assert.deepEqual(events, [
+    "begin",
+    "lockJourney:21",
+    `walkInState:j-1:${STARTS}`,
+    `insertWalkIn:${JSON.stringify({ journeyId: "j-1", mode: "office", startsAt: STARTS, staffId: STAFF })}`,
+    "commit",
+  ]);
+  assert.deepEqual(outcomes[0], {
+    bookingId: "b-new",
+    journeyId: "j-1",
+    result: "completed",
+    outcome: "not_now",
+    routeId: null,
+    notes: "walked in",
+    previousStartsAt: null,
+    newStartsAt: null,
+    recordedBy: STAFF,
+  });
+  assert.equal(nextActions.length, 1);
+  assert.deepEqual(logged, [
+    `consultation.outcome_recorded student=21 booking=b-new result=completed by=${STAFF} walk_in=1`,
+  ]);
+});
+
+test("walk-in input: future time, off-grid hour, bad mode or missing outcome is INVALID", async () => {
+  for (const value of [
+    walk({ hour: 13 }), // 13:00 Yangon is after now (12:30)
+    walk({ hour: 8 }),
+    walk({ mode: "phone" }),
+    walk({ outcome: undefined }),
+    walk({ outcome: "ready_for_plan" }),
+  ])
+    assert.deepEqual(await actions().recordWalkIn(value), { ok: false, code: "INVALID" }, JSON.stringify(value));
+  assert.deepEqual(events, []);
+});
+
+test("walk-in keeps the 04.1 rules: no journey, open booking, recorded retry, already done", async () => {
+  journey = null;
+  assert.deepEqual(await actions().recordWalkIn(walk()), { ok: false, code: "NO_JOURNEY" });
+  journey = { journeyId: "j-1", planSent: false };
+  const cases: Array<[WalkInState, unknown]> = [
+    [{ future: true, open: false, recorded: null, done: false }, { ok: false, code: "INVALID" }],
+    [{ future: false, open: true, recorded: null, done: false }, { ok: false, code: "OPEN_BOOKING" }],
+    [
+      { future: false, open: false, recorded: walkInRow(), done: true },
+      { ok: true, next: { key: "checkBack", due: "2026-11-04" }, kept: false },
+    ],
+    [{ future: false, open: false, recorded: null, done: true }, { ok: false, code: "ALREADY_DONE" }],
+  ];
+  for (const [state, expected] of cases) {
+    walkIn = state;
+    assert.deepEqual(await actions().recordWalkIn(walk()), expected, JSON.stringify(state));
+  }
+  assert.deepEqual(outcomes, []);
+  assert.deepEqual(nextActions, []);
+});
+
+test("walk-in with an inactive route is ROUTE_UNAVAILABLE", async () => {
+  routeActive = false;
+  assert.deepEqual(await actions().recordWalkIn(walk({ outcome: "ready_for_plan", routeId: "d2" })), {
+    ok: false,
+    code: "ROUTE_UNAVAILABLE",
+  });
+  assert.ok(!events.some((e) => e.startsWith("insertWalkIn")));
+});
+
+test("a journey closed under the save (next action updates no row) rolls back as BOOKING_CHANGED", async () => {
+  journeyActive = false;
+  assert.deepEqual(await actions().recordOutcome(completed()), { ok: false, code: "BOOKING_CHANGED" });
+  assert.ok(!events.includes("commit"), "the transaction threw, so the store rolls it back");
+  assert.deepEqual(await actions().recordWalkIn(walk()), { ok: false, code: "BOOKING_CHANGED" });
+  assert.deepEqual(logged, []);
+});
+
+test("walk-in at a completed booking's time is a retry only when its latest completed row matches", async () => {
+  const notRetries = [
+    null, // no outcome row on that booking
+    walkInRow({ fresh: false }),
+    walkInRow({ recordedBy: 9 }),
+    walkInRow({ outcome: "needs_help_choosing" }),
+    walkInRow({ notes: "other" }),
+  ];
+  for (const recorded of notRetries) {
+    walkIn = { future: false, open: false, recorded, done: true };
+    assert.deepEqual(await actions().recordWalkIn(walk()), { ok: false, code: "ALREADY_DONE" }, JSON.stringify(recorded));
+  }
+  assert.deepEqual(outcomes, []);
+});
+
+test("No-show on a moved booking marked no-show on the Consultations page still gets its row and Rebook", async () => {
+  booking = {
+    ...booking!,
+    status: "no_show",
+    latest: fresh({ result: "moved", outcome: null, routeId: null, notes: null, fresh: false }),
+  };
+  assert.deepEqual(await actions().recordOutcome(noShow()), {
+    ok: true,
+    next: { key: "rebook", due: "2026-10-06" },
+    kept: false,
+  });
+  assert.equal(outcomes[0].result, "no_show");
+  assert.equal(nextActions.length, 1);
+});

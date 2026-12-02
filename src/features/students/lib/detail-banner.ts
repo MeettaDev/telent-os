@@ -1,15 +1,16 @@
-// The one banner state of the student detail page (feature doc 02.5). Pure: the view passes `now`.
+// The one banner state of the student detail page (feature doc 02.5, order from 02.7). Pure: the view passes `now`.
 
 export type BannerKind =
   | "noJourney"
   | "confirmed"
   | "changeRequested"
   | "planSent"
+  | "recordOutcome"
   | "planToWrite"
   | "booked"
   | "notBooked";
 
-export type BannerButton = "openChecklist" | "openPlan" | "markCompleted";
+export type BannerButton = "openChecklist" | "openPlan" | "recordOutcome";
 
 /** The slice of the detail read the banner needs. */
 export type DetailBannerInput = {
@@ -18,17 +19,22 @@ export type DetailBannerInput = {
   changePending: boolean;
   /** The scheduled or delayed booking, if any. */
   openBooking: { startsAt: string } | null;
-  /** The last completed booking (including one saved with Record consultation). */
+  /** The last completed booking (including a walk-in). */
   lastCompleted: object | null;
+  /** The latest `completed` outcome row of that booking. */
+  latestOutcome: object | null;
   /** The latest non-draft plan version: a draft counts as no plan; a replacement sent over a confirmed plan is "sent". */
   plan: { status: "sent" | "confirmed" } | null;
 };
+
+/** The status badge kinds: "recordOutcome" shows the Plan to write badge. */
+export type BannerBadge = Exclude<BannerKind, "noJourney" | "recordOutcome">;
 
 export type DetailBannerState = {
   kind: BannerKind;
   button: BannerButton | null;
   /** The status badge; none without a journey. */
-  badge: Exclude<BannerKind, "noJourney"> | null;
+  badge: BannerBadge | null;
 };
 
 const state = (
@@ -37,7 +43,7 @@ const state = (
 ): DetailBannerState => ({
   kind,
   button,
-  badge: kind === "noJourney" ? null : kind,
+  badge: kind === "noJourney" ? null : kind === "recordOutcome" ? "planToWrite" : kind,
 });
 
 /** First match wins, in the order of the doc's banner table. */
@@ -51,10 +57,11 @@ export function detailBannerState(
   if (detail.changePending && detail.plan)
     return state("changeRequested", "openPlan");
   if (detail.plan?.status === "sent") return state("planSent", "openPlan");
+  if (detail.lastCompleted && !detail.latestOutcome) return state("recordOutcome", "recordOutcome");
   if (detail.lastCompleted) return state("planToWrite", "openPlan");
   if (detail.openBooking) {
     const started = Date.parse(detail.openBooking.startsAt) <= +now;
-    return state("booked", started ? "markCompleted" : null);
+    return state("booked", started ? "recordOutcome" : null);
   }
   return state("notBooked");
 }
