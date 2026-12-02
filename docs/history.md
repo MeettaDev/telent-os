@@ -429,3 +429,4 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - `PlanSendBar` and `PlanConfirmBar` take `part="actions" | "notes"`: buttons sit top right in the sticky page header (badge, Confirm for student, Cancel when replacing, Send plan / Prepare replacement last, pill style); send errors show under them; hints and notes sit above the form; "Confirmed by …" is a green status box.
 - Validation: typecheck, lint, 573 tests. Visual polish waits for a signed-in browser check.
+- Follow-up: the "What the student sees" preview is sticky from xl (`top-40`, scrolls inside when taller than the screen), same pattern as the task template page.

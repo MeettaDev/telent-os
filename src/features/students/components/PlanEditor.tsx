@@ -199,26 +199,33 @@ export function PlanEditor({ data }: { data: PlanPage }) {
             </>
           )}
         </div>
-        <PlanPreview
-          status={status === "new" || status === "sent" ? "toConfirm" : status}
-          university={program?.universityName ?? ""}
-          program={program?.label ?? ""}
-          visaCode={visa?.code ?? ""}
-          routeLabel={route ? (routeNames[route.id] ?? route.code) : ""}
-          schedule={values.schedule.trim()}
-          topik={values.topik.trim()}
-          reasons={whyLines(values.why)}
-          backups={values.backupIds
-            .map((id) => {
-              const found = choices.allPrograms.find((item) => item.id === id);
-              return found?.label ?? "";
-            })
-            .filter(Boolean)}
-          switchIf={values.switchIf.trim()}
-          note={values.note.trim()}
-          version={shownVersion}
-          counselorName={data.counselorName ?? undefined}
-        />
+        {/* From xl the student's view stays beside the form while staff scroll, under the sticky header. */}
+        <div className="min-w-0 self-start xl:sticky xl:top-40 xl:max-h-[calc(100dvh-11rem)] xl:overflow-y-auto">
+          <PlanPreview
+            status={
+              status === "new" || status === "sent" ? "toConfirm" : status
+            }
+            university={program?.universityName ?? ""}
+            program={program?.label ?? ""}
+            visaCode={visa?.code ?? ""}
+            routeLabel={route ? (routeNames[route.id] ?? route.code) : ""}
+            schedule={values.schedule.trim()}
+            topik={values.topik.trim()}
+            reasons={whyLines(values.why)}
+            backups={values.backupIds
+              .map((id) => {
+                const found = choices.allPrograms.find(
+                  (item) => item.id === id,
+                );
+                return found?.label ?? "";
+              })
+              .filter(Boolean)}
+            switchIf={values.switchIf.trim()}
+            note={values.note.trim()}
+            version={shownVersion}
+            counselorName={data.counselorName ?? undefined}
+          />
+        </div>
       </div>
     </main>
   );
