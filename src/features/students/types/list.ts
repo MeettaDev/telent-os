@@ -58,6 +58,8 @@ export const studentListRowSchema = z.object({
   // 04.1: an onboarding submission exists; the active journey has a completed booking.
   onboardingDone: z.boolean(),
   consultationDone: z.boolean(),
+  // 05: the active journey has a pending change request (same rule as ?changes=1).
+  changePending: z.boolean(),
 });
 
 export const studentsListSchema = z.object({

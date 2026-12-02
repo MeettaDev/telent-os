@@ -436,3 +436,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - `src/lib/server/plan-confirmation.ts`: a replacement confirm copies, per task key + step key, `submitted` or `completed` steps (status, times, recorder) and their latest attempt as attempt 1 with its files (`carried_from_id`, new `request_id`); parents and tasks recomputed bottom-up (a task with only completed/submitted required steps becomes `submitted` or `completed`); then the 05.1 initial-status rule (only `completed` satisfies prerequisites) and `current_stage`. `changes_requested` steps and submitted steps without an attempt start fresh. Old rows never change.
 - Validation: typecheck, lint, 573 tests, build; rollback proofs on Neon (Checking and Approved scenarios, no rows left).
 - Next: 07.2 Passport review.
+
+## 2026-12-02 — Students list: red dot for a pending change request (UAT)
+
+- List rows carry `changePending` (same SQL rule as `?changes=1`); a red dot after the name links to the plan page, with a hover/focus tooltip "<name> asked to change the plan" (existing en/my copy).
+- Validation: typecheck, lint, 573 tests. Not seen in a browser (pane not signed in).

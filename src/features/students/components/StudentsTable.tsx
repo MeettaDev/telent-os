@@ -100,6 +100,7 @@ export function StudentsTable({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const [editing, setEditing] = useState<StudentListRow | null>(null);
   const router = useRouter();
+  const changeLabel = dictionary.detailBanner.changeRequested;
   const opener = useRef<HTMLButtonElement | null>(null);
   const dash = <span className="text-muted-foreground">—</span>;
 
@@ -189,6 +190,25 @@ export function StudentsTable({
                           >
                             {student.name}
                           </Link>
+                          {student.changePending && (
+                            // Red dot to the plan page; the label shows on hover and keyboard focus.
+                            <Link
+                              href={"/students/" + student.id + "/plan"}
+                              aria-label={changeLabel.replace(
+                                "{name}",
+                                student.name,
+                              )}
+                              className="group relative ms-2 inline-flex size-4 items-center justify-center rounded-full align-middle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <span className="size-2.5 rounded-full bg-destructive ring-2 ring-destructive/20" />
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute bottom-full start-1/2 z-30 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-semibold text-background shadow-md group-hover:block group-focus-visible:block rtl:translate-x-1/2"
+                              >
+                                {changeLabel.replace("{name}", student.name)}
+                              </span>
+                            </Link>
+                          )}
                           <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
                             {student.email ?? "—"}
                           </p>
@@ -211,7 +231,10 @@ export function StudentsTable({
                             variant="ghost"
                             size="icon"
                             className="size-8"
-                            aria-label={s.editAction.replace("{name}", student.name)}
+                            aria-label={s.editAction.replace(
+                              "{name}",
+                              student.name,
+                            )}
                             onClick={(event) => {
                               opener.current = event.currentTarget;
                               setEditing(student);

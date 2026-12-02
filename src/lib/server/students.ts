@@ -13,7 +13,10 @@ import { Prisma } from "./generated/prisma/client";
 // Students list read (feature doc 02.1). Any staff member may read every student.
 
 type GetStaff = () => Promise<{ userId: number } | null>;
-type ListRange = Pick<StudentsListQuery, "q" | "turn" | "attention" | "changes"> & {
+type ListRange = Pick<
+  StudentsListQuery,
+  "q" | "turn" | "attention" | "changes"
+> & {
   offset: number;
   limit: number;
 };
@@ -55,7 +58,9 @@ const dbReader: StudentReader = {
           o.id AS "ownerId", o.name::text AS "ownerName",
           EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.user_id = u.id) AS "onboardingDone",
           EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
-            AS "consultationDone"
+            AS "consultationDone",
+          EXISTS (SELECT 1 FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending')
+            AS "changePending"
         ${studentsFrom(range)}
         ORDER BY u."createdAt" DESC, u.id DESC
         LIMIT ${range.limit} OFFSET ${range.offset}`,
@@ -111,6 +116,7 @@ const rawRow = z
     ownerName: z.string().nullable(),
     onboardingDone: z.boolean(),
     consultationDone: z.boolean(),
+    changePending: z.boolean(),
   })
   .transform(
     ({ staffCreated, claimedAt, createdAt, ownerId, ownerName, ...row }) => ({
@@ -171,7 +177,13 @@ export async function studentsSummaryResponse(deps: {
     return Response.json({ error: "unauthorized" }, { status: 401, headers });
   const reader = deps.reader ?? dbReader;
   const count = (filter: { attention: boolean; changes: boolean }) =>
-    reader.list({ offset: 0, limit: 0, q: undefined, turn: undefined, ...filter });
+    reader.list({
+      offset: 0,
+      limit: 0,
+      q: undefined,
+      turn: undefined,
+      ...filter,
+    });
   const [noNextAction, changeRequests] = await Promise.all([
     count({ attention: true, changes: false }),
     count({ attention: false, changes: true }),
