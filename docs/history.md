@@ -441,3 +441,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - List rows carry `changePending` (same SQL rule as `?changes=1`); a red dot after the name links to the plan page, with a hover/focus tooltip "<name> asked to change the plan" (existing en/my copy).
 - Validation: typecheck, lint, 573 tests. Not seen in a browser (pane not signed in).
+
+## 2026-12-02 — Area 06 retro
+
+- Keep: UAT run as one chain (02 → 04 → 05 → 06) on one test student.
+- Slowed: designs arrived during UAT (the 02.5 student page), not in the grill. Docs differed from the build: the 06.3 Checklist button was dropped and the stage tasks moved onto the student page; design buttons (Open review, Remind, Message) belong to later areas.
+- Change: `/build-feature` grill now asks for designs of existing screens where the step's data shows, maps every design button to the area that builds it, and settles where each new page lives. Team and reviews unchanged.
