@@ -453,3 +453,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Grill (user) from the designs `meetta/consultation-steps.png`, `consultation-banner.png`, `record-outcome.png`, `outcome-saved.png`: staff reschedule an open booking themselves; one Record outcome sheet (Completed / No-show / Moved) replaces Record consultation for walk-ins; every outcome sets a next action (Not eligible clears it); outcomes re-recorded with history, notes staff-only; Program interest is a route picker that prefills the plan; Activity card from existing rows.
 - 02.7 section written in `docs/features/02-students.md` with an additive SQL (`consultation_outcomes`, append-only; nullable `booking.created_at`). Security (no blocking, 4 tightened) and edge-cases (6 blocking fixed: banner order for old bookings, change after a plan, retries on an append-only table, undated cancels, guards, inputs) reviewed before approval. User approved docs and SQL. No code or schema changed yet.
 - Next: 02.6 build, then 02.7.
+
+## 2026-12-02 — Area 08 grilled, 08.3 docs approved
+
+- 08.3 Per-paper review written in `docs/features/08-photo-legalized-papers-review.md`: Photo and Application form on the Passport review page; Legalized Approve or Fix per paper with check-line reasons, close rule, reopen while the stage is open, placeholder filling for review labels. Paper-scope carry-over in the 05.1 confirm is part of 08.2.
+- No code changed. Next: 08.1 (mobile) after 07.3.

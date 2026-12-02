@@ -1,7 +1,5 @@
 # 08 — Photo and legalized papers review
 
-> Draft — confirm in this feature's /grill-me before building.
-
 Platform: Admin (`telent-os`) · Other side: [mobile doc](../../../meetta-v3/docs/features/08-photo-legalized-papers.md)
 
 ## Goal
@@ -23,7 +21,37 @@ The ordered step list lives in [08-photo-legalized-papers.md](../../../meetta-v3
 
 ### 08.3 Per-paper review
 
-_Details at this step's grill._
+**Builds after 08.2.** Rules, SQL, status table and carry-over: [mobile 08.2](../../../meetta-v3/docs/features/08-photo-legalized-papers.md#082-legalized-papers-batch-with-nrc-front-and-back-slots).
+
+**Scope.** All staff (admin, super_admin) review Photo and Application form on the 07.2 Passport review page unchanged (`/students/[studentId]/review/photo-x2`, `/review/application-form`; 4 guidance checks, Approve, Request fix, Request a new copy), and Legalized papers paper by paper at `/students/[studentId]/review/legalized-papers` (Q8): the current stage's open attempt, a left rail of its papers, NRC front and back side by side, Approve or Fix per paper (Q7), reopen an approved paper while the stage is open (Q9), and history. The Documents to review tile and `/students?review=waiting` count these steps with no new SQL (07.2 rule: any active step with a `submitted` latest attempt). The student page's Checking rows link to the review page.
+
+**Read (`evidence-review.ts`).** Generalized from Passport to a task key: `passport-copy`, `photo-x2`, `application-form` (attempt scope) and `legalized-papers` (paper scope: the stage step that has a `submitted` attempt, else the current one; a stage switcher lists all 4 with status). Paper scope adds per paper: code, title (`config.title`, staff language, Myanmar falls back to English), requirement, group, slots, derived status (mobile rule, through `carried_from_id`), files with side for each attempt, and every paper review. Copied step text (guidance, check labels) is filled with the same `{{school}}`/`{{course}}`/`{{level}}` filler as the checklist read (edge-cases B5; the filler in `student-checklist.ts` is the source; mobile `build-checklist.ts` must match it).
+
+**Decide (`decideSubmission`, one Pool transaction, journey lock).** Adds `paperId` for paper scope: required when the step's `reviewScope` is `paper`, refused otherwise (`PAPER_SCOPE_MISMATCH`); the paper must be in the attempt (`PAPER_NOT_IN_ATTEMPT`). Input per paper: `decision`, `reasons` (stage `preparationChecks` ids + `other`), `feedback` (required for Fix, 1–2000), `staffNote`, `expectedPaperCount` (that paper's review count on that attempt; else `ALREADY_DECIDED`, idempotent same-decision retry succeeds). Rules:
+1. Open attempt (`submitted`): staff may decide a paper and change it again before the attempt closes (one more review row; the latest counts). Nothing on the attempt or step changes until every paper in the attempt has a review.
+2. Close (the decision that leaves no undecided paper): attempt `approved` if every paper's latest review is approved, else `changes_requested` (the status is written once, at close). Then the step: `completed` + `completed_at` when every **required** paper's derived status is Approved (flagged optional papers don't block), unlocks and `current_stage` by `checklist-status.ts`; otherwise step `changes_requested` and task `current`.
+3. Reopen an approved paper (Q9): only when the step is not `completed` (else `STAGE_COMPLETED`), with reason and feedback, `expectedPaperCount` as above. It appends a `changes_requested` review to the newest active-checklist attempt containing the paper. On an open attempt it is a fix within it; on a closed `approved` attempt that attempt moves to `changes_requested` and, if no attempt is open, the step moves to `changes_requested`; on a closed `changes_requested` attempt no status changes. While a newer attempt is open the reopen stays hidden from the student until that attempt closes, and rule 2 reads derived statuses, so the stage can't complete over it.
+4. Plan replaced after the page loaded → `STALE_ATTEMPT` (07.2).
+
+**Page (existing `DocumentReviewView`, Legalized mode).** Header: student, "Legalized papers", the real stage ("Notary · stage 2 of 4") and attempt N (replaces the hardcoded "step 1 of 4" copy). Left rail: the attempt's papers with `v{n}` (attempt count for that paper) and OK / Fix / new; papers approved earlier show Approved with their attempt. Canvas: the selected paper's files, NRC Front and Back in their own slots; "Compare with v1" shows the paper's real previous files (hidden when there are none). Right: Approve, Fix (dialog: the stage's check lines as reasons + Other, message prefilled and editable, en/mm switch as 07.2), Staff note; Reopen on approved papers while the stage is open. History below: every attempt with its papers, files and each paper decision. The Inbox "request this paper again" button stays hidden until 13. Phone width: one column (stage switcher, paper list as a select, files, actions full width, history).
+
+**Status and stale actions.** Mobile 08.2 tables apply; staff rows: two staff decide the same paper → second `ALREADY_DECIDED`, page refetches; two staff decide the last two papers → journey lock serialises, the later one closes the attempt; reopen after the stage completed → `STAGE_COMPLETED`, refetch; two reopens of one paper → `ALREADY_DECIDED`.
+
+**Mocks deleted.** `paperKeys`, the legalized and photo parts of `createPapers` and `initialDocumentStatuses` (`students-data.ts`) and their store paths, the placeholder front/back canvas and fake v1 compare, the hardcoded subtitle in `en.json`/`my.json`, the `fatherFile` fixture in `InboxFileSheet.tsx` (button hidden), dashboard task copy "MOFA papers · step 3 of 4" if mock.
+
+**Files.**
+- backend (telent-os): `src/lib/server/evidence-review.ts` (+ test), the decide Server Action and `src/features/students/types/review.ts` (paper fields, one rule source), `checklist-status.ts` use, the shared placeholder filler.
+- ui + ux (telent-os): `DocumentReviewView.tsx` (split into Legalized sections, files under 250 lines), `ReviewFixDialog.tsx`, the review route, `StageTasksCard.tsx` links, dictionary keys under `studentWorkspace.review.legalized.*`.
+
+**Acceptance checks.**
+- [ ] Photo and Application form: Request fix, Approve, Request a new copy on the UAT student as 07.2; Application form checks show the school name, not `{{school}}`.
+- [ ] Legalized stage 1 attempt 1: approve 8, Fix 1 → student sees nothing until the 9th decision, then only that paper Fix needed; 8 stay Approved.
+- [ ] Attempt 2 with the one paper → approve → stage completed, Notary current on mobile after refresh.
+- [ ] NRC front and back in their own slots; Compare shows the real previous upload.
+- [ ] `node --test` (rolled-back DB test): `PAPER_NOT_IN_ATTEMPT`, `PAPER_SCOPE_MISMATCH`, `ALREADY_DECIDED` per paper and idempotent retry, close rule, flagged optional doesn't block, reopen on an open/approved/changes_requested attempt, `STAGE_COMPLETED`, reopen while a newer attempt is open can't let the stage complete, `STALE_ATTEMPT`.
+- [ ] Tile and filter count Photo, Application form and Legalized waiting steps and match.
+- [ ] en and my, light and dark, desktop and 375 px.
+- [ ] Test data: decisions are permanent; only on the UAT student, noted in history.
 
 ## User flow
 1. Documents row shows Photo / Legalized papers `Checking` when a step has a `submitted` attempt.
@@ -45,10 +73,10 @@ Reuse `getReview` / `decideSubmission` from [07](07-passport-review.md#api-contr
 - A paper decision must target a paper that has evidence in that exact attempt (dbml rule); reject cross-step and cross-attempt links.
 - Paper decisions aggregate: attempt is `approved` when all its papers are approved, `changes_requested` if any is; the step completes only when every required paper of the step has a qualifying approval (possibly across attempts).
 - Approving a paper never reopens or changes another paper's approval.
-- NRC papers need both slots before approve. **Open:** block approve when a required slot has no file, or leave it to the checks?
-- **Open:** is a correction sent per paper immediately, or batched into one student message after the whole attempt is reviewed?
-- **Open:** checks per document type — Photo needs its own criteria (today it shows legalized checks).
-- **Open:** how the "Change requested" status maps when only phase N is in review but phase N-1 is complete.
+- NRC papers always have both slots: the send refuses a missing side (mobile 08.2).
+- Corrections reach the student together, when every paper in the attempt is decided (lead call).
+- Checks per document: Photo and Application form use their 4 guidance lines (07 Q2); Legalized papers take reasons from the stage's check lines (Q7).
+- The task row shows the stage in review ("Notary · Checking"); completed stages stay completed.
 
 ## Mocks to delete
 - `paperKeys`, legalized/photo parts of `createPapers`, `initialDocumentStatuses` in `src/features/students/mocks/students-data.ts`.
@@ -64,7 +92,7 @@ Reuse `getReview` / `decideSubmission` from [07](07-passport-review.md#api-contr
 - [ ] Photo approve/correction works as Passport.
 
 ## Decisions from grilling
-_Empty until this feature's /grill-me._
+Area grill 2026-12-02: see the [mobile doc](../../../meetta-v3/docs/features/08-photo-legalized-papers.md#decisions-from-grilling) (Q1–Q9 and lead calls). Admin-specific: Q7 Approve or Fix per paper with check-line reasons; Q8 existing review page with paper rail, Photo and Application form on the Passport page; Q9 reopen only while the stage is open.
 
 ## Links
 - [Mobile 08](../../../meetta-v3/docs/features/08-photo-legalized-papers.md) · [07 Passport review](07-passport-review.md)
