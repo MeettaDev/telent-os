@@ -37,6 +37,11 @@ export const studentsListQuerySchema = z.object({
     .literal("1")
     .optional()
     .transform((c) => c === "1"),
+  // review=waiting: the active checklist has a step whose latest attempt is submitted (07.2 tile).
+  review: z
+    .literal("waiting")
+    .optional()
+    .transform((r) => r === "waiting"),
 });
 
 export const studentListRowSchema = z.object({
@@ -69,10 +74,12 @@ export const studentsListSchema = z.object({
   pageSize: z.number().int(),
 });
 
-/** GET /api/students/summary (02.4, 05.4): the totals behind /students?attention=1 and ?changes=1. */
+/** GET /api/students/summary (02.4, 05.4, 07.2): the totals behind /students?attention=1, ?changes=1 and ?review=waiting. */
 export const studentsSummarySchema = z.object({
   noNextAction: z.number().int(),
   changeRequests: z.number().int(),
+  // 07.2: the total of /students?review=waiting.
+  documentsToReview: z.number().int(),
 });
 
 export type StudentsListQuery = z.infer<typeof studentsListQuerySchema>;

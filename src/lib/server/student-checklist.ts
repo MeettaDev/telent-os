@@ -65,7 +65,17 @@ type PaperRow = {
   requirement: string;
 };
 
-export type TreeRows = { tasks: TaskRow[]; steps: StepRow[]; papers: PaperRow[] };
+/** 07.2: per task, the newest attempt across its review steps. */
+type AttemptRow = {
+  task_id: string;
+  attempt: number;
+  submitted_at: Date;
+  status: string;
+  decided_by: string | null;
+  decided_at: Date | null;
+};
+
+export type TreeRows = { tasks: TaskRow[]; steps: StepRow[]; papers: PaperRow[]; attempts: AttemptRow[] };
 
 export type ChecklistStore = {
   /** The student (role = 'student') with the newest active journey and the chosen checklist; null otherwise. */
@@ -100,7 +110,7 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
     return row ?? null;
   },
   async tree(checklistId, journeyId) {
-    const [tasks, steps, papers] = await Promise.all([
+    const [tasks, steps, papers, attempts] = await Promise.all([
       client.$queryRaw<TaskRow[]>`
         SELECT t.id::text AS id, t.task_key, t.stage::text AS stage, t.status::text AS status,
           t.due_at, t.completed_at, t.content->'title' AS content
@@ -123,8 +133,21 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         JOIN student_checklist_tasks ct ON ct.task_id = p.task_id
         WHERE ${member(checklistId, journeyId)}
         ORDER BY p.task_step_id, (p.config->>'order')::numeric NULLS LAST, p.paper_code`,
+      client.$queryRaw<AttemptRow[]>`
+        SELECT DISTINCT ON (s.task_id) s.task_id::text AS task_id, a.attempt, a.submitted_at,
+          a.status::text AS status, r.name AS decided_by, r.reviewed_at AS decided_at
+        FROM task_steps s
+        JOIN student_checklist_tasks ct ON ct.task_id = s.task_id
+        JOIN submission a ON a.task_step_id = s.id AND a.task_id = s.task_id
+        -- The attempt's latest review; a carried attempt shows its original's (07.1). Staff name only.
+        LEFT JOIN LATERAL (SELECT u.name::text AS name, sr.reviewed_at FROM submission_reviews sr
+            JOIN users u ON u.id = sr.reviewer_id
+          WHERE sr.submission_id IN (a.id, a.carried_from_id)
+          ORDER BY (sr.submission_id = a.id) DESC, sr.sequence DESC LIMIT 1) r ON true
+        WHERE ${member(checklistId, journeyId)} AND s.completion = 'review'
+        ORDER BY s.task_id, a.submitted_at DESC, a.attempt DESC`,
     ]);
-    return { tasks, steps, papers };
+    return { tasks, steps, papers, attempts };
   },
 });
 
@@ -179,6 +202,18 @@ const toContent = (raw: unknown, fill: Fill): ChecklistContent => ({ title: fill
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
+const attemptStatus = z.enum(["submitted", "changes_requested", "approved"]);
+const latestAttemptOf = (row: AttemptRow | undefined) =>
+  row
+    ? named("attempt", () => ({
+        attempt: z.number().int().parse(row.attempt),
+        submittedAt: z.date().parse(row.submitted_at).toISOString(),
+        status: attemptStatus.parse(row.status),
+        decidedBy: row.decided_by,
+        decidedAt: iso(row.decided_at),
+      }))
+    : null;
+
 export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): StudentChecklistPage {
   const hasJourney = header.journey_id !== null;
   const hasPrevious = hasJourney && header.has_previous;
@@ -186,6 +221,7 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
 
   const fill = filler(header);
   const papersByStep = Map.groupBy(rows.papers, (paper) => paper.task_step_id);
+  const attemptByTask = new Map(rows.attempts.map((a) => [a.task_id, a]));
   const stepsByParent = Map.groupBy(rows.steps, (step) => step.parent_step_id ?? `task:${step.task_id}`);
   // Rows arrive in SQL order (sort_order, step_key); grouping keeps it.
   const toSteps = (key: string): ChecklistStep[] =>
@@ -229,6 +265,7 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
           completedAt: iso(task.completed_at),
           content: toContent(task.content, fill),
           steps: toSteps(`task:${task.id}`),
+          latestAttempt: latestAttemptOf(attemptByTask.get(task.id)),
         })),
       ),
     },

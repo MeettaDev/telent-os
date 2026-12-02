@@ -1,7 +1,3 @@
-import type {
-  PaperReview,
-} from "@/features/students/types/student";
-
 export function yangonToday() {
   return new Intl.DateTimeFormat("en-CA", {
     dateStyle: "short",
@@ -22,15 +18,6 @@ export function callDateLabel(date: string, locale: "en" | "my") {
     day: "numeric",
     timeZone: "UTC",
   }).format(new Date(date + "T00:00:00Z"));
-}
-
-export function reviewCanDecide(
-  paper: PaperReview,
-  decision: "approved" | "fix",
-) {
-  return decision === "approved"
-    ? paper.checks.every((check) => check === "ok")
-    : paper.reasons.length > 0 || paper.note.trim().length > 0;
 }
 
 export function dateLabel(

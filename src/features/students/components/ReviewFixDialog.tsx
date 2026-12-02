@@ -9,139 +9,157 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { dateLabel } from "@/features/students/lib/student-workflow";
-import { reviewReasons } from "@/features/students/mocks/students-data";
-import type {
-  DocumentId,
-  PaperReview,
-} from "@/features/students/types/student";
+import { localized } from "@/features/task-templates/labels";
+import {
+  decisionIssue,
+  type CheckValue,
+  type ReviewInput,
+  type ReviewStep,
+} from "@/features/students/types/review";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 
-const reasons = [...reviewReasons, "other"] as const;
-type Reason = (typeof reasons)[number];
+const chipClass =
+  "h-auto min-h-9 whitespace-normal rounded-full px-3 py-1.5 text-sm";
+const selectedClass =
+  "border-primary bg-primary-tint font-bold text-primary-hover";
 
+/** Request fix (a submitted attempt) and Request a new copy (an approved one): reasons, message, what happens. */
 export function ReviewFixDialog({
-  student,
-  document,
-  paper,
-  otherApproved,
-  nextCheck,
+  mode,
+  checks,
+  values,
+  other,
+  onOtherChange,
+  base,
+  pending,
   onCancel,
   onSend,
 }: {
-  student: string;
-  document: DocumentId;
-  paper: PaperReview;
-  otherApproved: number;
-  nextCheck: string;
+  mode: "fix" | "newCopy";
+  checks: ReviewStep["checks"];
+  /** The page's current OK / Fix marks. */
+  values: Record<string, CheckValue>;
+  /** The Other reason, kept by the page so its chips and this dialog agree. */
+  other: boolean;
+  onOtherChange: (other: boolean) => void;
+  /** Everything of the decision but the reasons and message. */
+  base: Pick<
+    ReviewInput,
+    "studentId" | "submissionId" | "expectedSequence" | "staffNote"
+  >;
+  pending: boolean;
   onCancel: () => void;
-  onSend: (reason: Reason, message: string) => string | undefined;
+  /** Resolves to an error to show, or null when the decision is done. */
+  onSend: (input: ReviewInput) => Promise<string | null>;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
-  const copy = t.review.fixDialog;
-  const [language, setLanguage] = useState(locale);
-  const [selected, setSelected] = useState<Reason | undefined>(
-    () =>
-      reasons.find((reason) => paper.reasons.includes(reason)) ??
-      (paper.note.trim() ? "other" : undefined),
-  );
+  const copy = t.review.passport.fixDialog;
+  const [language, setLanguage] = useState<Locale>(locale);
   const [edits, setEdits] = useState<Partial<Record<Locale, string>>>({});
   const [error, setError] = useState("");
-  const review = dictionaries[language].studentWorkspace.review;
-  const paperName =
-    t.review.papers[paper.id as keyof typeof t.review.papers] ?? paper.id;
-  const messagePaperName =
-    review.papers[paper.id as keyof typeof review.papers] ?? paper.id;
-  const template =
-    selected && selected !== "other" ? review.reasonDetails[selected] : "";
+  const fixes = checks.filter((check) => values[check.id] === "fix");
+  const template = dictionaries[language].studentWorkspace.review.passport.fixDialog;
+  const lines = fixes
+    .map((check) => localized(check.label, language).replace(/[.။]\s*$/, ""))
+    .join("; ");
   const message =
     edits[language] ??
-    [
-      template &&
-        review.fixPreview
-          .replace("{paper}", () => messagePaperName)
-          .replace("{reason}", () => template),
-      language === locale ? paper.note.trim() : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
+    (fixes.length > 0
+      ? template.template.replace("{reasons}", () => lines)
+      : template.templateOther);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const issue = decisionIssue(
+    {
+      decision: "changes_requested",
+      checks: values,
+      reasons: other ? ["other"] : [],
+      feedback: message,
+    },
+    checks.map((check) => check.id),
+  );
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (selected && message.trim())
-      setError(onSend(selected, message.trim()) ?? "");
+    if (issue || pending) return;
+    setError(
+      (await onSend({
+        ...base,
+        decision: "changes_requested",
+        checks: values,
+        reasons: other ? ["other"] : [],
+        feedback: message.trim(),
+      })) ?? "",
+    );
   }
 
   const effects = [
-    [
-      copy.app,
-      copy.appDetail
-        .replace("{group}", () => t.documents[document].title)
-        .replace("{paper}", () => paperName),
-    ],
-    [copy.chat, copy.chatDetail],
-    [
-      copy.otherPapers,
-      copy.otherPapersDetail.replace("{count}", String(otherApproved)),
-    ],
-    [
-      copy.clock,
-      copy.clockDetail.replace("{version}", String(paper.version + 1)),
-    ],
-    [copy.nextCheck, dateLabel(nextCheck, locale, t.today, t.noDate)],
+    [copy.app, mode === "fix" ? copy.appFix : copy.appNewCopy],
+    [copy.history, copy.historyDetail],
+    ...(mode === "newCopy" ? [[copy.unlockedLabel, copy.unlocked]] : []),
+    ...(base.staffNote ? [[copy.staffNoteLabel, copy.staffNote]] : []),
   ];
-  const chipClass =
-    "h-auto min-h-9 whitespace-normal rounded-full px-3 py-1.5 text-sm";
-  const selectedClass =
-    "border-primary bg-primary-tint font-bold text-primary-hover";
 
   return (
     <DialogContent
       closeLabel={t.close}
       aria-describedby={undefined}
-      className="max-h-9/10 max-w-xl p-5 sm:p-7"
+      className="max-h-9/10 max-w-xl p-5 max-sm:inset-0 max-sm:h-full max-sm:max-h-none max-sm:max-w-none max-sm:rounded-none sm:p-7"
     >
-      <DialogTitle className="text-xl font-bold wrap-anywhere">
-        {copy.title
-          .replace("{paper}", () => paperName)
-          .replace("{student}", () => student)}
+      <DialogTitle className="pr-8 text-xl font-bold wrap-anywhere">
+        {mode === "fix" ? copy.title : copy.newCopyTitle}
       </DialogTitle>
       <form onSubmit={submit} className="mt-5 space-y-4">
         <fieldset className="min-w-0">
           <legend className="mb-3 text-xs font-bold uppercase text-primary-hover">
-            {copy.reason}
+            {copy.reasons}
           </legend>
           <div className="flex flex-wrap gap-2">
-            {reasons.map((reason) => (
-              <label key={reason}>
-                <input
-                  type="radio"
-                  name="fix-dialog-reason"
-                  checked={selected === reason}
-                  className="peer sr-only"
-                  required
-                  onChange={() => {
-                    setSelected(reason);
-                    setError("");
-                  }}
-                />
-                <span
-                  className={buttonVariants({
-                    variant: "outline",
-                    className: cn(
-                      chipClass,
-                      "peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
-                      selected === reason && selectedClass,
-                    ),
-                  })}
-                >
-                  {reason === "other" ? copy.other : t.review.reasons[reason]}
-                </span>
-              </label>
+            {fixes.map((check) => (
+              <span
+                key={check.id}
+                className={buttonVariants({
+                  variant: "outline",
+                  className: cn(
+                    chipClass,
+                    selectedClass,
+                    "h-auto max-w-full cursor-default text-left",
+                  ),
+                })}
+              >
+                {localized(check.label, locale)}
+              </span>
             ))}
+            <label>
+              <input
+                type="checkbox"
+                checked={other}
+                className="peer sr-only"
+                onChange={(event) => {
+                  onOtherChange(event.target.checked);
+                  setError("");
+                }}
+              />
+              <span
+                className={buttonVariants({
+                  variant: "outline",
+                  className: cn(
+                    chipClass,
+                    "cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
+                    other && selectedClass,
+                  ),
+                })}
+              >
+                {copy.other}
+              </span>
+            </label>
           </div>
+          {fixes.length === 0 && !other && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {copy.reasonsEmpty}
+            </p>
+          )}
         </fieldset>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label
@@ -171,8 +189,7 @@ export function ReviewFixDialog({
           required
           maxLength={2000}
           value={message}
-          className="min-h-20 resize-y text-sm leading-5"
-          placeholder={review.reasonPlaceholder}
+          className="min-h-28 resize-y text-sm leading-5"
           onChange={(event) => {
             setError("");
             setEdits({ ...edits, [language]: event.target.value });
@@ -199,14 +216,13 @@ export function ReviewFixDialog({
             {error}
           </p>
         )}
-        <DialogFooter className="-mx-5 -mb-5 items-center justify-between gap-3 px-5 sm:-mx-7 sm:-mb-7 sm:px-7">
-          <p className="flex-1 text-xs text-muted-foreground">
-            {copy.audit.replace("{version}", String(paper.version))}
-          </p>
-          <div className="ml-auto flex flex-wrap gap-2">
+        <DialogFooter className="-mx-5 -mb-5 items-center justify-between gap-3 px-5 max-sm:mt-auto sm:-mx-7 sm:-mb-7 sm:px-7">
+          <p className="flex-1 text-xs text-muted-foreground">{copy.audit}</p>
+          <div className="ml-auto flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col-reverse">
             <Button
               type="button"
               variant="outline"
+              disabled={pending}
               className="text-sm"
               onClick={onCancel}
             >
@@ -214,10 +230,10 @@ export function ReviewFixDialog({
             </Button>
             <Button
               type="submit"
-              disabled={!selected || !message.trim()}
+              disabled={issue !== null || pending}
               className="bg-orange-700 text-sm text-white hover:bg-orange-800"
             >
-              {copy.send}
+              {pending ? copy.sending : copy.send}
             </Button>
           </div>
         </DialogFooter>

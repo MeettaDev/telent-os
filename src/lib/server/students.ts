@@ -8,6 +8,7 @@ import {
   type StudentsListQuery,
 } from "@/features/students/types/list";
 import { db } from "./db";
+import { reviewStepKeys } from "./evidence-review";
 import { Prisma } from "./generated/prisma/client";
 
 // Students list read (feature doc 02.1). Any staff member may read every student.
@@ -15,7 +16,7 @@ import { Prisma } from "./generated/prisma/client";
 type GetStaff = () => Promise<{ userId: number } | null>;
 type ListRange = Pick<
   StudentsListQuery,
-  "q" | "turn" | "attention" | "changes"
+  "q" | "turn" | "attention" | "changes" | "review"
 > & {
   offset: number;
   limit: number;
@@ -27,7 +28,13 @@ export type StudentReader = {
 };
 
 /** Students (never staff) matching the search and turn, joined to their active journey. */
-const studentsFrom = ({ q, turn, attention, changes }: ListRange) => Prisma.sql`
+const studentsFrom = ({
+  q,
+  turn,
+  attention,
+  changes,
+  review,
+}: ListRange) => Prisma.sql`
   FROM users u
     LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
     LEFT JOIN users o ON o.id = j.owner_id
@@ -35,7 +42,8 @@ const studentsFrom = ({ q, turn, attention, changes }: ListRange) => Prisma.sql`
     ${q ? Prisma.sql`AND (u.name ILIKE ${like(q)} OR u.email ILIKE ${like(q)})` : Prisma.empty}
     ${turn ? Prisma.sql`AND j.next_actor = ${turn}::next_actor` : Prisma.empty}
     ${attention ? NEEDS_ACTION : Prisma.empty}
-    ${changes ? OPEN_CHANGE_REQUEST : Prisma.empty}`;
+    ${changes ? OPEN_CHANGE_REQUEST : Prisma.empty}
+    ${review ? WAITING_REVIEW : Prisma.empty}`;
 
 // An active journey with no next action (blank counts), or one whose check date passed (Yangon day).
 export const NEEDS_ACTION = Prisma.sql`AND j.id IS NOT NULL
@@ -44,6 +52,14 @@ export const NEEDS_ACTION = Prisma.sql`AND j.id IS NOT NULL
 // One pending request per journey (partial unique index) and one active journey per student,
 // so this list's total is the number of open change requests on active journeys.
 export const OPEN_CHANGE_REQUEST = Prisma.sql`AND EXISTS (SELECT 1 FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending')`;
+
+// 07.2: a reviewable step (one staff can open: reviewStepKeys) of the active checklist whose
+// latest attempt waits for staff. Passport now; 08–11 add theirs to reviewDocuments.
+export const WAITING_REVIEW = Prisma.sql`AND EXISTS (SELECT 1 FROM student_checklist_tasks ct
+    JOIN task_steps s ON s.task_id = ct.task_id AND s.step_key IN (${Prisma.join([...reviewStepKeys])})
+    JOIN submission a ON a.task_step_id = s.id AND a.status = 'submitted'
+  WHERE ct.checklist_id = j.active_checklist_id
+    AND a.attempt = (SELECT max(b.attempt) FROM submission b WHERE b.task_step_id = s.id))`;
 
 // Search text is matched literally: escape LIKE's wildcards and its escape character.
 export const like = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
@@ -130,7 +146,7 @@ export async function listStudents(
   query: StudentsListQuery,
   reader: StudentReader = dbReader,
 ): Promise<StudentsList> {
-  const { pageSize, q, turn, attention, changes } = query;
+  const { pageSize, q, turn, attention, changes, review } = query;
   const read = (page: number) =>
     reader.list({
       offset: (page - 1) * pageSize,
@@ -139,6 +155,7 @@ export async function listStudents(
       turn,
       attention,
       changes,
+      review,
     });
   let page = query.page;
   let { rows, total } = await read(page);
@@ -153,7 +170,7 @@ export async function listStudents(
 
 const headers = { "Cache-Control": "no-store" };
 
-/** GET /api/students?page=&pageSize=&q=&turn=&attention=&changes= → { rows, total, page, pageSize } */
+/** GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review= → { rows, total, page, pageSize } */
 export async function studentsListResponse(
   params: URLSearchParams,
   deps: { getStaff: GetStaff; reader?: StudentReader },
@@ -168,7 +185,7 @@ export async function studentsListResponse(
   });
 }
 
-/** GET /api/students/summary → { noNextAction, changeRequests }: the totals of /students?attention=1 and ?changes=1, same SQL. */
+/** GET /api/students/summary → { noNextAction, changeRequests, documentsToReview }: the totals of /students?attention=1, ?changes=1 and ?review=waiting, same SQL. */
 export async function studentsSummaryResponse(deps: {
   getStaff: GetStaff;
   reader?: StudentReader;
@@ -176,7 +193,11 @@ export async function studentsSummaryResponse(deps: {
   if (!(await deps.getStaff()))
     return Response.json({ error: "unauthorized" }, { status: 401, headers });
   const reader = deps.reader ?? dbReader;
-  const count = (filter: { attention: boolean; changes: boolean }) =>
+  const count = (filter: {
+    attention: boolean;
+    changes: boolean;
+    review: boolean;
+  }) =>
     reader.list({
       offset: 0,
       limit: 0,
@@ -184,12 +205,17 @@ export async function studentsSummaryResponse(deps: {
       turn: undefined,
       ...filter,
     });
-  const [noNextAction, changeRequests] = await Promise.all([
-    count({ attention: true, changes: false }),
-    count({ attention: false, changes: true }),
+  const [noNextAction, changeRequests, documentsToReview] = await Promise.all([
+    count({ attention: true, changes: false, review: false }),
+    count({ attention: false, changes: true, review: false }),
+    count({ attention: false, changes: false, review: true }),
   ]);
   return Response.json(
-    { noNextAction: noNextAction.total, changeRequests: changeRequests.total },
+    {
+      noNextAction: noNextAction.total,
+      changeRequests: changeRequests.total,
+      documentsToReview: documentsToReview.total,
+    },
     { headers },
   );
 }

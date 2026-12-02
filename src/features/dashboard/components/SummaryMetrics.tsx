@@ -60,10 +60,11 @@ export function SummaryMetrics({ dictionary }: { dictionary: Dictionary }) {
   const copy = dictionary.today.metrics;
   const noAction = summary.data?.noNextAction;
   const changes = summary.data?.changeRequests;
+  const toReview = summary.data?.documentsToReview;
   return (
     <section
       aria-label={dictionary.today.summaryLabel}
-      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
     >
       <MetricTile
         href={`/consultations?day=${yangonToday()}`}
@@ -89,6 +90,17 @@ export function SummaryMetrics({ dictionary }: { dictionary: Dictionary }) {
         hint={copy.changeRequests.hint}
         tone={changes === 0 ? "muted" : "destructive"}
         // The list may be cached from before a request arrived: refetch so its total matches this tile.
+        onNavigate={() =>
+          void queryClient.invalidateQueries({ queryKey: studentKeys.all })
+        }
+      />
+      <MetricTile
+        href="/students?review=waiting"
+        label={copy.documentsToReview.label}
+        value={toReview}
+        isError={summary.isError}
+        hint={copy.documentsToReview.hint}
+        tone={toReview === 0 ? "muted" : "destructive"}
         onNavigate={() =>
           void queryClient.invalidateQueries({ queryKey: studentKeys.all })
         }

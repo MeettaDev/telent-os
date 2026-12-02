@@ -209,7 +209,10 @@ export function StudentChecklistView({ studentId }: { studentId: string }) {
               {t.nothingHere}
             </p>
           ) : (
-            <ChecklistTaskList tasks={tasks} />
+            <ChecklistTaskList
+              tasks={tasks}
+              focusTaskId={params.get("task")}
+            />
           )}
         </div>
       </div>

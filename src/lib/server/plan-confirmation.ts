@@ -13,6 +13,7 @@ import {
   type TemplateTree,
 } from "@/features/task-templates/tree-schema";
 import { Prisma } from "./generated/prisma/client";
+import { currentStageOf, prerequisitesMet } from "./checklist-status";
 import { dbTransact, type RunSql } from "./sql";
 
 /**
@@ -275,7 +276,7 @@ export function copyRows(
   }
 
   const met = (prerequisites: Task["prerequisites"]) =>
-    prerequisites.every(({ key }) => completed.has(key) || !copied.has(key));
+    prerequisitesMet(prerequisites, completed, copied);
   const statusOf = (
     key: string,
     parent: InitialStatus,
@@ -368,19 +369,6 @@ export function copyRows(
     }
   }
   return { tasks, steps, papers, submissions };
-}
-
-/**
- * The first stage, in journey_stage order, holding a required task that isn't completed;
- * `study` when there is none (06.2).
- */
-function currentStageOf(tasks: TaskRow[]): CopyRows["currentStage"] {
-  const open = stageSchema.options.find((stage) =>
-    tasks.some(
-      (t) => t.stage === stage && t.required && t.status !== "completed",
-    ),
-  );
-  return stageSchema.parse(open ?? "study");
 }
 
 /**

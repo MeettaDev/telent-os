@@ -164,31 +164,24 @@ export const paperKeys = [
   "income",
   "employment",
 ] as const;
-export const reviewReasons = [
-  "missingBack",
-  "blurry",
-  "nameMismatch",
-  "wrongPaper",
-  "cutOff",
-] as const;
-export const documentRows: { id: DocumentId; due: string | null }[] = [
+/** Documents still on mock data; Passport is real (feature 07). */
+export type MockDocumentId = Exclude<DocumentId, "passport">;
+export const documentRows: { id: MockDocumentId; due: string | null }[] = [
   { id: "legalized", due: "2026-10-03" },
-  { id: "passport", due: "2026-10-03" },
   { id: "photo", due: "2026-10-02" },
   { id: "application", due: "2026-09-28" },
   { id: "topik", due: "2026-12-01" },
   { id: "bank", due: "2026-12-20" },
 ];
-export const initialDocumentStatuses: Record<DocumentId, DocumentStatus> = {
+export const initialDocumentStatuses: Record<MockDocumentId, DocumentStatus> = {
   legalized: "checking",
-  passport: "toSend",
   photo: "checking",
   application: "approved",
   topik: "longTerm",
   bank: "longTerm",
 };
 
-export function createPapers(group: DocumentId): PaperReview[] {
+export function createPapers(group: MockDocumentId): PaperReview[] {
   return (group === "legalized" ? paperKeys : [group]).map((id, index) => ({
     id,
     status: index === 0 && group !== "application" ? "checking" : "approved",

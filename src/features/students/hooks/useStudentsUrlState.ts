@@ -29,10 +29,11 @@ type ListState = {
   turn: StudentsTurn;
   attention: boolean;
   changes: boolean;
+  review: boolean;
 };
 
 /**
- * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1&changes=1`. Invalid values fall back to
+ * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1&changes=1&review=waiting`. Invalid values fall back to
  * the defaults, which are left out of the URL. Written with `router.replace`; a new search, turn
  * or page size goes back to page 1.
  */
@@ -46,6 +47,7 @@ export function useStudentsUrlState() {
   const turn = params.get("filter") ?? "all";
   const attention = params.get("attention") === "1";
   const changes = params.get("changes") === "1";
+  const review = params.get("review") === "waiting";
   const q = normalizeSearch(params.get("q") ?? "");
   const state: ListState = {
     page: Number.isInteger(page) && page > 1 ? page : 1,
@@ -57,6 +59,7 @@ export function useStudentsUrlState() {
       : "all",
     attention,
     changes,
+    review,
   };
 
   const update = useCallback(
@@ -75,6 +78,8 @@ export function useStudentsUrlState() {
         set("attention", patch.attention ? "1" : "", "");
       if (patch.changes !== undefined)
         set("changes", patch.changes ? "1" : "", "");
+      if (patch.review !== undefined)
+        set("review", patch.review ? "waiting" : "", "");
       const query = next.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, {
         scroll: false,

@@ -1,0 +1,554 @@
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import { decisionIssue, reasonsOf } from "@/features/students/types/review";
+import { testEnv } from "./auth-test-utils";
+import type { Checklist } from "./checklist-status";
+import type {
+  AttemptState,
+  DecideStore,
+  DecideWrite,
+  LockedJourney,
+  ReviewAt,
+} from "./evidence-review-actions";
+
+let mod: typeof import("./evidence-review-actions");
+
+before(async () => {
+  Object.assign(process.env, testEnv);
+  mod = await import("./evidence-review-actions");
+});
+
+const SUB = "7330b90e-a655-4607-a528-403ee4e66c63";
+const REVIEWER = 7;
+const allOk = {
+  "guidance-1": "ok",
+  "guidance-2": "ok",
+  "guidance-3": "ok",
+  "guidance-4": "ok",
+} as const;
+const approve = (over: Record<string, unknown> = {}) => ({
+  studentId: 13,
+  submissionId: SUB,
+  expectedSequence: 0,
+  decision: "approved",
+  checks: allOk,
+  reasons: [],
+  ...over,
+});
+const fix = (over: Record<string, unknown> = {}) =>
+  approve({
+    decision: "changes_requested",
+    checks: { ...allOk, "guidance-3": "fix" },
+    feedback: "  Your passport must be valid for 6 months.  ",
+    staffNote: "  ",
+    ...over,
+  });
+
+let journey: LockedJourney | null;
+let attempt: AttemptState | null;
+let reviews: Map<number, ReviewAt>;
+let checklist: Checklist;
+let writes: DecideWrite[];
+let events: string[];
+
+const store: DecideStore = {
+  async transact(fn) {
+    events.push("begin");
+    try {
+      const result = await fn({
+        async lockJourney(studentId) {
+          events.push(`lock:${studentId}`);
+          return journey;
+        },
+        async attempt(journeyId, submissionId) {
+          events.push(`attempt:${journeyId}:${submissionId}`);
+          return attempt;
+        },
+        async reviewAt(_id, sequence) {
+          return reviews.get(sequence) ?? null;
+        },
+        async checklist(id) {
+          events.push(`checklist:${id}`);
+          return structuredClone(checklist);
+        },
+        async write(w) {
+          writes.push(w);
+          return "review-new";
+        },
+      });
+      events.push("commit");
+      return result;
+    } catch (error) {
+      events.push("rollback");
+      throw error;
+    }
+  },
+};
+
+const needs = (...keys: string[]) =>
+  keys.map((key) => ({ key, state: "completed" }));
+
+beforeEach(() => {
+  journey = {
+    journeyId: "J",
+    activeChecklistId: "C2",
+    currentStage: "documents",
+  };
+  attempt = {
+    id: SUB,
+    taskId: "T-passport",
+    stepId: "S-passport",
+    stepKey: "passport-copy:upload",
+    status: "submitted",
+    stepStatus: "submitted",
+    latest: true,
+    active: true,
+    checkCount: 4,
+    reviewCount: 0,
+  };
+  reviews = new Map();
+  writes = [];
+  events = [];
+  const task = (
+    id: string,
+    key: string,
+    status: Checklist["tasks"][number]["status"],
+    prerequisites = needs("plan-confirmed"),
+    stage: "documents" | "application" = "documents",
+  ) => ({
+    id,
+    key,
+    stage,
+    required: true,
+    completion: "children",
+    prerequisites,
+    status,
+  });
+  checklist = {
+    tasks: [
+      {
+        ...task("T-consult", "consultation", "completed", []),
+        stage: "consultation",
+      },
+      task("T-passport", "passport-copy", "submitted"),
+      task("T-photo", "photo-x2", "current"),
+      task(
+        "T-ua",
+        "university-application",
+        "locked",
+        needs("plan-confirmed", "passport-copy", "photo-x2"),
+        "application",
+      ),
+    ],
+    steps: [
+      {
+        id: "S-plan",
+        taskId: "T-consult",
+        key: "plan-confirmed",
+        parentId: null,
+        required: true,
+        completion: "manual",
+        prerequisites: [],
+        status: "completed",
+      },
+      {
+        id: "S-passport",
+        taskId: "T-passport",
+        key: "passport-copy:upload",
+        parentId: null,
+        required: true,
+        completion: "review",
+        prerequisites: [],
+        status: "submitted",
+      },
+      {
+        id: "S-photo",
+        taskId: "T-photo",
+        key: "photo-x2:upload",
+        parentId: null,
+        required: true,
+        completion: "review",
+        prerequisites: [],
+        status: "current",
+      },
+      {
+        id: "S-ua",
+        taskId: "T-ua",
+        key: "application-introduction",
+        parentId: null,
+        required: true,
+        completion: "children",
+        prerequisites: [],
+        status: "locked",
+      },
+    ],
+  };
+});
+
+const decide = (input: unknown, reviewerId = REVIEWER) =>
+  mod.decide(input, reviewerId, store);
+
+test("actions: no staff session is UNAUTHORIZED before any read", async () => {
+  const getStaff = async () => null;
+  assert.deepEqual(await mod.decideSubmission(approve(), { getStaff, store }), {
+    ok: false,
+    code: "UNAUTHORIZED",
+  });
+  assert.deepEqual(events, []);
+});
+
+test("actions: the reviewer is the session user, never a client field", async () => {
+  const deps = { getStaff: async () => ({ userId: 42 }), store };
+  assert.equal((await mod.decideSubmission(approve(), deps)).ok, true);
+  assert.equal(writes[0].review.reviewerId, 42);
+  // A reviewerId in the input is not a known field: strict schema.
+  assert.deepEqual(
+    await mod.decideSubmission(approve({ reviewerId: 1 }), deps),
+    {
+      ok: false,
+      code: "INVALID",
+    },
+  );
+});
+
+test("input: bad shapes are INVALID without opening a transaction", async () => {
+  for (const input of [
+    null,
+    approve({ submissionId: "not-a-uuid" }),
+    approve({ studentId: "13" }),
+    approve({ studentId: 0 }),
+    approve({ expectedSequence: -1 }),
+    approve({ decision: "rejected" }),
+    approve({ checks: { "guidance-1": "maybe" } }),
+    approve({ checks: { "photo-ok": "ok" } }),
+    approve({ reasons: ["blurry"] }),
+    approve({ staffNote: "x".repeat(2001) }),
+    // Over-long message: bounded by the schema itself.
+    fix({ feedback: "x".repeat(2001) }),
+  ]) {
+    assert.deepEqual(
+      await decide(input),
+      { ok: false, code: "INVALID" },
+      JSON.stringify(input),
+    );
+  }
+  assert.deepEqual(events, []);
+});
+
+test("approve: review, attempt approved, step completed, task completed, current stage kept; university-application stays locked", async () => {
+  const result = await decide(approve({ staffNote: "  looks fine  " }));
+  assert.deepEqual(result, { ok: true, reviewId: "review-new", sequence: 1 });
+  assert.deepEqual(events, [
+    "begin",
+    "lock:13",
+    `attempt:J:${SUB}`,
+    "checklist:C2",
+    "commit",
+  ]);
+  const [w] = writes;
+  assert.deepEqual(w.review, {
+    sequence: 1,
+    status: "approved",
+    checks: allOk,
+    reasons: [],
+    feedback: null,
+    staffNote: "looks fine",
+    reviewerId: REVIEWER,
+  });
+  assert.equal(w.attemptStatus, "approved");
+  assert.equal(w.stepStatus, "completed");
+  assert.deepEqual(w.tasks, [{ id: "T-passport", status: "completed" }]);
+  assert.deepEqual(w.steps, []);
+  assert.equal(w.currentStage, "documents");
+});
+
+test("approve: tasks whose prerequisites are now met open, with their steps; current stage moves forward", async () => {
+  checklist.tasks[2].status = "completed";
+  checklist.steps[2].status = "completed";
+  const result = await decide(approve());
+  assert.equal(result.ok, true);
+  const [w] = writes;
+  assert.deepEqual(w.tasks, [
+    { id: "T-passport", status: "completed" },
+    { id: "T-ua", status: "current" },
+  ]);
+  assert.deepEqual(w.steps, [{ id: "S-ua", status: "current" }]);
+  assert.equal(w.currentStage, "application");
+});
+
+test("approve: a fix check or a missing check is CHECKS_INCOMPLETE, nothing written", async () => {
+  for (const checks of [
+    { ...allOk, "guidance-2": "fix" },
+    { "guidance-1": "ok", "guidance-2": "ok", "guidance-3": "ok" },
+  ]) {
+    assert.deepEqual(await decide(approve({ checks })), {
+      ok: false,
+      code: "CHECKS_INCOMPLETE",
+    });
+  }
+  assert.deepEqual(writes, []);
+});
+
+test("approve: a check id beyond the step's guidance is INVALID", async () => {
+  attempt = { ...attempt!, checkCount: 3 };
+  assert.deepEqual(await decide(approve()), { ok: false, code: "INVALID" });
+});
+
+test("fix: attempt and step changes_requested, task current, reasons = fix checks + other, trimmed message, empty note null", async () => {
+  const result = await decide(fix({ reasons: ["other", "guidance-1"] }));
+  assert.deepEqual(result, { ok: true, reviewId: "review-new", sequence: 1 });
+  const [w] = writes;
+  assert.deepEqual(w.review, {
+    sequence: 1,
+    status: "changes_requested",
+    checks: { ...allOk, "guidance-3": "fix" },
+    reasons: ["guidance-3", "other"],
+    feedback: "Your passport must be valid for 6 months.",
+    staffNote: null,
+    reviewerId: REVIEWER,
+  });
+  assert.equal(w.attemptStatus, "changes_requested");
+  assert.equal(w.stepStatus, "changes_requested");
+  assert.deepEqual(w.tasks, [{ id: "T-passport", status: "current" }]);
+  assert.equal(w.currentStage, null);
+});
+
+test("fix: other alone is a reason; no fix check and no other is REASON_REQUIRED", async () => {
+  assert.equal(
+    (await decide(fix({ checks: allOk, reasons: ["other"] }))).ok,
+    true,
+  );
+  assert.deepEqual(await decide(fix({ checks: allOk, reasons: [] })), {
+    ok: false,
+    code: "REASON_REQUIRED",
+  });
+});
+
+test("fix: a missing or blank message is FEEDBACK_REQUIRED", async () => {
+  for (const feedback of [undefined, "", "   "]) {
+    assert.deepEqual(
+      await decide(fix({ feedback })),
+      { ok: false, code: "FEEDBACK_REQUIRED" },
+      String(feedback),
+    );
+  }
+  assert.equal((await decide(fix({ feedback: "x".repeat(2000) }))).ok, true);
+});
+
+test("reopen (Request a new copy): approved attempt on a completed step → changes_requested; unlocked tasks stay open; stage never moves back", async () => {
+  attempt = {
+    ...attempt!,
+    status: "approved",
+    stepStatus: "completed",
+    reviewCount: 1,
+  };
+  journey = { ...journey!, currentStage: "application" };
+  checklist.tasks[1].status = "completed";
+  checklist.steps[1].status = "completed";
+  checklist.tasks[3].status = "current";
+  const result = await decide(fix({ expectedSequence: 1 }));
+  assert.deepEqual(result, { ok: true, reviewId: "review-new", sequence: 2 });
+  const [w] = writes;
+  assert.equal(w.attemptStatus, "changes_requested");
+  assert.equal(w.stepStatus, "changes_requested");
+  assert.deepEqual(w.tasks, [{ id: "T-passport", status: "current" }]);
+  assert.deepEqual(w.steps, []);
+  assert.equal(w.currentStage, null);
+});
+
+test("reopen: approve on an approved attempt, or a second reopen, is STALE_ATTEMPT", async () => {
+  attempt = {
+    ...attempt!,
+    status: "approved",
+    stepStatus: "completed",
+    reviewCount: 1,
+  };
+  assert.deepEqual(await decide(approve({ expectedSequence: 1 })), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+  attempt = {
+    ...attempt,
+    status: "changes_requested",
+    stepStatus: "changes_requested",
+    reviewCount: 2,
+  };
+  assert.deepEqual(await decide(fix({ expectedSequence: 2 })), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+  assert.deepEqual(writes, []);
+});
+
+test("decide on a changes_requested attempt (waiting on the student) is STALE_ATTEMPT", async () => {
+  attempt = {
+    ...attempt!,
+    status: "changes_requested",
+    stepStatus: "changes_requested",
+    reviewCount: 1,
+  };
+  assert.deepEqual(await decide(approve({ expectedSequence: 1 })), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+});
+
+test("stale: an attempt on an inactive checklist (plan replaced) or not the latest is STALE_ATTEMPT", async () => {
+  attempt = { ...attempt!, active: false };
+  assert.deepEqual(await decide(approve()), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+  attempt = { ...attempt, active: true, latest: false };
+  assert.deepEqual(await decide(approve()), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+  assert.deepEqual(writes, []);
+});
+
+test("not found: no active journey, an attempt of another journey or student, or a step that isn't reviewable yet", async () => {
+  journey = null;
+  assert.deepEqual(await decide(approve()), { ok: false, code: "NOT_FOUND" });
+  journey = {
+    journeyId: "J",
+    activeChecklistId: "C2",
+    currentStage: "documents",
+  };
+  const saved = attempt;
+  attempt = null;
+  assert.deepEqual(await decide(approve()), { ok: false, code: "NOT_FOUND" });
+  attempt = { ...saved!, stepKey: "photo-x2:upload" };
+  assert.deepEqual(await decide(approve()), { ok: false, code: "NOT_FOUND" });
+  assert.deepEqual(writes, []);
+});
+
+test("ALREADY_DECIDED: another reviewer decided since the page loaded; says who", async () => {
+  attempt = {
+    ...attempt!,
+    status: "changes_requested",
+    stepStatus: "changes_requested",
+    reviewCount: 1,
+  };
+  reviews.set(1, {
+    id: "r1",
+    reviewerId: 9,
+    reviewerName: "Staff Mya",
+    status: "changes_requested",
+    reviewedAt: "2026-12-02T04:00:00.000Z",
+  });
+  assert.deepEqual(await decide(approve()), {
+    ok: false,
+    code: "ALREADY_DECIDED",
+    decidedBy: {
+      name: "Staff Mya",
+      status: "changes_requested",
+      reviewedAt: "2026-12-02T04:00:00.000Z",
+    },
+  });
+  // Same reviewer, other decision: still the error.
+  assert.equal((await decide(approve(), 9)).ok, false);
+  assert.deepEqual(writes, []);
+});
+
+test("idempotent retry: the same decision by the same reviewer after a timeout returns the first review, writes nothing", async () => {
+  attempt = {
+    ...attempt!,
+    status: "changes_requested",
+    stepStatus: "changes_requested",
+    reviewCount: 1,
+  };
+  reviews.set(1, {
+    id: "r1",
+    reviewerId: REVIEWER,
+    reviewerName: "Staff Su",
+    status: "changes_requested",
+    reviewedAt: "2026-12-02T04:00:00.000Z",
+  });
+  assert.deepEqual(await decide(fix()), {
+    ok: true,
+    reviewId: "r1",
+    sequence: 1,
+  });
+  // Even when the student has since resent (attempt no longer latest).
+  attempt = { ...attempt, latest: false };
+  assert.deepEqual(await decide(fix()), {
+    ok: true,
+    reviewId: "r1",
+    sequence: 1,
+  });
+  assert.deepEqual(writes, []);
+});
+
+test("expectedSequence ahead of the stored count is STALE_ATTEMPT", async () => {
+  assert.deepEqual(await decide(approve({ expectedSequence: 3 })), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+});
+
+test("a failed write rolls the transaction back and rejects", async () => {
+  const failing: DecideStore = {
+    transact: (fn) =>
+      store.transact((tx) =>
+        fn({
+          ...tx,
+          async write() {
+            throw new Error("db down");
+          },
+        }),
+      ),
+  };
+  await assert.rejects(mod.decide(approve(), REVIEWER, failing), /db down/);
+  assert.equal(events.at(-1), "rollback");
+});
+
+test("form rules: decisionIssue and reasonsOf are the server's rules", () => {
+  const ids = ["guidance-1", "guidance-2"];
+  assert.equal(
+    decisionIssue(
+      {
+        decision: "approved",
+        checks: { "guidance-1": "ok", "guidance-2": "ok" },
+        reasons: [],
+        feedback: undefined,
+      },
+      ids,
+    ),
+    null,
+  );
+  assert.equal(
+    decisionIssue(
+      {
+        decision: "approved",
+        checks: { "guidance-1": "ok" },
+        reasons: [],
+        feedback: undefined,
+      },
+      ids,
+    ),
+    "CHECKS_INCOMPLETE",
+  );
+  assert.equal(
+    decisionIssue(
+      {
+        decision: "changes_requested",
+        checks: { "guidance-2": "fix" },
+        reasons: [],
+        feedback: "x",
+      },
+      ids,
+    ),
+    null,
+  );
+  assert.deepEqual(
+    reasonsOf(
+      {
+        checks: { "guidance-2": "fix", "guidance-1": "fix" },
+        reasons: ["other"],
+      },
+      ids,
+    ),
+    ["guidance-1", "guidance-2", "other"],
+  );
+});

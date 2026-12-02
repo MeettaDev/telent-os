@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -84,11 +84,14 @@ function ItemRows({
   item,
   depth,
   open,
+  anchorId,
   onToggle,
 }: {
   item: ChecklistTask | ChecklistStep;
   depth: number;
   open: boolean;
+  /** Lets a link (the stage card's long-term rows) land on this task: `#task-<id>`. */
+  anchorId?: string;
   onToggle?: () => void;
 }) {
   const { dictionary, locale } = useLocale();
@@ -103,8 +106,9 @@ function ItemRows({
     : null;
   return (
     <TableRow
+      id={anchorId}
       data-state={open && depth === 0 ? "selected" : undefined}
-      className="data-[state=selected]:bg-primary-tint data-[state=selected]:hover:bg-primary-tint"
+      className="scroll-mt-24 data-[state=selected]:bg-primary-tint data-[state=selected]:hover:bg-primary-tint"
     >
       <TableCell className="min-w-44">
         <div
@@ -197,10 +201,27 @@ function StepRows({ step, depth }: { step: ChecklistStep; depth: number }) {
 }
 
 /** One stage's tasks, read-only: each task expands to its steps, sub-steps and papers. */
-export function ChecklistTaskList({ tasks }: { tasks: ChecklistTask[] }) {
+export function ChecklistTaskList({
+  tasks,
+  focusTaskId,
+}: {
+  tasks: ChecklistTask[];
+  focusTaskId?: string | null;
+}) {
   const { dictionary } = useLocale();
   const m = dictionary.checklist.rows;
-  const [openIds, setOpenIds] = useState<string[]>([]);
+  // The stage card's long-term rows link here with `?task=<id>`: that task starts open and scrolls into view.
+  const [openIds, setOpenIds] = useState<string[]>(() =>
+    focusTaskId && tasks.some((task) => task.id === focusTaskId)
+      ? [focusTaskId]
+      : [],
+  );
+  useEffect(() => {
+    if (focusTaskId)
+      document
+        .getElementById("task-" + focusTaskId)
+        ?.scrollIntoView({ block: "center" });
+  }, [focusTaskId]);
   const toggle = (id: string) =>
     setOpenIds((ids) =>
       ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id],
@@ -227,6 +248,7 @@ export function ChecklistTaskList({ tasks }: { tasks: ChecklistTask[] }) {
                 item={task}
                 depth={0}
                 open={open}
+                anchorId={"task-" + task.id}
                 onToggle={expandable ? () => toggle(task.id) : undefined}
               />
               {open &&

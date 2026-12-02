@@ -458,3 +458,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - 08.3 Per-paper review written in `docs/features/08-photo-legalized-papers-review.md`: Photo and Application form on the Passport review page; Legalized Approve or Fix per paper with check-line reasons, close rule, reopen while the stage is open, placeholder filling for review labels. Paper-scope carry-over in the 05.1 confirm is part of 08.2.
 - No code changed. Next: 08.1 (mobile) after 07.3.
+
+## 2026-12-02 — 07.2 Passport review
+
+- Real Passport review at `/students/[id]/review/passport`: files from R2 through 5-minute view links (`r2.ts`, `aws4fetch`), the student's ticked lines, 4 checks, staff note, Approve / Ask to fix / Request a new copy (`decideSubmission`, `expectedSequence`), attempt history with Compare.
+- Queue: Documents to review tile and `/students?review=waiting` filter. Student detail Documents card: Open review on Checking and Fix needed rows, View on Approved, Remind (logs only until 19), long-term rows open the checklist at that task.
+- Carry-over status rules shared in `checklist-status.ts`. Passport mocks (`decidePaper`, `updatePaper`, review reasons) deleted; other documents stay mocked until 08–09.
+- The admin R2 token is read and write (staff will upload for students later, user's call).
+- Validation: typecheck, lint, 634 tests, `review:db-test` 5/5, build. Myanmar text needs a native review.
+- Next: 07.3 correction and resend (mobile), then the area 07 UAT.

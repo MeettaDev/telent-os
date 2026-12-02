@@ -1,7 +1,9 @@
 "use client";
+import Link from "next/link";
 import { Check } from "lucide-react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { stageKey } from "@/features/students/lib/detail-labels";
 import {
@@ -11,7 +13,10 @@ import {
   type TaskGroup,
 } from "@/features/students/lib/stage-tasks";
 import { useStudentChecklist } from "@/features/students/queries";
-import type { WorkflowStatus } from "@/features/students/types/checklist";
+import type {
+  ChecklistTask,
+  WorkflowStatus,
+} from "@/features/students/types/checklist";
 import type { JourneyStage } from "@/features/students/types/list";
 import { localized } from "@/features/task-templates/labels";
 import { cn } from "@/lib/utils";
@@ -37,14 +42,28 @@ const turnVariant = {
   longTerm: "purple",
 } as const;
 
-// Phone: title, app-shows badge and due on one line, whose turn under it. Wide: four columns.
-const rowGrid =
-  "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-3 gap-y-2 @lg:grid-cols-[minmax(0,1fr)_9.5rem_7rem_4rem]";
+// Phone: title, app-shows badge and due on one line, whose turn under it, the action button last and full width.
+// Wide: four columns, plus a fifth for the action pill when a row in this card has one.
+const rowGrid = (withAction: boolean) =>
+  cn(
+    "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2",
+    withAction
+      ? "@xl:grid-cols-[minmax(0,1fr)_9rem_6rem_3.5rem_6.5rem]"
+      : "@xl:grid-cols-[minmax(0,1fr)_9rem_6rem_3.5rem]",
+  );
+
+/** Documents that have a review page (Passport so far; 08 to 11 add theirs). */
+const reviewableTaskKeys: ReadonlySet<string> = new Set(["passport-copy"]);
+
+const actionPill =
+  "order-last col-span-full h-9 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:order-none @xl:col-span-1 @xl:w-auto @xl:justify-self-end";
+
+type Action = "openReview" | "view" | "remind";
 
 function Progress({ row }: { row: StageTaskRow }) {
   const { locale } = useLocale();
   return (
-    <ol className="col-span-full flex gap-1.5">
+    <ol className="order-5 col-span-full flex gap-1.5 @xl:order-none">
       {row.steps.map((step) => {
         const done = step.status === "completed";
         const active =
@@ -83,44 +102,83 @@ function Progress({ row }: { row: StageTaskRow }) {
   );
 }
 
-function TaskRow({ row, group }: { row: StageTaskRow; group: TaskGroup }) {
+function TaskRow({
+  row,
+  task,
+  group,
+  studentId,
+  stage,
+  withAction,
+}: {
+  row: StageTaskRow;
+  task: ChecklistTask | undefined;
+  group: TaskGroup;
+  studentId: number;
+  stage: JourneyStage;
+  withAction: boolean;
+}) {
   const { dictionary, locale } = useLocale();
   const d = dictionary.detailLayout.stage;
-  const due = row.dueAt
-    ? new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
-        day: "numeric",
-        month: "short",
-        timeZone: "Asia/Yangon",
-      }).format(new Date(row.dueAt))
-    : "—";
-  const detail = [
-    row.stepsTotal
-      ? d.stepsDone
-          .replace("{done}", String(row.stepsDone))
-          .replace("{total}", String(row.stepsTotal))
-      : null,
-    row.status === "changes_requested" ? d.needsChanges : null,
-  ].filter(Boolean);
+  const date = (iso: string) =>
+    new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "Asia/Yangon",
+    }).format(new Date(iso));
+  const due = row.dueAt ? date(row.dueAt) : "—";
+  const attempt = task?.latestAttempt ?? null;
+  const reviewable = task ? reviewableTaskKeys.has(task.taskKey) : false;
+  const reviewHref = `/students/${studentId}/review/passport`;
+  const action = actionFor(group, row.status, reviewable && attempt !== null);
+  const stepsText = row.stepsTotal
+    ? d.stepsDone
+        .replace("{done}", String(row.stepsDone))
+        .replace("{total}", String(row.stepsTotal))
+    : null;
+  const subtitle =
+    reviewable && attempt && group === "checking"
+      ? d.sentAt
+          .replace("{date}", date(attempt.submittedAt))
+          .replace("{n}", String(attempt.attempt))
+      : reviewable && attempt && row.status === "changes_requested"
+        ? d.sentBackAt
+            .replace("{date}", date(attempt.submittedAt))
+            .replace("{n}", String(attempt.attempt))
+        : reviewable && attempt && group === "done"
+          ? (attempt.decidedBy ? d.approvedBy : d.approvedNoName)
+              .replace("{n}", String(attempt.attempt))
+              .replace("{name}", attempt.decidedBy ?? "")
+          : group === "todo" && row.status === "current"
+            ? d.notSentYet
+            : [stepsText, row.status === "changes_requested" ? d.needsChanges : null]
+                .filter(Boolean)
+                .join(" · ");
   const turn =
     group === "checking" || group === "todo" || group === "longTerm"
       ? turnVariant[group]
       : null;
+  const title = localized(row.title, locale);
   return (
-    <li className={cn(rowGrid, "border-t py-3 first:border-t-0")}>
+    <li
+      className={cn(
+        rowGrid(withAction),
+        "relative border-t py-3 first:border-t-0",
+        group === "longTerm" && "hover:bg-muted/40",
+      )}
+    >
       <div className="min-w-0">
-        <p className="text-sm font-semibold leading-5 wrap-anywhere">
-          {localized(row.title, locale)}
-        </p>
-        {detail.length > 0 && (
-          <p className="text-xs leading-5 text-muted-foreground">
-            {detail.join(" · ")}
-          </p>
+        <p className="text-sm font-semibold leading-5 wrap-anywhere">{title}</p>
+        {subtitle && (
+          <p className="text-xs leading-5 text-muted-foreground">{subtitle}</p>
         )}
       </div>
-      <Badge variant={statusVariant[row.status]} className="text-xs">
+      <Badge
+        variant={statusVariant[row.status]}
+        className="order-2 col-span-full justify-self-start text-xs @xl:order-none @xl:col-span-1"
+      >
         {d.appStatus[row.status]}
       </Badge>
-      <p className="order-last col-span-full text-sm @lg:order-none @lg:col-span-1">
+      <p className="order-3 col-span-full text-sm @xl:order-none @xl:col-span-1">
         {turn ? (
           <Badge variant={turn} className="text-xs">
             {group === "checking" ? d.turns.meetta : d.turns.student}
@@ -129,13 +187,70 @@ function TaskRow({ row, group }: { row: StageTaskRow; group: TaskGroup }) {
           <span className="text-muted-foreground">—</span>
         )}
       </p>
-      <p className="text-sm tabular-nums">{due}</p>
+      <p className="order-1 text-sm tabular-nums @xl:order-none">{due}</p>
+      {withAction &&
+        (action === "remind" ? (
+          <Button
+            type="button"
+            variant="outline"
+            className={actionPill}
+            // Placeholder until reminders exist (user's call): no server call, no toast.
+            onClick={() => console.log("remind clicked", task?.taskKey)}
+          >
+            {d.remind}
+          </Button>
+        ) : action ? (
+          <Link
+            href={reviewHref}
+            // cn merges, so rounded-full beats the variant's default radius (same pill as Remind).
+            className={cn(buttonVariants({ variant: "outline" }), actionPill)}
+          >
+            {action === "view" ? d.view : d.openReview}
+          </Link>
+        ) : (
+          <span className="hidden text-muted-foreground @xl:block @xl:justify-self-end">
+            —
+          </span>
+        ))}
       {group === "longTerm" && <Progress row={row} />}
+      {group === "longTerm" && (
+        // The whole row opens the student's checklist at this task.
+        <Link
+          href={`/students/${studentId}/checklist?stage=${stage}&task=${row.id}`}
+          aria-label={title}
+          className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      )}
     </li>
   );
 }
 
-function Group({ item }: { item: StageTaskGroup }) {
+/** The action pill a row gets: Open review (sent or sent back), View (approved), Remind (not sent yet). */
+function actionFor(
+  group: TaskGroup,
+  status: WorkflowStatus,
+  reviewableWithAttempt: boolean,
+): Action | null {
+  if (reviewableWithAttempt && (group === "checking" || status === "changes_requested"))
+    return "openReview";
+  if (reviewableWithAttempt && group === "done") return "view";
+  if (group === "todo") return "remind";
+  return null;
+}
+
+function Group({
+  item,
+  taskOf,
+  studentId,
+  stage,
+  withAction,
+}: {
+  item: StageTaskGroup;
+  taskOf: (row: StageTaskRow) => ChecklistTask | undefined;
+  studentId: number;
+  stage: JourneyStage;
+  withAction: boolean;
+}) {
   const { dictionary } = useLocale();
   return (
     <section>
@@ -146,7 +261,15 @@ function Group({ item }: { item: StageTaskGroup }) {
       </h3>
       <ul>
         {item.rows.map((row) => (
-          <TaskRow key={row.id} row={row} group={item.group} />
+          <TaskRow
+            key={row.id}
+            row={row}
+            task={taskOf(row)}
+            group={item.group}
+            studentId={studentId}
+            stage={stage}
+            withAction={withAction}
+          />
         ))}
       </ul>
     </section>
@@ -168,6 +291,20 @@ export function StageTasksCard({
   const { data, isError } = useStudentChecklist(studentId, "active");
   const checklist = data?.checklist ?? null;
   const groups = checklist ? groupStageTasks(checklist.tasks, stage) : [];
+  const taskOf = (row: StageTaskRow) =>
+    checklist?.tasks.find((task) => task.id === row.id);
+  const withAction = groups.some((item) =>
+    item.rows.some((row) => {
+      const task = taskOf(row);
+      return (
+        actionFor(
+          item.group,
+          row.status,
+          Boolean(task && reviewableTaskKeys.has(task.taskKey) && task.latestAttempt),
+        ) !== null
+      );
+    }),
+  );
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -193,17 +330,25 @@ export function StageTasksCard({
             <div
               aria-hidden="true"
               className={cn(
-                rowGrid,
-                "hidden text-xs font-semibold uppercase text-muted-foreground @lg:grid",
+                rowGrid(withAction),
+                "hidden text-xs font-semibold uppercase text-muted-foreground @xl:grid",
               )}
             >
               <span>{d.columns.document}</span>
               <span>{d.columns.appShows}</span>
               <span>{d.columns.turn}</span>
               <span>{d.columns.due}</span>
+              {withAction && <span />}
             </div>
             {groups.map((item) => (
-              <Group key={item.group} item={item} />
+              <Group
+                key={item.group}
+                item={item}
+                taskOf={taskOf}
+                studentId={studentId}
+                stage={stage}
+                withAction={withAction}
+              />
             ))}
           </>
         )}

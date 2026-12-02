@@ -4,17 +4,11 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
   createWorkspace,
-  documentRows,
-  reviewReasons,
   students as studentFixtures,
 } from "@/features/students/mocks/students-data";
 import {
-  reviewCanDecide,
-} from "@/features/students/lib/student-workflow";
-import {
   messageActionSchema,
   storedWorkspaceSchema,
-  type PaperReview,
   type DocumentId,
   type HistoryEvent,
   type MessageAction,
@@ -22,32 +16,10 @@ import {
   type WorkspaceData,
 } from "@/features/students/types/student";
 
-type FixRequest = {
-  version: number;
-  reason: (typeof reviewReasons)[number] | "other";
-  message: string;
-  author: string;
-  nextCheck: string;
-};
-
 type FileAction = Extract<MessageAction, { kind: "file" }>;
 
 type State = WorkspaceData & {
   hydrated: boolean;
-  updatePaper: (
-    id: string,
-    group: DocumentId,
-    paperId: string,
-    values: Partial<Pick<PaperReview, "checks" | "reasons" | "note">>,
-  ) => void;
-  decidePaper: (
-    id: string,
-    group: DocumentId,
-    paperId: string,
-    decision: "approved" | "fix",
-    detail: string,
-    fix?: FixRequest,
-  ) => boolean;
   sendMessage: (
     id: string,
     text: string,
@@ -116,109 +88,6 @@ export const useStudentsStore = create<State>()(
     (set, get) => ({
       ...createWorkspace(),
       hydrated: false,
-      updatePaper(id, group, paperId, values) {
-        const key = id + ":" + group;
-        set((state) => ({
-          reviews: {
-            ...state.reviews,
-            [key]: (state.reviews[key] ?? []).map((paper) =>
-              paper.id === paperId ? { ...paper, ...values } : paper,
-            ),
-          },
-        }));
-      },
-      decidePaper(id, group, paperId, decision, detail, fix) {
-        const key = id + ":" + group;
-        const documentStatus = get().documents[key];
-        if (documentStatus === "toSend" || documentStatus === "longTerm")
-          return false;
-        const paper = get().reviews[key]?.find((item) => item.id === paperId);
-        if (!paper) return false;
-        if (
-          fix &&
-          (decision !== "fix" ||
-            paper.status === "fix" ||
-            paper.version !== fix.version ||
-            (fix.reason !== "other" && !reviewReasons.includes(fix.reason)) ||
-            !fix.message.trim())
-        )
-          return false;
-        const reviewed = fix
-          ? { ...paper, reasons: [fix.reason], fixMessage: fix.message.trim() }
-          : paper;
-        if (!reviewCanDecide(reviewed, decision)) return false;
-        const action =
-          fix &&
-          messageActionSchema.parse({
-            kind: "file",
-            document: group,
-            paper: paperId,
-            date: fix.nextCheck,
-          });
-        const entry = event(
-          decision === "approved" ? "reviewApproved" : "reviewFix",
-          fix
-            ? [detail, fix.author, "v" + fix.version, reviewed.fixMessage].join(
-                " · ",
-              )
-            : detail,
-        );
-        set((state) => {
-          const papers = state.reviews[key].map((item) =>
-            item.id === paperId ? { ...reviewed, status: decision } : item,
-          );
-          const approved = papers.every((item) => item.status === "approved");
-          const allApproved = documentRows.every(({ id: documentId }) =>
-            documentId === group
-              ? approved
-              : state.documents[id + ":" + documentId] === "approved",
-          );
-          return {
-            reviews: { ...state.reviews, [key]: papers },
-            documents: {
-              ...state.documents,
-              [key]: approved
-                ? "approved"
-                : papers.some((item) => item.status === "fix")
-                  ? "fix"
-                  : "checking",
-            },
-            students: state.students.map((student) =>
-              student.id !== id
-                ? student
-                : {
-                    ...student,
-                    ...(decision === "fix"
-                      ? {
-                          now: "fixRequested" as const,
-                          turn: "student" as const,
-                          ...(fix && { nextCheck: fix.nextCheck }),
-                        }
-                      : allApproved &&
-                          ["nrc", "mofa", "fixRequested"].includes(student.now)
-                        ? {
-                            now: "documentsApproved" as const,
-                            turn: "noOne" as const,
-                            nextCheck: null,
-                          }
-                        : {}),
-                  },
-            ),
-            history: appendHistory(state, id, entry),
-            ...(fix &&
-              action && {
-                messages: appendMessage(state, id, {
-                  id: entry.id,
-                  at: entry.at,
-                  text: fix.message.trim(),
-                  author: fix.author,
-                  action,
-                }),
-              }),
-          };
-        });
-        return true;
-      },
       sendMessage(id, text, author, action) {
         if (!text.trim()) return;
         if (action) action = messageActionSchema.parse(action);

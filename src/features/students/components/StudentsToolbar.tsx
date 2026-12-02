@@ -24,6 +24,8 @@ export function StudentsToolbar({
   onClearAttention,
   changes,
   onClearChanges,
+  review,
+  onClearReview,
 }: {
   /** The search text currently in the URL (what the list shows). */
   q: string;
@@ -38,6 +40,9 @@ export function StudentsToolbar({
   /** The My Work "Change requests" filter is on. */
   changes: boolean;
   onClearChanges: () => void;
+  /** The My Work "Documents to review" filter is on. */
+  review: boolean;
+  onClearReview: () => void;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
@@ -156,6 +161,21 @@ export function StudentsToolbar({
             {t.filters.changes}
             <X aria-hidden="true" className="size-4" />
             <span className="sr-only">{t.filters.removeChanges}</span>
+          </Button>
+        )}
+        {review && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              onClearReview();
+              searchInput.current?.querySelector("input")?.focus();
+            }}
+            className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
+          >
+            {t.filters.review}
+            <X aria-hidden="true" className="size-4" />
+            <span className="sr-only">{t.filters.removeReview}</span>
           </Button>
         )}
       </div>

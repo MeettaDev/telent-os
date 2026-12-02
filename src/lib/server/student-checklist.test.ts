@@ -86,9 +86,19 @@ const sampleTree: TreeRows = {
     { task_step_id: "s-up", paper_code: "passport-bio", requirement: "required" },
     { task_step_id: "s-up", paper_code: "passport-old", requirement: "pending_decision" },
   ],
+  attempts: [
+    {
+      task_id: "t-docs",
+      attempt: 2,
+      submitted_at: new Date("2026-12-02T03:10:00Z"),
+      status: "approved",
+      decided_by: "Hsu Wai",
+      decided_at: new Date("2026-12-02T04:00:00Z"),
+    },
+  ],
 };
 
-const empty: TreeRows = { tasks: [], steps: [], papers: [] };
+const empty: TreeRows = { tasks: [], steps: [], papers: [], attempts: [] };
 
 const get = (id = "21", url = `http://x/api/students/${id}/checklist`) =>
   mod.checklistPageResponse(id, new URL(url).searchParams, { getStaff: async () => staff, store });
@@ -206,7 +216,7 @@ test("checklist: content is mapped by name; the snapshot and extra keys never le
   const consultation = raw.checklist.tasks[0];
   assert.deepEqual(consultation.content, { title: { en: "Consultation", mm: "" } });
   assert.deepEqual(Object.keys(consultation).sort(), [
-    "completedAt", "content", "dueAt", "id", "stage", "status", "steps", "taskKey",
+    "completedAt", "content", "dueAt", "id", "latestAttempt", "stage", "status", "steps", "taskKey",
   ]);
   assert.deepEqual(Object.keys(raw.checklist.tasks[1].steps[0]).sort(), [
     "completedAt", "content", "dueAt", "id", "kind", "papers", "status", "stepKey", "steps",
@@ -256,4 +266,45 @@ test("checklist: a store failure → 500", async () => {
     logError: () => {},
   });
   assert.equal(response.status, 500);
+});
+
+test("checklist: each task carries its latest review attempt, null when none", async () => {
+  const tasks = (await body(await get())).checklist?.tasks ?? [];
+  assert.equal(tasks[0]?.latestAttempt, null);
+  assert.deepEqual(tasks[1]?.latestAttempt, {
+    attempt: 2,
+    submittedAt: "2026-12-02T03:10:00.000Z",
+    status: "approved",
+    decidedBy: "Hsu Wai",
+    decidedAt: "2026-12-02T04:00:00.000Z",
+  });
+});
+
+test("checklist: an attempt still waiting has no decision", async () => {
+  tree = {
+    ...sampleTree,
+    attempts: [
+      { task_id: "t-docs", attempt: 1, submitted_at: new Date("2026-12-02T03:10:00Z"), status: "submitted", decided_by: null, decided_at: null },
+    ],
+  };
+  const docs = (await body(await get())).checklist?.tasks[1];
+  assert.deepEqual(docs?.latestAttempt, {
+    attempt: 1,
+    submittedAt: "2026-12-02T03:10:00.000Z",
+    status: "submitted",
+    decidedBy: null,
+    decidedAt: null,
+  });
+});
+
+test("checklist: a bad attempt status is a 500 logged as row=attempt", async () => {
+  tree = { ...sampleTree, attempts: [{ ...sampleTree.attempts[0], status: "weird" }] };
+  const logged: string[] = [];
+  const response = await mod.checklistPageResponse("21", new URLSearchParams(), {
+    getStaff: async () => staff,
+    store,
+    logError: (line) => logged.push(line),
+  });
+  assert.equal(response.status, 500);
+  assert.deepEqual(logged, ["checklist.read_failed student=21 row=attempt"]);
 });

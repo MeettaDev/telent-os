@@ -42,6 +42,18 @@ export const checklistStepSchema: z.ZodType<ChecklistStep> = z.object({
   steps: z.array(z.lazy(() => checklistStepSchema)),
 });
 
+/** 07.2: the newest attempt across a task's review steps (the stage card's "sent" line). */
+export const latestAttemptSchema = z.object({
+  attempt: z.number().int(),
+  /** ISO. */
+  submittedAt: z.string(),
+  status: z.enum(["submitted", "changes_requested", "approved"]),
+  /** Reviewer name (users.name) of the attempt's latest review; null until decided. */
+  decidedBy: z.string().nullable(),
+  /** ISO; null until decided. */
+  decidedAt: z.string().nullable(),
+});
+
 export const checklistTaskSchema = z.object({
   id: z.string(),
   taskKey: z.string(),
@@ -52,6 +64,8 @@ export const checklistTaskSchema = z.object({
   content: checklistContentSchema,
   /** Top-level steps only; sub-steps sit in each step's `steps`. */
   steps: z.array(checklistStepSchema),
+  /** Null when no review step of the task has an attempt. */
+  latestAttempt: latestAttemptSchema.nullable(),
 });
 
 export const studentChecklistSchema = z.object({
@@ -81,6 +95,7 @@ export type ChecklistView = (typeof checklistViews)[number];
 export type ChecklistContent = z.infer<typeof checklistContentSchema>;
 export type ChecklistPaper = z.infer<typeof checklistPaperSchema>;
 export type ChecklistTask = z.infer<typeof checklistTaskSchema>;
+export type LatestAttempt = z.infer<typeof latestAttemptSchema>;
 export type StudentChecklist = z.infer<typeof studentChecklistSchema>;
 export type StudentChecklistPage = z.infer<typeof studentChecklistPageSchema>;
 export type WorkflowStatus = (typeof workflowStatuses)[number];

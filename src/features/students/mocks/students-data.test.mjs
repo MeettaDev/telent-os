@@ -4,14 +4,12 @@ import en from "../../../common/i18n/dictionaries/en.json" with { type: "json" }
 import my from "../../../common/i18n/dictionaries/my.json" with { type: "json" };
 import {
   createWorkspace,
-  createPapers,
   students,
   documentRows,
   paperKeys,
   journeyStages,
 } from "./students-data.ts";
 import {
-  reviewCanDecide,
   dateLabel,
 } from "../lib/student-workflow.ts";
 import { workspaceSchema } from "../types/student.ts";
@@ -32,30 +30,6 @@ test("Eight reference students have complete plans, documents, and valid stored 
     workspaceSchema.safeParse({ ...data, students: [{ name: "broken" }] })
       .success,
     false,
-  );
-});
-
-test("Approval requires every check OK; fixes require a reason or nonempty note", () => {
-  const paper = createPapers("legalized")[0];
-  assert.equal(reviewCanDecide(paper, "approved"), true);
-  assert.equal(
-    reviewCanDecide({ ...paper, checks: ["ok", "fix", "ok"] }, "approved"),
-    false,
-  );
-  assert.equal(
-    reviewCanDecide({ ...paper, reasons: [], note: "   " }, "fix"),
-    false,
-  );
-  assert.equal(
-    reviewCanDecide(
-      { ...paper, reasons: [], note: "Please resend both sides" },
-      "fix",
-    ),
-    true,
-  );
-  assert.equal(
-    reviewCanDecide({ ...paper, reasons: ["missingBack"] }, "fix"),
-    true,
   );
 });
 

@@ -42,6 +42,7 @@ const task = (
   completedAt: null,
   content: { title: text(id) },
   steps: [],
+  latestAttempt: null,
   ...patch,
 });
 

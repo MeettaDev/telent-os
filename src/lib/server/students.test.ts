@@ -8,6 +8,7 @@ let studentsListResponse: typeof import("./students").studentsListResponse;
 let like: typeof import("./students").like;
 let NEEDS_ACTION: typeof import("./students").NEEDS_ACTION;
 let OPEN_CHANGE_REQUEST: typeof import("./students").OPEN_CHANGE_REQUEST;
+let WAITING_REVIEW: typeof import("./students").WAITING_REVIEW;
 let studentsSummaryResponse: typeof import("./students").studentsSummaryResponse;
 
 before(async () => {
@@ -18,6 +19,7 @@ before(async () => {
     studentsSummaryResponse,
     NEEDS_ACTION,
     OPEN_CHANGE_REQUEST,
+    WAITING_REVIEW,
   } = await import("./students"));
 });
 
@@ -107,6 +109,8 @@ test("bad params are a 400 code without reading", async () => {
     "attention=true",
     "changes=0",
     "changes=true",
+    "review=1",
+    "review=submitted",
   ]) {
     const response = await get(query);
     assert.equal(response.status, 400, query);
@@ -127,6 +131,7 @@ test("defaults to page 1 of 5 with no search or turn", async () => {
       turn: undefined,
       attention: false,
       changes: false,
+      review: false,
     },
   ]);
   const body = studentsListSchema.parse(await response.json());
@@ -145,6 +150,7 @@ test("passes trimmed search, turn and page offset to the reader", async () => {
       turn: "noOne",
       attention: false,
       changes: false,
+      review: false,
     },
   ]);
   await get("q=%20%20");
@@ -277,6 +283,7 @@ test("attention=1 asks the reader for students needing a next action", async () 
       turn: "meetta",
       attention: true,
       changes: false,
+      review: false,
     },
   ]);
 });
@@ -300,6 +307,7 @@ test("summary: noNextAction is the total of the attention=1 list", async () => {
   assert.deepEqual(await response.json(), {
     noNextAction: 12,
     changeRequests: 12,
+    documentsToReview: 12,
   });
   // The same reader filters as the list links, so the tiles and the lists always agree.
   assert.deepEqual(calls, [
@@ -310,6 +318,7 @@ test("summary: noNextAction is the total of the attention=1 list", async () => {
       turn: undefined,
       attention: true,
       changes: false,
+      review: false,
     },
     {
       offset: 0,
@@ -318,6 +327,16 @@ test("summary: noNextAction is the total of the attention=1 list", async () => {
       turn: undefined,
       attention: false,
       changes: true,
+      review: false,
+    },
+    {
+      offset: 0,
+      limit: 0,
+      q: undefined,
+      turn: undefined,
+      attention: false,
+      changes: false,
+      review: true,
     },
   ]);
 });
@@ -332,6 +351,7 @@ test("changes=1 asks the reader for students with a pending change request", asy
       turn: undefined,
       attention: false,
       changes: true,
+      review: false,
     },
   ]);
 });
@@ -339,8 +359,11 @@ test("changes=1 asks the reader for students with a pending change request", asy
 test("summary: the Change requests tile equals the total of /students?changes=1", async () => {
   // A reader whose totals depend on the filter, as the SQL's do.
   const byFilter: StudentReader = {
-    async list({ attention, changes }) {
-      return { rows: [], total: changes ? 3 : attention ? 12 : 40 };
+    async list({ attention, changes, review }) {
+      return {
+        rows: [],
+        total: review ? 2 : changes ? 3 : attention ? 12 : 40,
+      };
     },
   };
   const tile = await (
@@ -360,6 +383,35 @@ test("summary: the Change requests tile equals the total of /students?changes=1"
   assert.equal(tile.changeRequests, list.total);
   assert.equal(tile.changeRequests, 3);
   assert.equal(tile.noNextAction, 12);
+  assert.equal(tile.documentsToReview, 2);
+});
+
+test("review=waiting asks the reader for students with a document to review", async () => {
+  await get("review=waiting");
+  assert.deepEqual(calls, [
+    {
+      offset: 0,
+      limit: 5,
+      q: undefined,
+      turn: undefined,
+      attention: false,
+      changes: false,
+      review: true,
+    },
+  ]);
+});
+
+test("review SQL: a step of the active checklist whose latest attempt is submitted", () => {
+  const text = WAITING_REVIEW.sql.replace(/\s+/g, " ");
+  assert.match(text, /ct\.checklist_id = j\.active_checklist_id/);
+  // Only steps staff can open on a review page count.
+  assert.match(text, /s\.step_key IN \(\?\)/);
+  assert.deepEqual(WAITING_REVIEW.values, ["passport-copy:upload"]);
+  assert.match(text, /a\.status = 'submitted'/);
+  assert.match(
+    text,
+    /a\.attempt = \(SELECT max\(b\.attempt\) FROM submission b WHERE b\.task_step_id = s\.id\)/,
+  );
 });
 
 test("changes SQL is a pending request on the active journey", () => {

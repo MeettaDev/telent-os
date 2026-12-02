@@ -1,8 +1,15 @@
 import { notFound } from "next/navigation";
+import { DocumentReviewView } from "@/features/students/components/DocumentReviewView";
 import { requireStaff } from "@/lib/server/staff";
 
-// Document review is mock-only until areas 07-11 make it real: no mock data is reachable by URL.
-export default async function ReviewPage() {
+// Passport is real (feature 07); the other documents stay 404 until 08-11 make them real.
+export default async function ReviewPage({
+  params,
+}: {
+  params: Promise<{ studentId: string; documentId: string }>;
+}) {
   await requireStaff();
-  notFound();
+  const { studentId, documentId } = await params;
+  if (documentId !== "passport") notFound();
+  return <DocumentReviewView studentId={studentId} />;
 }

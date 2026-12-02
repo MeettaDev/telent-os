@@ -5,6 +5,7 @@ import { studentDetailSchema } from "./types/detail";
 import { studentsListSchema, studentsSummarySchema } from "./types/list";
 import { clearPlanDrafts } from "./lib/plan-form";
 import { planPageSchema } from "./types/plan";
+import { documentReviewSchema } from "./types/review";
 import { studentChecklistPageSchema, type ChecklistView } from "./types/checklist";
 
 /** `q` is the trimmed search ("" = none); `turn` undefined = everyone; `attention` = the No next action list. */
@@ -15,6 +16,7 @@ type StudentsListParams = {
   turn?: Actor;
   attention?: boolean;
   changes?: boolean;
+  review?: boolean;
 };
 
 /** A non-OK response; 4xx ones (invalid params, ended session) are not retried. */
@@ -28,7 +30,7 @@ class ResponseError extends Error {
 export const studentKeys = {
   all: ["students"] as const,
   // `attention: false` and omitted share one cache entry.
-  list: ({ attention, changes, ...params }: StudentsListParams) =>
+  list: ({ attention, changes, review, ...params }: StudentsListParams) =>
     [
       ...studentKeys.all,
       "list",
@@ -36,12 +38,15 @@ export const studentKeys = {
         ...params,
         attention: attention || undefined,
         changes: changes || undefined,
+        review: review || undefined,
       },
     ] as const,
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
   summary: () => [...studentKeys.all, "summary"] as const,
   plan: (id: number) => [...studentKeys.all, "plan", id] as const,
+  review: (id: number, document: "passport") =>
+    [...studentKeys.all, "review", id, document] as const,
   checklist: (id: number, view: ChecklistView) =>
     [...studentKeys.all, "checklist", id, view] as const,
 };
@@ -74,6 +79,7 @@ export function useStudentsList({
   turn,
   attention,
   changes,
+  review,
 }: StudentsListParams) {
   const queryClient = useQueryClient();
   const search = q.trim();
@@ -85,6 +91,7 @@ export function useStudentsList({
       turn,
       attention,
       changes,
+      review,
     }),
     staleTime: Infinity,
     refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
@@ -100,6 +107,7 @@ export function useStudentsList({
       if (turn) params.set("turn", turn);
       if (attention) params.set("attention", "1");
       if (changes) params.set("changes", "1");
+      if (review) params.set("review", "waiting");
       const response = await fetch(`/api/students?${params}`, {
         cache: "no-store",
       });
@@ -232,6 +240,35 @@ export function useStudentChecklist(id: number | null, view: ChecklistView) {
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return studentChecklistPageSchema.parse(await response.json());
+    },
+  });
+}
+
+/**
+ * A student's Passport review from GET /api/students/[id]/review/passport: the latest attempt, its signed
+ * file links (5 minutes), the checks and every decision. The student sends from the app, so it refetches on page
+ * open and window focus (a new send or an expired link shows up). `id` null never fetches.
+ */
+export function usePassportReview(id: number | null) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: studentKeys.review(id ?? 0, "passport"),
+    enabled: id !== null,
+    staleTime: 0,
+    // The signed file links last 5 minutes: renew them every 4 while the page is visible.
+    refetchInterval: 4 * 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: false,
+    retry: noRetry4xx,
+    queryFn: async () => {
+      const response = await fetch(`/api/students/${id}/review/passport`, {
+        cache: "no-store",
+      });
+      if (response.status === 401) signInAgain(queryClient);
+      if (!response.ok) throw new ResponseError(response.status);
+      return documentReviewSchema.parse(await response.json());
     },
   });
 }

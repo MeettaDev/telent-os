@@ -229,7 +229,12 @@ model student_journeys {
   active_checklist_id                                                              String?                  @db.Uuid
   previous_checklist_id                                                            String?                  @db.Uuid
   revision                                                                         Int                      @default(0)
+  phone                                                                            String?
+  contact_person                                                                   String?
+  came_in_by                                                                       String?
+  heard_from                                                                       String?
   booking                                                                          booking?
+  evidence_files                                                                   evidence_files[]
   route_change_requests                                                            route_change_requests?
   student_checklists_student_checklists_journey_idTostudent_journeys               student_checklists[]     @relation("student_checklists_journey_idTostudent_journeys")
   users_student_journeys_owner_idTousers                                           users?                   @relation("student_journeys_owner_idTousers", fields: [owner_id], references: [id], map: "student_journey_owner_id_fkey")
@@ -304,10 +309,10 @@ model task_papers_template {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model task_steps {
-  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  task_id          String          @db.Uuid
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id          String           @db.Uuid
   step_key         String
-  parent_step_id   String?         @db.Uuid
+  parent_step_id   String?          @db.Uuid
   sort_order       Int
   kind             workflow_kind
   actor            workflow_actor
@@ -315,18 +320,20 @@ model task_steps {
   required         Boolean
   content          Json
   config           Json
-  prerequisites    Json            @default("[]")
-  status           workflow_status @default(locked)
-  due_at           DateTime?       @db.Timestamptz(6)
-  submitted_at     DateTime?       @db.Timestamptz(6)
-  completed_at     DateTime?       @db.Timestamptz(6)
+  prerequisites    Json             @default("[]")
+  status           workflow_status  @default(locked)
+  due_at           DateTime?        @db.Timestamptz(6)
+  submitted_at     DateTime?        @db.Timestamptz(6)
+  completed_at     DateTime?        @db.Timestamptz(6)
   progress         Json?
   recorded_by      Int?
+  evidence_files   evidence_files[]
+  submission       submission[]
   task_papers      task_papers[]
-  task_steps       task_steps?     @relation("task_stepsTotask_steps", fields: [parent_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
-  other_task_steps task_steps[]    @relation("task_stepsTotask_steps")
-  users            users?          @relation(fields: [recorded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  tasks            tasks           @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task_steps       task_steps?      @relation("task_stepsTotask_steps", fields: [parent_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  other_task_steps task_steps[]     @relation("task_stepsTotask_steps")
+  users            users?           @relation(fields: [recorded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tasks            tasks            @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([id, task_id])
   @@unique([task_id, step_key])
@@ -379,7 +386,9 @@ model tasks {
   due_at                  DateTime?                 @db.Timestamptz(6)
   completed_at            DateTime?                 @db.Timestamptz(6)
   progress                Json?
+  evidence_files          evidence_files[]
   student_checklist_tasks student_checklist_tasks[]
+  submission_file         submission_file[]
   task_steps              task_steps[]
   student_journeys        student_journeys          @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
@@ -531,16 +540,21 @@ model users {
   consultation_blocks_consultation_blocks_created_byTousers           consultation_blocks[]     @relation("consultation_blocks_created_byTousers")
   consultation_blocks_consultation_blocks_removed_byTousers           consultation_blocks[]     @relation("consultation_blocks_removed_byTousers")
   currency_rates                                                      currency_rates[]
+  evidence_files                                                      evidence_files[]
   onboarding_submissions                                              onboarding_submissions[]
   route_change_requests_route_change_requests_requested_byTousers     route_change_requests[]   @relation("route_change_requests_requested_byTousers")
   route_change_requests_route_change_requests_resolved_byTousers      route_change_requests[]   @relation("route_change_requests_resolved_byTousers")
   routes                                                              routes[]
   sessions                                                            sessions[]
   student_checklists                                                  student_checklists[]
+  student_contacts_student_contacts_recorded_byTousers                student_contacts[]        @relation("student_contacts_recorded_byTousers")
+  student_contacts_student_contacts_student_idTousers                 student_contacts[]        @relation("student_contacts_student_idTousers")
   student_journeys_student_journeys_owner_idTousers                   student_journeys[]        @relation("student_journeys_owner_idTousers")
   student_journeys_student_journeys_student_idTousers                 student_journeys?         @relation("student_journeys_student_idTousers")
   student_plans_student_plans_confirmed_byTousers                     student_plans[]           @relation("student_plans_confirmed_byTousers")
   student_plans_student_plans_sent_byTousers                          student_plans[]           @relation("student_plans_sent_byTousers")
+  submission                                                          submission[]
+  submission_reviews                                                  submission_reviews[]
   task_steps                                                          task_steps[]
   task_template_revisions_task_template_revisions_published_byTousers task_template_revisions[] @relation("task_template_revisions_published_byTousers")
   task_template_revisions_task_template_revisions_updated_byTousers   task_template_revisions[] @relation("task_template_revisions_updated_byTousers")
@@ -651,6 +665,112 @@ model consultation_blocks {
   @@index([starts_at, ends_at], map: "consultation_blocks_active_range", where: raw("(removed_at IS NULL)"))
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model evidence_files {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id       String
+  task_id          String            @db.Uuid
+  task_step_id     String            @db.Uuid
+  storage_key      String            @unique
+  name             String
+  mime_type        String
+  size_bytes       BigInt
+  uploaded_by      Int
+  completed_at     DateTime?         @db.Timestamptz(6)
+  issued_on        DateTime?         @db.Date
+  created_at       DateTime          @default(now()) @db.Timestamptz(6)
+  student_journeys student_journeys  @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tasks            tasks             @relation(fields: [task_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  task_steps       task_steps        @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  users            users             @relation(fields: [uploaded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  submission_file  submission_file[]
+
+  @@unique([id, journey_id])
+  @@index([task_step_id], map: "evidence_files_step")
+  @@index([created_at], map: "evidence_files_unattached_age")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model student_contacts {
+  id                                        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  student_id                                Int
+  channel                                   String
+  note                                      String?
+  recorded_by                               Int
+  recorded_at                               DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  request_id                                String   @db.Uuid
+  users_student_contacts_recorded_byTousers users    @relation("student_contacts_recorded_byTousers", fields: [recorded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_student_contacts_student_idTousers  users    @relation("student_contacts_student_idTousers", fields: [student_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([student_id, request_id])
+  @@index([student_id, recorded_at(sort: Desc)], map: "student_contacts_student")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model submission {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id            String               @db.Uuid
+  task_step_id       String               @db.Uuid
+  attempt            Int
+  status             submission_status    @default(submitted)
+  acknowledgments    Json                 @default("[]")
+  request_id         String               @db.Uuid
+  submitted_by       Int
+  submitted_at       DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
+  carried_from_id    String?              @db.Uuid
+  submission         submission?          @relation("submissionTosubmission", fields: [carried_from_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  other_submission   submission[]         @relation("submissionTosubmission")
+  users              users                @relation(fields: [submitted_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task_steps         task_steps           @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  submission_file    submission_file[]
+  submission_reviews submission_reviews[]
+
+  @@unique([id, task_id])
+  @@unique([id, task_step_id, task_id])
+  @@unique([task_step_id, attempt])
+  @@unique([task_step_id, request_id])
+  @@index([carried_from_id], map: "submission_carried_from", where: raw("(carried_from_id IS NOT NULL)"))
+  @@index([task_step_id], map: "submission_waiting", where: raw("(status = 'submitted'::submission_status)"))
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model submission_file {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submission_id    String         @db.Uuid
+  task_id          String         @db.Uuid
+  journey_id       String
+  evidence_file_id String         @db.Uuid
+  sort_order       Int
+  evidence_files   evidence_files @relation(fields: [evidence_file_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  submission       submission     @relation(fields: [submission_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  tasks            tasks          @relation(fields: [task_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([id, submission_id, task_id])
+  @@unique([submission_id, evidence_file_id])
+  @@index([evidence_file_id], map: "submission_file_evidence")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model submission_reviews {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submission_id String        @db.Uuid
+  task_step_id  String        @db.Uuid
+  task_id       String        @db.Uuid
+  sequence      Int
+  status        review_status
+  checks        Json          @default("{}")
+  reasons       Json          @default("[]")
+  feedback      String?
+  staff_note    String?
+  reviewer_id   Int
+  reviewed_at   DateTime      @default(now()) @db.Timestamptz(6)
+  users         users         @relation(fields: [reviewer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  submission    submission    @relation(fields: [submission_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([submission_id, sequence])
+}
+
 enum account_role {
   admin
   student
@@ -754,4 +874,15 @@ enum workflow_status {
   submitted
   changes_requested
   completed
+}
+
+enum review_status {
+  approved
+  changes_requested
+}
+
+enum submission_status {
+  submitted
+  changes_requested
+  approved
 }

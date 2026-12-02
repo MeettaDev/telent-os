@@ -26,6 +26,7 @@ export function StudentJourneys() {
     turn,
     attention: list.attention,
     changes: list.changes,
+    review: list.review,
   });
   // Last known total keeps the pagination row usable while a new page loads.
   const [lastTotal, setLastTotal] = useState(0);
@@ -48,11 +49,12 @@ export function StudentJourneys() {
         turn,
         attention: list.attention,
         changes: list.changes,
+        review: list.review,
       }),
       data,
     );
     update({ page: data.page });
-  }, [data, list.page, list.pageSize, list.q, list.attention, list.changes, turn, queryClient, update]);
+  }, [data, list.page, list.pageSize, list.q, list.attention, list.changes, list.review, turn, queryClient, update]);
 
   return (
     <main id="main-content">
@@ -81,6 +83,8 @@ export function StudentJourneys() {
             onClearAttention={() => list.update({ attention: false })}
             changes={list.changes}
             onClearChanges={() => list.update({ changes: false })}
+            review={list.review}
+            onClearReview={() => list.update({ review: false })}
           />
         }
       />

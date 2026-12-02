@@ -20,7 +20,7 @@ const hooks = registerHooks({
   },
 });
 const { useStudentsStore: store } = await import("./students-store.ts");
-const { createWorkspace, documentRows } =
+const { createWorkspace } =
   await import("../mocks/students-data.ts");
 const { waitingCount } = await import("../../inbox/mocks/inbox-data.ts");
 hooks.deregister();
@@ -29,50 +29,6 @@ const id = "MM-2026-0150";
 beforeEach(() => {
   storage.clear();
   store.setState({ ...createWorkspace(), hydrated: false });
-});
-
-test("Sending back one paper saves the correction and preserves other approvals", async () => {
-  const group = "legalized";
-  const key = id + ":" + group;
-  const { decidePaper, reviews } = store.getState();
-  const [paper, ...otherPapers] = reviews[key];
-  const fix = {
-    version: paper.version,
-    reason: "other",
-    message: "  Please resend both sides.  ",
-    author: "Hsu Wai",
-    nextCheck: "2026-11-11",
-  };
-  const sendBack = (request) =>
-    decidePaper(id, group, paper.id, "fix", "Father’s NRC", request);
-
-  assert.equal(sendBack({ ...fix, version: paper.version - 1 }), false);
-  assert.equal(sendBack({ ...fix, message: "   " }), false);
-  assert.equal(sendBack({ ...fix, reason: ["missingBack", "blurry"] }), false);
-  assert.equal(store.getState().messages[id], undefined);
-  assert.equal(sendBack(fix), true);
-  assert.equal(sendBack(fix), false);
-  await store.persist.rehydrate();
-
-  const state = store.getState();
-  const [saved, ...unchanged] = state.reviews[key];
-  assert.equal(saved.status, "fix");
-  assert.equal(saved.fixMessage, "Please resend both sides.");
-  assert.deepEqual(saved.reasons, ["other"]);
-  assert.deepEqual(unchanged, otherPapers);
-  assert.equal(state.documents[key], "fix");
-  const student = state.students.find((item) => item.id === id);
-  assert.equal(student.turn, "student");
-  assert.equal(student.nextCheck, fix.nextCheck);
-  assert.equal(state.messages[id].length, 1);
-  assert.deepEqual(state.messages[id][0].action, {
-    kind: "file",
-    document: group,
-    paper: paper.id,
-    date: fix.nextCheck,
-  });
-  assert.equal(state.messages[id][0].text, saved.fixMessage);
-  assert.match(state.history[id][0].detail, /Hsu Wai · v2/);
 });
 
 test("Inbox replies and action cards persist and clear waiting threads", async () => {
@@ -128,74 +84,11 @@ test("Existing workspace picks up Thiri's fixture and keeps saved messages", asy
   assert.equal(store.getState().messages[id][0].text, "Saved reply");
 });
 
-test("Approving one group preserves pending work and its next-check date", () => {
-  const before = store.getState().students.find((student) => student.id === id);
-  assert.equal(
-    store.getState().decidePaper(id, "photo", "photo", "approved", "Photo"),
-    true,
-  );
-  const state = store.getState();
-  assert.equal(state.documents[id + ":photo"], "approved");
-  assert.equal(state.documents[id + ":legalized"], "checking");
-  assert.deepEqual(
-    state.students.find((student) => student.id === id),
-    before,
-  );
-});
-
-test("Only all required approvals complete document work; unrelated actions survive", () => {
-  const documents = Object.fromEntries(
-    documentRows.map(({ id: group }) => [id + ":" + group, "approved"]),
-  );
-  store.setState({
-    documents: { ...store.getState().documents, ...documents },
-  });
-  store.getState().decidePaper(id, "photo", "photo", "approved", "Photo");
-  assert.equal(
-    store.getState().students.find((student) => student.id === id).now,
-    "documentsApproved",
-  );
-  store.setState({
-    students: store.getState().students.map((student) =>
-      student.id === id
-        ? {
-            ...student,
-            now: "custom",
-            customAction: "Call family",
-            turn: "meetta",
-            nextCheck: "2026-10-08",
-            owner: "H",
-          }
-        : student,
-    ),
-  });
-  const before = store.getState().students.find((student) => student.id === id);
-  store.getState().decidePaper(id, "photo", "photo", "approved", "Photo");
-  assert.deepEqual(
-    store.getState().students.find((student) => student.id === id),
-    before,
-  );
-});
-
-test("Requesting an approved file resets review approval and blocks decisions until upload", () => {
+test("Requesting an approved file resets review approval", () => {
   store.getState().requestFile(id, "application", "Resend application");
   const state = store.getState();
   assert.equal(state.documents[id + ":application"], "toSend");
   assert.equal(state.reviews[id + ":application"][0].status, "checking");
-  assert.equal(
-    state.decidePaper(
-      id,
-      "application",
-      "application",
-      "approved",
-      "Application",
-    ),
-    false,
-  );
-  assert.equal(
-    state.decidePaper(id, "application", "application", "fix", "Fix"),
-    false,
-  );
 });
 
 test("A new file request reopens completed document work", () => {
