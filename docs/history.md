@@ -447,3 +447,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Keep: UAT run as one chain (02 → 04 → 05 → 06) on one test student.
 - Slowed: designs arrived during UAT (the 02.5 student page), not in the grill. Docs differed from the build: the 06.3 Checklist button was dropped and the stage tasks moved onto the student page; design buttons (Open review, Remind, Message) belong to later areas.
 - Change: `/build-feature` grill now asks for designs of existing screens where the step's data shows, maps every design button to the area that builds it, and settles where each new page lives. Team and reviews unchanged.
+
+## 2026-12-02 — 02.7 Consultation outcome: grill and docs approved
+
+- Grill (user) from the designs `meetta/consultation-steps.png`, `consultation-banner.png`, `record-outcome.png`, `outcome-saved.png`: staff reschedule an open booking themselves; one Record outcome sheet (Completed / No-show / Moved) replaces Record consultation for walk-ins; every outcome sets a next action (Not eligible clears it); outcomes re-recorded with history, notes staff-only; Program interest is a route picker that prefills the plan; Activity card from existing rows.
+- 02.7 section written in `docs/features/02-students.md` with an additive SQL (`consultation_outcomes`, append-only; nullable `booking.created_at`). Security (no blocking, 4 tightened) and edge-cases (6 blocking fixed: banner order for old bookings, change after a plan, retries on an append-only table, undated cancels, guards, inputs) reviewed before approval. User approved docs and SQL. No code or schema changed yet.
+- Next: 02.6 build, then 02.7.

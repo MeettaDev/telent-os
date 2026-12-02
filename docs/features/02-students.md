@@ -29,7 +29,7 @@ Build one step at a time, back to back; one UAT after 02.4.
 | 02.4 | Admin | Real dashboard shell (mock tiles removed; real consultations and "no next action" counts) |
 | 02.5 | Admin | Student detail layout from the design (`meetta/student-detail.png`), real data only; Mark as completed on the page |
 | 02.6 | Both | Add student intake (design `meetta/student-adding.png`), name/Gmail duplicate check, staff-only contact history; schema SQL; after 02.5 |
-| 02.7 | Both | Consultation outcome: staff record the outcome and notes after the call (design step "Record the outcome · View notes"); schema SQL; grill first |
+| 02.7 | Admin (SQL in mobile repo) | Consultation outcome, reschedule and Activity from the designs `meetta/consultation-steps.png`, `record-outcome.png`, `outcome-saved.png`; schema SQL; after 02.6 |
 
 ### 02.1 Students list
 
@@ -153,6 +153,162 @@ Grilled 2026-12-02 (user, during the 02–06 UAT) from the design `meetta/studen
 - [ ] Record contact works for a self-signed-up student; no student response contains contact history.
 - [ ] en/my, dark mode, phone width.
 
+### 02.7 Consultation outcome, reschedule and activity
+
+Grilled 2026-12-02 (user) from the designs `meetta/consultation-steps.png`, `consultation-banner.png`, `record-outcome.png` and `outcome-saved.png` (the designs are the reference). Builds after 02.6. Platform: admin screens in `telent-os`; SQL in `meetta-v3/prisma`; the mobile app only shows a moved booking's new time (it already reads `booking.starts_at`, no mobile code change).
+
+**Consultation card** (replaces 02.5's four steps):
+
+| # | Step | Done when | Detail line | Button |
+|---|---|---|---|---|
+| 1 | Book the first consultation | an open or completed booking exists | day · time · mode | — |
+| 2 | Consultation call | the booking is `completed` | open: blue "day · time · with <owner>"; done: "Completed <date> · <staff>" | **Reschedule** while the booking is open (scheduled or delayed) |
+| 3 | Record the outcome | a `completed` outcome row exists for the completed booking, or a plan was sent | "<outcome> · <route label>"; "Not recorded" when a plan was sent without one | **View notes** when an outcome row exists |
+| 4 | Write your plan | a plan was sent | open: blue "Due <next check>" when the latest completed outcome is Ready for a plan; done: "Sent vN" | — |
+
+"Student confirms" leaves the card; the banner and Plan card already show confirmation (lead call). Circles as in 02.5 (green check, blue number for the first open step, grey after).
+
+**Banner** (replaces these 02.5 rows; order, first match wins): … Plan sent → **Completed booking, no `completed` outcome row, no plan sent**: "Record the outcome for <name>", **Record outcome**, badge Plan to write (a call completed on the Consultations page lands here) → **Consultation done with an outcome, no plan sent**: "Write your plan for <name>", **Open plan editor** (the plan page), badge Plan to write → **Open booking**: as 02.5, with **Record outcome** in place of Mark as completed, shown once the start time has passed → Not booked. The three existing completed bookings have plans or no outcome; the order keeps "Plan confirmed" for them.
+
+**Header Record outcome:** opens the sheet on the open booking once it has started, or on a completed booking without an outcome; as a walk-in when the journey has only cancelled or no-show bookings (refused with an open or completed one, 04.1); hidden with an open booking that hasn't started, or once an outcome is recorded (View notes covers changes).
+
+**Record outcome sheet** (right-side sheet; full screen at phone width):
+- **Did it happen?** Completed · No-show · Moved (segmented).
+  - **Completed:** date (the booking's day, read-only for a booked call), **Program interest** (dropdown of active routes by admin label; required for Ready for a plan, optional otherwise), **Outcome** chips (Ready for a plan, Needs help choosing, Not now, Not eligible; one required), **Notes** (optional, ≤ 2000 chars), **Next** preview card. Save → booking `completed` (`completed_at = now()`, `completed_by` = staff) + one outcome row + the next action, in one transaction.
+  - **No-show:** notes optional; Save → booking `no_show` + one outcome row (`result = no_show`) + next action "Rebook consultation", due tomorrow.
+  - **Moved:** the reschedule picker below; Save → the booking moves + one outcome row (`result = moved`, old and new start).
+- **Walk-in** (no open booking and no completed one): the sheet opens from the header's **Record outcome** button (replaces **Record consultation** and its dialog) with Completed only, plus date and hour (Yangon, not in the future) and mode (office or online); Save creates the completed booking (04.1 rules) and the outcome row together.
+- Input: `{ bookingId, expectedStartsAt, result, outcome?, routeId?, notes? }` (walk-in: `{ studentId, date, hour, mode, outcome, routeId?, notes? }`).
+- Server guards: Completed and No-show on an open booking before `starts_at` → `NOT_STARTED` (as `completeBooking`); a changed `starts_at` → `BOOKING_CHANGED`. Only result Completed is added to an already completed booking (Change outcome). No-show or Moved on a booking that is no longer open → `BOOKING_CHANGED`, except No-show on a booking already `no_show` with no outcome row (marked on the Consultations page): that adds the `no_show` row and the next action and succeeds. The banner rule is display only.
+- Retries: each write locks first (the booking row `FOR UPDATE` for record, change and reschedule; the journey row for walk-in). A request is a no-op success with no new row when the booking's latest outcome row has the same result, outcome, route, notes and staff and is under 60 s old; for reschedule when the booking already has `starts_at = newStartsAt`; for walk-in when 04.1's "recorded" case applies (no second outcome row). Save is disabled while pending.
+- Toast: "Outcome saved · plan due <date>" (or the matching next action).
+
+**Next action per outcome** (written to `student_journeys.custom_action` / `next_check`; English text like Set next action; `owner_id` kept when set, otherwise the saving staff becomes owner — lead call; staff change it later with Set next action):
+
+| Result / outcome | Next action | Due |
+|---|---|---|
+| Completed · Ready for a plan | Write your plan | +2 days |
+| Completed · Needs help choosing | Follow-up call | +3 days |
+| Completed · Not now | Check back | +30 days |
+| Completed · Not eligible | cleared (no next action; journey stays active) | — |
+| No-show | Rebook consultation | +1 day |
+| Moved | unchanged | — |
+
+Days count from the save date in Yangon. A next action stays until staff change it (a student rebooking after a no-show doesn't clear "Rebook consultation"). The same transaction updates the active journey: `custom_action`, `next_check`, `next_actor`, `owner_id = COALESCE(owner_id, <session staff id>)` and `revision = revision + 1`, `WHERE id = <booking's journey_id> AND status = 'active'`, so a Set next action dialog left open gets the 02.3 stale error instead of overwriting it. Staff ids come only from the session, never from input.
+
+**Reschedule** (step 2 button, and Moved in the sheet): date + hour picker for an open booking. Allowed: any future whole Yangon hour from 09:00 to 20:00 (staff skip the student's 2-hour lead and today + 4 days window; a move to under 2 hours ahead means the student can no longer cancel in the app), not the same time (`INVALID`), not blocked (`consultation_blocks`) and not taken by another open booking (the existing partial unique index refuses a clash → "That time was just taken"; the clash is classified by re-reading, since the Neon adapter drops the constraint name, 03 build note 14). Moving back uses the same guards; a booking that was delayed before the first move stays scheduled. Same booking row: `starts_at` updated, a delayed booking returns to `scheduled`; one outcome row `result = moved` keeps the old and new times. The meeting link stays. Server: `UPDATE booking … WHERE id = $1 AND status IN ('scheduled','delayed') AND starts_at = expectedStartsAt`; the new time is checked on the server (future, whole Yangon hour, inside consultation hours, not in an active `consultation_blocks` range), and the outcome row's `new_starts_at` equals the updated `starts_at`. The student's app shows the new time on its next load (no push until 19).
+
+**View notes:** read-only side sheet with the latest outcome (result, outcome, route, notes, staff, time), earlier outcome rows below (newest first), and **Change outcome**, which opens the sheet on Completed prefilled; saving adds a new row (latest = max `recorded_at`, then id) and resets the next action per the table, except after a plan was sent (sent or confirmed): then the row is added, the next action stays, and the toast says "Outcome updated". A completed booking can't be un-completed.
+
+**Program interest → plan:** the plan form (04.2) starts with the latest `result = completed` row's route, when that route is still active, when the plan has no route yet; staff can change it.
+
+**Activity card** (Overview right, under Next action; read-only, newest first, at most 20 rows with "Show all"): built from existing rows — student added (`users."createdAt"` + `createdById` name) or signed up; bookings booked (`booking.created_at`, new column; old rows and walk-ins show no "booked" line), completed, no-show, cancelled (cancelled and no-show bookings without an outcome row show as "<status> · booking for <day of starts_at>" ordered by `starts_at`, since `booking` stores no status time); outcome rows (completed · outcome · route; moved old → new; no-show); plan sent (vN) and confirmed. No new activity table. Later areas add their events.
+
+**Who:** all staff (`admin`, `super_admin`) see and use everything here; outcome rows, notes and the Activity card are staff-only and never in any Expo response.
+
+**Status table (consultation, per booking):**
+
+| Booking | Outcome rows | Staff sees and can do | Student app |
+|---|---|---|---|
+| none | — | Step 1 open; header Record outcome (walk-in) | Book a consultation |
+| scheduled / delayed, before start | — | Step 2 blue + Reschedule | Booked time |
+| scheduled / delayed, after start | — | Banner Record outcome; Reschedule | Booked time |
+| scheduled after a move | `moved` | As above with the new time; Activity "moved" | New time |
+| no_show | `no_show` | Step 1 open again ("Last booking: no-show"); next action Rebook | Book again |
+| no_show (marked on the Consultations page) | none | Step 1 open; no next action written; Record outcome as a walk-in | Book again |
+| cancelled (nothing open or completed after it) | — | Step 1 open, "Last booking: cancelled on <day>"; header Record outcome as a walk-in | Book a consultation |
+| completed (Consultations page, or an old row) | none | Step 3 blue (done "Not recorded" once a plan was sent); banner Record outcome when no plan sent | Consultation done |
+| completed | `completed` (latest) | Step 3 green + View notes / Change outcome; step 4 per plan | Consultation done (outcome never shown) |
+
+Worked examples: Hnin Ei Phyu's Oct 5 call is moved by Hsu Wai to Oct 6 14:00 (one `moved` row, app shows Oct 6); after the call Hsu Wai records Completed · D2 Caregiver · Ready for a plan → next action Write your plan due Oct 8, badge Plan to write, step 3 green; Ko Aung walks in → Record outcome from the header creates his completed booking and a Not now outcome → Check back in 30 days; Ma Su doesn't come → No-show → Rebook consultation due tomorrow, her app lets her book again.
+
+**Stale and simultaneous actions:**
+
+| Action | Case | Result |
+|---|---|---|
+| Record outcome (Completed/No-show) | booking cancelled, no-show or moved elsewhere since the sheet opened | refused (`BOOKING_CHANGED`), error toast, page refetches |
+| Record outcome (Completed) | booking already completed elsewhere | the outcome row is still added to that booking (latest wins); success |
+| Record outcome (No-show / Moved) | booking completed or cancelled elsewhere | refused (`BOOKING_CHANGED`), refetch |
+| Any save | double tap or retry | no-op success, no second row (retry rule above) |
+| Record outcome | two staff save at once | both rows stored; the later one wins; Activity shows both |
+| Reschedule | slot taken or blocked meanwhile | refused ("That time was just taken" / "blocked"), picker stays open |
+| Reschedule | student cancelled (and maybe rebooked) while the picker was open | refused (`BOOKING_CHANGED`), refetch; the new booking is never touched |
+| Reschedule | booking completed, cancelled or moved elsewhere | refused (`BOOKING_CHANGED`) via `expectedStartsAt` guard; page refetches |
+| Walk-in record | a booking appeared meanwhile | refused as in 04.1; page refetches |
+| Set next action | an outcome reset the next action meanwhile | the existing stale check of 02.3 applies |
+
+**Undo:** outcome rows are append-only (a mistake is fixed with Change outcome); a move is undone by moving back; completed and no-show bookings stay as in 03. Test rows can't be deleted, so agents test on the UAT test student only and name the rows in `docs/history.md`.
+
+**One rule source:** `src/features/students/lib/consultation-outcome.ts` (outcome keys, the next-action table, required fields, zod schema) shared by the sheet and the Server Actions; reschedule slot rules reuse the 03 booking rules (`src/lib/server/consultation-*`). Dates in the existing Yangon day/time formats. Record, change and reschedule lock the booking with `SELECT … FOR UPDATE` joined to `student_journeys` and `users` (`role = 'student'`, `j.student_id = studentId`); the outcome row's and journey update's `journey_id` come from that row, `recorded_by` / `completed_by` from `requireStaff()`, and `route_id` must be an active route (the FK only proves it exists). The zod schema trims notes and maps empty to `null`; the 2000 limit applies after trimming. Each action logs one line with ids only (no notes), e.g. `consultation.outcome_recorded student=… booking=… result=… by=…` and `consultation.rescheduled …`.
+
+**SQL (additive, `meetta-v3/prisma`, reviewed by security; applied by hand in one transaction with `lock_timeout = '5s'` after a rolled-back dry run that exercises every CHECK and the trigger):**
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE TYPE consultation_result AS ENUM ('completed', 'no_show', 'moved');
+CREATE TYPE consultation_outcome AS ENUM ('ready_for_plan', 'needs_help_choosing', 'not_now', 'not_eligible');
+
+ALTER TABLE booking ADD COLUMN created_at timestamptz;
+ALTER TABLE booking ALTER COLUMN created_at SET DEFAULT now();
+
+CREATE TABLE consultation_outcomes (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_id         uuid NOT NULL,
+  journey_id         text NOT NULL,
+  result             consultation_result NOT NULL,
+  outcome            consultation_outcome,
+  route_id           text REFERENCES routes(id),
+  notes              text CHECK (notes IS NULL OR char_length(btrim(notes)) BETWEEN 1 AND 2000),
+  previous_starts_at timestamptz,
+  new_starts_at      timestamptz,
+  recorded_by        integer NOT NULL REFERENCES users(id),
+  recorded_at        timestamptz NOT NULL DEFAULT clock_timestamp(),
+  FOREIGN KEY (booking_id, journey_id) REFERENCES booking(id, journey_id),
+  CHECK ((result = 'completed') = (outcome IS NOT NULL)),
+  CHECK (outcome IS DISTINCT FROM 'ready_for_plan' OR route_id IS NOT NULL),
+  CHECK (result = 'completed' OR route_id IS NULL),
+  CHECK ((result = 'moved') = (previous_starts_at IS NOT NULL AND new_starts_at IS NOT NULL)),
+  CHECK (result = 'moved' OR (previous_starts_at IS NULL AND new_starts_at IS NULL)),
+  CHECK (previous_starts_at IS DISTINCT FROM new_starts_at OR result <> 'moved')
+);
+CREATE INDEX consultation_outcomes_booking ON consultation_outcomes (booking_id, recorded_at DESC);
+CREATE INDEX consultation_outcomes_journey ON consultation_outcomes (journey_id, recorded_at DESC);
+
+CREATE FUNCTION consultation_outcomes_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'consultation_outcomes rows are append-only';
+END $$;
+CREATE TRIGGER consultation_outcomes_append_only BEFORE UPDATE OR DELETE ON consultation_outcomes
+  FOR EACH ROW EXECUTE FUNCTION consultation_outcomes_append_only();
+CREATE TRIGGER consultation_outcomes_no_truncate BEFORE TRUNCATE ON consultation_outcomes
+  FOR EACH STATEMENT EXECUTE FUNCTION consultation_outcomes_append_only();
+
+COMMIT;
+```
+
+Notes: `recorded_at` uses `clock_timestamp()` so a save serialized behind another's lock still sorts after it. The composite FK ties each row to its booking's journey (needs the existing `booking (id, journey_id)` unique). `booking.created_at` stays NULL for the 25 existing rows (no backfill: their real booking time is unknown); the mobile booking insert gets it from the default. Prisma models in `meetta-v3/prisma/consultation/booking.prisma` (`Booking.createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)`; model `ConsultationOutcome`, enums `ConsultationResult` and `ConsultationOutcomeKind` with `@@map("consultation_outcome")` to avoid a name clash); `telent-os` runs `prisma db pull`.
+
+**Files.**
+- `meetta-v3` (backend): SQL above, `booking.prisma`, `docs/database.md`.
+- `telent-os` (backend): `src/lib/server/consultation-outcome.ts` (+ test) for record, change and reschedule (one transaction each, booking row locked), `consultation-record.ts` folded into it, `student-detail.ts` (latest outcome, outcome history, activity rows), `students/actions.ts`, plan form prefill in the 04.2 read.
+- `telent-os` (ui/ux): `ConsultationSteps.tsx`, `DetailBanner.tsx` / `lib/detail-banner.ts`, `StudentDetailHeader.tsx`, new `RecordOutcomeSheet.tsx`, `OutcomeNotesSheet.tsx`, `RescheduleDialog.tsx`, `ActivityCard.tsx` under `components/detail/`, `lib/consultation-outcome.ts`, dictionaries (en/my); `RecordConsultationDialog.tsx` deleted.
+
+**Acceptance.**
+- [ ] SQL applied after a rolled-back dry run (each CHECK refused and accepted, trigger blocks update/delete/truncate); Prisma models; `db:generate` and `db pull` pass.
+- [ ] Record outcome on a booked call: booking completed, outcome row, next action per the table, toast; step 3 green with View notes; banner and badge "Plan to write".
+- [ ] Each outcome and No-show sets the next action in the table; Not eligible clears it; Ready for a plan needs a route.
+- [ ] Walk-in: header Record outcome creates booking + outcome; Record consultation dialog gone.
+- [ ] Reschedule: moves the same booking, refuses taken/blocked/past times, records `moved`; the student app shows the new time.
+- [ ] Change outcome adds a row; View notes lists history; nothing is overwritten.
+- [ ] Plan form starts with the outcome's route.
+- [ ] Activity card shows added, booked (new rows only), moved, completed, no-show, outcome, plan sent and confirmed.
+- [ ] Stale cases in the table return their errors and refetch (`node --test` on the server functions).
+- [ ] No outcome, note or activity field in any Expo response; staff-only routes; a mobile test asserts the consultation and booking reads never reference `consultation_outcomes`.
+- [ ] An outcome save while a Set next action dialog is open makes that dialog's save stale.
+- [ ] en/my, dark mode, phone width.
+
 ### 02.4 Real dashboard shell
 
 **Scope.** My Work (`/today`) keeps its layout; the mock summary tiles, action queue and panels go. Real content: the consultations tile (03.5) and a **No next action** tile (active journeys with no next action — blank counts as none — or a past next check), linking to `/students?turn=…` as fits. The action queue and waiting/app-activity panels show an honest empty state until later areas add items.
@@ -218,6 +374,7 @@ Area grill 2026-12-01 (user's answers Q1–Q3; the rest decided by the lead and 
 5. **Lead decisions.** Four steps as above; all staff can add, edit (unclaimed only) and set next actions; no delete in 02; owner picker from real staff with suggestions; staff name kept at claim, Google fills the image; not-yet-real detail panels hidden; empty fields "—"; My Work keeps only real tiles.
 
 6. **02.6 grill (2026-12-02, user).** Gmail stays required (typed twice); phone optional, any format; dialog fields follow `student-adding.png`, next action and due date leave it; duplicate check on name (exact, case/space-insensitive, all students) and Gmail (no save-as-new); override reason stored as the first history note; contact history staff-only and append-only, Record contact for every student; intake editable for any student; built after 02.5.
+7. **02.7 grill (2026-12-02, user).** Staff reschedule an open booking themselves (Moved = the same picker); every outcome sets a next action (Not eligible clears it, journey stays open); one Record outcome sheet replaces Record consultation for walk-ins and plan send still needs only a completed consultation; outcomes are re-recorded with history (latest wins), notes staff-only; Program interest is a route picker, required for Ready for a plan, and prefills the plan form; Activity card built from existing rows (no activity table). Lead calls: card drops Student confirms, owner kept or set to the saving staff, sheet full screen on phones, `booking.created_at` not backfilled.
 
 ## Links
 - UAT checklist: [docs/uat/02-students.md](../uat/02-students.md)
