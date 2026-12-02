@@ -124,13 +124,15 @@ export function SavedUniversities({
 }
 
 export function ContactIntake({
-  channel,
-  phone,
+  journey,
+  firstChannel,
+  fallbackPhone,
   onboarding,
   action,
 }: {
-  channel: string | null;
-  phone: string | null;
+  journey: StudentDetail["journey"];
+  firstChannel: StudentDetail["firstChannel"];
+  fallbackPhone: string | null;
   onboarding: StudentOnboarding | null;
   action?: ReactNode;
 }) {
@@ -143,9 +145,26 @@ export function ContactIntake({
     const options = Object.hasOwn(opts, group) ? opts[group] : undefined;
     return options && Object.hasOwn(options, code) ? options[code] : code;
   };
+  const h = dictionary.contactHistory;
+  const person = journey?.contactPerson;
+  const contact = [
+    journey?.phone ?? fallbackPhone,
+    channelLabel(channels, journey?.contactChannel),
+    person && channelLabel(h.options.people, person),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const rows = [
-    [s.detailContact, channelLabel(channels, channel) ?? dash],
-    [s.detailLabels.phone, phone ?? dash],
+    [h.rows.contact, contact || dash],
+    [
+      h.rows.firstChannel,
+      channelLabel(h.options.channels, journey?.cameInBy ?? firstChannel) ??
+        dash,
+    ],
+    [
+      h.rows.heardFrom,
+      channelLabel(h.options.heardFrom, journey?.heardFrom) ?? dash,
+    ],
     [s.detailLabels.goal, label("goal", onboarding?.goal)],
     [s.detailLabels.timing, label("timing", onboarding?.timing)],
     [s.detailLabels.education, label("edu", onboarding?.education)],

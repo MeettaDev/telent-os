@@ -467,3 +467,13 @@ Add one short entry after each completed feature: where it changed, what works, 
 - The admin R2 token is read and write (staff will upload for students later, user's call).
 - Validation: typecheck, lint, 634 tests, `review:db-test` 5/5, build. Myanmar text needs a native review.
 - Next: 07.3 correction and resend (mobile), then the area 07 UAT.
+
+## 2026-12-02 — 02.6 Add student intake and contact history
+
+- Add student (design `meetta/student-adding.png`): name, Gmail twice, phone, contact channel (Viber/Phone/Facebook), contact person, came in by, heard from, owner; next action and due date left the dialog. Server duplicate check (Gmail first, no override; then exact name, case/space-insensitive, students only) with the Possible existing record dialog: Open record, or a reason that unlocks Save as new student (the server writes "Not <name>: <reason>" as the first history note). User, journey and first contact entry are one statement.
+- Contact history (`student_contacts`, staff-only, append-only): Record contact for every student (request id makes retries no-ops; failed save locks the form), Open record → Record this contact with a required confirm checkbox and toast. Detail: Contact history card and Contact and intake rows (contact · channel · person, came in by = the edited value, else "App sign-up" for app sign-ups, else the oldest entry; heard from). Intake pencil for any student with a journey (stale-checked by revision); name/Gmail edit unchanged for unclaimed students. Record consultation dialog untouched (02.7).
+- Lead calls: one name match shown (oldest) when several share a name; a staff-added student from before 02.6 shows "—" as came in by; app sign-ups always read "App sign-up".
+- Validation: typecheck, lint, tests, build pass. Security (no blocking; SQL-guard tests and staff-Gmail check added) and edge-cases (1 blocking fixed: app sign-up label; 6 non-blocking fixed) reviewed. Checked signed in: en/my, light/dark, 375 px.
+- Test rows (permanent by design): student 95 "UAT 02.6 Test" (staff-added; intake 09 000 000 095 · Viber · Guardian, came in by Facebook, heard from TikTok; 3 contact entries: Phone, Facebook with a long note, Viber) and one Office visit entry on student 13 "UAT Student".
+- Known gaps: two staff adding the same name at the same moment can both pass; the mobile guard test no longer catches a Prisma read of the journey phone.
+- Next: 02.7.

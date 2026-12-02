@@ -5,8 +5,9 @@ import {
 } from "@/features/consultations/types";
 import { yangonToday } from "../lib/student-workflow";
 import { journeyStages, studentListRowSchema } from "./list";
+import { APP_SIGNUP, cameInByChannels, heardFromOptions } from "./create";
 import { confirmationMethods, planStatuses } from "./plan";
-import { actorSchema, dateSchema } from "./student";
+import { actorSchema, contactPeople, dateSchema } from "./student";
 
 // Student detail contract (feature doc 02.3). Client-safe: the dialog validates with the same
 // input schema; the Server Action re-parses everything. Issue messages are i18n keys.
@@ -20,6 +21,20 @@ export const studentJourneySchema = z.object({
   owner: z.object({ id: z.number().int(), name: z.string() }).nullable(),
   contactChannel: z.string().nullable(),
   revision: z.number().int(),
+  // 02.6 intake, edited with updateIntake. Null when not given (always for an app sign-up).
+  phone: z.string().nullable(),
+  contactPerson: z.enum(contactPeople).nullable(),
+  cameInBy: z.enum(cameInByChannels).nullable(),
+  heardFrom: z.enum(heardFromOptions).nullable(),
+});
+
+/** 02.6: one contact-history entry (staff only; never in a student response). */
+export const contactEntrySchema = z.object({
+  id: z.string(),
+  channel: z.enum(cameInByChannels),
+  note: z.string().nullable(),
+  recordedAt: z.iso.datetime(),
+  recordedByName: z.string(),
 });
 
 /** Latest onboarding submission as raw app codes; the UI labels them. Empty answers are null. */
@@ -108,6 +123,10 @@ export const studentDetailSchema = studentListRowSchema
     changePending: z.boolean(),
     // Staff-created students: who added them and when (users.createdAt); else null.
     addedBy: z.object({ name: z.string(), at: z.iso.datetime() }).nullable(),
+    // 02.6: newest first. firstChannel is "app_signup" for a self-signed-up student (always, even
+    // after staff record contacts); else the oldest entry's channel, null when there is none.
+    contacts: z.array(contactEntrySchema),
+    firstChannel: z.enum([...cameInByChannels, APP_SIGNUP]).nullable(),
   });
 
 export const setNextActionInputSchema = z
@@ -143,6 +162,7 @@ export const setNextActionInputSchema = z
 export type StudentJourney = z.infer<typeof studentJourneySchema>;
 export type StudentOnboarding = z.infer<typeof studentOnboardingSchema>;
 export type SavedUniversity = z.infer<typeof savedUniversitySchema>;
+export type ContactEntry = z.infer<typeof contactEntrySchema>;
 export type StudentDetail = z.infer<typeof studentDetailSchema>;
 export type SetNextActionInput = z.input<typeof setNextActionInputSchema>;
 

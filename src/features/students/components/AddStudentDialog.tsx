@@ -1,34 +1,102 @@
 "use client";
 
 import { useId, useState } from "react";
-import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { createStudent } from "@/app/(workspace)/students/actions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
-  ActionField,
-  DueDateField,
   OwnerField,
+  fieldLabel,
   useOwnerField,
 } from "@/features/students/components/NextActionFields";
+import { PossibleExistingRecordDialog } from "@/features/students/components/PossibleExistingRecordDialog";
 import { StudentDialogFrame } from "@/features/students/components/StudentDialogFrame";
 import { StudentIdentityFields } from "@/features/students/components/StudentIdentityFields";
-import { yangonToday } from "@/features/students/lib/student-workflow";
 import { studentKeys } from "@/features/students/queries";
 import {
+  cameInByChannels,
   createStudentInputSchema,
+  heardFromOptions,
+  newContactChannels,
   type CreateStudentInput,
   type CreateStudentResult,
 } from "@/features/students/types/create";
-import { contactChannels } from "@/features/students/types/student";
+import { contactPeople } from "@/features/students/types/student";
+import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 
 const outline = "h-11 border-primary/80 px-5 sm:px-10";
 const primary = "h-11 px-5 sm:px-10";
+const pill =
+  "inline-flex min-h-9 cursor-pointer items-center justify-center rounded-full border px-4 text-sm font-semibold transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-50";
+const pillOn = "border-primary bg-primary/10 text-primary-hover";
+const pillOff = "border-input bg-card text-muted-foreground hover:text-foreground";
+
+/** A radio group drawn as pills (or, `segmented`, as one two-part switch). Native radios keep the arrow keys. */
+function Choice<T extends string>({
+  name,
+  legend,
+  options,
+  labels,
+  value,
+  onChange,
+  segmented,
+  error,
+}: {
+  name: string;
+  legend: string;
+  options: readonly T[];
+  labels: Record<string, string>;
+  value: T | undefined;
+  onChange: (value: T) => void;
+  segmented?: boolean;
+  error?: string;
+}) {
+  return (
+    <fieldset className="min-w-0 space-y-1.5">
+      <legend className={fieldLabel}>{legend}</legend>
+      <div
+        className={cn(
+          segmented ? "grid h-11 grid-cols-2 gap-1 rounded-full border bg-muted p-1" : "flex flex-wrap gap-2",
+        )}
+      >
+        {options.map((option) => (
+          <label key={option} className="relative flex">
+            <input
+              type="radio"
+              name={name}
+              value={option}
+              checked={value === option}
+              onChange={() => onChange(option)}
+              className="peer sr-only"
+            />
+            <span
+              className={cn(
+                pill,
+                segmented && "h-full w-full border-0",
+                value === option
+                  ? segmented
+                    ? "bg-background text-foreground shadow-sm"
+                    : pillOn
+                  : segmented
+                    ? "text-muted-foreground"
+                    : pillOff,
+              )}
+            >
+              {labels[option] ?? option}
+            </span>
+          </label>
+        ))}
+      </div>
+      {error && <span className="block text-sm text-destructive">{error}</span>}
+    </fieldset>
+  );
+}
 
 export function AddStudentDialog({
   onClose,
@@ -38,7 +106,7 @@ export function AddStudentDialog({
   returnFocus: () => void;
 }) {
   const { dictionary } = useLocale();
-  const s = dictionary.students;
+  const s = dictionary.addStudent;
   const queryClient = useQueryClient();
   const prefix = useId();
   const [failure, setFailure] = useState<CreateStudentResult | null>(null);
@@ -46,11 +114,12 @@ export function AddStudentDialog({
     control,
     register,
     handleSubmit,
+    getValues,
     setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(createStudentInputSchema),
-    defaultValues: { name: "", email: "", emailConfirm: "", customAction: "" },
+    defaultValues: { name: "", phone: "", email: "", emailConfirm: "", heardFrom: null },
   });
 
   const ownerField = useOwnerField(prefix + "owner", null, (next) =>
@@ -67,56 +136,62 @@ export function AddStudentDialog({
     },
     onSuccess(result) {
       if (!result.ok) return setFailure(result);
-      toast.success(s.addSuccess);
+      toast.success(s.success);
       onClose();
       void queryClient.invalidateQueries({ queryKey: studentKeys.all });
     },
   });
 
+  const e: Record<string, string> = s.errors;
   const message =
     failure && !failure.ok
       ? failure.code === "EMAIL_IN_USE"
-        ? s.addErrors.emailInUse
+        ? e.emailInUse
         : failure.code === "FORBIDDEN"
-          ? s.addErrors.forbidden
+          ? e.forbidden
           : failure.code === "INVALID"
-            ? s.addErrors.failed
+            ? e.failed
             : null
       : null;
   const formId = prefix + "form";
-  const dateId = prefix + "nextCheck";
-  const dateError = errors.nextCheck?.message;
+  const fieldError = (name: "contactChannel" | "contactPerson" | "cameInBy") =>
+    errors[name] ? e.required : undefined;
+
+  if (failure && !failure.ok && (failure.code === "NAME_MATCH" || failure.code === "STUDENT_EXISTS"))
+    return (
+      <PossibleExistingRecordDialog
+        kind={failure.code === "NAME_MATCH" ? "name" : "gmail"}
+        match={failure.match}
+        cameInBy={getValues("cameInBy")}
+        signedUp={failure.code === "STUDENT_EXISTS" ? failure.signedUp : true}
+        busy={save.isPending}
+        onCancel={() => setFailure(null)}
+        onClose={onClose}
+        onSaveNew={(reason) => {
+          if (save.isPending) return;
+          save.mutate({ ...getValues(), overrideReason: reason });
+        }}
+        returnFocus={returnFocus}
+      />
+    );
 
   return (
     <StudentDialogFrame
-      title={s.addTitle}
-      description={s.addIntro}
+      title={s.title}
+      description={s.intro}
       busy={save.isPending}
       onClose={onClose}
       returnFocus={returnFocus}
       footer={
         <>
-          {failure && !failure.ok && failure.code === "STUDENT_EXISTS" ? (
-            <div role="alert" className="space-y-1 rounded-2xl bg-amber-100/80 p-4 dark:bg-amber-950/60">
-              <p className="font-semibold text-amber-900 dark:text-amber-200">{"signedUp" in failure && failure.signedUp === false ? s.addExistsNotSignedUp : s.addExists}</p>
-              <Link
-                href={"/students/" + failure.studentId}
-                onClick={onClose}
-                className="inline-block rounded-sm text-sm font-semibold text-primary-hover underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {s.addOpen}
-              </Link>
-            </div>
-          ) : (
-            message && (
-              <p role="alert" className="text-sm text-destructive">
-                {message}
-              </p>
-            )
+          {message && (
+            <p role="alert" className="text-sm text-destructive">
+              {message}
+            </p>
           )}
           <div className="flex flex-wrap gap-3 sm:gap-4">
             <Button type="submit" form={formId} className={primary} disabled={save.isPending}>
-              {save.isPending ? s.addSaving : s.addSave}
+              {save.isPending ? s.saving : s.save}
             </Button>
             <Button
               type="button"
@@ -136,7 +211,7 @@ export function AddStudentDialog({
         noValidate
         className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-8"
         onSubmit={(event) => {
-          const picked = ownerField.check(s.addOwnerPick);
+          const picked = ownerField.check(s.ownerPick);
           void handleSubmit(
             (values) => {
               if (save.isPending) return;
@@ -157,52 +232,98 @@ export function AddStudentDialog({
               emailConfirm: register("emailConfirm"),
             }}
             errors={errors}
-            labels={{ name: s.addName, email: s.addEmail, emailConfirm: s.addEmailConfirm }}
-            messages={s.addErrors}
+            labels={{ name: s.name, email: s.email, emailConfirm: s.emailConfirm }}
+            messages={e}
           />
-          <OwnerField field={ownerField} label={s.addOwner} />
           <div className="grid gap-4 sm:grid-cols-2 sm:gap-x-6">
-            <label className="block min-w-0 space-y-1.5 text-sm font-semibold text-muted-foreground">
-              <span className="block">{s.addChannel}</span>
+            <div className="min-w-0 space-y-1.5">
+              <label htmlFor={prefix + "phone"} className={fieldLabel}>
+                {s.phone}
+              </label>
+              <Input
+                id={prefix + "phone"}
+                type="tel"
+                className="h-11 px-3"
+                maxLength={40}
+                autoComplete="off"
+                aria-invalid={!!errors.phone}
+                {...register("phone")}
+              />
+              {errors.phone && (
+                <span className="block text-sm text-destructive">{e.tooLong}</span>
+              )}
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <label htmlFor={prefix + "channel"} className={fieldLabel}>
+                {s.contactChannel}
+              </label>
               <NativeSelect
+                id={prefix + "channel"}
                 className="h-11"
+                aria-invalid={!!errors.contactChannel}
                 {...register("contactChannel", { setValueAs: (value) => value || undefined })}
               >
-                <option value="">{s.addChannelNone}</option>
-                {contactChannels.map((channel) => (
+                <option value="">{s.contactChannelNone}</option>
+                {newContactChannels.map((channel) => (
                   <option key={channel} value={channel}>
-                    {s.addChannels[channel]}
+                    {dictionary.contactHistory.options.channels[channel]}
                   </option>
                 ))}
               </NativeSelect>
-            </label>
+              {errors.contactChannel && (
+                <span className="block text-sm text-destructive">{e.required}</span>
+              )}
+            </div>
             <Controller
               control={control}
-              name="nextCheck"
+              name="contactPerson"
               render={({ field }) => (
-                <DueDateField
-              getMinDate={yangonToday}
-                  id={dateId}
-                  ref={field.ref}
-                  onBlur={field.onBlur}
-                  value={field.value ?? ""}
-                  onChange={(value) => field.onChange(value || undefined)}
-                  label={s.addDueDate}
-                  error={
-                    dateError
-                      ? (s.addErrors[dateError as keyof typeof s.addErrors] ??
-                        s.addErrors.failed)
-                      : undefined
-                  }
+                <Choice
+                  name={prefix + "person"}
+                  legend={s.contactPerson}
+                  options={contactPeople}
+                  labels={dictionary.contactHistory.options.people}
+                  value={field.value}
+                  onChange={field.onChange}
+                  segmented
+                  error={fieldError("contactPerson")}
                 />
               )}
             />
+            <div className="min-w-0 space-y-1.5">
+              <label htmlFor={prefix + "heard"} className={fieldLabel}>
+                {s.heardFrom}
+              </label>
+              <NativeSelect
+                id={prefix + "heard"}
+                className="h-11"
+                {...register("heardFrom", { setValueAs: (value) => value || null })}
+              >
+                <option value="">{s.heardFromNone}</option>
+                {heardFromOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {dictionary.contactHistory.options.heardFrom[option]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
           </div>
-          <ActionField
-            id={prefix + "customAction"}
-            label={s.addNextAction}
-            {...register("customAction")}
+          <Controller
+            control={control}
+            name="cameInBy"
+            render={({ field }) => (
+              <Choice
+                name={prefix + "cameInBy"}
+                legend={s.cameInBy}
+                options={cameInByChannels}
+                labels={dictionary.contactHistory.options.channels}
+                value={field.value}
+                onChange={field.onChange}
+                error={fieldError("cameInBy")}
+              />
+            )}
           />
+          <OwnerField field={ownerField} label={s.owner} />
         </fieldset>
       </form>
     </StudentDialogFrame>

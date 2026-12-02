@@ -1,15 +1,18 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { StudentStatusBadge } from "@/features/students/components/detail/StudentStatusBadge";
+import { RecordContactDialog } from "@/features/students/components/RecordContactDialog";
 import { RecordConsultationDialog } from "@/features/students/components/RecordConsultationDialog";
 import {
   channelLabel,
   yangonDate,
 } from "@/features/students/lib/detail-labels";
 import type { DetailBannerState } from "@/features/students/lib/detail-banner";
+import { cameInByChannels } from "@/features/students/types/create";
 import type { StudentDetail } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -27,6 +30,30 @@ export function StudentDetailHeader({
   const s = dictionary.students;
   const [recording, setRecording] = useState(false);
   const recordButton = useRef<HTMLButtonElement | null>(null);
+  // Record contact: the header button, or Open record from Add student (?recordContact=<came in by>).
+  const [contactOpen, setContactOpen] = useState(false);
+  const contactButton = useRef<HTMLButtonElement | null>(null);
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const fromParam = params.get("recordContact");
+  const paramChannel = cameInByChannels.find((c) => c === fromParam);
+  // Only a real "came in by" channel opens the card; any other ?recordContact is dropped.
+  const fromAddStudent = paramChannel !== undefined;
+  const dropParam = () => {
+    const next = new URLSearchParams(params.toString());
+    next.delete("recordContact");
+    const qs = next.toString();
+    router.replace(qs ? pathname + "?" + qs : pathname, { scroll: false });
+  };
+  const closeContact = () => {
+    setContactOpen(false);
+    if (fromParam !== null) dropParam();
+  };
+  useEffect(() => {
+    if (fromParam !== null && paramChannel === undefined) dropParam();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the param changes
+  }, [fromParam]);
   // Record consultation only while it can work: a journey, no open booking, no consultation yet.
   const canRecord =
     !!student.journey && !student.openBookingDate && !student.consultationDone;
@@ -83,6 +110,16 @@ export function StudentDetailHeader({
             >
               {s.planLink}
             </Link>
+            <Button
+              ref={contactButton}
+              type="button"
+              size="sm"
+              variant="outline"
+              className="rounded-full px-4 text-sm"
+              onClick={() => setContactOpen(true)}
+            >
+              {dictionary.recordContact.button}
+            </Button>
             {canRecord && (
               <Button
                 ref={recordButton}
@@ -114,6 +151,16 @@ export function StudentDetailHeader({
           </p>
         </div>
       </WorkspacePageHeader>
+      {(contactOpen || fromAddStudent) && (
+        <RecordContactDialog
+          studentId={student.id}
+          studentName={student.name}
+          initialChannel={paramChannel}
+          requireConfirm={fromAddStudent}
+          onClose={closeContact}
+          returnFocus={() => contactButton.current?.focus()}
+        />
+      )}
       {recording && (
         <RecordConsultationDialog
           studentId={student.id}

@@ -2,6 +2,85 @@
   "appName": "meetta",
   "appTagline": "Journey OS",
   "loadingPage": "Loading page…",
+  "addStudent": {
+    "title": "Add student",
+    "intro": "Add a student before they sign in. When they sign in with this Gmail, they continue on this record.",
+    "name": "Student name",
+    "phone": "Phone · optional",
+    "email": "Gmail",
+    "emailConfirm": "Confirm Gmail",
+    "contactChannel": "Contact channel",
+    "contactChannelNone": "Choose a channel",
+    "contactPerson": "Contact person",
+    "cameInBy": "Came in by",
+    "heardFrom": "Heard about Meetta from · optional",
+    "heardFromNone": "Not set",
+    "owner": "Assigned to · optional",
+    "save": "Add student",
+    "saving": "Saving…",
+    "success": "Student added.",
+    "notRecorded": "Not recorded",
+    "ownerPick": "Pick a name from the list, or clear this field.",
+    "errors": {
+      "required": "This field is required.",
+      "invalidEmail": "Enter a valid email address.",
+      "emailMismatch": "The two emails don't match.",
+      "tooLong": "This is too long.",
+      "emailInUse": "This email is already in use.",
+      "forbidden": "You don't have permission to do this.",
+      "failed": "Could not save. Check the details and try again."
+    },
+    "match": {
+      "title": "Possible existing record",
+      "intro": "A student with this name is already on Meetta.",
+      "firstContact": "First contact {date} · {channel}",
+      "open": "Open record",
+      "differentTitle": "Different student?",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "Explain why this is a different student",
+      "saveNew": "Save as new student",
+      "gmailExists": "This Gmail already belongs to {name}.",
+      "gmailNotSignedUp": "They have not signed in yet."
+    }
+  },
+  "recordContact": {
+    "button": "Record contact",
+    "title": "Record this contact",
+    "intro": "Adds one entry to {name}'s contact history. Nothing else on the record changes.",
+    "channel": "New contact channel",
+    "note": "Note · optional",
+    "notePlaceholder": "What was discussed",
+    "confirm": "I confirmed this is {name}",
+    "confirmRequired": "Confirm this is the same student first.",
+    "save": "Save contact",
+    "saving": "Saving…",
+    "success": "Contact added to {name} · no new record",
+    "errors": {
+      "notFound": "This student no longer exists.",
+      "forbidden": "You don't have permission to do this.",
+      "failed": "Could not confirm the save. It may have gone through. Press Save contact to retry; it won't add a second entry."
+    }
+  },
+  "editIntake": {
+    "title": "Edit contact and intake",
+    "intro": "Change how and where this student first reached Meetta.",
+    "phone": "Phone",
+    "contactChannel": "Contact channel",
+    "contactPerson": "Contact person",
+    "cameInBy": "Came in by",
+    "heardFrom": "Heard about Meetta from",
+    "none": "Not set",
+    "save": "Save changes",
+    "saving": "Saving…",
+    "success": "Contact details saved.",
+    "editIdentity": "Edit name or Gmail",
+    "errors": {
+      "stale": "Someone else changed this student. The latest version has been loaded. Close this and try again.",
+      "notFound": "This student's journey is no longer available.",
+      "forbidden": "You don't have permission to do this.",
+      "failed": "Could not save. Check your connection and try again."
+    }
+  },
   "sidebar": {
     "workspace": "Counselor workspace",
     "students": "Students",
@@ -224,7 +303,6 @@
     "detailSaved": "Saved universities",
     "detailSavedEmpty": "No universities saved yet.",
     "detailOwner": "Owner",
-    "detailContact": "Contact channel",
     "detailLoadError": "Could not load this student. Please try again.",
     "detailDialogTitle": "Set next action",
     "detailDialogAction": "Next action",
@@ -2572,6 +2650,39 @@
       "NOT_FOUND": "This request no longer exists.",
       "FAILED": "Couldn't decline. Try again.",
       "NETWORK": "Couldn't reach the server. Try again."
+    }
+  },
+  "contactHistory": {
+    "title": "Contact history",
+    "empty": "No contacts recorded yet.",
+    "recordedBy": "by {name}",
+    "rows": {
+      "contact": "Contact",
+      "firstChannel": "Came in by",
+      "heardFrom": "Heard from"
+    },
+    "options": {
+      "channels": {
+        "phone": "Phone",
+        "office": "Office visit",
+        "viber": "Viber",
+        "facebook": "Facebook",
+        "tiktok": "TikTok",
+        "referral": "Referral",
+        "other": "Other",
+        "app_signup": "App sign-up"
+      },
+      "people": {
+        "student": "Student",
+        "guardian": "Guardian"
+      },
+      "heardFrom": {
+        "tiktok": "TikTok",
+        "facebook": "Facebook",
+        "friend_family": "Friend or family",
+        "event": "Event",
+        "other": "Other"
+      }
     }
   },
   "detailLayout": {

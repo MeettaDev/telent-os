@@ -20,7 +20,9 @@ import { DetailBanner } from "@/features/students/components/detail/DetailBanner
 import { JourneyStepper } from "@/features/students/components/detail/JourneyStepper";
 import { stageDueDates } from "@/features/students/lib/stage-tasks";
 import { StageTasksCard } from "@/features/students/components/detail/StageTasksCard";
+import { ContactHistoryCard } from "@/features/students/components/detail/ContactHistoryCard";
 import { PlanSummaryCard } from "@/features/students/components/detail/PlanSummaryCard";
+import { EditIntakeDialog } from "@/features/students/components/EditIntakeDialog";
 import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
 import { NextActionDialog } from "@/features/students/components/NextActionDialog";
 import { StudentDetailHeader } from "@/features/students/components/StudentDetailHeader";
@@ -81,6 +83,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   // The journey as it was when the dialog opened: a refetch never closes or reopens the dialog.
   const [editing, setEditing] = useState<StudentJourney | null>(null);
   const [editingStudent, setEditingStudent] = useState(false);
+  const [editingIntake, setEditingIntake] = useState(false);
   // The Set next action button the card hangs under.
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -327,11 +330,12 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                   </div>
                 )}
                 <ContactIntake
-                  channel={journey?.contactChannel ?? null}
-                  phone={data.onboarding?.phone ?? null}
+                  journey={journey}
+                  firstChannel={data.firstChannel}
+                  fallbackPhone={data.onboarding?.phone ?? null}
                   onboarding={data.onboarding}
                   action={
-                    data.signUp.state !== "signedUp" && (
+                    journey && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -340,7 +344,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                         aria-label={s.editAction.replace("{name}", data.name)}
                         onClick={(event) => {
                           opener.current = event.currentTarget;
-                          setEditingStudent(true);
+                          setEditingIntake(true);
                         }}
                       >
                         <Pencil aria-hidden="true" className="size-4" />
@@ -348,6 +352,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                     )
                   }
                 />
+                <ContactHistoryCard contacts={data.contacts} />
               </div>
               <div className="min-w-0 space-y-5">
                 {journey && <NextActionCard journey={journey} />}
@@ -388,6 +393,22 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
           journey={editing}
           anchor={anchor}
           onClose={() => setEditing(null)}
+          returnFocus={() => opener.current?.focus()}
+        />
+      )}
+      {editingIntake && journey && (
+        <EditIntakeDialog
+          studentId={data.id}
+          journey={journey}
+          onEditIdentity={
+            data.signUp.state !== "signedUp"
+              ? () => {
+                  setEditingIntake(false);
+                  setEditingStudent(true);
+                }
+              : undefined
+          }
+          onClose={() => setEditingIntake(false)}
           returnFocus={() => opener.current?.focus()}
         />
       )}

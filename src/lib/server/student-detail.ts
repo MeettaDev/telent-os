@@ -1,14 +1,18 @@
 import "server-only";
 import { z } from "zod";
 import {
+  contactEntrySchema,
   detailLastClosedSchema,
   detailLastCompletedSchema,
   detailOpenBookingSchema,
   savedUniversitySchema,
   setNextActionInputSchema,
+  studentDetailSchema,
+  studentJourneySchema,
   type SetNextActionResult,
   type StudentDetail,
 } from "@/features/students/types/detail";
+import { APP_SIGNUP } from "@/features/students/types/create";
 import { journeyStages } from "@/features/students/types/list";
 import { confirmationMethods, planStatuses } from "@/features/students/types/plan";
 import { actorSchema } from "@/features/students/types/student";
@@ -45,6 +49,8 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
         j.id AS "journeyId", j.current_stage::text AS stage, j.custom_action AS "customAction",
         to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
         j.contact_channel AS "contactChannel", j.revision, o.id AS "ownerId", o.name::text AS "ownerName",
+        j.phone AS "intakePhone", j.contact_person AS "contactPerson", j.came_in_by AS "cameInBy",
+        j.heard_from AS "heardFrom",
         s.created_at AS "submittedAt", s.goal, s.timing, s.edu_code::text AS education,
         COALESCE((SELECT array_agg(f.field::text ORDER BY fs.id) FROM field_submissions fs
           JOIN fields f ON f.id = fs.field_id WHERE fs.submission_id = s.id), '{}') AS fields,
@@ -82,7 +88,17 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
           FROM student_plans sp WHERE sp.journey_id = j.id AND sp.status <> 'draft') AS plan,
         -- The Change requests tile's rule (students.ts), as a boolean.
         (TRUE ${OPEN_CHANGE_REQUEST}) AS "changePending",
-        (SELECT c.name::text FROM users c WHERE c.id = u."createdById") AS "addedByName"
+        (SELECT c.name::text FROM users c WHERE c.id = u."createdById") AS "addedByName",
+        -- 02.6 contact history, keyed by the student so it outlives a journey.
+        COALESCE((SELECT json_agg(json_build_object('id', sc.id, 'channel', sc.channel,
+            'note', sc.note, 'recordedAt', sc.recorded_at, 'recordedByName', rb.name::text)
+            ORDER BY sc.recorded_at DESC, sc.id DESC)
+          FROM student_contacts sc JOIN users rb ON rb.id = sc.recorded_by
+          WHERE sc.student_id = u.id), '[]') AS contacts,
+        -- A self-signed-up student came in by the app, whatever staff record later.
+        CASE WHEN u."createdById" IS NULL THEN ${APP_SIGNUP}
+          ELSE (SELECT sc.channel FROM student_contacts sc WHERE sc.student_id = u.id
+            ORDER BY sc.recorded_at, sc.id LIMIT 1) END AS "firstChannel"
       FROM users u
         LEFT JOIN LATERAL (SELECT * FROM student_journeys WHERE student_id = u.id AND status = 'active'
           ORDER BY created_at DESC LIMIT 1) j ON true
@@ -127,10 +143,13 @@ const rawJourney = z
     revision: z.number().int(),
     ownerId: z.number().int().nullable(),
     ownerName: z.string().nullable(),
+    intakePhone: z.string().nullable(),
   })
-  .transform(({ journeyId, ownerId, ownerName, ...journey }) => ({
+  .extend(studentJourneySchema.pick({ contactPerson: true, cameInBy: true, heardFrom: true }).shape)
+  .transform(({ journeyId, ownerId, ownerName, intakePhone, ...journey }) => ({
     id: journeyId,
     ...journey,
+    phone: intakePhone,
     owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
   }));
 
@@ -173,6 +192,8 @@ const rawLayout = z.object({
     }),
   changePending: z.boolean(),
   addedByName: z.string().nullable(),
+  contacts: z.array(contactEntrySchema.extend({ recordedAt: instant })),
+  firstChannel: studentDetailSchema.shape.firstChannel,
 });
 
 const rawDetail = z

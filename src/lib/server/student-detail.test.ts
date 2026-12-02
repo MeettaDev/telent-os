@@ -29,8 +29,18 @@ const journeyRow = (overrides: Record<string, unknown> = {}) => ({
   revision: 4,
   ownerId: 7,
   ownerName: "Hnin",
+  intakePhone: "09 123 456",
+  contactPerson: "guardian",
+  cameInBy: "office",
+  heardFrom: null,
   ...overrides,
 });
+
+// json_agg rows as Postgres returns them, newest first.
+const contactsRow = () => [
+  { id: "c-2", channel: "viber", note: "Asked about fees", recordedAt: "2026-11-25T10:00:00+06:30", recordedByName: "Hnin" },
+  { id: "c-1", channel: "office", note: null, recordedAt: "2026-11-20T08:15:00+00:00", recordedByName: "Ko Ko" },
+];
 
 // 02.5 columns as Postgres returns them: json_build_object timestamps carry an offset.
 const layoutRow = () => ({
@@ -92,6 +102,8 @@ const detailRow = (overrides: Record<string, unknown> = {}) => ({
   onboardingDone: true,
   consultationDone: true,
   ...layoutRow(),
+  contacts: contactsRow(),
+  firstChannel: "office",
   ...overrides,
 });
 
@@ -192,7 +204,28 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
       owner: { id: 7, name: "Hnin" },
       contactChannel: "viber",
       revision: 4,
+      phone: "09 123 456",
+      contactPerson: "guardian",
+      cameInBy: "office",
+      heardFrom: null,
     },
+    firstChannel: "office",
+    contacts: [
+      {
+        id: "c-2",
+        channel: "viber",
+        note: "Asked about fees",
+        recordedAt: "2026-11-25T03:30:00.000Z",
+        recordedByName: "Hnin",
+      },
+      {
+        id: "c-1",
+        channel: "office",
+        note: null,
+        recordedAt: "2026-11-20T08:15:00.000Z",
+        recordedByName: "Ko Ko",
+      },
+    ],
     onboarding: {
       submittedAt: "2026-11-21T03:00:00.000Z",
       goal: "degree",
@@ -231,6 +264,8 @@ test("GET detail: no journey and no submission are null; google image kept", asy
     saved: [],
     staffCreated: false,
     image: "https://lh3.googleusercontent.com/a/x",
+    contacts: [],
+    firstChannel: "app_signup",
   });
   const body = studentDetailSchema.parse(await (await get("21")).json());
   assert.equal(body.journey, null);
@@ -245,6 +280,15 @@ test("GET detail: no journey and no submission are null; google image kept", asy
   assert.equal(body.plan, null);
   assert.equal(body.changePending, false);
   assert.equal(body.addedBy, null);
+  assert.deepEqual(body.contacts, []);
+  assert.equal(body.firstChannel, "app_signup");
+});
+
+test("GET detail 02.6: an older staff-added student without history has no first channel", async () => {
+  found = detailRow({ contacts: [], firstChannel: null });
+  const body = studentDetailSchema.parse(await (await get("21")).json());
+  assert.deepEqual(body.contacts, []);
+  assert.equal(body.firstChannel, null);
 });
 
 test("GET detail 02.5: a confirmed plan maps its date and method; a change request shows", async () => {
@@ -390,4 +434,20 @@ test("setNextAction: same revision but no row updated means the owner isn't staf
   updated = false;
   current = { revision: 4 };
   assert.deepEqual(await actions().setNextAction(input()), { ok: false, code: "INVALID" });
+});
+
+// The rule lives in the SQL: a self-signed-up student came in by the app, whatever staff record later.
+test("sqlDetailStore: firstChannel is app_signup for any self-signed-up student", async () => {
+  let sql = "";
+  const client = {
+    $queryRaw: async (strings: TemplateStringsArray) => {
+      sql = strings.join("$").replace(/\s+/g, " ");
+      return [];
+    },
+  } as unknown as Parameters<typeof mod.sqlDetailStore>[0];
+  await mod.sqlDetailStore(client).find(13);
+  assert.match(
+    sql,
+    /CASE WHEN u."createdById" IS NULL THEN \$ ELSE \(SELECT sc.channel FROM student_contacts sc WHERE sc.student_id = u.id ORDER BY sc.recorded_at, sc.id LIMIT 1\) END AS "firstChannel"/,
+  );
 });

@@ -1,9 +1,16 @@
 import "server-only";
 import { z } from "zod";
 import {
+  APP_SIGNUP,
+  cameInByChannels,
   createStudentInputSchema,
+  recordContactInputSchema,
+  updateIntakeInputSchema,
   updateUnclaimedStudentInputSchema,
   type CreateStudentResult,
+  type DuplicateMatch,
+  type RecordContactResult,
+  type UpdateIntakeResult,
   type UpdateUnclaimedStudentResult,
 } from "@/features/students/types/create";
 import { db } from "./db";
@@ -11,29 +18,47 @@ import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import { like } from "./students";
 
-// Add student and edit an unclaimed student (feature doc 02.2). Any staff member may do both.
+// Add student and edit an unclaimed student (02.2); duplicate check, intake edit and contact
+// history (02.6). Any staff member may do all of them.
 
 type GetStaff = () => Promise<{ userId: number } | null>;
 
-export type NewStudent = {
-  name: string;
-  email: string;
+type CreateInput = z.output<typeof createStudentInputSchema>;
+export type NewStudent = Pick<
+  CreateInput,
+  "name" | "email" | "phone" | "contactChannel" | "contactPerson" | "cameInBy" | "heardFrom"
+> & {
   createdById: number;
   ownerId: number | null;
-  contactChannel: string | null;
-  customAction: string | null;
-  nextCheck: string | null;
+  /** The first contact-history entry's note: the "Not <name>: <reason>" override, else null. */
+  firstNote: string | null;
   nextActor: "meetta" | "noOne";
 };
+export type IntakeRow = z.output<typeof updateIntakeInputSchema>;
+export type ContactRow = z.output<typeof recordContactInputSchema> & { recordedBy: number };
 
 export type IntakeStore = {
   /**
-   * Inserts the user and its active journey atomically; throws on a taken email. Returns the user
-   * id, or null when the owner is not staff (checked in the same statement).
+   * Inserts the user, its active journey and the first contact entry atomically; throws on a taken
+   * email. Returns the user id, or null when the owner is not staff (checked in the same statement).
    */
   create(row: NewStudent): Promise<number | null>;
-  /** `signedUp` is false only for an unclaimed staff-created row. */
-  findByEmail(email: string): Promise<{ id: number; role: string; signedUp: boolean } | null>;
+  /**
+   * Any user with this email. `signedUp` is false only for an unclaimed staff-created row; `match`
+   * is null unless the user is a student.
+   */
+  matchByEmail(email: string): Promise<{ role: string; signedUp: boolean; match: DuplicateMatch | null } | null>;
+  /** The oldest `role = 'student'` user whose name matches, ignoring case and repeated spaces. */
+  matchByName(name: string): Promise<DuplicateMatch | null>;
+  /** Conditional update of the active journey at `expectedRevision`; false when nothing matched. */
+  updateIntake(row: IntakeRow): Promise<boolean>;
+  /** The active journey's current revision when it belongs to the student, else null. */
+  journeyRevision(journeyId: string, studentId: number): Promise<{ revision: number } | null>;
+  /**
+   * Appends a contact entry for a `role = 'student'` user; a repeated requestId inserts nothing.
+   * The student's name, or null when there is no such student.
+   */
+  recordContact(row: ContactRow): Promise<{ name: string; inserted: boolean } | null>;
   /** Updates only an unclaimed staff-created student; false when no row matched. Throws on a taken email. */
   updateUnclaimed(row: { studentId: number; name: string; email: string }): Promise<boolean>;
   /** A student row; `claimed` once it is theirs (claimed, or self-signed-up). */
@@ -47,26 +72,71 @@ export type IntakeStore = {
  */
 export const sqlStore = (client: Pick<typeof db, "$queryRaw">): IntakeStore => ({
   async create(s) {
-    // One statement, so the owner check, the user and its journey commit together or not at all.
+    // One statement, so the owner check, the user, its journey and the first contact entry commit
+    // together or not at all.
     const [row] = await client.$queryRaw<{ id: number }[]>`
       WITH u AS (
         INSERT INTO users (name, email, "emailVerified", role, "createdById")
         SELECT ${s.name}, ${s.email}, false, 'student', ${s.createdById}
         WHERE ${s.ownerId}::int IS NULL OR EXISTS (
           SELECT 1 FROM users WHERE id = ${s.ownerId}::int AND role IN ('admin', 'super_admin'))
-        RETURNING id)
-      INSERT INTO student_journeys
-        (id, student_id, owner_id, custom_action, next_check, contact_channel, next_actor)
-      SELECT gen_random_uuid()::text, u.id, ${s.ownerId}, ${s.customAction}, ${s.nextCheck}::date,
-        ${s.contactChannel}, ${s.nextActor}::next_actor
-      FROM u
+        RETURNING id),
+      j AS (
+        INSERT INTO student_journeys (id, student_id, owner_id, next_actor,
+          phone, contact_channel, contact_person, came_in_by, heard_from)
+        SELECT gen_random_uuid()::text, u.id, ${s.ownerId}, ${s.nextActor}::next_actor,
+          ${s.phone}, ${s.contactChannel}, ${s.contactPerson}, ${s.cameInBy}, ${s.heardFrom}
+        FROM u
+        RETURNING student_id)
+      INSERT INTO student_contacts (student_id, channel, note, recorded_by, request_id)
+      SELECT j.student_id, ${s.cameInBy}, ${s.firstNote}, ${s.createdById}, gen_random_uuid() FROM j
       RETURNING student_id AS id`;
     return row?.id ?? null;
   },
-  async findByEmail(email) {
-    const [row] = await client.$queryRaw<{ id: number; role: string; signedUp: boolean }[]>`
-      SELECT id, role::text, ("createdById" IS NULL OR "claimedAt" IS NOT NULL) AS "signedUp"
-      FROM users WHERE email = ${email}`;
+  async matchByEmail(email) {
+    const [row] = await client.$queryRaw<unknown[]>`
+      ${matchSelect} WHERE u.email = ${email}`;
+    if (!row) return null;
+    const { role, signedUp } = matchFlags.parse(row);
+    // Role first: a staff row is never parsed as a match, so it can only become EMAIL_IN_USE.
+    return { role, signedUp, match: role === "student" ? matchShape.parse(row) : null };
+  },
+  async matchByName(name) {
+    // The [[:space:]] class keeps a backslash out of the template literal.
+    const [row] = await client.$queryRaw<unknown[]>`
+      ${matchSelect}
+      WHERE u.role = 'student'
+        AND lower(regexp_replace(btrim(u.name), '[[:space:]]+', ' ', 'g'))
+          = lower(regexp_replace(btrim(${name}), '[[:space:]]+', ' ', 'g'))
+      ORDER BY u.id LIMIT 1`;
+    return row ? matchShape.parse(row) : null;
+  },
+  async updateIntake(r) {
+    const rows = await client.$queryRaw<unknown[]>`
+      UPDATE student_journeys SET phone = ${r.phone}, contact_channel = ${r.contactChannel},
+        contact_person = ${r.contactPerson}, came_in_by = ${r.cameInBy}, heard_from = ${r.heardFrom},
+        revision = revision + 1
+      WHERE id = ${r.journeyId} AND student_id = ${r.studentId} AND status = 'active'
+        AND revision = ${r.expectedRevision}
+      RETURNING id`;
+    return rows.length > 0;
+  },
+  async journeyRevision(journeyId, studentId) {
+    const [row] = await client.$queryRaw<{ revision: number }[]>`
+      SELECT revision FROM student_journeys
+      WHERE id = ${journeyId} AND student_id = ${studentId} AND status = 'active'`;
+    return row ?? null;
+  },
+  async recordContact(r) {
+    // The role guard sits in the insert itself, so a staff id never gets a row.
+    const [row] = await client.$queryRaw<{ name: string; inserted: boolean }[]>`
+      WITH s AS (SELECT id, name::text FROM users WHERE id = ${r.studentId} AND role = 'student'),
+      ins AS (
+        INSERT INTO student_contacts (student_id, channel, note, recorded_by, request_id)
+        SELECT s.id, ${r.channel}, ${r.note}, ${r.recordedBy}, ${r.requestId}::uuid FROM s
+        ON CONFLICT (student_id, request_id) DO NOTHING
+        RETURNING id)
+      SELECT s.name, EXISTS (SELECT 1 FROM ins) AS inserted FROM s`;
     return row ?? null;
   },
   async updateUnclaimed({ studentId, name, email }) {
@@ -92,6 +162,35 @@ export const sqlStore = (client: Pick<typeof db, "$queryRaw">): IntakeStore => (
 });
 const dbStore = sqlStore(db);
 
+/**
+ * What a duplicate check may show of an existing user (no email, no note). Phone: the active
+ * journey's, else the latest onboarding answer.
+ */
+const matchSelect = Prisma.sql`
+  SELECT u.id, u.name::text, u.role::text,
+    (u."createdById" IS NULL OR u."claimedAt" IS NOT NULL) AS "signedUp",
+    CASE WHEN u."createdById" IS NULL THEN u."createdAt"
+      ELSE COALESCE(fc.recorded_at, u."createdAt") END AS "firstContactAt",
+    -- Same rule as the detail page: a self-signed-up student came in by the app.
+    CASE WHEN u."createdById" IS NULL THEN ${APP_SIGNUP} ELSE fc.channel END AS channel,
+    COALESCE(j.phone, NULLIF(btrim(s.phone), '')) AS phone
+  FROM users u
+    LEFT JOIN LATERAL (SELECT recorded_at, channel FROM student_contacts WHERE student_id = u.id
+      ORDER BY recorded_at, id LIMIT 1) fc ON true
+    LEFT JOIN LATERAL (SELECT phone FROM student_journeys WHERE student_id = u.id AND status = 'active'
+      ORDER BY created_at DESC LIMIT 1) j ON true
+    LEFT JOIN LATERAL (SELECT phone FROM onboarding_submissions WHERE user_id = u.id
+      ORDER BY created_at DESC, id DESC LIMIT 1) s ON true`;
+const matchFlags = z.object({ role: z.string(), signedUp: z.boolean() });
+// z.object drops the other columns (role, signedUp).
+const matchShape = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  firstContactAt: z.coerce.date().transform((at) => at.toISOString()),
+  channel: z.enum([...cameInByChannels, APP_SIGNUP]).nullable(),
+  phone: z.string().nullable(),
+});
+
 export function createIntakeActions({
   getStaff,
   store = dbStore,
@@ -106,27 +205,41 @@ export function createIntakeActions({
     if (!staff) return { ok: false, code: "FORBIDDEN" };
     const parsed = createStudentInputSchema.safeParse(input);
     if (!parsed.success) return { ok: false, code: "INVALID" };
-    const { name, email, ownerId, contactChannel, customAction, nextCheck } = parsed.data;
+    const { ownerId, overrideReason, name, email, phone, contactChannel, contactPerson, cameInBy, heardFrom } =
+      parsed.data;
+    const fields = { name, email, phone, contactChannel, contactPerson, cameInBy, heardFrom };
+
+    const emailTaken = async (): Promise<CreateStudentResult | null> => {
+      const existing = await store.matchByEmail(fields.email);
+      if (!existing) return null;
+      // Only a student's id and match are ever returned; a staff email stays anonymous.
+      if (existing.role !== "student" || !existing.match) return { ok: false, code: "EMAIL_IN_USE" };
+      const { match } = existing;
+      return { ok: false, code: "STUDENT_EXISTS", studentId: match.id, signedUp: existing.signedUp, match };
+    };
+    // A Gmail can't be shared: no override saves past it.
+    const taken = await emailTaken();
+    if (taken) return taken;
+    // shortcut: two staff adding the same name at once can both pass; an advisory lock on the
+    // normalized name would close it if that ever happens.
+    const match = await store.matchByName(fields.name);
+    if (match && !overrideReason) return { ok: false, code: "NAME_MATCH", match };
+
     try {
       const studentId = await store.create({
-        name,
-        email,
+        ...fields,
         createdById: staff.userId,
         ownerId: ownerId ?? null,
-        contactChannel: contactChannel ?? null,
-        customAction,
-        nextCheck: nextCheck ?? null,
+        // The name comes from the server's own lookup, never the client.
+        firstNote: match && overrideReason ? `Not ${match.name}: ${overrideReason}`.slice(0, 1000) : null,
         nextActor: ownerId != null ? "meetta" : "noOne",
       });
       if (studentId === null) return { ok: false, code: "INVALID" };
       return { ok: true, studentId };
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
-      const existing = await store.findByEmail(email);
-      // Only a student's id is ever returned; a staff email stays anonymous.
-      if (existing?.role === "student")
-        return { ok: false, code: "STUDENT_EXISTS", studentId: existing.id, signedUp: existing.signedUp };
-      return { ok: false, code: "EMAIL_IN_USE" };
+      // Taken between the check and the insert (or a retry after a lost response).
+      return (await emailTaken()) ?? { ok: false, code: "EMAIL_IN_USE" };
     }
   }
 
@@ -150,7 +263,36 @@ export function createIntakeActions({
     return student ? { ok: false, code: "CLAIMED" } : { ok: false, code: "NOT_FOUND" };
   }
 
-  return { createStudent, updateUnclaimedStudent };
+  async function updateIntake(input: unknown): Promise<UpdateIntakeResult> {
+    const staff = await getStaff();
+    if (!staff) return { ok: false, code: "FORBIDDEN" };
+    const parsed = updateIntakeInputSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, code: "INVALID" };
+    const { studentId, journeyId } = parsed.data;
+    if (await store.updateIntake(parsed.data)) {
+      // No phone in the log.
+      log(`student.intake_updated student=${studentId} journey=${journeyId} by=${staff.userId}`);
+      return { ok: true };
+    }
+    // Nothing matched: either no such active journey for this student, or a newer revision.
+    const current = await store.journeyRevision(journeyId, studentId);
+    return current ? { ok: false, code: "STALE" } : { ok: false, code: "NOT_FOUND" };
+  }
+
+  async function recordContact(input: unknown): Promise<RecordContactResult> {
+    const staff = await getStaff();
+    if (!staff) return { ok: false, code: "FORBIDDEN" };
+    const parsed = recordContactInputSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, code: "INVALID" };
+    const { studentId } = parsed.data;
+    const saved = await store.recordContact({ ...parsed.data, recordedBy: staff.userId });
+    if (!saved) return { ok: false, code: "NOT_FOUND" };
+    // No note, no phone in the log; a retried request logs nothing new.
+    if (saved.inserted) log(`student.contact_recorded student=${studentId} by=${staff.userId}`);
+    return { ok: true, studentName: saved.name };
+  }
+
+  return { createStudent, updateUnclaimedStudent, updateIntake, recordContact };
 }
 
 const headers = { "Cache-Control": "no-store" };

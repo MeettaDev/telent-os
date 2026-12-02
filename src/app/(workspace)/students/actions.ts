@@ -3,6 +3,10 @@
 import type {
   CreateStudentInput,
   CreateStudentResult,
+  RecordContactInput,
+  RecordContactResult,
+  UpdateIntakeInput,
+  UpdateIntakeResult,
   UpdateUnclaimedStudentInput,
   UpdateUnclaimedStudentResult,
 } from "@/features/students/types/create";
@@ -40,6 +44,14 @@ export async function updateUnclaimedStudent(
   input: UpdateUnclaimedStudentInput,
 ): Promise<UpdateUnclaimedStudentResult> {
   return actions.updateUnclaimedStudent(input);
+}
+
+export async function updateIntake(input: UpdateIntakeInput): Promise<UpdateIntakeResult> {
+  return actions.updateIntake(input);
+}
+
+export async function recordContact(input: RecordContactInput): Promise<RecordContactResult> {
+  return actions.recordContact(input);
 }
 
 export async function setNextAction(input: SetNextActionInput): Promise<SetNextActionResult> {
