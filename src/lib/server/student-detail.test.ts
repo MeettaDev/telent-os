@@ -56,6 +56,7 @@ const detailRow = (overrides: Record<string, unknown> = {}) => ({
   internalNote: "never shown",
   onboardingDone: true,
   consultationDone: true,
+  planSent: false,
   openBookingDate: "2026-12-09",
   ...overrides,
 });
@@ -125,6 +126,7 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
     signUp: { state: "notSignedUp", at: null },
     onboardingDone: true,
     consultationDone: true,
+    planSent: false,
     openBookingDate: "2026-12-09",
     journey: {
       id: "j-1",

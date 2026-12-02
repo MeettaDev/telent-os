@@ -54,6 +54,8 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
         s.id IS NOT NULL AS "onboardingDone",
         EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
           AS "consultationDone",
+        EXISTS (SELECT 1 FROM student_plans sp WHERE sp.journey_id = j.id AND sp.status <> 'draft')
+          AS "planSent",
         (SELECT to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD') FROM booking b
           WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed')
           ORDER BY b.starts_at LIMIT 1) AS "openBookingDate"
@@ -136,6 +138,7 @@ const rawDetail = z
     saved: z.array(savedUniversitySchema),
     onboardingDone: z.boolean(),
     consultationDone: z.boolean(),
+    planSent: z.boolean(),
     openBookingDate: z.string().nullable(),
   })
   .transform((row): StudentDetail => ({
@@ -146,6 +149,7 @@ const rawDetail = z
     signUp: signUpOf(row.staffCreated, row.claimedAt, row.createdAt),
     onboardingDone: row.onboardingDone,
     consultationDone: row.consultationDone,
+    planSent: row.planSent,
     openBookingDate: row.openBookingDate,
     journey: row.journeyId === null ? null : rawJourney.parse(row),
     onboarding: row.submittedAt === null ? null : rawOnboarding.parse(row),

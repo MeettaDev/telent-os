@@ -371,3 +371,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - `useStaffAction` (every Consultations action: complete, cancel, no-show, delay, meeting link, block dates) now also invalidates `studentKeys.all`, so the Students list, student detail ("Consultation done", Record consultation hint) and My Work update at once instead of after a reload. Record consultation already refreshed Consultations the other way.
 - Validation: typecheck, lint, 538 tests. Build skipped: the user's dev server was running for UAT.
+
+## 2026-12-02 — Next step after a completed consultation (UAT)
+
+- Consultations: a completed booking card shows **Write plan** → `/students/<id>/plan`.
+- Student detail: once the consultation is done and no plan has been sent, **Plan** is the primary button and the hint adds "Next: write and send the plan." The detail read gains `planSent` (a non-draft `student_plans` row on the active journey); sending a plan already invalidates `studentKeys.all`.
+- New keys `consultations.writePlan`, `students.recordNextPlan` (Myanmar needs a native read).
+- Validation: typecheck, lint, 538 tests; `planSent` read proven on Neon (read-only). Build skipped: the user's dev server was running for UAT.

@@ -58,6 +58,8 @@ export const studentDetailSchema = studentListRowSchema
     // 04.1: Yangon day of the active journey's scheduled or delayed booking, else null
     // (Record consultation is disabled and links to /consultations?day=<date>).
     openBookingDate: dateSchema.nullable(),
+    // A plan version has been sent (any status but draft): Plan stops being the highlighted next step.
+    planSent: z.boolean(),
   });
 
 export const setNextActionInputSchema = z

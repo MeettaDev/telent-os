@@ -27,6 +27,8 @@ export function StudentDetailHeader({
   const opener = useRef<HTMLElement | null>(null);
   const recordBlocked =
     !student.journey || !!student.openBookingDate || student.consultationDone;
+  const planNext =
+    student.consultationDone && !!student.journey && !student.planSent;
   const signedUp = student.signUp.state === "signedUp";
   const initial = (Array.from(student.name.trim())[0] ?? "?").toUpperCase();
   return (
@@ -71,7 +73,12 @@ export function StudentDetailHeader({
             </Button>
             <Link
               href={"/students/" + student.id + "/plan"}
-              className={buttonVariants({ variant: "outline", size: "sm" }) + " text-sm"}
+              className={
+                buttonVariants({
+                  variant: planNext ? "default" : "outline",
+                  size: "sm",
+                }) + " text-sm"
+              }
             >
               {s.planLink}
             </Link>
@@ -147,7 +154,9 @@ export function StudentDetailHeader({
             {!student.journey
               ? s.recordHintNoJourney.replace("{name}", student.name)
               : student.consultationDone
-                ? s.recordAlreadyDone
+                ? planNext
+                  ? s.recordAlreadyDone + " " + s.recordNextPlan
+                  : s.recordAlreadyDone
                 : s.recordHintOpenBooking}{" "}
             {student.journey && student.openBookingDate && (
               <Link

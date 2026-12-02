@@ -61,6 +61,14 @@ export function BookingCard({
             <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
           </a>
         )}
+        {booking.status === "completed" && (
+          <Link
+            href={"/students/" + booking.studentId + "/plan"}
+            className="inline-flex items-center gap-1 font-semibold text-primary-hover underline-offset-2 hover:underline"
+          >
+            {t.writePlan}
+          </Link>
+        )}
       </div>
       {booking.completedByName && booking.completedAt && (
         <p className="text-sm text-muted-foreground">
