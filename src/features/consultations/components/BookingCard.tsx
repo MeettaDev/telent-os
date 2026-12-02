@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2, ExternalLink, Video } from "lucide-react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { BookingActions } from "@/features/consultations/components/BookingActions";
 import type { ConsultationBooking } from "@/features/consultations/types";
@@ -34,11 +35,12 @@ export function BookingCard({
       className="space-y-2 rounded-xl border bg-card p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p
-          className={`min-w-0 font-semibold wrap-anywhere ${cancelled ? "text-muted-foreground line-through" : ""}`}
+        <Link
+          href={"/students/" + booking.studentId}
+          className={`min-w-0 rounded-sm font-semibold wrap-anywhere hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${cancelled ? "text-muted-foreground line-through" : ""}`}
         >
           {booking.studentName}
-        </p>
+        </Link>
         <Badge variant={statusVariant[booking.status]}>
           {t.status[booking.status]}
         </Badge>

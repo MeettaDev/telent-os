@@ -361,3 +361,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, 538 tests, build; reads proven read-only on Neon (0 checklists). Security: no findings. Edge-cases: no blocking; fixed first-stage fallback, switch with a dangling active pointer, shared schemas instead of copies, trimmed contract. ui: breadcrumb name, description, dashed empty state.
 - Not seen with data: rows, badges, Previous (no checklist in the dev data) — UAT after your 05 confirm: `docs/uat/06-shared-checklist.md`.
 - Next: area 06 UAT (with 02, 04, 05), then the 06 retro.
+
+## 2026-12-02 — Consultations: student name opens the student (small fix, UAT)
+
+- `BookingCard` turns the student name into a link to `/students/<id>` (same style as the Students table; cancelled stays struck through). UAT request.
+- Validation: typecheck, lint, 538 tests. Build skipped: the user's dev server was running for UAT.
