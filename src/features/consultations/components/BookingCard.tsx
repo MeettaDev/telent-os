@@ -37,7 +37,7 @@ export function BookingCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <Link
           href={"/students/" + booking.studentId}
-          className={`min-w-0 rounded-sm font-semibold wrap-anywhere hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${cancelled ? "text-muted-foreground line-through" : ""}`}
+          className={`min-w-0 cursor-pointer rounded-sm font-semibold wrap-anywhere hover:text-primary-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${cancelled ? "text-muted-foreground line-through" : ""}`}
         >
           {booking.studentName}
         </Link>

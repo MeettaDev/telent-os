@@ -364,5 +364,5 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 ## 2026-12-02 — Consultations: student name opens the student (small fix, UAT)
 
-- `BookingCard` turns the student name into a link to `/students/<id>` (same style as the Students table; cancelled stays struck through). UAT request.
+- `BookingCard` turns the student name into a link to `/students/<id>` (same style as the Students table; cancelled stays struck through). UAT request. Underlined with a pointer cursor on hover (UAT follow-up).
 - Validation: typecheck, lint, 538 tests. Build skipped: the user's dev server was running for UAT.
