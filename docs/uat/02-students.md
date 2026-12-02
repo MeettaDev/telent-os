@@ -27,14 +27,23 @@ Area doc: [02-students.md](../features/02-students.md). Built 2026-12-01: telent
 - [ ] Back in the admin, the student now shows **Signed up <date>**; the pencil is gone; adding that Gmail again shows **This student already uses the app**.
 - [ ] Optional: an Apple sign-in whose email already belongs to a student shows the account-link message instead of merging.
 
-## 02.3 Student detail
+## 02.3 + 02.5 Student detail
 
-- [ ] Open a student from the list: header (photo/initials, sign-up badge, email), journey progress, the now/next card, **Onboarding answers** with readable labels ("—" when empty), **Saved universities** with route names, case details.
+The 02.5 layout (telent-os `f2346d2`, `319f77e`, `69a0055`) replaced the 02.3 page; these lines cover both.
+
+- [ ] Header: avatar or initials, name, status badge, contact line (channel · phone · "added <date> by <staff>", or the sign-up date), Back. Buttons: Set next action, Plan, Checklist, Record consultation (only when allowed).
+- [ ] **Overview / Profile** pills; Profile shows onboarding answers with readable labels ("—" when empty) and saved universities with route names. Reload and Back keep the tab.
+- [ ] Stepper shows the 6 stages from the student's stage (done / current / upcoming), fully rounded pills with a date line; tabs and stepper stay on top while you scroll.
+- [ ] Click a stage: Consultation shows the Consultation card; another stage shows its tasks (Document · App shows · Whose turn · Due, grouped Checking → To do → Long-term → Later → Done), or "The checklist starts after <name> confirms the plan". Reload keeps `?stage=`.
+- [ ] Banner matches the student's state: Not booked ("Waiting for the student to book…", plus last no-show/cancel), Consultation booked, Plan to write, Plan sent ("Waiting for <name> to confirm plan vN"), Change requested, Plan confirmed (stage name + Open checklist). Check the ones your students have; 04–06 walk through the rest.
+- [ ] On a student whose booking start time has passed: **Mark as completed** → banner moves to "Write the plan for <name>". Before the start time there's no button.
+- [ ] Consultation card: 4 steps (book, call, write the plan, student confirms) with real dates, version and who.
+- [ ] Contact and intake card (channel, phone, goal, timing, education; pencil only for unclaimed students); Next action card; Plan summary card once a plan was sent, linking to the plan page.
 - [ ] **Set next action** with an owner, Meetta’s turn, an action and a date → saved toast; the Students list row shows the change without a reload.
 - [ ] Meetta’s turn without an owner shows "Choose an owner…"; a past date is refused.
 - [ ] Open the same student in a second tab, save there, then save in the first tab → "Someone else changed this student" and the page refreshes.
-- [ ] `/students/MM-2026-0150` and `/students/<id>/plan` show "not found".
-- [ ] Myanmar, dark mode and phone width look right.
+- [ ] `/students/MM-2026-0150` shows "not found".
+- [ ] Myanmar, dark mode, and phone width (one column; the stepper scrolls sideways).
 
 ## 02.4 My Work
 
@@ -47,7 +56,8 @@ Area doc: [02-students.md](../features/02-students.md). Built 2026-12-01: telent
 - A student who signed up on the phone and later uses Google on the **web** gets "account not linked"; web Google's refusal still shows Better Auth's own page.
 - Myanmar dates show in English in some browsers.
 - Staff-added students can't be deleted yet; test student 21 "UAT Added Student" stays.
-- Documents, messages, history, the plan and review pages stay hidden until their areas.
+- Message, Ask for a file, document review, Activity log, People and the `M-…` id stay hidden until their areas.
+- 02.6 (intake fields and contact history) isn't built yet; the area is accepted after its lines are added.
 
 ## Result
 

@@ -415,3 +415,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Grill decisions recorded in `docs/features/07-passport-review.md` (full list and 07.1 in the mobile doc). Review queue and decisions see only the active checklist; Request a new copy is the one exception to a single decision. 07.1 adds carry-over to the confirm service here.
 - `.env.example`: R2 variables (Object Read only token, same bucket). No code changed.
 - Next: 07.1 build (mobile + carry-over here), then 07.2 Passport review.
+
+## 2026-12-02 — 02 UAT checklist covers the 02.5 page
+
+- `docs/uat/02-students.md`: the old 02.3 detail section is replaced by checks for the 02.5 layout (header, Overview/Profile, clickable stepper and stage card, banner states, Mark as completed, cards); notes that 02.6 lines come after it is built. Docs only.
