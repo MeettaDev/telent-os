@@ -27,6 +27,7 @@ Build one step at a time, back to back; one UAT after 02.4.
 | 02.2 | Both | Add student (staff-created row + journey) and claim on Google sign-in; schema SQL; closes the implicit email-linking gap |
 | 02.3 | Admin | Student detail: profile, onboarding answers, saved universities, journey, real next-action dialog |
 | 02.4 | Admin | Real dashboard shell (mock tiles removed; real consultations and "no next action" counts) |
+| 02.5 | Admin | Student detail layout from the design (`meetta/student-detail.png`), real data only; Mark as completed on the page |
 
 ### 02.1 Students list
 
@@ -77,6 +78,42 @@ Checked read-only on 2026-12-01: no mixed-case emails, no duplicate (`providerId
 - [ ] `/students/<id>` shows real onboarding, saved universities and journey; `/students/MM-2026-0150` is 404.
 - [ ] Setting a next action persists across reload and another browser; a stale save gets a clear message.
 - [ ] Hidden panels leave no gaps; phone width and Myanmar look right.
+
+### 02.5 Student detail layout
+
+Added during the 02–06 UAT (user, 2026-12-02), from the design `meetta/student-detail.png`. Real data only; parts of the design without data stay hidden until their areas (Message → 13, Ask for a file and document review → 07–11, Activity log, People, Legalization tab, staff booking, Record outcome tags and notes, the `M-…` student id).
+
+**Layout** (the design is the reference; reuse existing cards, badges and buttons):
+- **Header:** avatar, name, a status badge (from the banner state below), a contact line (contact channel · phone if any · "added <date> by <staff>" for staff-created students, else the sign-up date), the back button. Buttons: Set next action (primary, existing dialog), Plan, Checklist, Record consultation (existing, shown only when allowed).
+- **Tabs:** Overview and Profile (`?tab=profile`). Profile holds today's onboarding answers and saved universities.
+- **Stepper:** the 6 journey stages from the stored `current_stage` (before = done, equal = current, after = upcoming). Consultation's sub-label: Not booked / Booked · <day> / Done.
+- **Banner:** one line for the current state and at most one button (table below).
+- **Overview left:** **Consultation** card with 4 steps from real rows — Book the first consultation (booked day, time, mode), Consultation call (done: completed at · by), Write the plan (sent: version), Student confirms (confirmed: date, in app / in person) — and **Contact and intake** (contact channel, phone, goal, timing, education; the pencil edit stays as today for unclaimed students).
+- **Overview right:** **Next action** (action, due, owner; existing data), **Plan** summary once a plan was sent (school, program, start, TOPIK, status vN, link to the plan page).
+- **Phone width:** one column (banner, left cards, right cards); the stepper scrolls sideways.
+
+**Banner states** (first match wins, in this order):
+
+| State | Banner text | Button | Badge |
+|---|---|---|---|
+| No active journey | "No active journey" | — | — |
+| Plan confirmed, no pending change request | the current stage name (e.g. "Documents") | **Open checklist** | Plan confirmed |
+| Pending change request on the journey (plan sent or confirmed; same rule as the Change requests tile) | "<name> asked to change the plan" | **Open plan** | Change requested |
+| Plan sent, not confirmed (also a replacement sent over a confirmed plan: the stepper and checklist stay on the old confirmed plan) | "Waiting for <name> to confirm plan vN" | **Open plan** | Plan sent |
+| Consultation done (a completed booking, including one saved with Record consultation), no plan sent (a draft counts as not sent) | "Write the plan for <name>" | **Open plan** | Plan to write |
+| Open booking (scheduled or delayed) | "Consultation · <day> · <time> · <mode>" | **Mark as completed** only once the start time has passed; before that, no button | Consultation booked |
+| No booking and no completed consultation | "Waiting for the student to book a consultation"; after a no-show or cancellation also "Last booking: no-show / cancelled on <day>" | — | Not booked |
+
+**Data:** the detail read (`/api/students/[id]`) adds the open booking (id, starts at, mode, status), the last completed booking (completed at, by name), the last closed booking (no-show or cancelled, with its day), the plan summary (version, status, school, program, start, TOPIK, sent at, confirmed at + method) and `changePending` (any pending change request on the journey); staff-only route, no new SQL tables.
+
+**Files.** `src/lib/server/student-detail.ts` (+ test), `src/features/students/types/detail.ts`, `StudentDetailView.tsx`, `StudentDetailHeader.tsx`, `StudentDetailPanels.tsx`, new presentational pieces under `src/features/students/components/detail/`, dictionaries.
+
+**Acceptance.**
+- [ ] Each banner state shows its text, button and badge (unit-tested state function, including a completed booking plus an open one, and a change request on a confirmed plan; live on the states the dev data has).
+- [ ] The detail query key sits under `studentKeys.all`, so a booking action anywhere refreshes the page; a booking changed elsewhere returns its error and the page refetches.
+- [ ] Mark as completed completes the booking and the banner moves to "Write the plan"; a stale page shows the error and refreshes.
+- [ ] Profile tab shows onboarding answers and saved universities; Back and reload keep the tab.
+- [ ] en/my, dark mode, phone width.
 
 ### 02.4 Real dashboard shell
 
