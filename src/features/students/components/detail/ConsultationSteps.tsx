@@ -12,12 +12,17 @@ type Props = {
   confirmed: { at: string; method: string } | null;
 };
 
+type StepState = "done" | "current" | "later";
+
+// Design: green check when done, blue number for the first open step, grey number after it.
 function Step({
-  done,
+  n,
+  state,
   title,
   detail,
 }: {
-  done: boolean;
+  n: number;
+  state: StepState;
   title: string;
   detail: string;
 }) {
@@ -26,24 +31,22 @@ function Step({
       <span
         aria-hidden="true"
         className={cn(
-          "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border",
-          done
-            ? "border-transparent bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-            : "border-border bg-card",
+          "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white",
+          state === "done" && "bg-emerald-700",
+          state === "current" && "bg-primary text-primary-foreground",
+          state === "later" && "bg-muted-foreground/70",
         )}
       >
-        {done && <Check className="size-3.5" />}
+        {state === "done" ? <Check className="size-3.5" /> : n}
       </span>
       <div className="min-w-0">
+        <p className="text-sm font-semibold leading-5">{title}</p>
         <p
           className={cn(
-            "text-sm font-semibold leading-5",
-            !done && "text-muted-foreground",
+            "text-xs leading-5 wrap-anywhere",
+            state === "current" ? "text-primary" : "text-muted-foreground",
           )}
         >
-          {title}
-        </p>
-        <p className="text-xs leading-5 text-muted-foreground wrap-anywhere">
           {detail}
         </p>
       </div>
@@ -92,6 +95,19 @@ export function ConsultationSteps({
         .filter(Boolean)
         .join(" · ")
     : d.steps.confirmNone;
+  const steps = [
+    { done: !!booking || !!completed, title: d.steps.book, detail: bookDetail },
+    { done: !!completed, title: d.steps.call, detail: callDetail },
+    {
+      done: !!planSent,
+      title: d.steps.plan,
+      detail: planSent
+        ? d.steps.planSent.replace("{version}", String(planSent.version))
+        : d.steps.planNone,
+    },
+    { done: !!confirmed, title: d.steps.confirm, detail: confirmDetail },
+  ];
+  const firstOpen = steps.findIndex((step) => !step.done);
   return (
     <Card>
       <CardHeader className="pb-4">
@@ -99,29 +115,21 @@ export function ConsultationSteps({
       </CardHeader>
       <CardContent>
         <ol className="space-y-4">
-          <Step
-            done={!!booking || !!completed}
-            title={d.steps.book}
-            detail={bookDetail}
-          />
-          <Step done={!!completed} title={d.steps.call} detail={callDetail} />
-          <Step
-            done={!!planSent}
-            title={d.steps.plan}
-            detail={
-              planSent
-                ? d.steps.planSent.replace(
-                    "{version}",
-                    String(planSent.version),
-                  )
-                : d.steps.planNone
-            }
-          />
-          <Step
-            done={!!confirmed}
-            title={d.steps.confirm}
-            detail={confirmDetail}
-          />
+          {steps.map((step, index) => (
+            <Step
+              key={step.title}
+              n={index + 1}
+              state={
+                step.done
+                  ? "done"
+                  : index === firstOpen
+                    ? "current"
+                    : "later"
+              }
+              title={step.title}
+              detail={step.detail}
+            />
+          ))}
         </ol>
       </CardContent>
     </Card>

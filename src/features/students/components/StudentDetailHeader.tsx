@@ -74,15 +74,6 @@ export function StudentDetailHeader({
         ]}
         actions={
           <>
-            {student.journey && (
-              <Button
-                type="button"
-                className="rounded-full px-6 text-sm"
-                onClick={(event) => onSetNext(event.currentTarget)}
-              >
-                {s.detailSetNext}
-              </Button>
-            )}
             <Link
               href={"/students/" + student.id + "/plan"}
               className={
@@ -91,15 +82,6 @@ export function StudentDetailHeader({
               }
             >
               {s.planLink}
-            </Link>
-            <Link
-              href={"/students/" + student.id + "/checklist"}
-              className={
-                buttonVariants({ variant: "outline", size: "sm" }) +
-                " rounded-full px-4 text-sm"
-              }
-            >
-              {s.checklistLink}
             </Link>
             {canRecord && (
               <Button
@@ -111,6 +93,15 @@ export function StudentDetailHeader({
                 onClick={() => setRecording(true)}
               >
                 {s.recordAction}
+              </Button>
+            )}
+            {student.journey && (
+              <Button
+                type="button"
+                className="rounded-full px-6 text-sm"
+                onClick={(event) => onSetNext(event.currentTarget)}
+              >
+                {s.detailSetNext}
               </Button>
             )}
           </>

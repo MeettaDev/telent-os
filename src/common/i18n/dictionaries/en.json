@@ -243,7 +243,6 @@
     "statusConsultationNot": "Consultation not yet",
     "recordAction": "Record consultation",
     "planLink": "Plan",
-    "checklistLink": "Checklist",
     "recordTitle": "Record consultation",
     "recordIntro": "A consultation that already happened, such as a walk-in. It is saved as completed and can’t be edited later.",
     "recordHintNoJourney": "{name} hasn’t finished onboarding yet.",

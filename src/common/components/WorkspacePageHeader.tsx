@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, Menu } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { useAppShellStore } from "@/common/stores/app-shell-store";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
@@ -34,12 +34,20 @@ export function WorkspacePageHeader({
     <header
       className={cn(
         "sticky top-0 z-20 bg-background px-4 pt-4 md:px-6 xl:px-8",
-        breadcrumbs
+        breadcrumbs || back
           ? "space-y-4 pb-4 sm:pt-8"
           : "space-y-5 pb-5 md:pt-6 xl:pt-8",
       )}
     >
-      {breadcrumbs && (
+      {back ? (
+        <Link
+          href={back.href}
+          className="inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold text-muted-foreground hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          {dictionary.sidebar.backTo.replace("{name}", () => back.label)}
+        </Link>
+      ) : breadcrumbs && (
         <nav
           aria-label={breadcrumbLabel ?? dictionary.studentWorkspace.breadcrumb}
           className="flex flex-wrap items-center gap-2 text-sm font-semibold text-muted-foreground"
@@ -76,21 +84,6 @@ export function WorkspacePageHeader({
           >
             <Menu aria-hidden="true" />
           </Button>
-          {back && (
-            <Link
-              href={back.href}
-              aria-label={dictionary.sidebar.backTo.replace(
-                "{name}",
-                () => back.label,
-              )}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "icon" }),
-                "shrink-0",
-              )}
-            >
-              <ArrowLeft aria-hidden="true" />
-            </Link>
-          )}
           {avatar}
           <div className="min-w-0 flex-1">
             <h1

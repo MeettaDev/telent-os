@@ -419,3 +419,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-12-02 — 02 UAT checklist covers the 02.5 page
 
 - `docs/uat/02-students.md`: the old 02.3 detail section is replaced by checks for the 02.5 layout (header, Overview/Profile, clickable stepper and stage card, banner states, Mark as completed, cards); notes that 02.6 lines come after it is built. Docs only.
+
+## 2026-12-02 — 02.5 UAT: row click, header buttons, back link, consultation card
+
+- Students list rows open the student on click; detail header buttons are Plan, Record consultation, Set next action (Checklist button removed, banner and stage tabs cover it); `WorkspacePageHeader` shows a small "← Back to …" link above the title instead of breadcrumbs + icon on every detail page; Consultation card has numbered green/blue/grey circles. Not built yet (with their areas): Open review/View/Ask for a file (07–11), Remind (19), Message (13), Record the outcome (new step 02.7).
+- Validation: typecheck, lint, 571 tests. Not checked in a browser (needs a signed-in session).

@@ -31,13 +31,14 @@ Area doc: [02-students.md](../features/02-students.md). Built 2026-12-01: telent
 
 The 02.5 layout (telent-os `f2346d2`, `319f77e`, `69a0055`) replaced the 02.3 page; these lines cover both.
 
-- [ ] Header: avatar or initials, name, status badge, contact line (channel · phone · "added <date> by <staff>", or the sign-up date), Back. Buttons: Set next action, Plan, Checklist, Record consultation (only when allowed).
+- [ ] A click anywhere on a Students list row opens the student (the pencil still edits).
+- [ ] Header: "← Back to Students" link above, avatar or initials, name, status badge, contact line (channel · phone · "added <date> by <staff>", or the sign-up date). Buttons: Plan, Record consultation (only when allowed), Set next action.
 - [ ] **Overview / Profile** pills; Profile shows onboarding answers with readable labels ("—" when empty) and saved universities with route names. Reload and Back keep the tab.
 - [ ] Stepper shows the 6 stages from the student's stage (done / current / upcoming), fully rounded pills with a date line; tabs and stepper stay on top while you scroll.
 - [ ] Click a stage: Consultation shows the Consultation card; another stage shows its tasks (Document · App shows · Whose turn · Due, grouped Checking → To do → Long-term → Later → Done), or "The checklist starts after <name> confirms the plan". Reload keeps `?stage=`.
 - [ ] Banner matches the student's state: Not booked ("Waiting for the student to book…", plus last no-show/cancel), Consultation booked, Plan to write, Plan sent ("Waiting for <name> to confirm plan vN"), Change requested, Plan confirmed (stage name + Open checklist). Check the ones your students have; 04–06 walk through the rest.
 - [ ] On a student whose booking start time has passed: **Mark as completed** → banner moves to "Write the plan for <name>". Before the start time there's no button.
-- [ ] Consultation card: 4 steps (book, call, write the plan, student confirms) with real dates, version and who.
+- [ ] Consultation card: 4 numbered steps (book, call, write the plan, student confirms); green check when done, blue number and blue text on the next open step; real dates, version and who.
 - [ ] Contact and intake card (channel, phone, goal, timing, education; pencil only for unclaimed students); Next action card; Plan summary card once a plan was sent, linking to the plan page.
 - [ ] **Set next action** with an owner, Meetta’s turn, an action and a date → saved toast; the Students list row shows the change without a reload.
 - [ ] Meetta’s turn without an owner shows "Choose an owner…"; a past date is refused.

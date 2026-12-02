@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { Pagination, type PageSize } from "@/common/components/Pagination";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
@@ -98,6 +99,7 @@ export function StudentsTable({
   });
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const [editing, setEditing] = useState<StudentListRow | null>(null);
+  const router = useRouter();
   const opener = useRef<HTMLButtonElement | null>(null);
   const dash = <span className="text-muted-foreground">—</span>;
 
@@ -164,7 +166,19 @@ export function StudentsTable({
                     ) + 1
                   : 0;
                 return (
-                  <TableRow key={student.id}>
+                  <TableRow
+                    key={student.id}
+                    className="cursor-pointer"
+                    onClick={(event) => {
+                      // The name link stays the keyboard path; clicks on buttons and links keep their own action.
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest("a, button")
+                      )
+                        return;
+                      router.push("/students/" + student.id);
+                    }}
+                  >
                     <TableCell className="min-w-64">
                       <div className="flex items-center gap-3">
                         <Avatar name={student.name} image={student.image} />

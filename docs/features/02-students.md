@@ -29,6 +29,7 @@ Build one step at a time, back to back; one UAT after 02.4.
 | 02.4 | Admin | Real dashboard shell (mock tiles removed; real consultations and "no next action" counts) |
 | 02.5 | Admin | Student detail layout from the design (`meetta/student-detail.png`), real data only; Mark as completed on the page |
 | 02.6 | Both | Add student intake (design `meetta/student-adding.png`), name/Gmail duplicate check, staff-only contact history; schema SQL; after 02.5 |
+| 02.7 | Both | Consultation outcome: staff record the outcome and notes after the call (design step "Record the outcome · View notes"); schema SQL; grill first |
 
 ### 02.1 Students list
 
@@ -94,6 +95,8 @@ Added during the 02–06 UAT (user, 2026-12-02), from the design `meetta/student
 - **Overview left:** **Consultation** card with 4 steps from real rows — Book the first consultation (booked day, time, mode), Consultation call (done: completed at · by), Write the plan (sent: version), Student confirms (confirmed: date, in app / in person) — and **Contact and intake** (contact channel, phone, goal, timing, education; the pencil edit stays as today for unclaimed students).
 - **Overview right:** **Next action** (action, due, owner; existing data), **Plan** summary once a plan was sent (school, program, start, TOPIK, status vN, link to the plan page).
 - **Phone width:** one column (banner, left cards, right cards); the stepper scrolls sideways.
+
+**UAT changes (user, 2026-12-02):** a click anywhere on a Students list row opens the student (the name link stays the keyboard path); header buttons are Plan, Record consultation (when allowed) and Set next action last, the Checklist button is gone (the banner's Open checklist and the stage tabs cover it); every detail page shows a small "← Back to <page>" link above the title in place of the breadcrumb and icon button; the Consultation card uses numbered circles (green check done, blue number for the first open step, grey after). Design buttons each come with their area, hidden until then: Open review, View and file previews with 07 (then 08–11 per document), Ask for a file with 07, Remind with 19, Message with 13; the Record the outcome step with 02.7.
 
 **Banner states** (first match wins, in this order):
 
