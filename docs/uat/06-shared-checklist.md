@@ -1,6 +1,6 @@
 # UAT — Area 06 Shared checklist
 
-Area docs: [mobile](../../../meetta-v3/docs/features/06-shared-checklist.md) · [admin](../features/06-checklist-process-view.md). Built 2026-12-02: meetta-v3 `d2d82dd` (06.2, local); telent-os `9de5978` (06.2 confirm sets the stage), 06.3 commit below. 06.1 was done before the grill. Run **after [05](05-plan-confirmation.md)** on the same test student: every check here needs a confirmed plan. Mark each line ✅ or note what went wrong.
+Area docs: [mobile](../../../meetta-v3/docs/features/06-shared-checklist.md) · [admin](../features/06-checklist-process-view.md). Built 2026-12-02: meetta-v3 `d2d82dd` (06.2, local); telent-os `9de5978` (06.2 confirm sets the stage), 06.3 `86a2078`. 06.1 was done before the grill. Run **after [05](05-plan-confirmation.md)** on the same test student: every check here needs a confirmed plan. Mark each line ✅ or note what went wrong.
 
 ## Before you start
 
