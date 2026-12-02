@@ -57,6 +57,8 @@ Upload and student-read endpoints are owned by the [mobile doc](../../../meetta-
 
 ## Rules and edge cases
 - Any staff user may review any student (dbml note). Reviewer is the session user, never a client field.
+- Queue, `getReview` and `decideSubmission` see only steps of the journey's active checklist, re-checked under the journey lock; an attempt on an inactive checklist (left behind by carry-over) returns `STALE_ATTEMPT` (mobile 07.1).
+- Request a new copy on an approved attempt is the one exception to the single decision; its end state is defined in mobile 07.1.
 - Decide only the latest `submitted` attempt; one terminal decision per attempt. Retry with the same input returns the same review (idempotent on `submissionId` + decision).
 - Save decision, `submission.status`, step status, unlocked tasks and `activity` in one transaction under the journey lock.
 - `staffNote` is staff-only: never copied into `feedback`, chat, notifications or any Expo response. Replace today's "note for the student" field with a separate student message and staff note.
@@ -81,7 +83,8 @@ Upload and student-read endpoints are owned by the [mobile doc](../../../meetta-
 - [ ] The student page stage card shows a real student's Passport upload under its task row (image thumbnail or file chip, labelled by paper type) and opens it through a short-lived signed URL; staff only, never in an Expo response.
 
 ## Decisions from grilling
-_Empty until this feature's /grill-me._
+
+Area grill, 2026-12-02; full list in the [mobile doc](../../../meetta-v3/docs/features/07-passport.md#decisions-from-grilling). Admin-side summary: the 4 Passport guidance lines are the review checks (replacing the 3 Legalized checks); Fix checks become reasons (many) plus Other, with an editable prefilled message; a separate staff-only note (`submission_reviews.staff_note`); no chat card or next-check date; a "Documents to review" My Work tile opening `/students?review=waiting`; approved Passports can be reopened with "Request a new copy"; existing review page design kept.
 
 ## Links
 - [Mobile 07 Passport](../../../meetta-v3/docs/features/07-passport.md) — attempt/evidence model, storage, upload API

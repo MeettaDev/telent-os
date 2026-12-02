@@ -409,3 +409,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - Set next action opens a floating card (Radix Popover, no overlay) from the user's picture: segmented whose-turn pills (Meetta, Student, Office / university, No one), WHAT with quick chips (fill the text and set the turn; client-only), owner and next-check pill fields, Cancel/Save pills; outside clicks don't drop typed changes. Header buttons are pills. Save logic unchanged (zod, STALE/NOT_FOUND, owner rule, past date). `OwnerPicker` and `DatePicker` gained optional style props; Add student and Record consultation look unchanged. Stepper current stage shows only its date line.
 - Validation: typecheck, lint, 564 tests; live on student 21 in en/my, light/dark, 375 px, including one real Save, then the journey restored to its exact values (custom_action, next_actor, next_check, owner_id, revision 14) and re-read.
+
+## 2026-12-02 — 07 Passport: area grill
+
+- Grill decisions recorded in `docs/features/07-passport-review.md` (full list and 07.1 in the mobile doc). Review queue and decisions see only the active checklist; Request a new copy is the one exception to a single decision. 07.1 adds carry-over to the confirm service here.
+- `.env.example`: R2 variables (Object Read only token, same bucket). No code changed.
+- Next: 07.1 build (mobile + carry-over here), then 07.2 Passport review.
