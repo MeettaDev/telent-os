@@ -346,3 +346,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Area 05 built (telent-os `81daa45`, `e841888`, `b67060a`; meetta-v3 `141d364`, `20b5af8`, `2674dc8`); the user runs the UAT next (`telent-os/docs/uat/05-plan-confirmation.md`). Retro held first at the user's request.
 - Keep: rolled-back Neon proofs of every SQL path; the edge-cases review (all 6 blocking findings, each a stale page or version); the area grill settling the big rules first (staff confirm, a fresh checklist on replacement).
 - Lessons, applied to `/build-feature` and `edge-cases.md`: the doc's visa check refused every real program (none has a visa), a change request relocked a confirmed plan's tasks, and sending over a confirmed plan was undefined until review. Grills now run every rule against real rows, make a status table (each status against student and staff) that edge-cases reviews before the docs are shown, and settle per action what happens on a stale page or a simultaneous action. The 06 docs open the carry-over question.
+
+## 2026-12-02 — 06.2 Confirm sets the journey's current stage
+
+- `confirmPlan` computes `current_stage` from the copied rows (first stage with a required task not completed, else `study`; `stageSchema`) and sets it in the existing final `UPDATE student_journeys` (no new statement or lock). Retries don't touch it; a replacement recomputes it. The student list and detail now show Documents after a confirm.
+- Plan form TOPIK hint is now "e.g. 2" (en/my), so the checklist title reads "TOPIK Level 2".
+- Validation: typecheck, lint, 523 tests, build; rolled-back Neon proof (0 rows left). Security: no findings.
+- Next: 06.3 admin checklist page.

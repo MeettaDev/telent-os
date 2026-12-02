@@ -2309,7 +2309,7 @@
       "schedule": "Start",
       "scheduleHint": "e.g. Mar 2027, apply by Jan 15",
       "topik": "TOPIK target",
-      "topikHint": "e.g. Level 2",
+      "topikHint": "e.g. 2",
       "whyTitle": "Why this route",
       "studentReads": "The student reads this in the app",
       "why": "Why this route (one reason per line)",

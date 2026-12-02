@@ -409,6 +409,21 @@ test("confirmPlan: copies the plan's selection into a new checklist and confirms
   const passport = rows.tasks.find((t) => t.taskKey === "passport");
   assert.deepEqual(passport?.prerequisites, needs("plan-confirmed"));
   assert.equal(passport?.stage, "documents");
+  // Consultation is completed at copy time; passport is the first open required task.
+  assert.equal(rows.currentStage, "documents");
+});
+
+test("confirmPlan: current stage is study when every required task is completed", async () => {
+  // An optional open task doesn't hold the stage back.
+  tree = {
+    revision: 6,
+    tasks: [
+      consultation,
+      task("extra", [step("extra:upload")], { required: false }),
+    ],
+  };
+  await mod.confirmPlan(input(), store);
+  assert.equal(writes[0].currentStage, "study");
 });
 
 test("confirmPlan: a journey that already has a checklist assigns a replacement", async () => {
@@ -419,11 +434,20 @@ test("confirmPlan: a journey that already has a checklist assigns a replacement"
       planVersion: 1,
       templateRevision: 5,
     });
+  tree = {
+    revision: 6,
+    tasks: [
+      consultation,
+      task("application", [step("submit")], { stage: "application" }),
+    ],
+  };
   await mod.confirmPlan(
     input({ method: "admin_confirmation", confirmerId: 7 }),
     store,
   );
   assert.equal(writes[0].checklist.assignmentReason, "plan_replacement");
+  // Recomputed from the new checklist: no Documents task in this copy.
+  assert.equal(writes[0].currentStage, "application");
   assert.equal(writes[0].checklist.assignedBy, 7);
   assert.deepEqual(writes[0].confirm, {
     version: 2,
@@ -436,7 +460,9 @@ test("confirmPlan: an exact retry returns the same ids without writing", async (
   const first = await mod.confirmPlan(input(), store);
   const again = await mod.confirmPlan(input(), store);
   assert.deepEqual(again, { ...first, created: false });
+  // The retry writes nothing, so current_stage is left as the first confirm set it.
   assert.equal(writes.length, 1);
+  assert.deepEqual(order.slice(3), ["journey journey-1 v2"]);
 });
 
 test("confirmPlan: two concurrent confirms make one checklist", async () => {

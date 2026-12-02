@@ -6,6 +6,7 @@ import {
   type ConfirmationMethod,
   type ConfirmCode,
 } from "@/features/students/types/plan";
+import { stageSchema } from "@/features/task-templates/schemas";
 import { selectForPlan } from "@/features/task-templates/select";
 import {
   templateTreeSchema,
@@ -137,6 +138,8 @@ export type CopyRows = {
   steps: StepRow[];
   papers: PaperRow[];
   confirm: { version: number; confirmerId: number; method: ConfirmationMethod };
+  /** student_journeys.current_stage after this confirm (see currentStageOf). */
+  currentStage: z.infer<typeof stageSchema>;
 };
 
 /** One transaction's reads and writes. */
@@ -252,6 +255,19 @@ export function copyRows(
 }
 
 /**
+ * The first stage, in journey_stage order, holding a required task that isn't completed;
+ * `study` when there is none (06.2).
+ */
+function currentStageOf(tasks: TaskRow[]): CopyRows["currentStage"] {
+  const open = stageSchema.options.find((stage) =>
+    tasks.some(
+      (t) => t.stage === stage && t.required && t.status !== "completed",
+    ),
+  );
+  return stageSchema.parse(open ?? "study");
+}
+
+/**
  * Confirms `expectedPlanVersion` and copies its checklist, all in one transaction (05.1). An
  * exact retry, or a confirm that waited on another, returns the checklist already made.
  */
@@ -296,6 +312,7 @@ export async function confirmPlan(
       universityProgramId,
     });
     const checklistId = randomUUID();
+    const rows = copyRows(selected);
     await tx.write({
       journeyId,
       checklist: {
@@ -312,12 +329,13 @@ export async function confirmPlan(
           ? "plan_replacement"
           : "plan_confirmed",
       },
-      ...copyRows(selected),
+      ...rows,
       confirm: {
         version,
         confirmerId: input.confirmerId,
         method: input.method,
       },
+      currentStage: currentStageOf(rows.tasks),
     });
     return {
       ok: true,
@@ -386,7 +404,15 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
         .object({ revision: z.number().int(), tree: z.unknown() })
         .parse(row);
     },
-    async write({ journeyId, checklist: c, tasks, steps, papers, confirm }) {
+    async write({
+      journeyId,
+      checklist: c,
+      tasks,
+      steps,
+      papers,
+      confirm,
+      currentStage,
+    }) {
       await run(sql`
         INSERT INTO student_checklists (id, journey_id, booking_id, plan_version, route_id, visa_id,
           university_program_id, template_revision, plan_snapshot, assigned_by, assignment_reason)
@@ -433,7 +459,8 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
         throw new Error("plan.confirm: plan changed under its row lock");
       await run(sql`
         UPDATE student_journeys SET previous_checklist_id = active_checklist_id,
-          active_checklist_id = ${c.id}::uuid, revision = revision + 1
+          active_checklist_id = ${c.id}::uuid, revision = revision + 1,
+          current_stage = ${currentStage}::journey_stage
         WHERE id = ${journeyId}`);
     },
   };
