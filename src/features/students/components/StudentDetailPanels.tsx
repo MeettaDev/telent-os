@@ -144,10 +144,7 @@ export function ContactIntake({
     return options && Object.hasOwn(options, code) ? options[code] : code;
   };
   const rows = [
-    [
-      s.detailContact,
-      channelLabel(channels, channel) ?? dash,
-    ],
+    [s.detailContact, channelLabel(channels, channel) ?? dash],
     [s.detailLabels.phone, phone ?? dash],
     [s.detailLabels.goal, label("goal", onboarding?.goal)],
     [s.detailLabels.timing, label("timing", onboarding?.timing)],
@@ -195,7 +192,10 @@ export function NextActionCard({
         }).format(new Date(journey.nextCheck + "T00:00:00Z"))
     : t.noDate;
   const rows = [
-    [dictionary.detailLayout.nextAction, journey.customAction || s.detailNoAction],
+    [
+      dictionary.detailLayout.actionLabel,
+      journey.customAction || s.detailNoAction,
+    ],
     [s.detailDue, due],
     [s.detailOwner, journey.owner?.name ?? dash],
   ];

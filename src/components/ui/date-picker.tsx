@@ -5,6 +5,7 @@ import { format, parseISO } from "date-fns";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
+import { cn } from "@/lib/utils";
 import {
   Popover,
   PopoverContent,
@@ -23,6 +24,10 @@ type DatePickerProps = Pick<
   locale: string;
   getMinDate?: () => string;
   getMaxDate?: () => string;
+  /** Extra trigger classes (merged after the defaults). */
+  className?: string;
+  /** How the chosen date reads on the trigger; the default is day, short month, year. */
+  displayOptions?: Intl.DateTimeFormatOptions;
 };
 
 export function DatePicker({
@@ -34,6 +39,8 @@ export function DatePicker({
   locale,
   getMinDate,
   getMaxDate,
+  className,
+  displayOptions = { day: "numeric", month: "short", year: "numeric" },
   ...triggerProps
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
@@ -41,11 +48,7 @@ export function DatePicker({
   const minDate = getMinDate ? parseISO(getMinDate()) : undefined;
   const maxDate = getMaxDate ? parseISO(getMaxDate()) : undefined;
   const display = date
-    ? new Intl.DateTimeFormat(locale, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(date)
+    ? new Intl.DateTimeFormat(locale, displayOptions).format(date)
     : placeholder;
 
   function selectDate(day: Date | undefined) {
@@ -60,7 +63,10 @@ export function DatePicker({
           type="button"
           variant="outline"
           data-empty={!date}
-          className="h-11 w-full justify-between border-input px-3 font-normal text-foreground data-[empty=true]:text-muted-foreground aria-invalid:border-destructive"
+          className={cn(
+            "h-11 w-full justify-between border-input px-3 font-normal text-foreground data-[empty=true]:text-muted-foreground aria-invalid:border-destructive",
+            className,
+          )}
           {...triggerProps}
         >
           {display}
@@ -77,12 +83,10 @@ export function DatePicker({
           autoFocus
           defaultMonth={date ?? minDate ?? maxDate}
           today={minDate ?? maxDate}
-          disabled={
-            [
-              ...(minDate ? [{ before: minDate }] : []),
-              ...(maxDate ? [{ after: maxDate }] : []),
-            ]
-          }
+          disabled={[
+            ...(minDate ? [{ before: minDate }] : []),
+            ...(maxDate ? [{ after: maxDate }] : []),
+          ]}
           selected={date}
           onSelect={selectDate}
         />

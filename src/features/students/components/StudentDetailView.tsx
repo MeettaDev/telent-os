@@ -81,6 +81,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   // The journey as it was when the dialog opened: a refetch never closes or reopens the dialog.
   const [editing, setEditing] = useState<StudentJourney | null>(null);
   const [editingStudent, setEditingStudent] = useState(false);
+  // The Set next action button the card hangs under.
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const router = useRouter();
   const pathname = usePathname();
@@ -223,6 +225,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
         banner={banner}
         onSetNext={(element) => {
           opener.current = element;
+          setAnchor(element);
           setEditing(journey);
         }}
       />
@@ -383,6 +386,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
           studentId={data.id}
           studentName={data.name}
           journey={editing}
+          anchor={anchor}
           onClose={() => setEditing(null)}
           returnFocus={() => opener.current?.focus()}
         />

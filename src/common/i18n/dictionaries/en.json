@@ -2571,7 +2571,17 @@
     },
     "contactTitle": "Contact and intake",
     "nextTitle": "Next action",
-    "nextAction": "Action",
+    "nextAction": {
+      "title": "Next action · {name}",
+      "what": "What",
+      "office": "Office / university",
+      "chips": {
+        "file": "Send a file",
+        "chat": "Reply in Chat",
+        "call": "Book a call",
+        "university": "Wait for university"
+      }
+    },
     "plan": {
       "title": "Plan",
       "school": "School",
@@ -2612,7 +2622,8 @@
       "stepsDone": "{done} of {total} done",
       "needsChanges": "Needs changes"
     },
-    "by": "by {date}"
+    "by": "by {date}",
+    "actionLabel": "Action"
   },
   "detailBanner": {
     "noJourney": "No active journey",

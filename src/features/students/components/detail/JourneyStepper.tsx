@@ -130,7 +130,7 @@ export function JourneyStepper({
                   >
                     {t.stages[stageKey(item)]}
                   </span>
-                  {now && currentLabel && (
+                  {now && currentLabel && !date && (
                     <span className="block text-xs font-medium leading-4 text-primary-hover sm:text-sm sm:leading-5">
                       {currentLabel}
                     </span>

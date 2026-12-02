@@ -404,3 +404,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-12-02 — 07 doc: files on the student stage card
 
 - `docs/features/07-passport-review.md` 07.2 gains the user's request from 02.5: the student page stage card (`StageTasksCard.tsx`) shows each task's uploads under its row (image thumbnails, file chips, labelled by paper type) and opens them through short-lived signed URLs; one acceptance check added. Docs only; lands with the first file storage in 07.
+
+## 2026-12-02 — 02.5 follow-up: next action card and pill buttons (UAT)
+
+- Set next action opens a floating card (Radix Popover, no overlay) from the user's picture: segmented whose-turn pills (Meetta, Student, Office / university, No one), WHAT with quick chips (fill the text and set the turn; client-only), owner and next-check pill fields, Cancel/Save pills; outside clicks don't drop typed changes. Header buttons are pills. Save logic unchanged (zod, STALE/NOT_FOUND, owner rule, past date). `OwnerPicker` and `DatePicker` gained optional style props; Add student and Record consultation look unchanged. Stepper current stage shows only its date line.
+- Validation: typecheck, lint, 564 tests; live on student 21 in en/my, light/dark, 375 px, including one real Save, then the journey restored to its exact values (custom_action, next_actor, next_check, owner_id, revision 14) and re-read.

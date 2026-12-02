@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useStaffOptions } from "@/features/students/queries";
@@ -15,6 +15,8 @@ export function OwnerPicker({
   onTextChange,
   error,
   labels,
+  inputClassName,
+  adornment,
 }: {
   id: string;
   value: StaffOption | null;
@@ -23,6 +25,10 @@ export function OwnerPicker({
   onTextChange: (text: string) => void;
   error?: string;
   labels: { placeholder: string; empty: string; error: string; clear: string };
+  /** Extra input classes (merged after the defaults). */
+  inputClassName?: string;
+  /** Drawn at the start of the input, e.g. an avatar. The caller adds the matching padding. */
+  adornment?: ReactNode;
 }) {
   const list = useId();
   const [text, setText] = useState(value?.name ?? "");
@@ -55,6 +61,7 @@ export function OwnerPicker({
 
   return (
     <div className="relative">
+      {adornment}
       <Input
         id={id}
         role="combobox"
@@ -64,9 +71,11 @@ export function OwnerPicker({
         aria-invalid={!!error}
         aria-describedby={error ? id + "-error" : undefined}
         aria-activedescendant={
-          showList && options[active] ? `${list}-${options[active].id}` : undefined
+          showList && options[active]
+            ? `${list}-${options[active].id}`
+            : undefined
         }
-        className={cn("h-11 px-3", value && "pe-10")}
+        className={cn("h-11 px-3", value && "pe-10", inputClassName)}
         autoComplete="off"
         maxLength={120}
         placeholder={labels.placeholder}
@@ -87,7 +96,9 @@ export function OwnerPicker({
             event.preventDefault();
             setOpen(true);
             const step = event.key === "ArrowDown" ? 1 : -1;
-            setActive((index) => Math.max(0, Math.min(options.length - 1, index + step)));
+            setActive((index) =>
+              Math.max(0, Math.min(options.length - 1, index + step)),
+            );
           } else if (event.key === "Enter" && showList && options[active]) {
             event.preventDefault();
             pick(options[active]);
@@ -128,13 +139,23 @@ export function OwnerPicker({
           </li>
         ))}
         {options.length === 0 && (
-          <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground">
-            {isError ? labels.error : isFetching || debounced !== text ? "…" : labels.empty}
+          <li
+            role="presentation"
+            className="px-3 py-2 text-sm text-muted-foreground"
+          >
+            {isError
+              ? labels.error
+              : isFetching || debounced !== text
+                ? "…"
+                : labels.empty}
           </li>
         )}
       </ul>
       {error && (
-        <span id={id + "-error"} className="mt-1.5 block text-sm text-destructive">
+        <span
+          id={id + "-error"}
+          className="mt-1.5 block text-sm text-destructive"
+        >
           {error}
         </span>
       )}
