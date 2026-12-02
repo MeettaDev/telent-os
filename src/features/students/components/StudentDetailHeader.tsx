@@ -75,6 +75,12 @@ export function StudentDetailHeader({
             >
               {s.planLink}
             </Link>
+            <Link
+              href={"/students/" + student.id + "/checklist"}
+              className={buttonVariants({ variant: "outline", size: "sm" }) + " text-sm"}
+            >
+              {s.checklistLink}
+            </Link>
             {student.journey && (
               <Button
                 type="button"

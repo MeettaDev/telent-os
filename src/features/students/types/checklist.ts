@@ -1,0 +1,86 @@
+import { z } from "zod";
+import { kindSchema, requirementSchema, textSchema } from "@/features/task-templates/schemas";
+import { journeyStages } from "./list";
+
+// Checklist process view contract (feature doc 06.3): GET /api/students/[id]/checklist?view=active|previous
+// The mobile GET /api/checklist tree, trimmed to what the admin screen shows, plus completedAt.
+
+export const checklistViews = ["active", "previous"] as const;
+export const workflowStatuses = ["locked", "current", "submitted", "changes_requested", "completed"] as const;
+
+/** Task title, placeholders filled. `mm` may be empty: show `en` then. The admin locale `my` maps to `mm`. */
+export const checklistContentSchema = z.object({ title: textSchema });
+
+export const checklistPaperSchema = z.object({
+  paperCode: z.string(),
+  requirement: requirementSchema,
+});
+
+export type ChecklistStep = {
+  id: string;
+  stepKey: string;
+  kind: z.infer<typeof kindSchema>;
+  status: (typeof workflowStatuses)[number];
+  /** ISO strings or null. */
+  dueAt: string | null;
+  completedAt: string | null;
+  content: z.infer<typeof checklistContentSchema>;
+  papers: z.infer<typeof checklistPaperSchema>[];
+  /** Sub-steps, in order; nest to any depth. */
+  steps: ChecklistStep[];
+};
+
+export const checklistStepSchema: z.ZodType<ChecklistStep> = z.object({
+  id: z.string(),
+  stepKey: z.string(),
+  kind: kindSchema,
+  status: z.enum(workflowStatuses),
+  dueAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  content: checklistContentSchema,
+  papers: z.array(checklistPaperSchema),
+  steps: z.array(z.lazy(() => checklistStepSchema)),
+});
+
+export const checklistTaskSchema = z.object({
+  id: z.string(),
+  taskKey: z.string(),
+  stage: z.enum(journeyStages),
+  status: z.enum(workflowStatuses),
+  dueAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  content: checklistContentSchema,
+  /** Top-level steps only; sub-steps sit in each step's `steps`. */
+  steps: z.array(checklistStepSchema),
+});
+
+export const studentChecklistSchema = z.object({
+  id: z.string(),
+  /** The view actually shown: `previous` asked with none set comes back as `active`. */
+  view: z.enum(checklistViews),
+  readOnly: z.boolean(),
+  planVersion: z.number().int(),
+  templateRevision: z.number().int(),
+  /** Confirmed date (student_checklists.assigned_at), ISO. */
+  assignedAt: z.string(),
+  /** Plan snapshot's school and program names; null when empty. */
+  school: z.string().nullable(),
+  program: z.string().nullable(),
+  /** Ordered by stage (journey order), sort order, taskKey. Stages without tasks are absent. */
+  tasks: z.array(checklistTaskSchema),
+});
+
+/** No active journey: hasJourney false, checklist null. Before a confirm: hasJourney true, checklist null. */
+export const studentChecklistPageSchema = z.object({
+  hasJourney: z.boolean(),
+  hasPrevious: z.boolean(),
+  checklist: studentChecklistSchema.nullable(),
+});
+
+export type ChecklistView = (typeof checklistViews)[number];
+export type ChecklistContent = z.infer<typeof checklistContentSchema>;
+export type ChecklistPaper = z.infer<typeof checklistPaperSchema>;
+export type ChecklistTask = z.infer<typeof checklistTaskSchema>;
+export type StudentChecklist = z.infer<typeof studentChecklistSchema>;
+export type StudentChecklistPage = z.infer<typeof studentChecklistPageSchema>;
+export type WorkflowStatus = (typeof workflowStatuses)[number];

@@ -5,6 +5,7 @@ import { studentDetailSchema } from "./types/detail";
 import { studentsListSchema, studentsSummarySchema } from "./types/list";
 import { clearPlanDrafts } from "./lib/plan-form";
 import { planPageSchema } from "./types/plan";
+import { studentChecklistPageSchema, type ChecklistView } from "./types/checklist";
 
 /** `q` is the trimmed search ("" = none); `turn` undefined = everyone; `attention` = the No next action list. */
 type StudentsListParams = {
@@ -41,6 +42,8 @@ export const studentKeys = {
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
   summary: () => [...studentKeys.all, "summary"] as const,
   plan: (id: number) => [...studentKeys.all, "plan", id] as const,
+  checklist: (id: number, view: ChecklistView) =>
+    [...studentKeys.all, "checklist", id, view] as const,
 };
 
 /** 401: the session ended, so clear the cache and sign in again (same as staff queries). */
@@ -203,6 +206,32 @@ export function useStudentPlan(id: number | null) {
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return planPageSchema.parse(await response.json());
+    },
+  });
+}
+
+/**
+ * A student's checklist from GET /api/students/[id]/checklist?view=. The student confirms in the
+ * app, so unlike the other student queries it refetches on page open and window focus. `id` null never fetches.
+ */
+export function useStudentChecklist(id: number | null, view: ChecklistView) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: studentKeys.checklist(id ?? 0, view),
+    enabled: id !== null,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: false,
+    retry: noRetry4xx,
+    queryFn: async () => {
+      const response = await fetch(
+        `/api/students/${id}/checklist?view=${view}`,
+        { cache: "no-store" },
+      );
+      if (response.status === 401) signInAgain(queryClient);
+      if (!response.ok) throw new ResponseError(response.status);
+      return studentChecklistPageSchema.parse(await response.json());
     },
   });
 }

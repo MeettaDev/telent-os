@@ -353,3 +353,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Plan form TOPIK hint is now "e.g. 2" (en/my), so the checklist title reads "TOPIK Level 2".
 - Validation: typecheck, lint, 523 tests, build; rolled-back Neon proof (0 rows left). Security: no findings.
 - Next: 06.3 admin checklist page.
+
+## 2026-12-02 — 06.3 Checklist page (active and previous)
+
+- `/students/[studentId]/checklist` ("Checklist" next to Plan in the student header): read-only, looks like a published task template — stage nav (`?stage=`, opens the first stage with tasks), tasks → steps → sub-steps → papers with status badge, due date and completed date; Active / Previous switch (`?view=previous`, Previous read-only); empty states "Plan not confirmed yet" / "No active journey"; refetch on open and focus.
+- `GET /api/students/[id]/checklist?view=` (`student-checklist.ts`): `getStaff` → 401; student role only (404); bad view 400; newest active journey; pointer via SQL `CASE`; three reads through `student_checklist_tasks` scoped by checklist and journey; title-only content, placeholders filled like mobile; key-only error log. The unused `studentTabs` dictionary block is deleted.
+- Validation: typecheck, lint, 538 tests, build; reads proven read-only on Neon (0 checklists). Security: no findings. Edge-cases: no blocking; fixed first-stage fallback, switch with a dangling active pointer, shared schemas instead of copies, trimmed contract. ui: breadcrumb name, description, dashed empty state.
+- Not seen with data: rows, badges, Previous (no checklist in the dev data) — UAT after your 05 confirm: `docs/uat/06-shared-checklist.md`.
+- Next: area 06 UAT (with 02, 04, 05), then the 06 retro.

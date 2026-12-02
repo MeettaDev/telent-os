@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import { studentChecklistPageSchema, type ChecklistView } from "@/features/students/types/checklist";
+import { testEnv } from "./auth-test-utils";
+import type { ChecklistStore, HeaderRow, TreeRows } from "./student-checklist";
+
+let mod: typeof import("./student-checklist");
+
+before(async () => {
+  Object.assign(process.env, testEnv);
+  mod = await import("./student-checklist");
+});
+
+let staff: { userId: number } | null;
+let header: HeaderRow | null;
+let tree: TreeRows;
+let calls: { header: [number, ChecklistView][]; tree: [string, string][] };
+
+const store: ChecklistStore = {
+  async header(studentId, view) {
+    calls.header.push([studentId, view]);
+    return header;
+  },
+  async tree(checklistId, journeyId) {
+    calls.tree.push([checklistId, journeyId]);
+    return tree;
+  },
+};
+
+// The store selects content->'title' only; an extra key in it must not leave.
+const title = (en: string, mm: string | null = "") => ({ en, mm, extra: "dropped" });
+
+const activeHeader: HeaderRow = {
+  journey_id: "j-1",
+  has_previous: false,
+  checklist_id: "c-2",
+  is_previous: false,
+  plan_version: 2,
+  template_revision: 1,
+  assigned_at: new Date("2026-12-02T05:30:00Z"),
+  school: "Yonsei",
+  course: "Korean Language",
+  level: "",
+};
+
+const step = (over: Partial<TreeRows["steps"][number]>): TreeRows["steps"][number] => ({
+  id: "s",
+  task_id: "t-docs",
+  step_key: "k",
+  parent_step_id: null,
+  kind: "upload",
+  status: "locked",
+  due_at: null,
+  completed_at: null,
+  content: title("Step"),
+  ...over,
+});
+
+const sampleTree: TreeRows = {
+  tasks: [
+    {
+      id: "t-cons",
+      task_key: "consultation",
+      stage: "consultation",
+      status: "completed",
+      due_at: null,
+      completed_at: new Date("2026-12-02T05:30:00Z"),
+      content: title("Consultation"),
+    },
+    {
+      id: "t-docs",
+      task_key: "passport",
+      stage: "documents",
+      status: "current",
+      due_at: new Date("2027-01-10T00:00:00Z"),
+      completed_at: null,
+      content: { en: "Passport for {{school}}, {{course}} at level {{level}}", mm: null },
+    },
+  ],
+  steps: [
+    step({ id: "s-up", step_key: "upload", status: "current", content: title("{{course}}", "{{course}}") }),
+    step({ id: "s-child", step_key: "check", parent_step_id: "s-up", kind: "confirmation" }),
+    step({ id: "s-two", step_key: "second", completed_at: new Date("2026-12-03T00:00:00Z") }),
+  ],
+  papers: [
+    { task_step_id: "s-up", paper_code: "passport-bio", requirement: "required" },
+    { task_step_id: "s-up", paper_code: "passport-old", requirement: "pending_decision" },
+  ],
+};
+
+const empty: TreeRows = { tasks: [], steps: [], papers: [] };
+
+const get = (id = "21", url = `http://x/api/students/${id}/checklist`) =>
+  mod.checklistPageResponse(id, new URL(url).searchParams, { getStaff: async () => staff, store });
+
+const body = async (response: Response) => studentChecklistPageSchema.parse(await response.json());
+
+beforeEach(() => {
+  staff = { userId: 3 };
+  header = activeHeader;
+  tree = sampleTree;
+  calls = { header: [], tree: [] };
+});
+
+test("checklist: 401 without staff, before any read", async () => {
+  staff = null;
+  const response = await get();
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(calls.header, []);
+});
+
+test("checklist: 404 NOT_FOUND for a bad id, a staff id or an unknown id", async () => {
+  for (const id of ["abc", "0", "-1", "2147483648"]) assert.equal((await get(id)).status, 404);
+  assert.deepEqual(calls.header, []);
+  header = null; // the store returns null when the user is missing or not role 'student'
+  const response = await get("99");
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "not_found" });
+});
+
+test("checklist: 400 for a view other than active or previous", async () => {
+  for (const view of ["archived", "", "ACTIVE"]) {
+    const response = await get("21", `http://x/api/students/21/checklist?view=${view}`);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "invalid_view" });
+  }
+  assert.deepEqual(calls.header, []);
+});
+
+test("checklist: view defaults to active and is passed to the store", async () => {
+  await get();
+  await get("21", "http://x/api/students/21/checklist?view=previous");
+  assert.deepEqual(calls.header, [
+    [21, "active"],
+    [21, "previous"],
+  ]);
+});
+
+test("checklist: no active journey → hasJourney false, no tree read", async () => {
+  header = { ...activeHeader, journey_id: null, checklist_id: null, plan_version: null, template_revision: null, assigned_at: null };
+  assert.deepEqual(await body(await get()), { hasJourney: false, hasPrevious: false, checklist: null });
+  assert.deepEqual(calls.tree, []);
+});
+
+test("checklist: null before a confirm", async () => {
+  header = { ...activeHeader, checklist_id: null, plan_version: null, template_revision: null, assigned_at: null };
+  assert.deepEqual(await body(await get()), { hasJourney: true, hasPrevious: false, checklist: null });
+  assert.deepEqual(calls.tree, []);
+});
+
+test("checklist: previous asked with none set returns the active checklist, hasPrevious false", async () => {
+  const page = await body(await get("21", "http://x/api/students/21/checklist?view=previous"));
+  assert.equal(page.hasPrevious, false);
+  assert.equal(page.checklist?.view, "active");
+  assert.equal(page.checklist?.readOnly, false);
+  assert.deepEqual(calls.tree, [["c-2", "j-1"]]);
+});
+
+test("checklist: the previous checklist is read-only, hasPrevious true", async () => {
+  header = { ...activeHeader, has_previous: true, checklist_id: "c-1", is_previous: true, plan_version: 1 };
+  const page = await body(await get("21", "http://x/api/students/21/checklist?view=previous"));
+  assert.equal(page.hasPrevious, true);
+  assert.equal(page.checklist?.view, "previous");
+  assert.equal(page.checklist?.readOnly, true);
+  assert.equal(page.checklist?.planVersion, 1);
+  assert.deepEqual(calls.tree, [["c-1", "j-1"]]);
+});
+
+test("checklist: header fields and an empty tree", async () => {
+  tree = empty;
+  const page = await body(await get());
+  assert.deepEqual(page.checklist, {
+    id: "c-2",
+    view: "active",
+    readOnly: false,
+    planVersion: 2,
+    templateRevision: 1,
+    assignedAt: "2026-12-02T05:30:00.000Z",
+    school: "Yonsei",
+    program: "Korean Language",
+    tasks: [],
+  });
+});
+
+test("checklist: tree order and nesting, dates, papers on their step", async () => {
+  const page = await body(await get());
+  const tasks = page.checklist?.tasks ?? [];
+  assert.deepEqual(tasks.map((t) => t.taskKey), ["consultation", "passport"]);
+  assert.equal(tasks[0]?.completedAt, "2026-12-02T05:30:00.000Z");
+  const docs = tasks[1];
+  assert.equal(docs?.dueAt, "2027-01-10T00:00:00.000Z");
+  assert.deepEqual(docs?.steps.map((s) => s.stepKey), ["upload", "second"]);
+  const upload = docs?.steps[0];
+  assert.deepEqual(upload?.steps.map((s) => [s.stepKey, s.kind, s.steps.length]), [["check", "confirmation", 0]]);
+  assert.deepEqual(upload?.papers, [
+    { paperCode: "passport-bio", requirement: "required" },
+    { paperCode: "passport-old", requirement: "pending_decision" },
+  ]);
+  assert.equal(docs?.steps[1]?.completedAt, "2026-12-03T00:00:00.000Z");
+  assert.deepEqual(docs?.steps[1]?.papers, []);
+});
+
+test("checklist: content is mapped by name; the snapshot and extra keys never leave", async () => {
+  const raw = await (await get()).json();
+  const consultation = raw.checklist.tasks[0];
+  assert.deepEqual(consultation.content, { title: { en: "Consultation", mm: "" } });
+  assert.deepEqual(Object.keys(consultation).sort(), [
+    "completedAt", "content", "dueAt", "id", "stage", "status", "steps", "taskKey",
+  ]);
+  assert.deepEqual(Object.keys(raw.checklist.tasks[1].steps[0]).sort(), [
+    "completedAt", "content", "dueAt", "id", "kind", "papers", "status", "stepKey", "steps",
+  ]);
+  assert.deepEqual(Object.keys(raw.checklist).sort(), [
+    "assignedAt", "id", "planVersion", "program", "readOnly", "school", "tasks", "templateRevision", "view",
+  ]);
+  assert.equal(JSON.stringify(raw).includes("dropped"), false);
+});
+
+test("checklist: placeholders filled by literal replace, empty values use language fallbacks", async () => {
+  const docs = (await body(await get())).checklist?.tasks[1];
+  assert.deepEqual(docs?.content.title, { en: "Passport for Yonsei, Korean Language at level —", mm: "" });
+  assert.deepEqual(docs?.steps[0]?.content.title, { en: "Korean Language", mm: "Korean Language" });
+
+  header = { ...activeHeader, school: null, course: "  ", level: "4" };
+  const fallback = (await body(await get())).checklist?.tasks[1];
+  assert.deepEqual(fallback?.content.title.en, "Passport for your school, your program at level 4");
+  assert.deepEqual(fallback?.steps[0]?.content.title, { en: "your program", mm: "သင့်ဘာသာရပ်" });
+});
+
+test("checklist: a plan value holding a token stays literal", async () => {
+  header = { ...activeHeader, school: "{{course}}" };
+  const docs = (await body(await get())).checklist?.tasks[1];
+  assert.equal(docs?.content.title.en, "Passport for {{course}}, Korean Language at level —");
+});
+
+test("checklist: a bad stored row → 500, logged by template key only", async () => {
+  tree = { ...sampleTree, steps: [step({ id: "s-up", step_key: "upload", status: "weird" })] };
+  const logged: string[] = [];
+  const response = await mod.checklistPageResponse("21", new URLSearchParams(), {
+    getStaff: async () => staff,
+    store,
+    logError: (line) => logged.push(line),
+  });
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await response.json(), { error: "failed" });
+  assert.deepEqual(logged, ["checklist.read_failed student=21 row=step:upload"]);
+});
+
+test("checklist: a store failure → 500", async () => {
+  const failing: ChecklistStore = { ...store, header: async () => Promise.reject(new Error("db down")) };
+  const response = await mod.checklistPageResponse("21", new URLSearchParams(), {
+    getStaff: async () => staff,
+    store: failing,
+    logError: () => {},
+  });
+  assert.equal(response.status, 500);
+});
