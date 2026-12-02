@@ -85,6 +85,25 @@ export function PlanEditor({ data }: { data: PlanPage }) {
     complete && data.consultationDone && !locked && !!student.journeyId;
   const shownVersion = plan ? (locked ? plan.version : plan.version + 1) : 1;
   const status = planDisplayStatus(data);
+  const sendProps = {
+    studentId: student.id,
+    canSend,
+    pending: send.isPending,
+    consultationDone: data.consultationDone,
+    complete,
+    locked,
+    replacementVersion: unlocked ? shownVersion : null,
+    nextVersion: shownVersion,
+    answersRequest: !!data.changeRequest,
+    onCancel: () => {
+      setReplacing(null);
+      setError(null);
+      draft.reset();
+    },
+    error,
+    onPrepare: prepareReplacement,
+    onSend: () => send.mutate(),
+  };
   function prepareReplacement() {
     if (confirmed && !unlocked) {
       setReplacing(plan.version);
@@ -107,20 +126,33 @@ export function PlanEditor({ data }: { data: PlanPage }) {
           { label: p.title },
         ]}
         actions={
-          <Badge
-            variant={
-              status === "confirmed"
-                ? "success"
-                : status === "changeRequested"
-                  ? "warning"
-                  : status === "sent"
-                    ? "tint"
-                    : "secondary"
-            }
-          >
-            {plan ? "v" + plan.version + " · " : ""}
-            {p.status[status]}
-          </Badge>
+          <>
+            <Badge
+              variant={
+                status === "confirmed"
+                  ? "success"
+                  : status === "changeRequested"
+                    ? "warning"
+                    : status === "sent"
+                      ? "tint"
+                      : "secondary"
+              }
+            >
+              {plan ? "v" + plan.version + " · " : ""}
+              {p.status[status]}
+            </Badge>
+            {student.journeyId && (
+              <>
+                <PlanConfirmBar
+                  part="actions"
+                  data={data}
+                  locked={locked}
+                  dirty={dirty}
+                />
+                <PlanSendBar part="actions" {...sendProps} />
+              </>
+            )}
+          </>
         }
       />
       <div className="grid items-start gap-5 px-4 pb-10 md:px-6 xl:grid-cols-3 xl:px-8">
@@ -138,6 +170,15 @@ export function PlanEditor({ data }: { data: PlanPage }) {
           ) : (
             <>
               <PlanChangeRequest data={data} onPrepare={prepareReplacement} />
+              <div className="space-y-2 empty:hidden">
+                <PlanConfirmBar
+                  part="notes"
+                  data={data}
+                  locked={locked}
+                  dirty={dirty}
+                />
+                <PlanSendBar part="notes" {...sendProps} />
+              </div>
               <div ref={formTop} className="scroll-mt-20" />
               <PlanDraftNotices
                 locked={locked}
@@ -155,26 +196,6 @@ export function PlanEditor({ data }: { data: PlanPage }) {
                 onChange={change}
                 onPickProgram={pickProgram}
               />
-              <PlanSendBar
-                studentId={student.id}
-                canSend={canSend}
-                pending={send.isPending}
-                consultationDone={data.consultationDone}
-                complete={complete}
-                locked={locked}
-                replacementVersion={unlocked ? shownVersion : null}
-                nextVersion={shownVersion}
-                answersRequest={!!data.changeRequest}
-                onCancel={() => {
-                  setReplacing(null);
-                  setError(null);
-                  draft.reset();
-                }}
-                error={error}
-                onPrepare={prepareReplacement}
-                onSend={() => send.mutate()}
-              />
-              <PlanConfirmBar data={data} locked={locked} dirty={dirty} />
             </>
           )}
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmForStudentDialog } from "@/features/students/components/ConfirmForStudentDialog";
 import { yangonDate } from "@/features/students/lib/yangon-date";
@@ -9,10 +10,13 @@ import { useLocale } from "@/providers/locale-provider";
 
 /** Confirm for student on a sent plan; once confirmed, who confirmed it and when. */
 export function PlanConfirmBar({
+  part,
   data,
   locked,
   dirty,
 }: {
+  /** The header button (and its dialog) or the status/hint line above the form. */
+  part: "actions" | "notes";
   data: PlanPage;
   /** The editor's own read-only flag: the plan is not `sent`. */
   locked: boolean;
@@ -27,9 +31,14 @@ export function PlanConfirmBar({
   if (!plan) return null;
 
   if (plan.status === "confirmed" && plan.confirmedAt) {
+    if (part === "actions") return null;
     const date = yangonDate(plan.confirmedAt, locale);
     return (
-      <p role="status" className="text-sm font-semibold">
+      <p
+        role="status"
+        className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+      >
+        <CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />
         {c.status
           .replace("{name}", plan.confirmedByName ?? c.unknownName)
           .replace("{date}", date)
@@ -45,25 +54,26 @@ export function PlanConfirmBar({
   if (locked || !student.journeyId) return null;
 
   const hint = changePending ? c.changeHint : dirty ? c.dirtyHint : null;
+  if (part === "notes")
+    return hint ? (
+      <p id="plan-confirm-hint" className="text-sm text-muted-foreground">
+        {hint}
+      </p>
+    ) : null;
   return (
-    <div className="space-y-2">
+    <>
       <Button
         ref={trigger}
         type="button"
         size="sm"
         variant="outline"
-        className="text-sm"
+        className="rounded-full px-4 text-sm"
         disabled={changePending || dirty}
         aria-describedby={hint ? "plan-confirm-hint" : undefined}
         onClick={() => setOpen(true)}
       >
         {c.button}
       </Button>
-      {hint && (
-        <p id="plan-confirm-hint" className="text-sm text-muted-foreground">
-          {hint}
-        </p>
-      )}
       {open && (
         <ConfirmForStudentDialog
           key={plan.version}
@@ -79,6 +89,6 @@ export function PlanConfirmBar({
           returnFocus={() => trigger.current?.focus()}
         />
       )}
-    </div>
+    </>
   );
 }

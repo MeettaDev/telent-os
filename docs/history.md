@@ -424,3 +424,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - Students list rows open the student on click; detail header buttons are Plan, Record consultation, Set next action (Checklist button removed, banner and stage tabs cover it); `WorkspacePageHeader` shows a small "← Back to …" link above the title instead of breadcrumbs + icon on every detail page; Consultation card has numbered green/blue/grey circles. Not built yet (with their areas): Open review/View/Ask for a file (07–11), Remind (19), Message (13), Record the outcome (new step 02.7).
 - Validation: typecheck, lint, 571 tests. Not checked in a browser (needs a signed-in session).
+
+## 2026-12-02 — Plan page: Send plan and Confirm for student in the header (UAT)
+
+- `PlanSendBar` and `PlanConfirmBar` take `part="actions" | "notes"`: buttons sit top right in the sticky page header (badge, Confirm for student, Cancel when replacing, Send plan / Prepare replacement last, pill style); send errors show under them; hints and notes sit above the form; "Confirmed by …" is a green status box.
+- Validation: typecheck, lint, 573 tests. Visual polish waits for a signed-in browser check.

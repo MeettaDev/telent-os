@@ -4,8 +4,9 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useLocale } from "@/providers/locale-provider";
 
-/** Send plan, its pending state, and why it is disabled. */
+/** Send plan, its pending state, and why it is disabled. `part` picks the header buttons or the notes above the form. */
 export function PlanSendBar({
+  part,
   studentId,
   canSend,
   pending,
@@ -20,6 +21,7 @@ export function PlanSendBar({
   onCancel,
   onSend,
 }: {
+  part: "actions" | "notes";
   studentId: number;
   canSend: boolean;
   pending: boolean;
@@ -47,13 +49,57 @@ export function PlanSendBar({
       : !complete
         ? t.sendNeeds
         : null;
+  if (part === "actions")
+    return (
+      <>
+        {locked && (
+          <Button
+            type="button"
+            size="sm"
+            className="rounded-full px-6 text-sm"
+            onClick={onPrepare}
+          >
+            {c.prepare}
+          </Button>
+        )}
+        {!locked && (
+          <>
+            {replacementVersion !== null && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="rounded-full px-4 text-sm"
+                disabled={pending}
+                onClick={onCancel}
+              >
+                {c.cancelReplace}
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              className="rounded-full px-6 text-sm"
+              disabled={!canSend || pending}
+              aria-describedby={hint ? "plan-send-hint" : undefined}
+              onClick={onSend}
+            >
+              {pending ? t.sending : t.send}
+            </Button>
+          </>
+        )}
+        {error && (
+          <p
+            role="alert"
+            className="basis-full text-sm text-destructive xl:text-right"
+          >
+            {error}
+          </p>
+        )}
+      </>
+    );
   return (
-    <div className="space-y-3">
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+    <>
       {hint && (
         <p id="plan-send-hint" className="text-sm text-muted-foreground">
           {hint}{" "}
@@ -83,37 +129,6 @@ export function PlanSendBar({
           {c.answers.replace("{version}", String(nextVersion))}
         </p>
       )}
-      {locked && (
-        <Button type="button" size="sm" className="text-sm" onClick={onPrepare}>
-          {c.prepare}
-        </Button>
-      )}
-      {!locked && (
-        <div className="flex flex-wrap gap-3">
-          <Button
-            type="button"
-            size="sm"
-            className="text-sm"
-            disabled={!canSend || pending}
-            aria-describedby={hint ? "plan-send-hint" : undefined}
-            onClick={onSend}
-          >
-            {pending ? t.sending : t.send}
-          </Button>
-          {replacementVersion !== null && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="text-sm"
-              disabled={pending}
-              onClick={onCancel}
-            >
-              {c.cancelReplace}
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
+    </>
   );
 }
