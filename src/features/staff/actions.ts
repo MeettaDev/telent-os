@@ -2,18 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 import { requireSuperAdmin } from "@/lib/server/staff";
-import { createStaffAccount, resetStaffPassword as resetStaffAccountPassword } from "@/lib/server/staff-accounts";
+import {
+  changeStaffAccountRole,
+  createStaffAccount,
+  resetStaffPassword as resetStaffAccountPassword,
+} from "@/lib/server/staff-accounts";
+import { changeStaffRoleWith, type ChangeStaffRoleResult } from "./change-staff-role";
 import { createStaffWith, type CreateStaffResult } from "./create-staff";
 import { resetStaffPasswordWith, type ResetStaffPasswordResult } from "./reset-staff-password";
-import type { CreateStaffInput, ResetStaffPasswordInput } from "./schemas";
+import type { ChangeStaffRoleInput, CreateStaffInput, ResetStaffPasswordInput } from "./schemas";
 
-export type { CreateStaffResult, ResetStaffPasswordResult };
+export type { ChangeStaffRoleInput, ChangeStaffRoleResult, CreateStaffResult, ResetStaffPasswordResult };
 
 const log = (line: string) => console.info(line);
 
 const runCreateStaff = createStaffWith({
   requireSuperAdmin,
-  createStaffAccount: (input) => createStaffAccount(input),
+  createStaffAccount: (input, actorId) => createStaffAccount(input, { source: "admin", actorId }),
   revalidatePath: (path) => revalidatePath(path),
   log,
 });
@@ -25,7 +30,8 @@ export async function createStaff(input: CreateStaffInput): Promise<CreateStaffR
 
 const runResetStaffPassword = resetStaffPasswordWith({
   requireSuperAdmin,
-  resetStaffPassword: (userId, password) => resetStaffAccountPassword(userId, password, undefined, { allowSuperAdmin: false }),
+  resetStaffPassword: (userId, password, actorId) =>
+    resetStaffAccountPassword(userId, password, { source: "admin", actorId }, { allowSuperAdmin: false }),
   revalidatePath: (path) => revalidatePath(path),
   log,
 });
@@ -33,4 +39,16 @@ const runResetStaffPassword = resetStaffPasswordWith({
 /** Super admins only, never for themselves. Ends all of the target's sessions. */
 export async function resetStaffPassword(input: ResetStaffPasswordInput): Promise<ResetStaffPasswordResult> {
   return runResetStaffPassword(input);
+}
+
+const runChangeStaffRole = changeStaffRoleWith({
+  requireSuperAdmin,
+  changeStaffRole: (actorId, userId, role) => changeStaffAccountRole(actorId, userId, role),
+  revalidatePath: (path) => revalidatePath(path),
+  log,
+});
+
+/** Super admins only, never for themselves; the last super admin can't be demoted. */
+export async function changeStaffRole(input: ChangeStaffRoleInput): Promise<ChangeStaffRoleResult> {
+  return runChangeStaffRole(input);
 }

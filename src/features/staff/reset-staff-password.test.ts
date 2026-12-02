@@ -1,42 +1,44 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { createTestAuth, insertUser, signIn } from "@/lib/server/auth-test-utils";
-import type { ResetStaffPasswordInput } from "./schemas";
+import type { StaffAccountError } from "@/lib/server/staff-accounts";
 
+// The action's rules with the real session guard; the SQL write (hash, sessions, audit row,
+// protected super admins) is checked on Neon in src/lib/server/staff-accounts.db.test.ts.
 let t: Awaited<ReturnType<typeof createTestAuth>>;
 let requestHeaders: Headers;
+let calls: { userId: number; password: string; actorId: number }[];
+let outcome: () => Promise<void>;
 let revalidated: string[];
 let logged: string[];
-let reset: (input: ResetStaffPasswordInput) => Promise<unknown>;
-let target: { id: string };
-let targetTab: Headers;
+let reset: (input: unknown) => Promise<unknown>;
+let Errors: typeof StaffAccountError;
 
 beforeEach(async () => {
   t = await createTestAuth();
   requestHeaders = new Headers();
+  calls = [];
+  outcome = async () => {};
   revalidated = [];
   logged = [];
   const { createStaffGuards } = await import("@/lib/server/staff");
-  const { resetStaffPassword } = await import("@/lib/server/staff-accounts");
+  Errors = (await import("@/lib/server/staff-accounts")).StaffAccountError;
   const { resetStaffPasswordWith } = await import("./reset-staff-password");
   reset = resetStaffPasswordWith({
     requireSuperAdmin: createStaffGuards(() => t.auth.api.getSession({ headers: requestHeaders })).requireSuperAdmin,
-    resetStaffPassword: (userId, password) => resetStaffPassword(userId, password, t.auth, { allowSuperAdmin: false }),
+    resetStaffPassword: (userId, password, actorId) => {
+      calls.push({ userId, password, actorId });
+      return outcome();
+    },
     revalidatePath: (path) => void revalidated.push(path),
     log: (line) => void logged.push(line),
   });
-  target = await insertUser(t.auth, { email: "target@meetta.test", role: "admin", password: "old-password" });
-  targetTab = await signIn(t.auth, "target@meetta.test", "old-password");
 });
 
 async function signInAs(role: string) {
   const user = await insertUser(t.auth, { email: `${role}-actor@meetta.test`, role, password: "actor-password" });
   requestHeaders = await signIn(t.auth, `${role}-actor@meetta.test`, "actor-password");
-  return user;
-}
-
-async function signInStatus(email: string, password: string) {
-  return (await t.auth.api.signInEmail({ body: { email, password }, asResponse: true })).status;
+  return Number(user.id);
 }
 
 async function redirectTarget(run: () => Promise<unknown>) {
@@ -51,71 +53,64 @@ async function redirectTarget(run: () => Promise<unknown>) {
 }
 
 function assertNothingWritten() {
-  assert.ok(t.store.session.some((row) => row.userId === target.id));
+  assert.deepEqual(calls, []);
   assert.deepEqual(revalidated, []);
   assert.deepEqual(logged, []);
 }
 
 const newPassword = "new-password";
 
-test("a super admin resets a staff password: new hash, target's sessions ended, actor's kept, logged once", async () => {
+test("a super admin resets a staff password as the actor; revalidated and logged once", async () => {
   const actor = await signInAs("super_admin");
-  assert.deepEqual(await reset({ userId: Number(target.id), password: newPassword }), { ok: true });
-
-  assert.equal(await t.auth.api.getSession({ headers: targetTab }), null);
-  assert.ok(!t.store.session.some((row) => row.userId === target.id));
-  assert.notEqual(await t.auth.api.getSession({ headers: requestHeaders }), null);
-  assert.equal(await signInStatus("target@meetta.test", "old-password"), 401);
-  assert.equal(await signInStatus("target@meetta.test", newPassword), 200);
-  assert.deepEqual(logged, [`staff.password_reset actor=${actor.id} target=${target.id}`]);
+  assert.deepEqual(await reset({ userId: 42, password: newPassword }), { ok: true });
+  assert.deepEqual(calls, [{ userId: 42, password: newPassword, actorId: actor }]);
+  assert.deepEqual(logged, [`staff.password_reset actor=${actor} target=42`]);
   assert.deepEqual(revalidated, ["/staffs"]);
 });
 
 test("a signed-out caller is redirected to /login and nothing is written", async () => {
-  assert.equal(await redirectTarget(() => reset({ userId: Number(target.id), password: newPassword })), "/login");
+  assert.equal(await redirectTarget(() => reset({ userId: 42, password: newPassword })), "/login");
   assertNothingWritten();
 });
 
 test("an admin is refused and nothing is written", async () => {
   await signInAs("admin");
-  assert.equal(await redirectTarget(() => reset({ userId: Number(target.id), password: newPassword })), "/");
+  assert.equal(await redirectTarget(() => reset({ userId: 42, password: newPassword })), "/");
   assertNothingWritten();
-  assert.equal(await signInStatus("target@meetta.test", "old-password"), 200);
 });
 
 test("invalid input returns invalid", async () => {
   await signInAs("super_admin");
-  assert.deepEqual(await reset({ userId: Number(target.id), password: "short" }), { ok: false, error: "invalid" });
+  assert.deepEqual(await reset({ userId: 42, password: "short" }), { ok: false, error: "invalid" });
   assert.deepEqual(await reset({ userId: 0, password: newPassword }), { ok: false, error: "invalid" });
   assertNothingWritten();
 });
 
 test("the caller's own ID returns self", async () => {
   const actor = await signInAs("super_admin");
-  assert.deepEqual(await reset({ userId: Number(actor.id), password: newPassword }), { ok: false, error: "self" });
-  assert.equal(await signInStatus("super_admin-actor@meetta.test", "actor-password"), 200);
+  assert.deepEqual(await reset({ userId: actor, password: newPassword }), { ok: false, error: "self" });
   assertNothingWritten();
 });
 
-test("a student target or an unknown ID returns notFound", async () => {
+test("a non-staff target or a super admin comes back as its error code, unlogged", async () => {
   await signInAs("super_admin");
-  const student = await insertUser(t.auth, { email: "student@meetta.test", role: "student", password: "student-pass" });
-  const before = structuredClone(t.store.account);
-  assert.deepEqual(await reset({ userId: Number(student.id), password: newPassword }), { ok: false, error: "notFound" });
-  assert.deepEqual(await reset({ userId: 9999, password: newPassword }), { ok: false, error: "notFound" });
-  assert.deepEqual(t.store.account, before);
-  assertNothingWritten();
+  for (const code of ["notFound", "protected"] as const) {
+    outcome = async () => {
+      throw new Errors("refused", code);
+    };
+    assert.deepEqual(await reset({ userId: 42, password: newPassword }), { ok: false, error: code });
+  }
+  assert.deepEqual(revalidated, []);
+  assert.deepEqual(logged, []);
 });
 
-test("a super admin target returns protected and nothing is written", async () => {
+test("an unexpected error (e.g. a failed audit insert) is rethrown and nothing is logged", async () => {
   await signInAs("super_admin");
-  const other = await insertUser(t.auth, { email: "other-boss@meetta.test", role: "super_admin", password: "boss-password" });
-  const otherTab = await signIn(t.auth, "other-boss@meetta.test", "boss-password");
-  const before = structuredClone(t.store.account);
-
-  assert.deepEqual(await reset({ userId: Number(other.id), password: newPassword }), { ok: false, error: "protected" });
-
-  assert.deepEqual(t.store.account, before);
-  assert.notEqual(await t.auth.api.getSession({ headers: otherTab }), null);
-  assertNothingWritten();
+  const boom = new Error("audit insert failed");
+  outcome = async () => {
+    throw boom;
+  };
+  await assert.rejects(reset({ userId: 42, password: newPassword }), boom);
+  assert.deepEqual(revalidated, []);
+  assert.deepEqual(logged, []);
 });

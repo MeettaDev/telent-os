@@ -55,6 +55,16 @@ function request(path: string, init: { method?: string; cookie?: string; body?: 
   );
 }
 
+test("every session read re-reads the role (no cookie cache), so a demotion applies on the next request", async () => {
+  const boss = await insertUser(t.auth, { email: "boss@meetta.test", role: "super_admin", password: "correct-horse" });
+  const headers = await signIn(t.auth, "boss@meetta.test", "correct-horse");
+  assert.equal((await t.auth.api.getSession({ headers }))?.user.role, "super_admin");
+  const row = t.store.user.find((candidate) => candidate.id === boss.id);
+  assert.ok(row);
+  row.role = "admin";
+  assert.equal((await t.auth.api.getSession({ headers }))?.user.role, "admin");
+});
+
 test("only the endpoints the admin uses are served; everything else is 404", async () => {
   await insertUser(t.auth, { email: "admin@meetta.test", role: "admin", password: "correct-horse" });
   const signInResponse = await request("/sign-in/email", { body: { email: "admin@meetta.test", password: "correct-horse" } });
@@ -77,13 +87,23 @@ test("only the endpoints the admin uses are served; everything else is 404", asy
 
 describe("change own password", () => {
   let logged: string[];
+  let audited: number[];
+  let auditError: Error | null;
   let firstTab: Headers;
   let secondTab: Headers;
   let userId: string;
 
   beforeEach(async () => {
     logged = [];
-    t = await createTestAuth({ log: (line) => void logged.push(line) });
+    audited = [];
+    auditError = null;
+    t = await createTestAuth({
+      log: (line) => void logged.push(line),
+      recordPasswordChange: async (actorId) => {
+        if (auditError) throw auditError;
+        audited.push(actorId);
+      },
+    });
     userId = (await insertUser(t.auth, { email: "admin@meetta.test", role: "admin", password: "old-password" })).id;
     firstTab = await signIn(t.auth, "admin@meetta.test", "old-password");
     secondTab = await signIn(t.auth, "admin@meetta.test", "old-password");
@@ -107,6 +127,7 @@ describe("change own password", () => {
     assert.equal((await response.json()).code, "INVALID_PASSWORD");
     assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 200);
     assert.deepEqual(logged, []);
+    assert.deepEqual(audited, []);
   });
 
   test("a valid change replaces the hash, ends other sessions, re-issues the caller's cookie, and logs", async () => {
@@ -124,6 +145,21 @@ describe("change own password", () => {
     assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 401);
     assert.equal((await signInStatus("admin@meetta.test", "new-password")).status, 200);
     assert.deepEqual(logged, [`staff.password_change actor=${userId}`]);
+    assert.deepEqual(audited, [Number(userId)]);
+  });
+
+  test("a failed audit insert doesn't fail the change; it logs the actor and error code, never the message", async () => {
+    auditError = Object.assign(new Error("insert failed for admin@meetta.test"), { code: "P2010" });
+    const response = await change(firstTab, "old-password", "new-password");
+    assert.equal(response.status, 200);
+    assert.equal((await signInStatus("admin@meetta.test", "new-password")).status, 200);
+    assert.deepEqual(logged, [
+      `staff.password_change actor=${userId}`,
+      `staff.password_change audit_failed actor=${userId} code=P2010`,
+    ]);
+    auditError = new TypeError("no code here");
+    assert.equal((await change(await signIn(t.auth, "admin@meetta.test", "new-password"), "new-password", "third-password")).status, 200);
+    assert.equal(logged.at(-1), `staff.password_change audit_failed actor=${userId} code=TypeError`);
   });
 
   test("a new password breaking the shared rules is refused with 400 INVALID_NEW_PASSWORD", async () => {

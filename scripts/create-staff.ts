@@ -1,5 +1,6 @@
 // npm run staff:create -- --email a@b.c --name "Full Name" --role super_admin|admin
 // Creates a staff account, or resets the password of an existing staff email (role never changes).
+// Both write a staff_audit_events row with source cli and no actor.
 import { stdin, stdout } from "node:process";
 import { parseArgs } from "node:util";
 import { ZodError } from "zod";
@@ -63,15 +64,19 @@ async function main() {
   if ((await promptHidden("Repeat password: ")) !== password) throw new StaffAccountError("Passwords don't match.");
 
   if (existing?.staffRole) {
-    await resetStaffPassword(existing.id, password);
-    console.log(`Password reset for ${values.email}; their sessions were ended.`);
+    await resetStaffPassword(existing.id, password, { source: "cli" });
+    console.log(`Password reset for staff ${existing.id}; their sessions were ended.`);
     if (existing.staffRole !== role.data) {
       console.log(`Role not changed: this account stays ${existing.staffRole}. Role changes are not supported here.`);
     }
     return;
   }
-  await createStaffAccount({ name: values.name ?? "", email: values.email, password, role: role.data });
-  console.log(`Created ${role.data} account for ${values.email}.`);
+  const { id } = await createStaffAccount(
+    { name: values.name ?? "", email: values.email, password, role: role.data },
+    { source: "cli" },
+  );
+  // IDs only: scripts never print emails.
+  console.log(`Created ${role.data} account ${id}.`);
 }
 
 main()

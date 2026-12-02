@@ -82,7 +82,7 @@ export function AddStaffDialog() {
         setIsPending(false);
         setOpen(false);
         reset(defaults);
-        void queryClient.invalidateQueries({ queryKey: staffKeys.all });
+        void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "all" });
         toast.success(t.success);
         return;
       }

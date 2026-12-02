@@ -84,7 +84,7 @@ export function ResetPasswordDialog({
         setIsPending(false);
         setOpen(false);
         reset(defaults);
-        void queryClient.invalidateQueries({ queryKey: staffKeys.all });
+        void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "all" });
         toast.success(t.success);
         return;
       }
@@ -95,9 +95,10 @@ export function ResetPasswordDialog({
         setOpen(false);
         reset(defaults);
         toast.error(t.errors.notFound);
-        void queryClient.invalidateQueries({ queryKey: staffKeys.all });
+        void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "all" });
         return;
       }
+      void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "all" });
       setFormError(t.errors[result.error]);
     } catch {
       setFormError(t.errors.failed);

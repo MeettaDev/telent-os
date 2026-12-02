@@ -550,6 +550,8 @@ model users {
   route_change_requests_route_change_requests_resolved_byTousers      route_change_requests[]   @relation("route_change_requests_resolved_byTousers")
   routes                                                              routes[]
   sessions                                                            sessions[]
+  staff_audit_events_staff_audit_events_actor_idTousers               staff_audit_events[]      @relation("staff_audit_events_actor_idTousers")
+  staff_audit_events_staff_audit_events_target_idTousers              staff_audit_events[]      @relation("staff_audit_events_target_idTousers")
   student_checklists                                                  student_checklists[]
   student_contacts_student_contacts_recorded_byTousers                student_contacts[]        @relation("student_contacts_recorded_byTousers")
   student_contacts_student_contacts_student_idTousers                 student_contacts[]        @relation("student_contacts_student_idTousers")
@@ -796,6 +798,19 @@ model consultation_outcomes {
   @@index([journey_id, recorded_at(sort: Desc)], map: "consultation_outcomes_journey")
 }
 
+model staff_audit_events {
+  id                                        BigInt             @id @default(autoincrement())
+  action                                    staff_audit_action
+  actor_id                                  Int?
+  target_id                                 Int
+  details                                   Json               @default("{}")
+  created_at                                DateTime           @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  users_staff_audit_events_actor_idTousers  users?             @relation("staff_audit_events_actor_idTousers", fields: [actor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_staff_audit_events_target_idTousers users              @relation("staff_audit_events_target_idTousers", fields: [target_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([target_id, created_at(sort: Desc), id(sort: Desc)], map: "staff_audit_events_target")
+}
+
 enum account_role {
   admin
   student
@@ -923,4 +938,11 @@ enum consultation_result {
   completed
   no_show
   moved
+}
+
+enum staff_audit_action {
+  create
+  password_reset
+  password_change
+  role_change
 }

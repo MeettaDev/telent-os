@@ -6,7 +6,8 @@ export type ResetStaffPasswordResult = { ok: true } | { ok: false; error: "inval
 
 type Deps = {
   requireSuperAdmin: () => Promise<{ userId: number }>;
-  resetStaffPassword: (userId: number, password: string) => Promise<void>;
+  /** Writes the reset and its audit row (actor = the caller) in one transaction. */
+  resetStaffPassword: (userId: number, password: string, actorId: number) => Promise<void>;
   revalidatePath: (path: string) => void;
   log: (line: string) => void;
 };
@@ -23,14 +24,13 @@ export function resetStaffPasswordWith(deps: Deps) {
     try {
       // Replaces the hash and deletes all their sessions; refuses super admins (they use
       // change-password, and the staff:create CLI stays the recovery path).
-      await deps.resetStaffPassword(userId, password);
+      await deps.resetStaffPassword(userId, password, actor.userId);
     } catch (error) {
       if (error instanceof StaffAccountError && (error.code === "notFound" || error.code === "protected")) {
         return { ok: false, error: error.code };
       }
       throw error; // Unexpected: Next logs it and sends the client only a digest.
     }
-    // shortcut: a server log line is the only audit record; a durable audit table comes with feature 15.
     deps.log(`staff.password_reset actor=${actor.userId} target=${userId}`);
     deps.revalidatePath("/staffs");
     return { ok: true };

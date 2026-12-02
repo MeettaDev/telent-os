@@ -766,6 +766,26 @@
         "failed": "Couldn't reset password. Try again."
       }
     },
+    "role": {
+      "trigger": "Change role",
+      "title": "Change role for {name}",
+      "description": "Choose what this person can do in Talent OS.",
+      "label": "Role",
+      "help": "Super admins can add staff, reset admin passwords and change roles. Admins can't.",
+      "submit": "Save role",
+      "submitting": "Saving",
+      "cancel": "Cancel",
+      "close": "Close",
+      "success": "Role changed for {name}",
+      "errors": {
+        "invalid": "Couldn't change the role. Try again.",
+        "self": "You can't change your own role.",
+        "notFound": "This person is no longer staff.",
+        "forbidden": "You can no longer change roles.",
+        "lastSuperAdmin": "There must be at least one super admin.",
+        "failed": "Couldn't change the role. Try again."
+      }
+    },
     "add": {
       "trigger": "Add admin",
       "title": "Add staff member",

@@ -1,28 +1,38 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { createTestAuth, insertUser, signIn } from "@/lib/server/auth-test-utils";
+import type { StaffAccountError } from "@/lib/server/staff-accounts";
 import type { CreateStaffInput } from "./schemas";
 
-type Run = (input: CreateStaffInput) => Promise<unknown>;
+// The action's rules with the real session guard; the SQL write and its audit row are checked on
+// Neon in src/lib/server/staff-accounts.db.test.ts.
 let t: Awaited<ReturnType<typeof createTestAuth>>;
 let requestHeaders: Headers;
+let calls: { input: CreateStaffInput; actorId: number }[];
+let outcome: () => Promise<{ id: number }>;
 let revalidated: string[];
 let logged: string[];
-let createStaff: Run;
+let createStaff: (input: unknown) => Promise<unknown>;
+let Errors: typeof StaffAccountError;
 
 const input: CreateStaffInput = { name: "Aye Chan", email: "aye.chan@meetta.test", password: "first-password", role: "admin" };
 
 beforeEach(async () => {
   t = await createTestAuth();
   requestHeaders = new Headers();
+  calls = [];
+  outcome = async () => ({ id: 42 });
   revalidated = [];
   logged = [];
   const { createStaffGuards } = await import("@/lib/server/staff");
-  const { createStaffAccount } = await import("@/lib/server/staff-accounts");
+  Errors = (await import("@/lib/server/staff-accounts")).StaffAccountError;
   const { createStaffWith } = await import("./create-staff");
   createStaff = createStaffWith({
     requireSuperAdmin: createStaffGuards(() => t.auth.api.getSession({ headers: requestHeaders })).requireSuperAdmin,
-    createStaffAccount: (data) => createStaffAccount(data, t.auth),
+    createStaffAccount: (data, actorId) => {
+      calls.push({ input: data, actorId });
+      return outcome();
+    },
     revalidatePath: (path) => void revalidated.push(path),
     log: (line) => void logged.push(line),
   });
@@ -31,7 +41,7 @@ beforeEach(async () => {
 async function signInAs(role: string) {
   const user = await insertUser(t.auth, { email: `${role}@meetta.test`, role, password: "correct-horse" });
   requestHeaders = await signIn(t.auth, `${role}@meetta.test`, "correct-horse");
-  return user;
+  return Number(user.id);
 }
 
 async function redirectTarget(run: () => Promise<unknown>) {
@@ -45,66 +55,57 @@ async function redirectTarget(run: () => Promise<unknown>) {
   return null;
 }
 
-test("a super admin adds staff and the list is revalidated", async () => {
-  await signInAs("super_admin");
-  assert.deepEqual(await createStaff(input), { ok: true });
-  assert.ok(t.store.user.some((row) => row.email === "aye.chan@meetta.test" && row.role === "admin"));
-  assert.deepEqual(revalidated, ["/staffs"]);
-});
-
-test("a successful create logs one audit line with actor, target and role, and no secrets", async () => {
-  const actor = await signInAs("super_admin");
-  await createStaff(input);
-  const created = t.store.user.find((row) => row.email === input.email);
-  assert.deepEqual(logged, [`staff.create actor=${actor.id} target=${created?.id} role=admin`]);
-  assert.ok(!logged[0].includes(input.password) && !logged[0].includes(input.email));
-});
-
-test("failed creates log nothing", async () => {
-  await signInAs("super_admin");
-  await createStaff(input);
-  logged = [];
-  await createStaff(input);
-  await createStaff({ ...input, password: "short" });
+function assertNothingWritten() {
+  assert.deepEqual(calls, []);
+  assert.deepEqual(revalidated, []);
   assert.deepEqual(logged, []);
+}
+
+test("a super admin adds staff as the actor; revalidated and logged with IDs and role, no secrets", async () => {
+  const actor = await signInAs("super_admin");
+  assert.deepEqual(await createStaff({ ...input, email: " Aye.Chan@Meetta.test " }), { ok: true });
+  assert.deepEqual(calls, [{ input, actorId: actor }]);
+  assert.deepEqual(revalidated, ["/staffs"]);
+  assert.deepEqual(logged, [`staff.create actor=${actor} target=42 role=admin`]);
 });
 
 test("a signed-out caller is redirected to /login and nothing is created", async () => {
   assert.equal(await redirectTarget(() => createStaff(input)), "/login");
-  assert.equal(t.store.user.length, 0);
-  assert.deepEqual(revalidated, []);
+  assertNothingWritten();
 });
 
 test("an admin is refused and nothing is created", async () => {
   await signInAs("admin");
   assert.equal(await redirectTarget(() => createStaff(input)), "/");
-  assert.equal(t.store.user.length, 1);
-  assert.deepEqual(revalidated, []);
+  assertNothingWritten();
 });
 
 test("invalid input returns invalid without writing", async () => {
   await signInAs("super_admin");
   assert.deepEqual(await createStaff({ ...input, password: "short" }), { ok: false, error: "invalid" });
-  assert.deepEqual(await createStaff({ ...input, role: "student" as "admin" }), { ok: false, error: "invalid" });
-  assert.equal(t.store.user.length, 1);
+  assert.deepEqual(await createStaff({ ...input, role: "student" }), { ok: false, error: "invalid" });
+  assertNothingWritten();
 });
 
-test("an existing staff email returns staffExists", async () => {
+test("an existing staff or student email comes back as its error code, unlogged", async () => {
   await signInAs("super_admin");
-  await createStaff(input);
-  revalidated = [];
-  assert.deepEqual(await createStaff({ ...input, role: "super_admin" }), { ok: false, error: "staffExists" });
+  for (const code of ["staffExists", "emailUnavailable"] as const) {
+    outcome = async () => {
+      throw new Errors("refused", code);
+    };
+    assert.deepEqual(await createStaff(input), { ok: false, error: code });
+  }
   assert.deepEqual(revalidated, []);
+  assert.deepEqual(logged, []);
 });
 
-test("a student email returns emailUnavailable and the student is untouched", async () => {
+test("an unexpected error (e.g. a failed audit insert) is rethrown and nothing is logged", async () => {
   await signInAs("super_admin");
-  await insertUser(t.auth, { email: "student@meetta.test", role: "student", password: "student-pass" });
-  const before = structuredClone(t.store);
-  assert.deepEqual(await createStaff({ ...input, email: "student@meetta.test" }), {
-    ok: false,
-    error: "emailUnavailable",
-  });
-  assert.deepEqual(t.store, before);
+  const boom = new Error("audit insert failed");
+  outcome = async () => {
+    throw boom;
+  };
+  await assert.rejects(createStaff(input), boom);
   assert.deepEqual(revalidated, []);
+  assert.deepEqual(logged, []);
 });

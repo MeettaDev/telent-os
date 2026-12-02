@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ChangeRoleDialog } from "@/features/staff/components/ChangeRoleDialog";
 import { AddStaffDialog } from "@/features/staff/components/AddStaffDialog";
 import { ResetPasswordDialog } from "@/features/staff/components/ResetPasswordDialog";
 import { useStaffList } from "@/features/staff/queries";
@@ -177,13 +178,24 @@ export function StaffView({
                                   </Button>
                                 }
                               />
-                            ) : canManage && member.role === "admin" ? (
-                              <ResetPasswordDialog
-                                staffMember={{
-                                  id: member.id,
-                                  name: member.name,
-                                }}
-                              />
+                            ) : canManage ? (
+                              <div className="flex justify-end gap-2">
+                                <ChangeRoleDialog
+                                  staffMember={{
+                                    id: member.id,
+                                    name: member.name,
+                                    role: member.role,
+                                  }}
+                                />
+                                {member.role === "admin" && (
+                                  <ResetPasswordDialog
+                                    staffMember={{
+                                      id: member.id,
+                                      name: member.name,
+                                    }}
+                                  />
+                                )}
+                              </div>
                             ) : null}
                           </TableCell>
                         </TableRow>

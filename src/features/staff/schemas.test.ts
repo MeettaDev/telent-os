@@ -62,3 +62,15 @@ test("reset password input: a positive integer user ID and a valid password", as
   assert.deepEqual(issues("short"), ["passwordLength"]);
   assert.deepEqual(issues("new-pass\u0004word"), ["invalidCharacters"]);
 });
+
+test("change role input: a positive int4 user ID and a staff role", async () => {
+  const { changeStaffRoleSchema } = await import("./schemas");
+  assert.deepEqual(changeStaffRoleSchema.parse({ userId: 7, role: "super_admin" }), { userId: 7, role: "super_admin" });
+  assert.equal(changeStaffRoleSchema.parse({ userId: 2_147_483_647, role: "admin" }).userId, 2_147_483_647);
+  for (const userId of [0, -1, 1.5, "7", null, 2_147_483_648]) {
+    assert.equal(changeStaffRoleSchema.safeParse({ userId, role: "admin" }).success, false, String(userId));
+  }
+  for (const role of ["student", "counselor", "", null]) {
+    assert.equal(changeStaffRoleSchema.safeParse({ userId: 7, role }).success, false, String(role));
+  }
+});

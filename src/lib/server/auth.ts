@@ -6,8 +6,17 @@ import { STAFF_ROLES, staffRoleSchema } from "@/lib/staff-role";
 import { staffPasswordSchema } from "@/lib/staff-schemas";
 import { db } from "./db";
 import { env } from "./env";
+import { prop } from "./pg-errors";
+import { runDb } from "./sql";
+import { recordStaffAudit } from "./staff-audit";
 
-type AuthDeps = { log: (line: string) => void };
+type AuthDeps = { log: (line: string) => void; recordPasswordChange: (actorId: number) => Promise<void> };
+
+const liveDeps: AuthDeps = {
+  log: (line) => console.info(line),
+  // Its own statement: Better Auth has already committed the new hash by the after-hook.
+  recordPasswordChange: (actorId) => recordStaffAudit(runDb, { action: "password_change", actorId }),
+};
 
 // The only Better Auth endpoints the admin uses (sign-in form, sign-out, session reads,
 // change own password). Every other built-in endpoint (sign-up, update-user, list/revoke
@@ -16,7 +25,7 @@ const ALLOWED_PATHS = new Set(["/sign-in/email", "/sign-out", "/get-session", "/
 
 export function createAuth(
   database: BetterAuthOptions["database"],
-  { log }: AuthDeps = { log: (line) => console.info(line) },
+  { log, recordPasswordChange }: AuthDeps = liveDeps,
 ) {
   return betterAuth({
     baseURL: env.BETTER_AUTH_URL,
@@ -70,9 +79,17 @@ export function createAuth(
       }),
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/change-password" || ctx.context.returned instanceof Error) return;
-        // shortcut: a server log line is the only audit record; a durable audit table comes with feature 15.
-        const actorId = ctx.context.newSession?.user.id ?? ctx.context.session?.user.id;
-        if (actorId) log(`staff.password_change actor=${actorId}`);
+        const actorId = Number(ctx.context.newSession?.user.id ?? ctx.context.session?.user.id);
+        if (!actorId) return;
+        log(`staff.password_change actor=${actorId}`);
+        // Best effort: the password already changed, so a failed audit row must not fail the request.
+        try {
+          await recordPasswordChange(actorId);
+        } catch (error) {
+          // Code or name only: a database error message can carry query values.
+          const code = prop(error, "code") ?? (error instanceof Error ? error.name : "unknown");
+          log(`staff.password_change audit_failed actor=${actorId} code=${String(code)}`);
+        }
       }),
     },
     databaseHooks: {

@@ -7,7 +7,8 @@ export type CreateStaffResult = { ok: true } | { ok: false; error: "staffExists"
 
 type Deps = {
   requireSuperAdmin: () => Promise<{ userId: number }>;
-  createStaffAccount: (input: CreateStaffInput) => Promise<{ id: number }>;
+  /** Writes the account and its create audit row (actor = the caller) in one transaction. */
+  createStaffAccount: (input: CreateStaffInput, actorId: number) => Promise<{ id: number }>;
   revalidatePath: (path: string) => void;
   log: (line: string) => void;
 };
@@ -20,14 +21,13 @@ export function createStaffWith(deps: Deps) {
     if (!parsed.success) return { ok: false, error: "invalid" };
     let created: { id: number };
     try {
-      created = await deps.createStaffAccount(parsed.data);
+      created = await deps.createStaffAccount(parsed.data, actor.userId);
     } catch (error) {
       if (error instanceof StaffAccountError && (error.code === "staffExists" || error.code === "emailUnavailable")) {
         return { ok: false, error: error.code };
       }
       throw error; // Unexpected: Next logs it and sends the client only a digest.
     }
-    // shortcut: a server log line is the only audit record; a durable audit table comes with feature 15.
     // IDs and role only: never the email or password.
     deps.log(`staff.create actor=${actor.userId} target=${created.id} role=${parsed.data.role}`);
     deps.revalidatePath("/staffs");
