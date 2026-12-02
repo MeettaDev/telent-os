@@ -383,3 +383,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - `WorkspacePageHeader` takes `back={{ href, label }}`: a ghost arrow link before the title ("Back to <label>", `sidebar.backTo`). Used on the student detail (→ Students), plan and checklist (→ the student), document review, university detail (→ Universities), route settings (→ Routes) and the master template (→ Task templates). Always the parent page; keeping the Students list filters on Back would need a history tracker (not done).
 - Validation: typecheck, lint, 538 tests; checked in the browser on six pages (en/my, dark, 375 px). Build skipped: the user's dev server was running for UAT.
+
+## 2026-12-02 — 02.6 Add student intake and contact history grilled (docs only)
+
+- From `meetta/student-adding.png`: the dialog gains phone (optional), contact person, came in by and heard from, and loses next action and due date; Gmail stays required, typed twice. A name or Gmail match opens "Possible existing record" (save as new needs a reason; never for a Gmail match); Open record → Record this contact. Contact history is a new staff-only, append-only table. Written into `docs/features/02-students.md` §02.6; builds after 02.5. No code changed.

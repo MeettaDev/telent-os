@@ -28,6 +28,7 @@ Build one step at a time, back to back; one UAT after 02.4.
 | 02.3 | Admin | Student detail: profile, onboarding answers, saved universities, journey, real next-action dialog |
 | 02.4 | Admin | Real dashboard shell (mock tiles removed; real consultations and "no next action" counts) |
 | 02.5 | Admin | Student detail layout from the design (`meetta/student-detail.png`), real data only; Mark as completed on the page |
+| 02.6 | Both | Add student intake (design `meetta/student-adding.png`), name/Gmail duplicate check, staff-only contact history; schema SQL; after 02.5 |
 
 ### 02.1 Students list
 
@@ -115,6 +116,38 @@ Added during the 02–06 UAT (user, 2026-12-02), from the design `meetta/student
 - [ ] Profile tab shows onboarding answers and saved universities; Back and reload keep the tab.
 - [ ] en/my, dark mode, phone width.
 
+### 02.6 Add student intake and contact history
+
+Grilled 2026-12-02 (user, during the 02–06 UAT) from the design `meetta/student-adding.png`. Built after 02.5 is committed; it extends 02.5's detail page. Supersedes decision 3 (what Add student saves).
+
+**Add student dialog** (the design is the reference):
+- Fields: **name**, **phone**, **Gmail** typed twice (as today; the Gmail is how the Google sign-in claims the row), **contact channel** (Viber, Phone, Facebook), **contact person** (Student, Guardian), **came in by** (Phone, Office visit, Viber, Facebook, TikTok, Referral, Other), **heard about Meetta from** (TikTok, Facebook, Friend or family, Event, Other; optional), **assigned to** (owner picker as today).
+- Required: name, Gmail, contact channel, contact person, came in by. Optional: phone (any format, trimmed), heard from, assigned to.
+- Next action and due date leave the dialog; staff use Set next action on the detail page (the No next action tile catches students without one).
+
+**Duplicate check** (server, when staff press Add student, before anything is saved):
+- **Name match:** same name ignoring case and repeated spaces, against every student (staff-added and self-signed-up). Shows the **Possible existing record** dialog: the match (name, first contact, channel · phone), **Open record**, and **Different student?** with a required reason that unlocks **Save as new student**. The reason becomes the note of the new student's first contact-history entry ("Not <name>: <reason>").
+- **Gmail match:** the same dialog with **Open record** only and the line "This Gmail already belongs to <name>" (a Gmail can't be shared). A staff Gmail stays the generic "email in use", with no id.
+- **Open record** goes to that student's page with **Record this contact** open: channel prefilled from the dialog's "came in by", empty note, required "I confirmed this is <name>" checkbox. Save adds one history entry and toasts "Contact added to <name> · no new record". Nothing else typed in the dialog changes the existing record.
+
+**Contact history** (staff only; never in a student response or the mobile app):
+- New table, one row per contact: student, channel (the 7 "came in by" values), note, recorded by, recorded at. Append-only: no edit or delete; a mistake is fixed by adding an entry.
+- Add student writes the first entry (came in by + the reason note, if any).
+- **Record contact** button on every student's page (staff-added and self-signed-up) opens the same card.
+- Detail page: a **Contact history** card (newest first: date, channel · note, recorded by) and intake rows in 02.5's **Contact and intake** card (contact: phone · channel · person; first channel; heard from). A self-signed-up student starts with an empty history and first channel "App sign-up". The `M-…` student id stays hidden.
+
+**Editing:** the Contact and intake pencil edits phone, contact channel, contact person, came in by and heard from for any student; name and Gmail stay editable only while unclaimed (02.2).
+
+**SQL (additive, reviewed and applied by hand in `meetta-v3/prisma`, then the Prisma models):** intake columns on `student_journeys` (phone, contact person, came in by, heard from; `contact_channel` exists) and a new contact-history table; exact SQL written at docs approval.
+
+**Acceptance.**
+- [ ] Adding a student with only the required fields works; the first history entry shows on their page.
+- [ ] A same-name add shows the dialog; Save as new student needs a reason and stores it in the new student's first entry.
+- [ ] A same-Gmail add shows the dialog without Save as new student.
+- [ ] Open record → Record this contact needs the checkbox; saving adds one entry and the toast; the existing record is otherwise unchanged.
+- [ ] Record contact works for a self-signed-up student; no student response contains contact history.
+- [ ] en/my, dark mode, phone width.
+
 ### 02.4 Real dashboard shell
 
 **Scope.** My Work (`/today`) keeps its layout; the mock summary tiles, action queue and panels go. Real content: the consultations tile (03.5) and a **No next action** tile (active journeys with no next action — blank counts as none — or a past next check), linking to `/students?turn=…` as fits. The action queue and waiting/app-activity panels show an honest empty state until later areas add items.
@@ -178,6 +211,8 @@ Area grill 2026-12-01 (user's answers Q1–Q3; the rest decided by the lead and 
 3. **Q2 What Add student saves.** Only what fits existing tables: name, Gmail (twice), owner, contact channel, next action, due date (as the student's journey). Channel, referral, contact person, consultation status, goal, note and phone are dropped from the dialog.
 4. **Q3 Design.** The existing list, detail and Add student dialog are the design, with the slimmer dialog, a sign-up status badge, and hidden not-yet-real panels.
 5. **Lead decisions.** Four steps as above; all staff can add, edit (unclaimed only) and set next actions; no delete in 02; owner picker from real staff with suggestions; staff name kept at claim, Google fills the image; not-yet-real detail panels hidden; empty fields "—"; My Work keeps only real tiles.
+
+6. **02.6 grill (2026-12-02, user).** Gmail stays required (typed twice); phone optional, any format; dialog fields follow `student-adding.png`, next action and due date leave it; duplicate check on name (exact, case/space-insensitive, all students) and Gmail (no save-as-new); override reason stored as the first history note; contact history staff-only and append-only, Record contact for every student; intake editable for any student; built after 02.5.
 
 ## Links
 - UAT checklist: [docs/uat/02-students.md](../uat/02-students.md)
