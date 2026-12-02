@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { consultationKeys } from "@/features/consultations/queries";
+import { studentKeys } from "@/features/students/queries";
 
 type Result = { ok: true } | { ok: false; code: string };
 
@@ -40,7 +41,11 @@ export function useStaffAction<Step extends string>(
     if (message && !quiet) toast.error(message);
     busy.current = false;
     setPending(null);
-    await queryClient.invalidateQueries({ queryKey: consultationKeys.all });
+    // Booking changes move a student's consultation status and open booking (list, detail, My Work).
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: consultationKeys.all }),
+      queryClient.invalidateQueries({ queryKey: studentKeys.all }),
+    ]);
     return message;
   }
 

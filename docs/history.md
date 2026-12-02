@@ -366,3 +366,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - `BookingCard` turns the student name into a link to `/students/<id>` (same style as the Students table; cancelled stays struck through). UAT request. Underlined with a pointer cursor on hover (UAT follow-up).
 - Validation: typecheck, lint, 538 tests. Build skipped: the user's dev server was running for UAT.
+
+## 2026-12-02 — Booking actions refresh student data (small fix, UAT)
+
+- `useStaffAction` (every Consultations action: complete, cancel, no-show, delay, meeting link, block dates) now also invalidates `studentKeys.all`, so the Students list, student detail ("Consultation done", Record consultation hint) and My Work update at once instead of after a reload. Record consultation already refreshed Consultations the other way.
+- Validation: typecheck, lint, 538 tests. Build skipped: the user's dev server was running for UAT.
