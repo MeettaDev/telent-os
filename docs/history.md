@@ -477,3 +477,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Test rows (permanent by design): student 95 "UAT 02.6 Test" (staff-added; intake 09 000 000 095 · Viber · Guardian, came in by Facebook, heard from TikTok; 3 contact entries: Phone, Facebook with a long note, Viber) and one Office visit entry on student 13 "UAT Student".
 - Known gaps: two staff adding the same name at the same moment can both pass; the mobile guard test no longer catches a Prisma read of the journey phone.
 - Next: 02.7.
+
+
+## 2026-12-02 — Area 07 retro
+
+- UAT passed with no problems in 10 guided steps. Kept: agents run the real cross-app loop on the UAT test records before UAT, and the user is walked through UAT one step at a time.
+- Grill gap: the 07.2 review page and Documents card were rebuilt after the build. Every grill now lists each changed admin and mobile screen and gets a picture (or "lead decides") before the docs are approved.
+- Team sized to the step: screen-only steps use ui, ux, edge-cases and a short security check, with no backend. Teammates report to the lead, who relays between them.
+- Changes applied to `meetta/.claude/commands/build-feature.md`.
