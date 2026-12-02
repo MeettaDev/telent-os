@@ -430,3 +430,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - `PlanSendBar` and `PlanConfirmBar` take `part="actions" | "notes"`: buttons sit top right in the sticky page header (badge, Confirm for student, Cancel when replacing, Send plan / Prepare replacement last, pill style); send errors show under them; hints and notes sit above the form; "Confirmed by …" is a green status box.
 - Validation: typecheck, lint, 573 tests. Visual polish waits for a signed-in browser check.
 - Follow-up: the "What the student sees" preview is sticky from xl (`top-40`, scrolls inside when taller than the screen), same pattern as the task template page.
+
+## 2026-12-02 — 07.1 carry-over in the plan confirm
+
+- `src/lib/server/plan-confirmation.ts`: a replacement confirm copies, per task key + step key, `submitted` or `completed` steps (status, times, recorder) and their latest attempt as attempt 1 with its files (`carried_from_id`, new `request_id`); parents and tasks recomputed bottom-up (a task with only completed/submitted required steps becomes `submitted` or `completed`); then the 05.1 initial-status rule (only `completed` satisfies prerequisites) and `current_stage`. `changes_requested` steps and submitted steps without an attempt start fresh. Old rows never change.
+- Validation: typecheck, lint, 573 tests, build; rollback proofs on Neon (Checking and Approved scenarios, no rows left).
+- Next: 07.2 Passport review.

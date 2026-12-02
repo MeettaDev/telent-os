@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import type { TemplateTree } from "@/features/task-templates/tree-schema";
 import { testEnv } from "./auth-test-utils";
-import type { ConfirmStore, CopyRows, JourneyState } from "./plan-confirmation";
+import type {
+  CarriedStep,
+  ConfirmStore,
+  CopyRows,
+  JourneyState,
+} from "./plan-confirmation";
 
 let mod: typeof import("./plan-confirmation");
 
@@ -244,6 +249,7 @@ let tree: unknown;
 let writes: CopyRows[];
 let failWrite: boolean;
 let order: string[];
+let carriedSteps: CarriedStep[];
 
 const sentPlan = (): NonNullable<JourneyState["plan"]> => ({
   version: 2,
@@ -277,6 +283,11 @@ const store: ConfirmStore = {
         async published() {
           order.push("published");
           return { revision: 6, tree };
+        },
+        async carried(journeyId, checklistId) {
+          assert.equal(journeyId, "journey-1");
+          order.push(`carried ${checklistId}`);
+          return carriedSteps;
         },
         async write(rows) {
           order.push("write");
@@ -321,6 +332,7 @@ beforeEach(() => {
   writes = [];
   failWrite = false;
   order = [];
+  carriedSteps = [];
 });
 
 test("confirmPlan: copies the plan's selection into a new checklist and confirms the plan", async () => {
@@ -546,4 +558,291 @@ test("confirmPlan: a corrupt published tree rejects before writing", async () =>
   tree = { revision: 6, tasks: "nope" };
   await assert.rejects(mod.confirmPlan(input(), store));
   assert.equal(writes.length, 0);
+});
+
+// ---- 07.1 carry-over: submitted and completed steps of the previous checklist ----
+
+const PREV_ATTEMPT = "a0000000-0000-4000-8000-000000000001";
+const FILE_1 = "f0000000-0000-4000-8000-000000000001";
+const FILE_2 = "f0000000-0000-4000-8000-000000000002";
+
+function prev(
+  taskKey: string,
+  stepKey: string,
+  over: Partial<CarriedStep> = {},
+): CarriedStep {
+  return {
+    taskKey,
+    stepKey,
+    status: "completed",
+    submittedAt: "2026-11-30T09:00:00.000Z",
+    completedAt: "2026-12-01T09:00:00.000Z",
+    recordedBy: null,
+    attempt: null,
+    ...over,
+  };
+}
+
+const submittedPassport = (): CarriedStep =>
+  prev("passport", "passport:upload", {
+    status: "submitted",
+    completedAt: null,
+    attempt: {
+      id: PREV_ATTEMPT,
+      status: "submitted",
+      acknowledgments: ["guidance-1", "guidance-2"],
+      submittedAt: "2026-11-30T09:00:00.000Z",
+      submittedBy: 42,
+      files: [
+        { evidenceFileId: FILE_2, sortOrder: 0 },
+        { evidenceFileId: FILE_1, sortOrder: 1 },
+      ],
+    },
+  });
+
+const approved = (): CarriedStep["attempt"] => {
+  const { attempt } = submittedPassport();
+  return attempt && { ...attempt, status: "approved" };
+};
+
+const passportTree = (): TemplateTree => ({
+  revision: 6,
+  tasks: [
+    consultation,
+    task(
+      "passport",
+      [
+        step("passport:upload"),
+        step("passport:check", { prerequisites: needs("passport:upload") }),
+      ],
+      { prerequisites: needs("plan-confirmed") },
+    ),
+    task("application", [step("apply")], {
+      stage: "application",
+      prerequisites: needs("passport"),
+    }),
+  ],
+});
+
+const carriedStatuses = (tree: TemplateTree, carried: CarriedStep[]) => {
+  const rows = mod.copyRows(tree, carried);
+  return Object.fromEntries([
+    ...rows.tasks.map((t) => [t.taskKey, t.status]),
+    ...rows.steps.map((s) => [s.stepKey, s.status]),
+  ]);
+};
+
+test("carry-over: a submitted step keeps its status and dates, and its latest attempt becomes attempt 1", () => {
+  const rows = mod.copyRows(passportTree(), [submittedPassport()]);
+  const upload = rows.steps.find((s) => s.stepKey === "passport:upload");
+  assert.ok(upload);
+  assert.equal(upload.status, "submitted");
+  assert.equal(upload.submittedAt, "2026-11-30T09:00:00.000Z");
+  assert.equal(upload.completedAt, null);
+  assert.equal(upload.recordedBy, null);
+  // The step it unlocks waits for a review; the task stays open.
+  assert.deepEqual(carriedStatuses(passportTree(), [submittedPassport()]), {
+    consultation: "completed",
+    "consultation-call": "completed",
+    "plan-confirmed": "completed",
+    passport: "current",
+    "passport:upload": "submitted",
+    "passport:check": "locked",
+    application: "locked",
+    apply: "locked",
+  });
+  assert.equal(rows.submissions.length, 1);
+  const [s] = rows.submissions;
+  assert.match(s.id, UUID);
+  assert.match(s.requestId, UUID);
+  assert.notEqual(s.id, PREV_ATTEMPT);
+  assert.deepEqual(
+    { ...s, id: "x", requestId: "r" },
+    {
+      id: "x",
+      requestId: "r",
+      taskId: upload.taskId,
+      taskStepId: upload.id,
+      status: "submitted",
+      acknowledgments: ["guidance-1", "guidance-2"],
+      submittedBy: 42,
+      submittedAt: "2026-11-30T09:00:00.000Z",
+      carriedFromId: PREV_ATTEMPT,
+      files: [
+        { evidenceFileId: FILE_2, sortOrder: 0 },
+        { evidenceFileId: FILE_1, sortOrder: 1 },
+      ],
+    },
+  );
+});
+
+test("carry-over: completed steps complete their task, which unlocks what waits on it", () => {
+  const carried = [
+    prev("passport", "passport:upload", {
+      recordedBy: 7,
+      attempt: approved(),
+    }),
+    prev("passport", "passport:check", { submittedAt: null, recordedBy: 7 }),
+  ];
+  const rows = mod.copyRows(passportTree(), carried);
+  assert.deepEqual(carriedStatuses(passportTree(), carried), {
+    consultation: "completed",
+    "consultation-call": "completed",
+    "plan-confirmed": "completed",
+    passport: "completed",
+    "passport:upload": "completed",
+    "passport:check": "completed",
+    application: "current",
+    apply: "current",
+  });
+  const check = rows.steps.find((s) => s.stepKey === "passport:check");
+  assert.deepEqual(
+    [check?.completedAt, check?.submittedAt, check?.recordedBy],
+    ["2026-12-01T09:00:00.000Z", null, 7],
+  );
+  // A staff-recorded step has no attempt to copy.
+  assert.deepEqual(
+    rows.submissions.map((s) => [s.status, s.carriedFromId]),
+    [["approved", PREV_ATTEMPT]],
+  );
+});
+
+test("carry-over: only submitted and completed carry; changes_requested, current and locked start fresh", () => {
+  for (const status of ["changes_requested", "current", "locked"] as const) {
+    const carried = [{ ...submittedPassport(), status, completedAt: null }];
+    const rows = mod.copyRows(passportTree(), carried);
+    const upload = rows.steps.find((s) => s.stepKey === "passport:upload");
+    assert.deepEqual(
+      [upload?.status, upload?.submittedAt, rows.submissions.length],
+      ["current", null, 0],
+      status,
+    );
+  }
+});
+
+test("carry-over: matched by task key and step key; steps the new copy lacks stay behind", () => {
+  const carried = [
+    prev("other-task", "passport:upload"),
+    prev("passport", "left-out-step"),
+  ];
+  const rows = mod.copyRows(passportTree(), carried);
+  assert.equal(
+    rows.steps.find((s) => s.stepKey === "passport:upload")?.status,
+    "current",
+  );
+  assert.equal(rows.submissions.length, 0);
+});
+
+test("carry-over: a 'children' parent step completes when its required children carried completed; an optional open child doesn't block", () => {
+  const tree: TemplateTree = {
+    revision: 6,
+    tasks: [
+      task("application", [
+        step("intro", { completion: "children" }),
+        step("self-intro", { parentKey: "intro" }),
+        step("study-plan", { parentKey: "intro" }),
+        step("extra", { parentKey: "intro", required: false }),
+        step("submit", { prerequisites: needs("intro") }),
+      ]),
+    ],
+  };
+  const carried = [
+    prev("application", "self-intro"),
+    prev("application", "study-plan"),
+  ];
+  assert.deepEqual(carriedStatuses(tree, carried), {
+    application: "current",
+    intro: "completed",
+    "self-intro": "completed",
+    "study-plan": "completed",
+    extra: "current",
+    submit: "current",
+  });
+  // A submitted child keeps the parent open.
+  assert.equal(
+    carriedStatuses(tree, [
+      prev("application", "self-intro"),
+      prev("application", "study-plan", {
+        status: "submitted",
+        attempt: submittedPassport().attempt,
+      }),
+    ]).intro,
+    "current",
+  );
+});
+
+test("confirmPlan: a replacement reads the previous checklist's steps and carries them; current stage moves on", async () => {
+  if (state) state.activeChecklistId = "c0000000-0000-4000-8000-000000000001";
+  tree = passportTree();
+  carriedSteps = [
+    prev("passport", "passport:upload"),
+    prev("passport", "passport:check"),
+  ];
+  await mod.confirmPlan(input(), store);
+  assert.deepEqual(order, [
+    "journey journey-1 v2",
+    "published",
+    "carried c0000000-0000-4000-8000-000000000001",
+    "write",
+  ]);
+  assert.equal(
+    writes[0].tasks.find((t) => t.taskKey === "passport")?.status,
+    "completed",
+  );
+  assert.equal(writes[0].currentStage, "application");
+});
+
+test("confirmPlan: a first confirm has nothing to carry", async () => {
+  await mod.confirmPlan(input(), store);
+  assert.equal(
+    order.some((o) => o.startsWith("carried")),
+    false,
+  );
+  assert.deepEqual(writes[0].submissions, []);
+});
+
+test("carry-over: a task with every required step completed or submitted is submitted, and doesn't satisfy prerequisites", () => {
+  const tree: TemplateTree = {
+    revision: 6,
+    tasks: [
+      task("passport", [
+        step("passport:upload"),
+        step("passport:check"),
+        step("passport:extra", { required: false }),
+      ]),
+      task("application", [step("apply")], {
+        prerequisites: needs("passport"),
+      }),
+    ],
+  };
+  assert.deepEqual(
+    carriedStatuses(tree, [
+      submittedPassport(),
+      prev("passport", "passport:check"),
+    ]),
+    {
+      passport: "submitted",
+      "passport:upload": "submitted",
+      "passport:check": "completed",
+      "passport:extra": "current",
+      application: "locked",
+      apply: "locked",
+    },
+  );
+  // A required step still to do keeps the task current.
+  assert.equal(
+    carriedStatuses(tree, [submittedPassport()]).passport,
+    "current",
+  );
+});
+
+test("carry-over: a submitted step with no attempt starts fresh", () => {
+  const rows = mod.copyRows(passportTree(), [
+    { ...submittedPassport(), attempt: null },
+  ]);
+  const upload = rows.steps.find((s) => s.stepKey === "passport:upload");
+  assert.deepEqual(
+    [upload?.status, upload?.submittedAt, rows.submissions.length],
+    ["current", null, 0],
+  );
 });

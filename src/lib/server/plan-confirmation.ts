@@ -31,7 +31,8 @@ type Task = TemplateTree["tasks"][number];
 type Step = Task["steps"][number];
 type Paper = Step["papers"][number];
 
-export type InitialStatus = "locked" | "current" | "completed";
+/** `submitted` only on a carried step (07.1). */
+export type InitialStatus = "locked" | "current" | "submitted" | "completed";
 
 export type ConfirmInput = {
   journeyId: string;
@@ -84,6 +85,38 @@ const journeyStateSchema = z.object({
 });
 export type JourneyState = z.infer<typeof journeyStateSchema>;
 
+const timestamp = z.string().min(1);
+
+/** A step of the previous checklist with its latest attempt (07.1 carry-over). */
+const carriedStepSchema = z.object({
+  taskKey: z.string(),
+  stepKey: z.string(),
+  status: z.enum([
+    "locked",
+    "current",
+    "submitted",
+    "changes_requested",
+    "completed",
+  ]),
+  submittedAt: timestamp.nullable(),
+  completedAt: timestamp.nullable(),
+  recordedBy: z.number().int().nullable(),
+  attempt: z
+    .object({
+      id: z.string(),
+      status: z.enum(["submitted", "changes_requested", "approved"]),
+      acknowledgments: z.array(z.unknown()),
+      submittedAt: timestamp,
+      submittedBy: z.number().int(),
+      files: z.array(
+        z.object({ evidenceFileId: z.string(), sortOrder: z.number().int() }),
+      ),
+    })
+    .nullable(),
+});
+export type CarriedStep = z.infer<typeof carriedStepSchema>;
+type Attempt = NonNullable<CarriedStep["attempt"]>;
+
 type TaskRow = {
   id: string;
   taskKey: string;
@@ -111,6 +144,18 @@ type StepRow = {
   config: Step["config"];
   prerequisites: Step["prerequisites"];
   status: InitialStatus;
+  /** Set only when carried; the insert stamps now() on any other completed row. */
+  submittedAt: string | null;
+  completedAt: string | null;
+  recordedBy: number | null;
+};
+/** A carried attempt, inserted as attempt 1 of its new step. */
+type SubmissionRow = Omit<Attempt, "id"> & {
+  id: string;
+  taskId: string;
+  taskStepId: string;
+  requestId: string;
+  carriedFromId: string;
 };
 type PaperRow = {
   taskId: string;
@@ -137,6 +182,7 @@ export type CopyRows = {
   tasks: TaskRow[];
   steps: StepRow[];
   papers: PaperRow[];
+  submissions: SubmissionRow[];
   confirm: { version: number; confirmerId: number; method: ConfirmationMethod };
   /** student_journeys.current_stage after this confirm (see currentStageOf). */
   currentStage: z.infer<typeof stageSchema>;
@@ -148,6 +194,8 @@ export type ConfirmTx = {
   journey(journeyId: string, planVersion: number): Promise<JourneyState | null>;
   /** Takes the template lock (shared with the publisher) and reads the published revision. */
   published(): Promise<{ revision: number; tree: unknown }>;
+  /** Every step of checklist `checklistId`, with its latest attempt and that attempt's files. */
+  carried(journeyId: string, checklistId: string): Promise<CarriedStep[]>;
   /** Inserts the checklist and its rows, confirms the plan, moves the journey pointers. */
   write(rows: CopyRows): Promise<void>;
 };
@@ -158,23 +206,74 @@ export type ConfirmStore = {
 };
 
 /**
- * The checklist copy with new ids, parents remapped, and each row's starting status (05.1
- * "Initial status"): consultation tasks and their steps are completed; anything else is current
- * when its parent (task or parent step) is current and every prerequisite is met, that is
+ * The checklist copy with new ids, parents remapped, and each row's starting status.
+ *
+ * Carry-over first (07.1, the 06 rule): a step whose previous-checklist step (same task key and
+ * step key) is submitted or completed keeps that status, its dates and recorded_by, and its latest
+ * attempt becomes attempt 1 here. Then "children" parent steps, bottom-up, and "children" tasks
+ * are completed when every required child is; a "children" task whose required steps are all
+ * completed or submitted, at least one submitted, is submitted (and, like an open task, doesn't
+ * satisfy prerequisites).
+ *
+ * Then 05.1 "Initial status": consultation tasks and their steps are completed; anything else is
+ * current when its parent (task or parent step) is open and every prerequisite is met, that is
  * completed or left out of this copy; otherwise locked.
  */
 export function copyRows(
   selected: TemplateTree,
-): Pick<CopyRows, "tasks" | "steps" | "papers"> {
+  previous: CarriedStep[] = [],
+): Pick<CopyRows, "tasks" | "steps" | "papers" | "submissions"> {
   const copied = new Set(
     selected.tasks.flatMap((t) => [t.key, ...t.steps.map((s) => s.key)]),
   );
-  // Only consultation keys are completed at copy time.
-  const completed = new Set(
-    selected.tasks
-      .filter((t) => t.stage === "consultation")
-      .flatMap((t) => [t.key, ...t.steps.map((s) => s.key)]),
+  const carried = new Map(
+    previous
+      // A submitted step with no attempt has nothing to review: it starts fresh.
+      .filter(
+        (p) =>
+          p.status === "completed" ||
+          (p.status === "submitted" && p.attempt !== null),
+      )
+      .map((p) => [`${p.taskKey}\0${p.stepKey}`, p]),
   );
+  const carriedOf = (t: Task, s: Step) => carried.get(`${t.key}\0${s.key}`);
+
+  const completed = new Set<string>();
+  // Tasks whose required steps are all completed or submitted, at least one submitted.
+  const submitted = new Set<string>();
+  for (const t of selected.tasks) {
+    if (t.stage === "consultation") {
+      [t.key, ...t.steps.map((s) => s.key)].forEach((k) => completed.add(k));
+      continue;
+    }
+    const allDone = (children: Step[]) => {
+      const required = children.filter((c) => c.required);
+      return required.length > 0 && required.every(done);
+    };
+    const done = (s: Step): boolean =>
+      carriedOf(t, s)?.status === "completed" ||
+      (s.completion === "children" &&
+        allDone(t.steps.filter((c) => c.parentKey === s.key)));
+    for (const s of t.steps) if (done(s)) completed.add(s.key);
+    if (
+      t.completion === "children" &&
+      allDone(t.steps.filter((s) => s.parentKey === null))
+    )
+      completed.add(t.key);
+    else {
+      const required = t.steps.filter(
+        (s) => s.parentKey === null && s.required,
+      );
+      const sent = (s: Step) => carriedOf(t, s)?.status === "submitted";
+      if (
+        t.completion === "children" &&
+        required.some(sent) &&
+        required.every((s) => sent(s) || completed.has(s.key))
+      )
+        submitted.add(t.key);
+    }
+  }
+
   const met = (prerequisites: Task["prerequisites"]) =>
     prerequisites.every(({ key }) => completed.has(key) || !copied.has(key));
   const statusOf = (
@@ -191,9 +290,12 @@ export function copyRows(
   const tasks: TaskRow[] = [];
   const steps: StepRow[] = [];
   const papers: PaperRow[] = [];
+  const submissions: SubmissionRow[] = [];
   for (const t of selected.tasks) {
     const taskId = randomUUID();
-    const taskStatus = statusOf(t.key, "current", t.prerequisites);
+    const taskStatus = submitted.has(t.key)
+      ? "submitted"
+      : statusOf(t.key, "current", t.prerequisites);
     tasks.push({
       id: taskId,
       taskKey: t.key,
@@ -220,11 +322,11 @@ export function copyRows(
           `plan.confirm: step ${s.key} has no parent ${s.parentKey} in the copy`,
         );
       const id = randomUUID();
-      const status = statusOf(
-        s.key,
-        parent?.status ?? taskStatus,
-        s.prerequisites,
-      );
+      const prev = carriedOf(t, s);
+      const status =
+        prev?.status === "submitted"
+          ? "submitted"
+          : statusOf(s.key, parent?.status ?? taskStatus, s.prerequisites);
       placed.set(s.key, { id, status });
       steps.push({
         id,
@@ -240,7 +342,21 @@ export function copyRows(
         config: s.config,
         prerequisites: s.prerequisites,
         status,
+        submittedAt: prev?.submittedAt ?? null,
+        completedAt: prev?.completedAt ?? null,
+        recordedBy: prev?.recordedBy ?? null,
       });
+      if (prev?.attempt) {
+        const { id: carriedFromId, ...attempt } = prev.attempt;
+        submissions.push({
+          ...attempt,
+          id: randomUUID(),
+          taskId,
+          taskStepId: id,
+          requestId: randomUUID(),
+          carriedFromId,
+        });
+      }
       for (const p of s.papers)
         papers.push({
           taskId,
@@ -251,7 +367,7 @@ export function copyRows(
         });
     }
   }
-  return { tasks, steps, papers };
+  return { tasks, steps, papers, submissions };
 }
 
 /**
@@ -312,7 +428,10 @@ export async function confirmPlan(
       universityProgramId,
     });
     const checklistId = randomUUID();
-    const rows = copyRows(selected);
+    const previous = journey.activeChecklistId
+      ? await tx.carried(journeyId, journey.activeChecklistId)
+      : [];
+    const rows = copyRows(selected, previous);
     await tx.write({
       journeyId,
       checklist: {
@@ -404,12 +523,34 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
         .object({ revision: z.number().int(), tree: z.unknown() })
         .parse(row);
     },
+    async carried(journeyId, checklistId) {
+      // One json value per row, so timestamps come back as ISO strings.
+      const rows = await run(sql`
+        SELECT json_build_object('taskKey', t.task_key, 'stepKey', s.step_key, 'status', s.status,
+          'submittedAt', s.submitted_at, 'completedAt', s.completed_at, 'recordedBy', s.recorded_by,
+          'attempt', (SELECT json_build_object('id', a.id, 'status', a.status,
+              'acknowledgments', a.acknowledgments, 'submittedAt', a.submitted_at,
+              'submittedBy', a.submitted_by,
+              'files', COALESCE((SELECT json_agg(json_build_object('evidenceFileId', f.evidence_file_id,
+                  'sortOrder', f.sort_order) ORDER BY f.sort_order)
+                FROM submission_file f WHERE f.submission_id = a.id), '[]'::json))
+            FROM submission a WHERE a.task_step_id = s.id ORDER BY a.attempt DESC LIMIT 1)) AS step
+        FROM student_checklist_tasks ct
+          JOIN tasks t ON t.id = ct.task_id
+          JOIN task_steps s ON s.task_id = t.id
+        WHERE ct.checklist_id = ${checklistId}::uuid AND ct.journey_id = ${journeyId}`);
+      return z
+        .array(z.object({ step: carriedStepSchema }))
+        .parse(rows)
+        .map((r) => r.step);
+    },
     async write({
       journeyId,
       checklist: c,
       tasks,
       steps,
       papers,
+      submissions,
       confirm,
       currentStage,
     }) {
@@ -431,19 +572,38 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
           config jsonb, prerequisites jsonb, status text)`);
       await run(sql`
         INSERT INTO task_steps (id, task_id, step_key, parent_step_id, sort_order, kind, actor,
-          completion, required, content, config, prerequisites, status, completed_at)
+          completion, required, content, config, prerequisites, status, submitted_at, completed_at,
+          recorded_by)
         SELECT x.id, x."taskId", x."stepKey", x."parentStepId", x."sortOrder",
           x.kind::workflow_kind, x.actor::workflow_actor, x.completion::completion_mode,
-          x.required, x.content, x.config, x.prerequisites, x.status::workflow_status, ${completedAt}
+          x.required, x.content, x.config, x.prerequisites, x.status::workflow_status,
+          x."submittedAt", COALESCE(x."completedAt", ${completedAt}), x."recordedBy"
         FROM jsonb_to_recordset(${json(steps)}) AS x(id uuid, "taskId" uuid, "stepKey" text,
           "parentStepId" uuid, "sortOrder" int, kind text, actor text, completion text,
-          required boolean, content jsonb, config jsonb, prerequisites jsonb, status text)`);
+          required boolean, content jsonb, config jsonb, prerequisites jsonb, status text,
+          "submittedAt" timestamptz, "completedAt" timestamptz, "recordedBy" int)`);
       if (papers.length > 0)
         await run(sql`
           INSERT INTO task_papers (task_id, task_step_id, paper_code, requirement, config)
           SELECT x."taskId", x."taskStepId", x."paperCode", x.requirement::paper_requirement, x.config
           FROM jsonb_to_recordset(${json(papers)}) AS x("taskId" uuid, "taskStepId" uuid,
             "paperCode" text, requirement text, config jsonb)`);
+      // Carried attempts: attempt 1 of the new step, files pointing at the same evidence_files.
+      if (submissions.length > 0) {
+        await run(sql`
+          INSERT INTO submission (id, task_id, task_step_id, attempt, status, acknowledgments,
+            request_id, submitted_by, submitted_at, carried_from_id)
+          SELECT x.id, x."taskId", x."taskStepId", 1, x.status::submission_status,
+            x.acknowledgments, x."requestId", x."submittedBy", x."submittedAt", x."carriedFromId"
+          FROM jsonb_to_recordset(${json(submissions)}) AS x(id uuid, "taskId" uuid,
+            "taskStepId" uuid, status text, acknowledgments jsonb, "requestId" uuid,
+            "submittedBy" int, "submittedAt" timestamptz, "carriedFromId" uuid)`);
+        await run(sql`
+          INSERT INTO submission_file (submission_id, task_id, journey_id, evidence_file_id, sort_order)
+          SELECT x.id, x."taskId", ${journeyId}, f."evidenceFileId", f."sortOrder"
+          FROM jsonb_to_recordset(${json(submissions)}) AS x(id uuid, "taskId" uuid, files jsonb),
+            jsonb_to_recordset(x.files) AS f("evidenceFileId" uuid, "sortOrder" int)`);
+      }
       await run(sql`
         INSERT INTO student_checklist_tasks (checklist_id, journey_id, task_key, task_id)
         SELECT ${c.id}::uuid, ${journeyId}, x."taskKey", x.id
