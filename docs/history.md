@@ -552,3 +552,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, 754 tests, `review:db-test` 59/59, build. Security: 1 blocking (mobile guard missed the Prisma relation names), fixed. Edge-cases: none blocking; 8 non-blocking fixed (helper moved to `owner-history.ts`, sort column dropped, FORBIDDEN copy, toolbar spacing, safe name replacement). ux and ui tested on UAT student 13 in en/my, light/dark, 375 px; 6 permanent history rows listed in the feature doc.
 - Noted, not changed: a walk-in consultation recorded by a super admin can deadlock with a deactivation of the journey's owner (pre-existing; the walk-in shows a network error).
 - Next: area 15 UAT, then the retro.
+
+## 2026-12-03 — Area 15 retro
+
+- UAT passed (accepted by the user): the `uat` agent ran role change, assign, stale save, deactivate, reactivate, Mine/Unassigned and Myanmar/dark on test admin 200 and UAT student 13, all 7 steps passing. Permanent rows from it: staff audit 415–418; owner history `f88d4dd2`, `c5379655`, `d04e1821`, `8610ab07`. End state: 200 active Admin, student 13 unowned.
+- Keep: security and edge-cases review new SQL and rules during the grill (15.3's build review then found 1 blocking issue); rolled-back dry runs on Neon before applying; the `uat` agent running the whole area.
+- Changes (in `/build-feature`): every new row lock is tested against a real concurrent write before review, and the lead asks for a dev-server restart after any auth config change (15.2 deadlock, stale `next dev` auth instance); grills name the reused component for each new dialog and quote the exact copy; a second backend only when the second repo has real server code.
+- Reminder added to ROADMAP: a pre-existing walk-in vs deactivation deadlock, to fix before launch.
