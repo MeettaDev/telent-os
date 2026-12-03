@@ -8,11 +8,39 @@ import {
   MAX_SEARCH_LENGTH,
   normalizeSearch,
   STUDENT_TURNS,
+  type StudentsOwner,
   type StudentsTurn,
 } from "@/features/students/hooks/useStudentsUrlState";
 import { cn } from "@/lib/utils";
 
 const SEARCH_DELAY_MS = 1800;
+
+function Pill({
+  on,
+  onClick,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(
+        "h-9 rounded-full px-4 text-sm",
+        on
+          ? "border-foreground bg-foreground text-background hover:bg-foreground/90"
+          : "text-foreground/80",
+      )}
+    >
+      {children}
+    </Button>
+  );
+}
 
 export function StudentsToolbar({
   q,
@@ -26,6 +54,8 @@ export function StudentsToolbar({
   onClearChanges,
   review,
   onClearReview,
+  owner,
+  onOwnerChange,
 }: {
   /** The search text currently in the URL (what the list shows). */
   q: string;
@@ -43,6 +73,9 @@ export function StudentsToolbar({
   /** The My Work "Documents to review" filter is on. */
   review: boolean;
   onClearReview: () => void;
+  /** The Owner pill that is on (one param); undefined = everyone. */
+  owner: StudentsOwner;
+  onOwnerChange: (owner: StudentsOwner) => void;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
@@ -111,73 +144,79 @@ export function StudentsToolbar({
           )
         )}
       </label>
-      <div
-        role="group"
-        aria-label={t.columns.turn}
-        className="flex flex-wrap gap-2"
-      >
-        {STUDENT_TURNS.map((key) => (
-          <Button
-            key={key}
-            type="button"
-            variant="outline"
-            aria-pressed={key === turn}
-            onClick={() => onTurnChange(key)}
-            className={cn(
-              "h-9 rounded-full px-4 text-sm",
-              key === turn
-                ? "border-foreground bg-foreground text-background hover:bg-foreground/90"
-                : "text-foreground/80",
-            )}
-          >
-            {t.filters[key]}
-          </Button>
-        ))}
-        {attention && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              onClearAttention();
-              searchInput.current?.querySelector("input")?.focus(); // the chip unmounts; keep focus on a stable control
-            }}
-            className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
-          >
-            {t.filters.attention}
-            <X aria-hidden="true" className="size-4" />
-            <span className="sr-only">{t.filters.removeAttention}</span>
-          </Button>
-        )}
-        {changes && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              onClearChanges();
-              searchInput.current?.querySelector("input")?.focus();
-            }}
-            className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
-          >
-            {t.filters.changes}
-            <X aria-hidden="true" className="size-4" />
-            <span className="sr-only">{t.filters.removeChanges}</span>
-          </Button>
-        )}
-        {review && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              onClearReview();
-              searchInput.current?.querySelector("input")?.focus();
-            }}
-            className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
-          >
-            {t.filters.review}
-            <X aria-hidden="true" className="size-4" />
-            <span className="sr-only">{t.filters.removeReview}</span>
-          </Button>
-        )}
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+        <div
+          role="group"
+          aria-label={t.columns.turn}
+          className="flex flex-wrap gap-2"
+        >
+          {STUDENT_TURNS.map((key) => (
+            <Pill key={key} on={key === turn} onClick={() => onTurnChange(key)}>
+              {t.filters[key]}
+            </Pill>
+          ))}
+          {attention && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                onClearAttention();
+                searchInput.current?.querySelector("input")?.focus(); // the chip unmounts; keep focus on a stable control
+              }}
+              className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
+            >
+              {t.filters.attention}
+              <X aria-hidden="true" className="size-4" />
+              <span className="sr-only">{t.filters.removeAttention}</span>
+            </Button>
+          )}
+          {changes && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                onClearChanges();
+                searchInput.current?.querySelector("input")?.focus();
+              }}
+              className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
+            >
+              {t.filters.changes}
+              <X aria-hidden="true" className="size-4" />
+              <span className="sr-only">{t.filters.removeChanges}</span>
+            </Button>
+          )}
+          {review && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                onClearReview();
+                searchInput.current?.querySelector("input")?.focus();
+              }}
+              className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
+            >
+              {t.filters.review}
+              <X aria-hidden="true" className="size-4" />
+              <span className="sr-only">{t.filters.removeReview}</span>
+            </Button>
+          )}
+        </div>
+        <div
+          role="group"
+          aria-label={s.owner.groupLabel}
+          className="flex flex-wrap gap-2"
+        >
+          {(["me", "none"] as const).map((key) => (
+            <Pill
+              key={key}
+              on={key === owner}
+              // Tapping the active pill turns it off.
+              onClick={() => onOwnerChange(key === owner ? undefined : key)}
+            >
+              {key === "me" ? s.owner.mine : s.owner.unassigned}
+            </Pill>
+          ))}
+        </div>
       </div>
     </div>
   );

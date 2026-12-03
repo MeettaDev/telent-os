@@ -54,6 +54,8 @@ export function NextActionDialog({
   const [error, setError] = useState<string | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // Captured when the card opens: a refetch while it is open must not refresh the revision this save is checked against.
+  const [openedRevision] = useState(journey.revision);
 
   const save = useMutation({
     mutationFn: async (
@@ -116,7 +118,7 @@ export function NextActionDialog({
       nextCheck: date || null,
       turn,
       ownerId: ownerField.owner?.id ?? null,
-      expectedRevision: journey.revision,
+      expectedRevision: openedRevision,
     });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];

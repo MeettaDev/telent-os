@@ -213,6 +213,24 @@
       "notFound": "This student no longer exists."
     },
     "addOwnerPick": "Pick a name from the list, or clear this field.",
+    "owner": {
+      "change": "Change",
+      "title": "Change owner",
+      "description": "Choose who looks after {name}.",
+      "label": "New owner",
+      "save": "Save",
+      "saving": "Saving…",
+      "unassign": "Unassign",
+      "unassignConfirm": "Remove {name} as owner?",
+      "unassignYes": "Remove owner",
+      "toastChanged": "Owner changed to {name}",
+      "toastRemoved": "Owner removed",
+      "groupLabel": "Owner",
+      "mine": "Mine",
+      "unassigned": "Unassigned",
+      "emptyMine": "No students are assigned to you.",
+      "emptyUnassigned": "Every student has an owner."
+    },
     "ownerUnavailable": "{name} is deactivated. Pick someone else.",
     "addExistsNotSignedUp": "Already added — not signed up yet",
     "detailDue": "Due",
@@ -2919,7 +2937,10 @@
     "planConfirmed": "Plan v{version} confirmed",
     "planConfirmedApp": "Plan v{version} confirmed · in app",
     "planConfirmedInPerson": "Plan v{version} confirmed · in person",
-    "by": "{line} · {name}"
+    "by": "{line} · {name}",
+    "ownerChanged": "Owner: {from} → {to}",
+    "ownerUnassigned": "Unassigned",
+    "ownerDeactivated": "Unassigned (staff deactivated)"
   },
   "detailBanner": {
     "noJourney": "No active journey",

@@ -11,6 +11,8 @@ import type {
   UpdateUnclaimedStudentResult,
 } from "@/features/students/types/create";
 import type {
+  ChangeOwnerInput,
+  ChangeOwnerResult,
   SetNextActionInput,
   SetNextActionResult,
 } from "@/features/students/types/detail";
@@ -29,8 +31,9 @@ import type {
   RescheduleInput,
   WalkInInput,
 } from "@/features/students/lib/consultation-outcome";
+import { changeOwnerWith } from "@/features/students/lib/change-owner";
 import { createOutcomeActions } from "@/lib/server/consultation-outcome";
-import { createDetailActions } from "@/lib/server/student-detail";
+import { createDetailActions, dbDetailStore } from "@/lib/server/student-detail";
 import { createPlanActions } from "@/lib/server/student-plan";
 import { createIntakeActions } from "@/lib/server/student-intake-actions";
 import { getStaff } from "@/lib/server/staff";
@@ -40,6 +43,12 @@ const actions = createIntakeActions({ getStaff });
 const detailActions = createDetailActions({ getStaff });
 const planActions = createPlanActions({ getStaff });
 const outcomeActions = createOutcomeActions({ getStaff });
+const runChangeOwner = changeOwnerWith({
+  getStaff,
+  changeOwner: dbDetailStore.changeOwner,
+  journeyOwner: dbDetailStore.journeyOwner,
+  log: (line) => console.info(line),
+});
 
 export async function createStudent(input: CreateStudentInput): Promise<CreateStudentResult> {
   return actions.createStudent(input);
@@ -61,6 +70,11 @@ export async function recordContact(input: RecordContactInput): Promise<RecordCo
 
 export async function setNextAction(input: SetNextActionInput): Promise<SetNextActionResult> {
   return detailActions.setNextAction(input);
+}
+
+// 15.3: any active staff member changes a student's owner.
+export async function changeOwner(input: ChangeOwnerInput): Promise<ChangeOwnerResult> {
+  return runChangeOwner(input);
 }
 
 // 02.7 consultation outcome, reschedule and walk-in.

@@ -20,6 +20,8 @@ type Mods = {
   intake: typeof import("./student-intake-actions");
   detail: typeof import("./student-detail");
   outcome: typeof import("./consultation-outcome");
+  students: typeof import("./students");
+  changeOwner: typeof import("@/features/students/lib/change-owner");
   auth: typeof import("./auth").auth;
   Prisma: typeof import("./generated/prisma/client").Prisma;
 };
@@ -36,6 +38,8 @@ before(async () => {
     intake: await import("./student-intake-actions"),
     detail: await import("./student-detail"),
     outcome: await import("./consultation-outcome"),
+    students: await import("./students"),
+    changeOwner: await import("@/features/students/lib/change-owner"),
     auth: (await import("./auth")).auth,
     Prisma: (await import("./generated/prisma/client")).Prisma,
   };
@@ -51,11 +55,13 @@ const auditSchema = z.object({
 
 class Rollback extends Error {}
 
-/** A savepoint standing in for the write's own transaction; `failAudit` makes its audit insert throw. */
-function nested(outer: RunSql, { failAudit = false } = {}): Transact {
+/** A savepoint standing in for the write's own transaction; a statement containing `failOn` throws. */
+function nested(outer: RunSql, { failOn }: { failOn?: string } = {}): Transact {
   const sql = m.Prisma.sql;
   const run: RunSql = (query) => {
-    if (failAudit && query.sql.includes("staff_audit_events")) throw new Error("audit insert failed");
+    if (failOn && query.sql.includes(failOn)) {
+      throw new Error(failOn === "staff_audit_events" ? "audit insert failed" : `${failOn} insert failed`);
+    }
     return outer(query);
   };
   return async (fn) => {
@@ -113,7 +119,7 @@ async function rolledBack(fn: (ctx: Ctx) => Promise<void>) {
         run,
         tx,
         deps: { transact: nested(run), hash },
-        failingDeps: { transact: nested(run, { failAudit: true }), hash },
+        failingDeps: { transact: nested(run, { failOn: "staff_audit_events" }), hash },
         seed,
         audit,
         roleOf,
@@ -677,7 +683,7 @@ test("db: intake, Set next action and the consultation outcome never take a deac
 
     assert.deepEqual(await store.staffOptions(`DB Test ${target}`), []);
     assert.equal(await store.create(newStudent(actor, target)), null);
-    assert.equal(await m.detail.sqlDetailStore(tx).setNextAction(setNextAction(studentId, journeyId, target, 0)), false);
+    assert.equal(await m.detail.sqlDetailStore(tx).setNextAction(setNextAction(studentId, journeyId, target, 0), actor), false);
     assert.equal(await m.outcome.sqlOutcomeTx(run).setNextAction(journeyId, target, null), true);
     assert.deepEqual(await journey(run, journeyId), { ownerId: null, revision: 1 });
     // An active recorder still becomes the owner.
@@ -757,6 +763,8 @@ async function heldDeactivation(write: (tx: Tx, run: RunSql, ownerId: number, cr
   assert.ok(outcome instanceof Rollback, String(outcome));
   assert.equal(writeDone, true);
   assert.deepEqual(await marker(m.sql.runDb, owner), { deactivated: false, by: null });
+  // What the write returned once the deactivation rolled back.
+  return JSON.parse(outcome.message) as unknown;
 }
 
 test("db: intake create waits on a held deactivation of its owner", opts, async () => {
@@ -768,7 +776,7 @@ test("db: Set next action waits on a held deactivation of its owner", opts, asyn
     const studentId = await m.intake.sqlStore(tx).create(newStudent(creator, null));
     assert.ok(studentId);
     const journeyId = await journeyOf(run, studentId);
-    return m.detail.sqlDetailStore(tx).setNextAction(setNextAction(studentId, journeyId, owner, 0));
+    return m.detail.sqlDetailStore(tx).setNextAction(setNextAction(studentId, journeyId, owner, 0), creator);
   });
 });
 
@@ -946,3 +954,290 @@ async function within(promise: Promise<unknown>, message: string) {
     clearTimeout(timer);
   }
 }
+
+// Owner history (15.3). Every case rolls back: student_owner_changes is append-only, so a committed
+// row would be permanent. Races that need a committed winner are checked sequentially (READ
+// COMMITTED re-checks the updated row, which is what the sequential case shows); the held case
+// proves the change waits on a deactivation's lock instead of reading the old row.
+
+type OwnerRow = { from: number | null; to: number | null; reason: string; by: number };
+
+async function ownerHistory(run: RunSql, journeyId: string): Promise<OwnerRow[]> {
+  return rowsOf(
+    await run(m.Prisma.sql`
+      SELECT from_owner_id AS "from", to_owner_id AS "to", reason::text AS reason, changed_by AS by
+      FROM student_owner_changes WHERE journey_id = ${journeyId} ORDER BY changed_at, id`),
+  ).map((row) => ({
+    from: row.from === null ? null : Number(row.from),
+    to: row.to === null ? null : Number(row.to),
+    reason: String(row.reason),
+    by: Number(row.by),
+  }));
+}
+
+async function nextFields(run: RunSql, journeyId: string) {
+  const [row] = rowsOf(
+    await run(m.Prisma.sql`
+      SELECT next_actor::text AS turn, custom_action AS action, to_char(next_check, 'YYYY-MM-DD') AS "check"
+      FROM student_journeys WHERE id = ${journeyId}`),
+  );
+  return row;
+}
+
+/** The changeOwner action's logic on the rolled-back transaction, as `staffId`. */
+function changeOwnerAs(tx: Tx, staffId: number, logged: string[] = []) {
+  const store = m.detail.sqlDetailStore(tx);
+  return m.changeOwner.changeOwnerWith({
+    getStaff: async () => ({ userId: staffId }),
+    changeOwner: store.changeOwner,
+    journeyOwner: store.journeyOwner,
+    log: (line) => void logged.push(line),
+  });
+}
+
+test("db 15.3: Change owner returns each outcome in order; only a real change writes, one row each", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, tx, seed, deps } = ctx;
+    const boss = await seed("super_admin");
+    const [a, b, c, gone] = [await seed("admin"), await seed("admin"), await seed("admin"), await seed("admin")];
+    const student = await seed("student");
+    await m.accounts.setStaffAccountDeactivated(boss, gone, "deactivate", deps);
+    const { studentId, journeyId } = await seedJourney(ctx, boss, a);
+    const other = await seedJourney(ctx, boss, a);
+    const before = await nextFields(run, journeyId);
+    const logged: string[] = [];
+    const change = changeOwnerAs(tx, c, logged);
+    const call = (ownerId: number | null, expectedRevision: number, id = journeyId, sid = studentId) =>
+      change({ studentId: sid, journeyId: id, expectedRevision, ownerId });
+
+    assert.deepEqual(await call(b, 0), { ok: true });
+    assert.deepEqual(await journey(run, journeyId), { ownerId: b, revision: 1 });
+    // Double tap, or a second staff member making the same change at the old revision: ok, no write.
+    assert.deepEqual(await call(b, 0), { ok: true });
+    assert.deepEqual(await call(b, 1), { ok: true });
+    // The parallel A→C lost: the revision moved.
+    assert.deepEqual(await call(c, 0), { ok: false, code: "STALE" });
+    // Another student's journey, and a closed journey: NOT_FOUND.
+    assert.deepEqual(await call(c, 1, other.journeyId), { ok: false, code: "NOT_FOUND" });
+    // A deactivated person or a student isn't staff.
+    assert.deepEqual(await call(gone, 1), { ok: false, code: "OWNER_UNAVAILABLE" });
+    assert.deepEqual(await call(student, 1), { ok: false, code: "OWNER_UNAVAILABLE" });
+    assert.deepEqual(await journey(run, journeyId), { ownerId: b, revision: 1 });
+
+    assert.deepEqual(await call(null, 1), { ok: true });
+    assert.deepEqual(await call(null, 1), { ok: true });
+    assert.deepEqual(await journey(run, journeyId), { ownerId: null, revision: 2 });
+    await run(m.Prisma.sql`UPDATE student_journeys SET status = 'closed' WHERE id = ${journeyId}`);
+    assert.deepEqual(await call(a, 2), { ok: false, code: "NOT_FOUND" });
+
+    assert.deepEqual(await ownerHistory(run, journeyId), [
+      { from: null, to: a, reason: "intake", by: boss },
+      { from: a, to: b, reason: "change_owner", by: c },
+      { from: b, to: null, reason: "change_owner", by: c },
+    ]);
+    assert.deepEqual(await nextFields(run, journeyId), before, "turn, action and check date stay");
+    assert.deepEqual(logged, [
+      `student.owner_change student=${studentId} journey=${journeyId} by=${c} from=${a} to=${b}`,
+      `student.owner_change student=${studentId} journey=${journeyId} by=${c} from=${b} to=none`,
+    ]);
+  });
+});
+
+test("db 15.3: an unowned No one journey keeps its turn when it gets an owner", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, tx, seed } = ctx;
+    const boss = await seed("super_admin");
+    const { studentId, journeyId } = await seedJourney(ctx, boss, null);
+    assert.deepEqual(await changeOwnerAs(tx, boss)({ studentId, journeyId, expectedRevision: 0, ownerId: boss }), { ok: true });
+    assert.equal((await nextFields(run, journeyId)).turn, "noOne");
+    assert.deepEqual(await ownerHistory(run, journeyId), [{ from: null, to: boss, reason: "change_owner", by: boss }]);
+  });
+});
+
+test("db 15.3: Change owner waits on a held deactivation of the new owner", opts, async () => {
+  const result = await heldDeactivation(async (tx, run, owner, creator) => {
+    const studentId = await m.intake.sqlStore(tx).create(newStudent(creator, null));
+    assert.ok(studentId);
+    const journeyId = await journeyOf(run, studentId);
+    return changeOwnerAs(tx, creator)({ studentId, journeyId, expectedRevision: 0, ownerId: owner });
+  });
+  // The deactivation rolled back, so the owner was still active when the lock went through.
+  assert.deepEqual(result, { ok: true });
+});
+
+test("db 15.3: after the new owner's deactivation commits, Change owner refuses and writes nothing", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, tx, seed, deps } = ctx;
+    const boss = await seed("super_admin");
+    const target = await seed("admin");
+    const { studentId, journeyId } = await seedJourney(ctx, boss, null);
+    await m.accounts.setStaffAccountDeactivated(boss, target, "deactivate", deps);
+    assert.deepEqual(await changeOwnerAs(tx, boss)({ studentId, journeyId, expectedRevision: 0, ownerId: target }), {
+      ok: false,
+      code: "OWNER_UNAVAILABLE",
+    });
+    assert.deepEqual(await ownerHistory(run, journeyId), []);
+  });
+});
+
+test("db 15.3: Set next action keeping the owner writes no row; changing it writes one with the true from", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, tx, seed } = ctx;
+    const boss = await seed("super_admin");
+    const [a, b] = [await seed("admin"), await seed("admin")];
+    const { studentId, journeyId } = await seedJourney(ctx, boss, a);
+    const actions = m.detail.createDetailActions({ getStaff: async () => ({ userId: b }), store: m.detail.sqlDetailStore(tx), log: () => {} });
+    assert.deepEqual(await actions.setNextAction(setNextAction(studentId, journeyId, a, 0)), { ok: true });
+    assert.equal((await ownerHistory(run, journeyId)).length, 1, "only the intake row");
+    assert.deepEqual(await actions.setNextAction(setNextAction(studentId, journeyId, b, 1)), { ok: true });
+    assert.deepEqual(await actions.setNextAction({ ...setNextAction(studentId, journeyId, null, 2), turn: "student" }), { ok: true });
+    assert.deepEqual((await ownerHistory(run, journeyId)).slice(1), [
+      { from: a, to: b, reason: "next_action", by: b },
+      { from: b, to: null, reason: "next_action", by: b },
+    ]);
+  });
+});
+
+test("db 15.3: a Set next action card left open across a Change owner gets STALE", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, tx, seed } = ctx;
+    const boss = await seed("super_admin");
+    const a = await seed("admin");
+    const { studentId, journeyId } = await seedJourney(ctx, boss, a);
+    assert.deepEqual(await changeOwnerAs(tx, boss)({ studentId, journeyId, expectedRevision: 0, ownerId: boss }), { ok: true });
+    const actions = m.detail.createDetailActions({ getStaff: async () => ({ userId: a }), store: m.detail.sqlDetailStore(tx), log: () => {} });
+    assert.deepEqual(await actions.setNextAction(setNextAction(studentId, journeyId, a, 0)), { ok: false, code: "STALE" });
+    assert.deepEqual(await journey(run, journeyId), { ownerId: boss, revision: 1 });
+  });
+});
+
+test("db 15.3: intake writes an intake row only when an owner was picked", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, seed } = ctx;
+    const boss = await seed("super_admin");
+    const a = await seed("admin");
+    const owned = await seedJourney(ctx, boss, a);
+    const unowned = await seedJourney(ctx, boss, null);
+    assert.deepEqual(await ownerHistory(run, owned.journeyId), [{ from: null, to: a, reason: "intake", by: boss }]);
+    assert.deepEqual(await ownerHistory(run, unowned.journeyId), []);
+  });
+});
+
+test("db 15.3: a consultation outcome writes a row only when it fills an empty owner with the recorder", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, seed } = ctx;
+    const boss = await seed("super_admin");
+    const [a, recorder] = [await seed("admin"), await seed("admin")];
+    const owned = await seedJourney(ctx, boss, a);
+    const unowned = await seedJourney(ctx, boss, null);
+    for (const { journeyId } of [owned, unowned]) {
+      assert.equal(await m.outcome.sqlOutcomeTx(run).setNextAction(journeyId, recorder, null), true);
+    }
+    assert.deepEqual(await ownerHistory(run, owned.journeyId), [{ from: null, to: a, reason: "intake", by: boss }]);
+    assert.deepEqual(await ownerHistory(run, unowned.journeyId), [
+      { from: null, to: recorder, reason: "consultation", by: recorder },
+    ]);
+  });
+});
+
+test("db 15.3: deactivating someone with N journeys (closed ones too) writes N rows; reactivate writes none", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, seed, deps } = ctx;
+    const boss = await seed("super_admin");
+    const target = await seed("admin");
+    const journeys = [await seedJourney(ctx, boss, target), await seedJourney(ctx, boss, target), await seedJourney(ctx, boss, target)];
+    await run(m.Prisma.sql`UPDATE student_journeys SET status = 'closed' WHERE id = ${journeys[2].journeyId}`);
+    assert.deepEqual(await m.accounts.setStaffAccountDeactivated(boss, target, "deactivate", deps), { journeysCleared: 3 });
+    for (const { journeyId } of journeys) {
+      assert.deepEqual((await ownerHistory(run, journeyId)).slice(1), [{ from: target, to: null, reason: "deactivation", by: boss }]);
+    }
+    assert.deepEqual(await m.accounts.setStaffAccountDeactivated(boss, target, "reactivate", deps), { journeysCleared: 0 });
+    for (const { journeyId } of journeys) assert.equal((await ownerHistory(run, journeyId)).length, 2);
+  });
+});
+
+test("db 15.3: a failed history insert rolls the whole deactivation back", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, seed } = ctx;
+    const boss = await seed("super_admin");
+    const target = await seed("admin");
+    await addSession(run, target);
+    const { journeyId } = await seedJourney(ctx, boss, target);
+    const failing = { transact: nested(run, { failOn: "student_owner_changes" }) };
+    await assert.rejects(m.accounts.setStaffAccountDeactivated(boss, target, "deactivate", failing), {
+      message: "student_owner_changes insert failed",
+    });
+    assert.deepEqual(await marker(run, target), { deactivated: false, by: null });
+    assert.equal(await sessionCount(run, target), 1);
+    assert.deepEqual(await journey(run, journeyId), { ownerId: target, revision: 0 });
+    assert.equal((await ownerHistory(run, journeyId)).length, 1);
+  });
+});
+
+test("db 15.3: Activity shows owner rows with from, to, by and reason, deactivated names kept, owner row above its cause", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, tx, seed, deps } = ctx;
+    const boss = await seed("super_admin");
+    const a = await seed("admin");
+    await run(m.Prisma.sql`UPDATE users SET name = 'DB Boss' WHERE id = ${boss}`);
+    await run(m.Prisma.sql`UPDATE users SET name = 'DB Owner A' WHERE id = ${a}`);
+    const { studentId, journeyId } = await seedJourney(ctx, boss, a);
+    assert.deepEqual(await changeOwnerAs(tx, boss)({ studentId, journeyId, expectedRevision: 0, ownerId: boss }), { ok: true });
+    assert.deepEqual(await changeOwnerAs(tx, boss)({ studentId, journeyId, expectedRevision: 1, ownerId: a }), { ok: true });
+    await m.accounts.setStaffAccountDeactivated(boss, a, "deactivate", deps);
+    const response = await m.detail.studentDetailResponse(String(studentId), {
+      getStaff: async () => ({ userId: boss }),
+      store: m.detail.sqlDetailStore(tx),
+    });
+    const { activity } = (await response.json()) as { activity: Record<string, unknown>[] };
+    const pick = ({ kind, byName, fromName, toName, reason }: Record<string, unknown>) => ({ kind, byName, fromName, toName, reason });
+    // Newest first; the intake's owner row sits right above the "added" entry it came with.
+    assert.deepEqual(activity.map(pick), [
+      { kind: "owner_changed", byName: "DB Boss", fromName: "DB Owner A", toName: null, reason: "deactivation" },
+      { kind: "owner_changed", byName: "DB Boss", fromName: "DB Boss", toName: "DB Owner A", reason: "change_owner" },
+      { kind: "owner_changed", byName: "DB Boss", fromName: "DB Owner A", toName: "DB Boss", reason: "change_owner" },
+      { kind: "owner_changed", byName: "DB Boss", fromName: null, toName: "DB Owner A", reason: "intake" },
+      { kind: "added", byName: "DB Boss", fromName: null, toName: null, reason: null },
+    ]);
+  });
+});
+
+test("db 15.3: owner=me uses the viewer's id (super admins too), owner=none only active unowned journeys; totals match", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, tx, seed } = ctx;
+    const boss = await seed("super_admin");
+    const a = await seed("admin");
+    const tag = `owner-${randomUUID()}`;
+    const named = async (ownerId: number | null, suffix: string) => {
+      const studentId = await m.intake.sqlStore(tx).create({ ...newStudent(boss, ownerId), name: `${tag} ${suffix}` });
+      assert.ok(studentId);
+      return studentId;
+    };
+    const mineA = await named(a, "a1");
+    const mineBoss = await named(boss, "boss");
+    const unowned = await named(null, "none");
+    const closed = await named(null, "closed");
+    await run(m.Prisma.sql`UPDATE student_journeys SET status = 'closed' WHERE student_id = ${closed}`);
+    const reader = m.students.sqlStudentReader(tx);
+    const ids = async (viewer: number, params: string) => {
+      const response = await m.students.studentsListResponse(new URLSearchParams(`pageSize=100&q=${tag}&${params}`), {
+        getStaff: async () => ({ userId: viewer }),
+        reader,
+      });
+      const body = (await response.json()) as { rows: { id: number }[]; total: number };
+      assert.equal(body.total, body.rows.length, params);
+      return body.rows.map((row) => row.id).toSorted((x, y) => x - y);
+    };
+    const sorted = (...list: number[]) => list.toSorted((x, y) => x - y);
+    assert.deepEqual(await ids(a, "owner=me"), [mineA]);
+    assert.deepEqual(await ids(boss, "owner=me"), [mineBoss]);
+    assert.deepEqual(await ids(a, "owner=none"), [unowned]);
+    assert.deepEqual(await ids(a, ""), sorted(mineA, mineBoss, unowned, closed));
+    // Combines with the other filters.
+    assert.deepEqual(await ids(a, "owner=me&turn=meetta"), [mineA]);
+    assert.deepEqual(await ids(a, "owner=me&turn=student"), []);
+    assert.deepEqual(await ids(a, "owner=none&turn=noOne&attention=1"), [unowned]);
+    assert.deepEqual(await ids(a, "owner=me&changes=1"), []);
+    assert.deepEqual(await ids(a, "owner=none&review=waiting"), []);
+  });
+});

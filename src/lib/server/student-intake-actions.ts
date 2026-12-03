@@ -72,8 +72,8 @@ export type IntakeStore = {
  */
 export const sqlStore = (client: Pick<typeof db, "$queryRaw">): IntakeStore => ({
   async create(s) {
-    // One statement, so the owner check, the user, its journey and the first contact entry commit
-    // together or not at all. FOR SHARE: a racing deactivation waits for this insert, then clears
+    // One statement, so the owner check, the user, its journey, its owner history row and the first
+    // contact entry commit together or not at all. FOR SHARE: a racing deactivation waits for this insert, then clears
     // the new owner_id; or it commits first and the re-checked owner fails here.
     const [row] = await client.$queryRaw<{ id: number }[]>`
       WITH u AS (
@@ -89,7 +89,11 @@ export const sqlStore = (client: Pick<typeof db, "$queryRaw">): IntakeStore => (
         SELECT gen_random_uuid()::text, u.id, ${s.ownerId}, ${s.nextActor}::next_actor,
           ${s.phone}, ${s.contactChannel}, ${s.contactPerson}, ${s.cameInBy}, ${s.heardFrom}
         FROM u
-        RETURNING student_id)
+        RETURNING id, student_id, owner_id),
+      -- 15.3: the picked owner's history row, by the creator.
+      h AS (
+        INSERT INTO student_owner_changes (journey_id, from_owner_id, to_owner_id, reason, changed_by)
+        SELECT j.id, NULL, j.owner_id, 'intake', ${s.createdById}::int FROM j WHERE j.owner_id IS NOT NULL)
       INSERT INTO student_contacts (student_id, channel, note, recorded_by, request_id)
       SELECT j.student_id, ${s.cameInBy}, ${s.firstNote}, ${s.createdById}, gen_random_uuid() FROM j
       RETURNING student_id AS id`;

@@ -21,6 +21,8 @@ import { actorSchema } from "@/features/students/types/student";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { googleImage, OPEN_CHANGE_REQUEST, signUpOf } from "./students";
+import type { ChangeOwnerRow } from "@/features/students/lib/change-owner";
+import { withOwnerHistory } from "./owner-history";
 
 // Student detail read and set next action (feature doc 02.3). Any staff member may do both.
 
@@ -35,45 +37,59 @@ export type DetailStore = {
    * Conditional update of the student's active journey at `expectedRevision`, bumping `revision`.
    * False when nothing matched (stale, missing, or owner deactivated or not staff).
    */
-  setNextAction(row: NextActionRow): Promise<boolean>;
-  /** The active journey's current revision when it belongs to the student, else null. */
-  journeyRevision(journeyId: string, studentId: number): Promise<{ revision: number } | null>;
+  setNextAction(row: NextActionRow, staffId: number): Promise<boolean>;
+  /** 15.3: see `changeOwnerWith`'s `changeOwner` dep. */
+  changeOwner(row: ChangeOwnerRow, staffId: number): Promise<{ from: number | null; to: number | null } | null>;
+  /** The active journey's revision and owner when it belongs to the student, else null. */
+  journeyOwner(journeyId: string, studentId: number): Promise<{ revision: number; ownerId: number | null } | null>;
 };
 
 const NO_OUTCOME = Prisma.sql`NULL::text AS result, NULL::text AS outcome, NULL::text AS "routeId",
   NULL::timestamptz AS "previousStartsAt", NULL::timestamptz AS "newStartsAt"`;
 const NO_PLAN = Prisma.sql`NULL::int AS version, NULL::text AS method`;
+// 15.3 owner columns, then `key` (the source row id), which makes the Activity order total. An owner
+// row's changed_at is clock_timestamp(), so it already sorts above the entry that caused it.
+const NO_OWNER = (key: Prisma.Sql) => Prisma.sql`NULL::text, NULL::text, NULL::text, ${key}`;
 // One row per event: added or signed up (users), bookings (booked: created_at, NULL on old rows and
 // walk-ins; completed; no-show/cancelled at their start, a no-show only without its no_show outcome
-// row), outcome rows, plan sent and confirmed (one plan row per journey: its current version).
+// row), outcome rows, plan sent and confirmed (one plan row per journey: its current version), and
+// owner changes (15.3; names of deactivated staff still show).
 const ACTIVITY = Prisma.sql`
   SELECT CASE WHEN u."createdById" IS NULL THEN 'signed_up' ELSE 'added' END AS kind, u."createdAt" AS at,
     (SELECT c.name::text FROM users c WHERE c.id = u."createdById") AS "byName",
-    NULL::timestamptz AS "startsAt", ${NO_OUTCOME}, ${NO_PLAN}
+    NULL::timestamptz AS "startsAt", ${NO_OUTCOME}, ${NO_PLAN},
+    NULL::text AS "fromName", NULL::text AS "toName", NULL::text AS reason, u.id::text AS key
   UNION ALL
-  SELECT 'booked', b.created_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}
+  SELECT 'booked', b.created_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}, ${NO_OWNER(Prisma.sql`b.id::text`)}
     FROM booking b WHERE b.journey_id = j.id AND b.created_at IS NOT NULL
   UNION ALL
-  SELECT 'completed', COALESCE(b.completed_at, b.starts_at), cb.name::text, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}
+  SELECT 'completed', COALESCE(b.completed_at, b.starts_at), cb.name::text, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN},
+      ${NO_OWNER(Prisma.sql`b.id::text`)}
     FROM booking b LEFT JOIN users cb ON cb.id = b.completed_by
     WHERE b.journey_id = j.id AND b.status = 'completed'
   UNION ALL
-  SELECT b.status::text, b.starts_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}
+  SELECT b.status::text, b.starts_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}, ${NO_OWNER(Prisma.sql`b.id::text`)}
     FROM booking b WHERE b.journey_id = j.id AND (b.status = 'cancelled' OR (b.status = 'no_show'
       AND NOT EXISTS (SELECT 1 FROM consultation_outcomes o WHERE o.booking_id = b.id AND o.result = 'no_show')))
   UNION ALL
   SELECT 'outcome', o.recorded_at, rb.name::text, NULL, o.result::text, o.outcome::text, o.route_id,
-      o.previous_starts_at, o.new_starts_at, ${NO_PLAN}
+      o.previous_starts_at, o.new_starts_at, ${NO_PLAN}, ${NO_OWNER(Prisma.sql`o.id::text`)}
     FROM consultation_outcomes o JOIN users rb ON rb.id = o.recorded_by WHERE o.journey_id = j.id
   UNION ALL
-  SELECT 'plan_sent', sp.sent_at, sb.name::text, NULL, ${NO_OUTCOME}, sp.version, NULL
+  SELECT 'plan_sent', sp.sent_at, sb.name::text, NULL, ${NO_OUTCOME}, sp.version, NULL, ${NO_OWNER(Prisma.sql`sp.journey_id`)}
     FROM student_plans sp LEFT JOIN users sb ON sb.id = sp.sent_by
     WHERE sp.journey_id = j.id AND sp.status <> 'draft' AND sp.sent_at IS NOT NULL
   UNION ALL
   SELECT 'plan_confirmed', sp.confirmed_at, cf.name::text, NULL, ${NO_OUTCOME}, sp.version,
-      sp.confirmation_method::text
+      sp.confirmation_method::text, ${NO_OWNER(Prisma.sql`sp.journey_id`)}
     FROM student_plans sp LEFT JOIN users cf ON cf.id = sp.confirmed_by
-    WHERE sp.journey_id = j.id AND sp.confirmed_at IS NOT NULL`;
+    WHERE sp.journey_id = j.id AND sp.confirmed_at IS NOT NULL
+  UNION ALL
+  SELECT 'owner_changed', oc.changed_at, cb.name::text, NULL, ${NO_OUTCOME}, ${NO_PLAN},
+      fu.name::text, tu.name::text, oc.reason::text, oc.id::text
+    FROM student_owner_changes oc LEFT JOIN users cb ON cb.id = oc.changed_by
+      LEFT JOIN users fu ON fu.id = oc.from_owner_id LEFT JOIN users tu ON tu.id = oc.to_owner_id
+    WHERE oc.journey_id = j.id`;
 
 /**
  * The SQL store on a client. To prove the SQL by hand, run it on a `db.$transaction` client
@@ -144,7 +160,7 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
           FROM consultation_outcomes o JOIN users rb ON rb.id = o.recorded_by
           WHERE o.journey_id = j.id), '[]') AS outcomes,
         -- 02.7 Activity card from existing rows, newest first.
-        COALESCE((SELECT json_agg(a ORDER BY a.at DESC) FROM (${ACTIVITY}) a), '[]') AS activity,
+        COALESCE((SELECT json_agg(a ORDER BY a.at DESC, a.kind, a.key DESC) FROM (${ACTIVITY}) a), '[]') AS activity,
         -- A self-signed-up student came in by the app, whatever staff record later.
         CASE WHEN u."createdById" IS NULL THEN ${APP_SIGNUP}
           ELSE (SELECT sc.channel FROM student_contacts sc WHERE sc.student_id = u.id
@@ -158,28 +174,54 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
       WHERE u.id = ${studentId} AND u.role = 'student'`;
     return row ?? null;
   },
-  async setNextAction(r) {
-    // One statement: the revision check, the staff-owner check and the write happen together.
-    // FOR SHARE makes a racing deactivation wait (it then clears this owner) or win first (refused here).
-    const rows = await client.$queryRaw<unknown[]>`
-      UPDATE student_journeys SET custom_action = ${r.customAction}, next_check = ${r.nextCheck}::date,
-        next_actor = ${r.turn}::next_actor, owner_id = ${r.ownerId}::int, revision = revision + 1
-      WHERE id = ${r.journeyId} AND student_id = ${r.studentId} AND status = 'active'
-        AND revision = ${r.expectedRevision}
-        AND (${r.ownerId}::int IS NULL OR EXISTS (
-          SELECT 1 FROM users WHERE id = ${r.ownerId}::int AND role IN ('admin', 'super_admin')
-            AND "deactivatedAt" IS NULL FOR SHARE))
-      RETURNING id`;
+  async setNextAction(r, staffId) {
+    // One statement: the revision check, the staff-owner check, the write and its owner history row
+    // (15.3, only when the owner changed) happen together. FOR SHARE makes a racing deactivation wait
+    // (it then clears this owner) or win first (refused here).
+    const rows = await client.$queryRaw<unknown[]>(
+      withOwnerHistory(
+      Prisma.sql`
+        UPDATE student_journeys SET custom_action = ${r.customAction}, next_check = ${r.nextCheck}::date,
+          next_actor = ${r.turn}::next_actor, owner_id = ${r.ownerId}::int, revision = revision + 1
+        WHERE id = ${r.journeyId} AND student_id = ${r.studentId} AND status = 'active'
+          AND revision = ${r.expectedRevision} AND ${activeStaffOrNull(r.ownerId)}`,
+      "next_action",
+      staffId,
+      Prisma.sql`SELECT id FROM c`,
+      ),
+    );
     return rows.length > 0;
   },
-  async journeyRevision(journeyId, studentId) {
-    const [row] = await client.$queryRaw<{ revision: number }[]>`
-      SELECT revision FROM student_journeys
+  async changeOwner(r, staffId) {
+    // 15.3, one statement: only owner_id and revision change; nothing matches when the journey is
+    // missing, stale, already has this owner, or the new owner isn't active staff (FOR SHARE, as above).
+    const [row] = await client.$queryRaw<{ f: number | null; t: number | null }[]>(
+      withOwnerHistory(
+      Prisma.sql`
+        UPDATE student_journeys SET owner_id = ${r.ownerId}::int, revision = revision + 1
+        WHERE id = ${r.journeyId} AND student_id = ${r.studentId} AND status = 'active'
+          AND revision = ${r.expectedRevision} AND owner_id IS DISTINCT FROM ${r.ownerId}::int
+          AND ${activeStaffOrNull(r.ownerId)}`,
+      "change_owner",
+      staffId,
+      Prisma.sql`SELECT f, t FROM c`,
+      ),
+    );
+    return row ? { from: row.f, to: row.t } : null;
+  },
+  async journeyOwner(journeyId, studentId) {
+    const [row] = await client.$queryRaw<{ revision: number; ownerId: number | null }[]>`
+      SELECT revision, owner_id AS "ownerId" FROM student_journeys
       WHERE id = ${journeyId} AND student_id = ${studentId} AND status = 'active'`;
     return row ?? null;
   },
 });
-const dbStore = sqlDetailStore(db);
+export const dbDetailStore = sqlDetailStore(db);
+
+/** No owner, or an active staff member locked FOR SHARE (a racing deactivation waits, or wins first). */
+const activeStaffOrNull = (ownerId: number | null) => Prisma.sql`(${ownerId}::int IS NULL OR EXISTS (
+  SELECT 1 FROM users WHERE id = ${ownerId}::int AND role IN ('admin', 'super_admin')
+    AND "deactivatedAt" IS NULL FOR SHARE))`;
 
 // The app stores skipped answers as ""; the page shows "—" for null.
 const blankToNull = z.string().nullable().transform((value) => value || null);
@@ -310,7 +352,7 @@ const studentIdParam = z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe
 /** GET /api/students/[id] → StudentDetail; 401 without staff, 404 for a bad id or non-student. */
 export async function studentDetailResponse(
   id: string,
-  { getStaff, store = dbStore }: { getStaff: GetStaff; store?: DetailStore },
+  { getStaff, store = dbDetailStore }: { getStaff: GetStaff; store?: DetailStore },
 ): Promise<Response> {
   if (!(await getStaff())) return Response.json({ error: "unauthorized" }, { status: 401, headers });
   const studentId = studentIdParam.safeParse(id);
@@ -322,7 +364,7 @@ export async function studentDetailResponse(
 
 export function createDetailActions({
   getStaff,
-  store = dbStore,
+  store = dbDetailStore,
   log = (line) => console.info(line),
 }: {
   getStaff: GetStaff;
@@ -335,7 +377,7 @@ export function createDetailActions({
     const parsed = setNextActionInputSchema.safeParse(input);
     if (!parsed.success) return { ok: false, code: "INVALID" };
     const { studentId, journeyId, expectedRevision, turn, ownerId } = parsed.data;
-    if (await store.setNextAction(parsed.data)) {
+    if (await store.setNextAction(parsed.data, staff.userId)) {
       log(
         `student.next_action_set student=${studentId} journey=${journeyId} by=${staff.userId}` +
           ` turn=${turn} owner=${ownerId ?? "none"}`,
@@ -343,7 +385,7 @@ export function createDetailActions({
       return { ok: true };
     }
     // Nothing matched: say why. Same revision means the only failing condition was the owner.
-    const current = await store.journeyRevision(journeyId, studentId);
+    const current = await store.journeyOwner(journeyId, studentId);
     if (!current) return { ok: false, code: "NOT_FOUND" };
     if (current.revision !== expectedRevision) return { ok: false, code: "STALE" };
     return { ok: false, code: ownerId == null ? "INVALID" : "OWNER_UNAVAILABLE" };

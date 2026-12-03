@@ -28,6 +28,7 @@ type StudentsListParams = {
   attention?: boolean;
   changes?: boolean;
   review?: boolean;
+  owner?: "me" | "none";
 };
 
 /** A non-OK response; 4xx ones (invalid params, ended session) are not retried. */
@@ -91,6 +92,7 @@ export function useStudentsList({
   attention,
   changes,
   review,
+  owner,
 }: StudentsListParams) {
   const queryClient = useQueryClient();
   const search = q.trim();
@@ -103,6 +105,7 @@ export function useStudentsList({
       attention,
       changes,
       review,
+      owner,
     }),
     staleTime: Infinity,
     refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
@@ -119,6 +122,7 @@ export function useStudentsList({
       if (attention) params.set("attention", "1");
       if (changes) params.set("changes", "1");
       if (review) params.set("review", "waiting");
+      if (owner) params.set("owner", owner);
       const response = await fetch(`/api/students?${params}`, {
         cache: "no-store",
       });

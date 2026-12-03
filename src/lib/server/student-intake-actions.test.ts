@@ -513,8 +513,13 @@ test("sqlStore: the SQL keeps its guards", async () => {
     /EXISTS \( SELECT 1 FROM users WHERE id = \$::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)/,
   );
   assert.match(options, /WHERE role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL/);
-  assert.equal(create.match(/INSERT INTO/g)?.length, 3);
-  assert.match(create, /INSERT INTO users .* INSERT INTO student_journeys .* INSERT INTO student_contacts/);
+  assert.equal(create.match(/INSERT INTO/g)?.length, 4);
+  assert.match(
+    create,
+    /INSERT INTO users .* INSERT INTO student_journeys .* INSERT INTO student_owner_changes .* INSERT INTO student_contacts/,
+  );
+  // 15.3: the intake owner's history row, by the creator, only when an owner was picked.
+  assert.match(create, /SELECT j\.id, NULL, j\.owner_id, 'intake', \$::int FROM j WHERE j\.owner_id IS NOT NULL/);
   assert.match(create, /gen_random_uuid\(\) FROM j/);
   assert.match(record, /FROM users WHERE id = \$ AND role = 'student'/);
   assert.match(record, /ON CONFLICT \(student_id, request_id\) DO NOTHING/);

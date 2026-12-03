@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { actorSchema, dateSchema } from "./student";
 
-// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=
+// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=
 
 export const journeyStages = [
   "consultation",
@@ -42,6 +42,8 @@ export const studentsListQuerySchema = z.object({
     .literal("waiting")
     .optional()
     .transform((r) => r === "waiting"),
+  // 15.3: owner=me (the signed-in staff member, resolved on the server) or owner=none (Unassigned).
+  owner: z.enum(["me", "none"]).optional(),
 });
 
 export const studentListRowSchema = z.object({

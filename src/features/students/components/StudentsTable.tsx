@@ -73,6 +73,7 @@ export function StudentsTable({
   pageSize,
   onPageChange,
   onPageSizeChange,
+  emptyText,
 }: {
   /** undefined while the page is loading: shows the skeleton. */
   rows: StudentListRow[] | undefined;
@@ -81,6 +82,8 @@ export function StudentsTable({
   pageSize: PageSize;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: PageSize) => void;
+  /** Shown when the page has no rows; defaults to the generic text. */
+  emptyText?: string;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
@@ -140,7 +143,7 @@ export function StudentsTable({
           />
         ) : rows.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">
-            {t.empty}
+            {emptyText ?? t.empty}
           </p>
         ) : (
           <Table aria-label={t.title} className="min-w-5xl" compact>

@@ -244,6 +244,7 @@ model student_journeys {
   users_student_journeys_student_idTousers                                         users                    @relation("student_journeys_student_idTousers", fields: [student_id], references: [id], map: "student_journey_student_id_fkey")
   student_checklists_student_journeys_active_checklist_id_idTostudent_checklists   student_checklists?      @relation("student_journeys_active_checklist_id_idTostudent_checklists", fields: [active_checklist_id, id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
   student_checklists_student_journeys_previous_checklist_id_idTostudent_checklists student_checklists?      @relation("student_journeys_previous_checklist_id_idTostudent_checklists", fields: [previous_checklist_id, id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  student_owner_changes                                                            student_owner_changes[]
   student_plans                                                                    student_plans?
   tasks                                                                            tasks[]
   university_assignments                                                           university_assignments[]
@@ -560,6 +561,9 @@ model users {
   student_contacts_student_contacts_student_idTousers                 student_contacts[]        @relation("student_contacts_student_idTousers")
   student_journeys_student_journeys_owner_idTousers                   student_journeys[]        @relation("student_journeys_owner_idTousers")
   student_journeys_student_journeys_student_idTousers                 student_journeys?         @relation("student_journeys_student_idTousers")
+  student_owner_changes_student_owner_changes_changed_byTousers       student_owner_changes[]   @relation("student_owner_changes_changed_byTousers")
+  student_owner_changes_student_owner_changes_from_owner_idTousers    student_owner_changes[]   @relation("student_owner_changes_from_owner_idTousers")
+  student_owner_changes_student_owner_changes_to_owner_idTousers      student_owner_changes[]   @relation("student_owner_changes_to_owner_idTousers")
   student_plans_student_plans_confirmed_byTousers                     student_plans[]           @relation("student_plans_confirmed_byTousers")
   student_plans_student_plans_sent_byTousers                          student_plans[]           @relation("student_plans_sent_byTousers")
   submission                                                          submission[]
@@ -849,6 +853,23 @@ model submission_papers {
   @@index([paper_id], map: "submission_papers_paper")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model student_owner_changes {
+  id                                               String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id                                       String
+  from_owner_id                                    Int?
+  to_owner_id                                      Int?
+  reason                                           owner_change_reason
+  changed_by                                       Int
+  changed_at                                       DateTime            @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  users_student_owner_changes_changed_byTousers    users               @relation("student_owner_changes_changed_byTousers", fields: [changed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_student_owner_changes_from_owner_idTousers users?              @relation("student_owner_changes_from_owner_idTousers", fields: [from_owner_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  student_journeys                                 student_journeys    @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_student_owner_changes_to_owner_idTousers   users?              @relation("student_owner_changes_to_owner_idTousers", fields: [to_owner_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([journey_id, changed_at(sort: Desc), id], map: "student_owner_changes_journey")
+}
+
 enum account_role {
   admin
   student
@@ -985,4 +1006,12 @@ enum staff_audit_action {
   role_change
   deactivate
   reactivate
+}
+
+enum owner_change_reason {
+  intake
+  change_owner
+  next_action
+  consultation
+  deactivation
 }

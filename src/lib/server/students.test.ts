@@ -134,6 +134,7 @@ test("defaults to page 1 of 5 with no search or turn", async () => {
       attention: false,
       changes: false,
       review: false,
+      owner: undefined,
     },
   ]);
   const body = studentsListSchema.parse(await response.json());
@@ -153,6 +154,7 @@ test("passes trimmed search, turn and page offset to the reader", async () => {
       attention: false,
       changes: false,
       review: false,
+      owner: undefined,
     },
   ]);
   await get("q=%20%20");
@@ -286,6 +288,7 @@ test("attention=1 asks the reader for students needing a next action", async () 
       attention: true,
       changes: false,
       review: false,
+      owner: undefined,
     },
   ]);
 });
@@ -321,6 +324,7 @@ test("summary: noNextAction is the total of the attention=1 list", async () => {
       attention: true,
       changes: false,
       review: false,
+      owner: undefined,
     },
     {
       offset: 0,
@@ -330,6 +334,7 @@ test("summary: noNextAction is the total of the attention=1 list", async () => {
       attention: false,
       changes: true,
       review: false,
+      owner: undefined,
     },
     {
       offset: 0,
@@ -339,6 +344,7 @@ test("summary: noNextAction is the total of the attention=1 list", async () => {
       attention: false,
       changes: false,
       review: true,
+      owner: undefined,
     },
   ]);
 });
@@ -354,6 +360,7 @@ test("changes=1 asks the reader for students with a pending change request", asy
       attention: false,
       changes: true,
       review: false,
+      owner: undefined,
     },
   ]);
 });
@@ -399,6 +406,7 @@ test("review=waiting asks the reader for students with a document to review", as
       attention: false,
       changes: false,
       review: true,
+      owner: undefined,
     },
   ]);
 });
@@ -428,4 +436,35 @@ test("attention SQL treats a blank or whitespace-only action as missing", () => 
     NEEDS_ACTION.sql,
     /NULLIF\(btrim\(j\.custom_action\), ''\) IS NULL/,
   );
+});
+
+// 15.3 Mine and Unassigned.
+test("owner=me filters on the session's id, never a client id (super admins too)", async () => {
+  staff = { userId: 42 };
+  await get("owner=me&ownerId=7");
+  // The guard passes the same { userId } for a super admin; nothing widens Mine for them.
+  staff = { userId: 1 };
+  await get("owner=me&page=2");
+  assert.deepEqual(
+    calls.map((call) => (call as { owner: unknown }).owner),
+    [42, 1],
+  );
+});
+
+test("owner=none asks for unassigned; no owner param is everyone", async () => {
+  await get("owner=none&turn=noOne&q=kim");
+  await get("");
+  assert.deepEqual(
+    calls.map((call) => (call as { owner: unknown }).owner),
+    ["none", undefined],
+  );
+  assert.equal((calls[0] as { turn: unknown }).turn, "noOne");
+});
+
+test("any other owner value is a 400 without reading", async () => {
+  for (const query of ["owner=all", "owner=ME", "owner=", "owner=7", "owner=mine"]) {
+    const response = await get(query);
+    assert.equal(response.status, 400, query);
+  }
+  assert.deepEqual(calls, []);
 });

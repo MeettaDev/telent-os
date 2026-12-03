@@ -376,7 +376,13 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                 <ContactHistoryCard contacts={data.contacts} />
               </div>
               <div className="min-w-0 space-y-5">
-                {journey && <NextActionCard journey={journey} />}
+                {journey && (
+                  <NextActionCard
+                    studentId={data.id}
+                    studentName={data.name}
+                    journey={journey}
+                  />
+                )}
                 {journey && <ActivityCard entries={data.activity} />}
                 {plan && (
                   <PlanSummaryCard

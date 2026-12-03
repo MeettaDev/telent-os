@@ -27,7 +27,19 @@ export function StudentJourneys() {
     attention: list.attention,
     changes: list.changes,
     review: list.review,
+    owner: list.owner,
   });
+  // Mine or Unassigned alone gets its own empty text; any other filter or search keeps the generic one.
+  const aloneOwner =
+    !list.q && list.turn === "all" && !list.attention && !list.changes && !list.review
+      ? list.owner
+      : undefined;
+  const emptyText =
+    aloneOwner === "me"
+      ? dictionary.students.owner.emptyMine
+      : aloneOwner === "none"
+        ? dictionary.students.owner.emptyUnassigned
+        : undefined;
   // Last known total keeps the pagination row usable while a new page loads.
   const [lastTotal, setLastTotal] = useState(0);
   if (data && data.total !== lastTotal) setLastTotal(data.total);
@@ -50,11 +62,12 @@ export function StudentJourneys() {
         attention: list.attention,
         changes: list.changes,
         review: list.review,
+        owner: list.owner,
       }),
       data,
     );
     update({ page: data.page });
-  }, [data, list.page, list.pageSize, list.q, list.attention, list.changes, list.review, turn, queryClient, update]);
+  }, [data, list.page, list.pageSize, list.q, list.attention, list.changes, list.review, list.owner, turn, queryClient, update]);
 
   return (
     <main id="main-content">
@@ -85,6 +98,8 @@ export function StudentJourneys() {
             onClearChanges={() => list.update({ changes: false })}
             review={list.review}
             onClearReview={() => list.update({ review: false })}
+            owner={list.owner}
+            onOwnerChange={(owner) => list.update({ owner })}
           />
         }
       />
@@ -119,6 +134,7 @@ export function StudentJourneys() {
             pageSize={list.pageSize}
             onPageChange={(page) => list.update({ page })}
             onPageSizeChange={(pageSize) => list.update({ pageSize })}
+            emptyText={emptyText}
           />
         )}
       </div>

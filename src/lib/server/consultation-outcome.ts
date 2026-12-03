@@ -19,6 +19,7 @@ import {
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
+import { withOwnerHistory } from "./owner-history";
 
 // Consultation outcome, reschedule and walk-in (feature doc 02.7; walk-in keeps 04.1's rules).
 // Each write is one transaction that locks first: the booking row for record, change and reschedule,
@@ -211,11 +212,19 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
       const set = next
         ? sql`custom_action = ${next.text}, next_check = ${next.due}::date, next_actor = 'meetta'::next_actor`
         : sql`custom_action = NULL, next_check = NULL`;
-      const rows = await run(sql`
-        UPDATE student_journeys SET ${set}, owner_id = COALESCE(owner_id, (SELECT id FROM users
-            WHERE id = ${staffId}::int AND role IN ('admin', 'super_admin') AND "deactivatedAt" IS NULL FOR SHARE)),
-          revision = revision + 1
-        WHERE id = ${journeyId} AND status = 'active' RETURNING id`);
+      // 15.3: an owner filled here gets its history row in the same statement.
+      const rows = await run(
+        withOwnerHistory(
+          sql`
+            UPDATE student_journeys SET ${set}, owner_id = COALESCE(owner_id, (SELECT id FROM users
+                WHERE id = ${staffId}::int AND role IN ('admin', 'super_admin') AND "deactivatedAt" IS NULL FOR SHARE)),
+              revision = revision + 1
+            WHERE id = ${journeyId} AND status = 'active'`,
+          "consultation",
+          staffId,
+          sql`SELECT id FROM c`,
+        ),
+      );
       return rows.length > 0;
     },
   };

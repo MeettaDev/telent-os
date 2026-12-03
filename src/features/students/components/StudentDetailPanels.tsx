@@ -1,5 +1,6 @@
 "use client";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { ChangeOwnerDialog } from "@/features/students/components/ChangeOwnerDialog";
 import { channelLabel } from "@/features/students/lib/detail-labels";
 import { yangonToday } from "@/features/students/lib/student-workflow";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -192,13 +193,18 @@ export function ContactIntake({
 }
 
 export function NextActionCard({
+  studentId,
+  studentName,
   journey,
 }: {
+  studentId: number;
+  studentName: string;
   journey: StudentDetail["journey"];
 }) {
   const { dictionary, locale } = useLocale();
   const s = dictionary.students;
   const t = dictionary.studentWorkspace;
+  const [ownerOpen, setOwnerOpen] = useState(false);
   if (!journey) return null;
   const due = journey.nextCheck
     ? journey.nextCheck === yangonToday()
@@ -210,13 +216,25 @@ export function NextActionCard({
           timeZone: "UTC",
         }).format(new Date(journey.nextCheck + "T00:00:00Z"))
     : t.noDate;
-  const rows = [
+  const rows: [string, ReactNode][] = [
     [
       dictionary.detailLayout.actionLabel,
       journey.customAction || s.detailNoAction,
     ],
     [s.detailDue, due],
-    [s.detailOwner, journey.owner?.name ?? dash],
+    [
+      s.detailOwner,
+      <>
+        {journey.owner?.name ?? dash}{" "}
+        <button
+          type="button"
+          onClick={() => setOwnerOpen(true)}
+          className="cursor-pointer rounded-sm font-semibold text-primary-hover underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {s.owner.change}
+        </button>
+      </>,
+    ],
   ];
   return (
     <Card>
@@ -234,6 +252,13 @@ export function NextActionCard({
             </div>
           ))}
         </dl>
+        <ChangeOwnerDialog
+          studentId={studentId}
+          studentName={studentName}
+          journey={journey}
+          open={ownerOpen}
+          onOpenChange={setOwnerOpen}
+        />
       </CardContent>
     </Card>
   );

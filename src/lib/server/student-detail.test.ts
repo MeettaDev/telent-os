@@ -3,6 +3,7 @@ import { before, beforeEach, test } from "node:test";
 import { yangonToday } from "@/features/students/lib/student-workflow";
 import { studentDetailSchema } from "@/features/students/types/detail";
 import { testEnv } from "./auth-test-utils";
+import { Prisma } from "./generated/prisma/client";
 import type { DetailStore, NextActionRow } from "./student-detail";
 
 let mod: typeof import("./student-detail");
@@ -16,7 +17,7 @@ let calls: unknown[][];
 let staff: { userId: number } | null;
 let found: unknown;
 let updated: boolean;
-let current: { revision: number } | null;
+let current: { revision: number; ownerId: number | null } | null;
 let logged: string[];
 
 const journeyRow = (overrides: Record<string, unknown> = {}) => ({
@@ -79,8 +80,12 @@ const activityNulls = {
   newStartsAt: null,
   version: null,
   method: null,
+  fromName: null,
+  toName: null,
+  reason: null,
 };
 const activityRow = () => [
+  { ...activityNulls, kind: "owner_changed", at: "2026-11-30T10:00:00+06:30", byName: "Ko Min", toName: "Ma Su", reason: "change_owner" },
   { ...activityNulls, kind: "plan_sent", at: "2026-11-29T09:00:00+06:30", byName: "Hnin", version: 2 },
   { ...activityNulls, kind: "outcome", at: "2026-11-28T11:00:00+06:30", byName: "Hnin", result: "completed", outcome: "ready_for_plan", routeId: "d2" },
   { ...activityNulls, kind: "booked", at: "2026-11-24T08:00:00+06:30", startsAt: "2026-11-27T10:00:00+06:30" },
@@ -169,12 +174,15 @@ const store: DetailStore = {
     calls.push(["find", id]);
     return found;
   },
-  async setNextAction(row) {
-    calls.push(["setNextAction", row]);
+  async setNextAction(row, staffId) {
+    calls.push(["setNextAction", row, staffId]);
     return updated;
   },
-  async journeyRevision(journeyId, studentId) {
-    calls.push(["journeyRevision", journeyId, studentId]);
+  async changeOwner() {
+    throw new Error("unused");
+  },
+  async journeyOwner(journeyId, studentId) {
+    calls.push(["journeyOwner", journeyId, studentId]);
     return current;
   },
 };
@@ -184,7 +192,7 @@ beforeEach(() => {
   staff = { userId: 3 };
   found = detailRow();
   updated = true;
-  current = { revision: 4 };
+  current = { revision: 4, ownerId: 7 };
   logged = [];
 });
 
@@ -298,6 +306,7 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
       },
     ],
     activity: [
+      { ...activityNulls, kind: "owner_changed", at: "2026-11-30T03:30:00.000Z", byName: "Ko Min", toName: "Ma Su", reason: "change_owner" },
       { ...activityNulls, kind: "plan_sent", at: "2026-11-29T02:30:00.000Z", byName: "Hnin", version: 2 },
       {
         ...activityNulls,
@@ -520,7 +529,7 @@ test("setNextAction: writes trimmed values and returns ok", async () => {
     ownerId: 7,
     expectedRevision: 4,
   };
-  assert.deepEqual(calls, [["setNextAction", expected]]);
+  assert.deepEqual(calls, [["setNextAction", expected, 3]]);
   assert.deepEqual(result, { ok: true });
   assert.deepEqual(logged, ["student.next_action_set student=21 journey=j-1 by=3 turn=meetta owner=7"]);
 });
@@ -545,9 +554,9 @@ test("setNextAction: log says owner=none when the owner is cleared", async () =>
 
 test("setNextAction: revision moved is STALE (retry with the old revision too)", async () => {
   updated = false;
-  current = { revision: 5 };
+  current = { revision: 5, ownerId: 7 };
   assert.deepEqual(await actions().setNextAction(input()), { ok: false, code: "STALE" });
-  assert.deepEqual(calls.at(-1), ["journeyRevision", "j-1", 21]);
+  assert.deepEqual(calls.at(-1), ["journeyOwner", "j-1", 21]);
   assert.deepEqual(logged, []);
 });
 
@@ -559,30 +568,36 @@ test("setNextAction: journey missing or another student's is NOT_FOUND", async (
 
 test("setNextAction: same revision but no row updated means the owner is deactivated or not staff: OWNER_UNAVAILABLE", async () => {
   updated = false;
-  current = { revision: 4 };
+  current = { revision: 4, ownerId: 7 };
   assert.deepEqual(await actions().setNextAction(input()), { ok: false, code: "OWNER_UNAVAILABLE" });
   assert.deepEqual(await actions().setNextAction(input({ ownerId: null })), { ok: false, code: "INVALID" });
 });
 
-test("sqlDetailStore: setNextAction takes only an active staff owner, locked against a racing deactivation", async () => {
-  let sql = "";
+// 15.3 owner history.
+const capture = () => {
+  const seen: { sql: string; values: unknown[] }[] = [];
   const client = {
-    $queryRaw: async (strings: TemplateStringsArray) => {
-      sql = strings.join("$").replace(/\s+/g, " ");
+    $queryRaw: async (first: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+      // A tagged call or a prebuilt Sql; flatten nested fragments as Prisma does. "?" placeholders
+      // read as "$" like the other tests.
+      const query =
+        first instanceof Prisma.Sql ? first : Prisma.sql(first, ...(values as Parameters<typeof Prisma.sql>[1][]));
+      seen.push({ sql: query.sql.replace(/\?/g, "$").replace(/\s+/g, " "), values: query.values });
       return [];
     },
   } as unknown as Parameters<typeof mod.sqlDetailStore>[0];
-  await mod.sqlDetailStore(client).setNextAction({
-    studentId: 21,
-    journeyId: "j-1",
-    expectedRevision: 4,
-    customAction: null,
-    nextCheck: null,
-    turn: "meetta",
-    ownerId: 7,
-  });
+  return { seen, client };
+};
+const flat = (sql: { sql: string }) => sql.sql;
+
+test("sqlDetailStore: setNextAction takes only an active staff owner, locked against a racing deactivation", async () => {
+  const { seen, client } = capture();
+  await mod.sqlDetailStore(client).setNextAction(
+    { studentId: 21, journeyId: "j-1", expectedRevision: 4, customAction: null, nextCheck: null, turn: "meetta", ownerId: 7 },
+    3,
+  );
   assert.match(
-    sql,
+    seen[0].sql,
     /EXISTS \( SELECT 1 FROM users WHERE id = \$::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)/,
   );
 });
@@ -608,6 +623,7 @@ test("GET detail 02.7: latestOutcome is the newest completed row of the last com
 test("GET detail 02.7: an unknown activity kind or outcome value fails loudly", async () => {
   for (const overrides of [
     { activity: [{ ...activityNulls, kind: "deleted", at: "2026-11-20T08:15:00+00:00" }] },
+    { activity: [{ ...activityNulls, kind: "owner_changed", at: "2026-11-20T08:15:00+00:00", reason: "bulk" }] },
     { outcomes: [outcome({ outcome: "maybe" })] },
   ]) {
     found = detailRow(overrides);
@@ -628,4 +644,51 @@ test("sqlDetailStore: firstChannel is app_signup for any self-signed-up student"
     sql,
     /CASE WHEN u."createdById" IS NULL THEN \$ ELSE \(SELECT sc.channel FROM student_contacts sc WHERE sc.student_id = u.id ORDER BY sc.recorded_at, sc.id LIMIT 1\) END AS "firstChannel"/,
   );
+});
+
+
+test("sqlDetailStore 15.3: setNextAction writes its history row from RETURNING old.owner_id, only when the owner changed", async () => {
+  const { seen, client } = capture();
+  await mod.sqlDetailStore(client).setNextAction(
+    { studentId: 21, journeyId: "j-1", expectedRevision: 4, customAction: null, nextCheck: null, turn: "meetta", ownerId: 7 },
+    3,
+  );
+  const sql = flat(seen[0]);
+  assert.match(sql, /AND revision = \$ AND \(\$::int IS NULL OR EXISTS/);
+  assert.match(sql, /RETURNING id, old\.owner_id AS f, new\.owner_id AS t\)/);
+  assert.match(sql, /INSERT INTO student_owner_changes \(journey_id, from_owner_id, to_owner_id, reason, changed_by\) SELECT id, f, t, \$::owner_change_reason, \$::int FROM c WHERE f IS DISTINCT FROM t/);
+  assert.deepEqual(seen[0].values.slice(-2), ["next_action", 3], "reason, and changed_by is the session user");
+});
+
+test("sqlDetailStore 15.3: changeOwner is one statement that touches only owner and revision", async () => {
+  const { seen, client } = capture();
+  assert.equal(
+    await mod.sqlDetailStore(client).changeOwner({ studentId: 21, journeyId: "j-1", expectedRevision: 4, ownerId: 9 }, 3),
+    null,
+  );
+  assert.equal(seen.length, 1);
+  const sql = flat(seen[0]);
+  assert.match(sql, /UPDATE student_journeys SET owner_id = \$::int, revision = revision \+ 1 WHERE/);
+  assert.match(sql, /AND status = 'active' AND revision = \$ AND owner_id IS DISTINCT FROM \$::int/);
+  assert.match(
+    sql,
+    /EXISTS \( SELECT 1 FROM users WHERE id = \$::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)/,
+  );
+  assert.match(sql, /SELECT id, f, t, \$::owner_change_reason, \$::int FROM c WHERE f IS DISTINCT FROM t/);
+  assert.deepEqual(seen[0].values.slice(-2), ["change_owner", 3]);
+  assert.doesNotMatch(sql, /next_actor|custom_action|next_check/);
+});
+
+test("sqlDetailStore 15.3: Activity owner rows name from, to and by through LEFT JOINs; every branch pads the owner columns", async () => {
+  const { seen, client } = capture();
+  await mod.sqlDetailStore(client).find(13);
+  const sql = flat(seen[0]);
+  assert.match(
+    sql,
+    /SELECT 'owner_changed', oc\.changed_at, cb\.name::text, .* fu\.name::text, tu\.name::text, oc\.reason::text, oc\.id::text FROM student_owner_changes oc LEFT JOIN users cb ON cb\.id = oc\.changed_by LEFT JOIN users fu ON fu\.id = oc\.from_owner_id LEFT JOIN users tu ON tu\.id = oc\.to_owner_id WHERE oc\.journey_id = j\.id/,
+  );
+  // The first branch names the owner columns; the six other non-owner branches pad them.
+  assert.equal(sql.match(/NULL::text AS "fromName", NULL::text AS "toName", NULL::text AS reason, u\.id::text AS key/g)?.length, 1);
+  assert.equal(sql.match(/NULL::text, NULL::text, NULL::text, (b|o)\.id::text|NULL::text, NULL::text, NULL::text, sp\.journey_id/g)?.length, 6);
+  assert.match(sql, /json_agg\(a ORDER BY a\.at DESC, a\.kind, a\.key DESC\)/);
 });

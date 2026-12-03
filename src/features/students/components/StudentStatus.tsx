@@ -43,21 +43,6 @@ export function DocumentBadge({ status }: { status: DocumentStatus }) {
     </Badge>
   );
 }
-export function OwnerAvatar({ owner }: { owner: "H" | "N" | null }) {
-  if (!owner) return <span className="text-muted-foreground">—</span>;
-  return (
-    <span
-      aria-label={owner === "H" ? "Hsu Wai" : "Nway Nway"}
-      className={cn(
-        "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white",
-        owner === "H" ? "bg-primary" : "bg-violet-600",
-      )}
-    >
-      {owner}
-    </span>
-  );
-}
-
 /** Onboarding and Consultation: small done / not yet badges (student list row and detail header). */
 export function ProgressBadges({
   onboardingDone,

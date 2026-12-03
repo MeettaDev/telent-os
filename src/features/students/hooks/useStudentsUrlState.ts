@@ -12,6 +12,9 @@ import { actorSchema } from "@/features/students/types/student";
 
 export type StudentsTurn = (typeof STUDENT_TURNS)[number];
 
+/** The Owner pills: undefined = everyone. */
+export type StudentsOwner = "me" | "none" | undefined;
+
 export const STUDENT_TURNS = ["all", ...actorSchema.options] as const;
 export const MAX_SEARCH_LENGTH = 100; // the API rejects longer searches
 
@@ -30,10 +33,11 @@ type ListState = {
   attention: boolean;
   changes: boolean;
   review: boolean;
+  owner: StudentsOwner;
 };
 
 /**
- * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1&changes=1&review=waiting`. Invalid values fall back to
+ * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1&changes=1&review=waiting&owner=me|none`. Invalid values fall back to
  * the defaults, which are left out of the URL. Written with `router.replace`; a new search, turn
  * or page size goes back to page 1.
  */
@@ -48,6 +52,7 @@ export function useStudentsUrlState() {
   const attention = params.get("attention") === "1";
   const changes = params.get("changes") === "1";
   const review = params.get("review") === "waiting";
+  const owner = params.get("owner");
   const q = normalizeSearch(params.get("q") ?? "");
   const state: ListState = {
     page: Number.isInteger(page) && page > 1 ? page : 1,
@@ -60,6 +65,7 @@ export function useStudentsUrlState() {
     attention,
     changes,
     review,
+    owner: owner === "me" || owner === "none" ? owner : undefined,
   };
 
   const update = useCallback(
@@ -80,6 +86,10 @@ export function useStudentsUrlState() {
         set("changes", patch.changes ? "1" : "", "");
       if (patch.review !== undefined)
         set("review", patch.review ? "waiting" : "", "");
+      if ("owner" in patch) {
+        if (patch.owner) next.set("owner", patch.owner);
+        else next.delete("owner");
+      }
       const query = next.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, {
         scroll: false,

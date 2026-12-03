@@ -63,6 +63,17 @@ export function ActivityCard({ entries }: { entries: ActivityEntry[] }) {
               .replace("{route}", routes[entry.routeId] ?? entry.routeId)
           : t.outcome.replace("{outcome}", outcome);
       }
+      case "owner_changed": {
+        const side = (name: string | null) => name ?? t.ownerUnassigned;
+        const to =
+          entry.reason === "deactivation"
+            ? t.ownerDeactivated
+            : side(entry.toName);
+        // One pass, so a name that contains "{to}" or "$&" is never re-read.
+        return t.ownerChanged.replace(/\{(from|to)\}/g, (_, key: string) =>
+          key === "from" ? side(entry.fromName) : to,
+        );
+      }
       case "plan_sent":
         return t.planSent.replace("{version}", version);
       case "plan_confirmed":

@@ -103,12 +103,23 @@ export const activityKinds = [
   "outcome",
   "plan_sent",
   "plan_confirmed",
+  "owner_changed",
+] as const;
+
+/** 15.3: why a journey's owner changed (enum owner_change_reason). */
+export const ownerChangeReasons = [
+  "intake",
+  "change_owner",
+  "next_action",
+  "consultation",
+  "deactivation",
 ] as const;
 
 /**
  * 02.7: one Activity card row, built from existing rows. `startsAt`: the booking's time (booked,
  * completed, no_show, cancelled). Outcome rows carry result/outcome/route and, for moved, old/new
- * start. Plan rows carry `version`; plan_confirmed also `method`. Unused fields are null.
+ * start. Plan rows carry `version`; plan_confirmed also `method`. 15.3 owner_changed rows carry
+ * `fromName`/`toName` (null = Unassigned), `reason`, and `byName` = who changed it. Unused fields are null.
  */
 export const activityEntrySchema = z.object({
   kind: z.enum(activityKinds),
@@ -122,6 +133,9 @@ export const activityEntrySchema = z.object({
   newStartsAt: z.iso.datetime().nullable(),
   version: z.number().int().nullable(),
   method: z.enum(confirmationMethods).nullable(),
+  fromName: z.string().nullable(),
+  toName: z.string().nullable(),
+  reason: z.enum(ownerChangeReasons).nullable(),
 });
 
 /** 02.5: the journey's latest no-show or cancelled booking; `date` is its Yangon day. */
@@ -211,6 +225,14 @@ export const setNextActionInputSchema = z
     message: "ownerRequired",
   });
 
+/** 15.3 Change owner. `ownerId` null unassigns. */
+export const changeOwnerInputSchema = z.object({
+  studentId: z.number().int().positive(),
+  journeyId: z.string().min(1).max(64),
+  expectedRevision: z.number().int().min(0),
+  ownerId: z.number().int().min(1).max(2147483647).nullable(),
+});
+
 export type StudentJourney = z.infer<typeof studentJourneySchema>;
 export type StudentOnboarding = z.infer<typeof studentOnboardingSchema>;
 export type SavedUniversity = z.infer<typeof savedUniversitySchema>;
@@ -227,3 +249,15 @@ export type SetNextActionInput = z.input<typeof setNextActionInputSchema>;
 export type SetNextActionResult =
   | { ok: true }
   | { ok: false; code: "STALE" | "INVALID" | "NOT_FOUND" | "FORBIDDEN" | "OWNER_UNAVAILABLE" };
+
+export type ChangeOwnerInput = z.input<typeof changeOwnerInputSchema>;
+export type OwnerChangeReason = (typeof ownerChangeReasons)[number];
+
+/**
+ * 15.3, checked in this order: FORBIDDEN (no staff session), INVALID (malformed input), NOT_FOUND
+ * (not this student's active journey), ok (the owner already is that person: nothing written),
+ * STALE (the revision moved), OWNER_UNAVAILABLE (the new owner isn't active staff).
+ */
+export type ChangeOwnerResult =
+  | { ok: true }
+  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "STALE" | "OWNER_UNAVAILABLE" };

@@ -8,6 +8,7 @@ import { Prisma } from "./generated/prisma/client";
 import { isDeadlock, isUniqueViolation } from "./pg-errors";
 import { dbTransact, type RunSql, type Transact } from "./sql";
 import { recordStaffAudit, type AuditSource } from "./staff-audit";
+import { withOwnerHistory } from "./owner-history";
 
 export type { AuditSource };
 
@@ -223,10 +224,16 @@ export async function setStaffAccountDeactivated(
     // Unreachable while the target row is locked above; kept so a changed lock can't write silently.
     if (updated.length !== 1) throw notFound();
     await run(sql`DELETE FROM sessions WHERE "userId" = ${userId}`);
+    // One history row per cleared journey (15.3), counted as journeysCleared.
     const cleared = deactivate
-      ? await run(sql`
-          UPDATE student_journeys SET owner_id = NULL, revision = revision + 1
-          WHERE owner_id = ${userId} RETURNING id`)
+      ? await run(
+          withOwnerHistory(
+            sql`UPDATE student_journeys SET owner_id = NULL, revision = revision + 1 WHERE owner_id = ${userId}`,
+            "deactivation",
+            actorId,
+            sql`SELECT journey_id FROM h`,
+          ),
+        )
       : [];
     await recordStaffAudit(run, { action, actorId, targetId: userId });
     return { journeysCleared: cleared.length };

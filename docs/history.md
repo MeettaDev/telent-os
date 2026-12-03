@@ -542,3 +542,13 @@ Add one short entry after each completed feature: where it changed, what works, 
 - UAT passed (accepted by the user). A new `uat` tester agent ran admin and Expo web steps; it found "1 papers" (fixed `a4f9aef`). The user found the iOS-only `toSorted` crash (fixed meetta-v3 `f2e0bd3`).
 - Keep: the live loop before UAT, and the UAT helper running steps before the user checks the picker and the iPhone.
 - Changes: ux opens every new mobile screen on the iOS simulator; the grill now asks about half-done uploads and badges/labels per state; UAT steps name the login; other sessions pause shared-screen edits during UAT (`AGENTS.md`, `build-feature`, `agents/ux.md`, new `agents/uat.md`).
+
+## 2026-12-03 — 15.3 Assign students and the Mine filter
+
+- Student page: a Change link next to the owner opens a Change owner dialog (active staff only, Unassign with an inline confirm). Every staff member can change an owner; only `owner_id` and the revision change, so open Set next action cards go stale.
+- Every owner change (intake, Set next action, consultation outcome, deactivation, Change owner) writes one row to the append-only `student_owner_changes` table, from `RETURNING old.owner_id`, only when the owner really changes. Activity shows "Owner: {from} → {to}"; a deactivation reads "Unassigned (staff deactivated)".
+- Students list: Mine and Unassigned pills (`?owner=me|none`; `me` is the session user on the server; Unassigned = active journey with no owner), with their own empty states.
+- `NextActionDialog` keeps the revision it opened with. Mock `OwnerAvatar` deleted.
+- Validation: typecheck, lint, 754 tests, `review:db-test` 59/59, build. Security: 1 blocking (mobile guard missed the Prisma relation names), fixed. Edge-cases: none blocking; 8 non-blocking fixed (helper moved to `owner-history.ts`, sort column dropped, FORBIDDEN copy, toolbar spacing, safe name replacement). ux and ui tested on UAT student 13 in en/my, light/dark, 375 px; 6 permanent history rows listed in the feature doc.
+- Noted, not changed: a walk-in consultation recorded by a super admin can deadlock with a deactivation of the journey's owner (pre-existing; the walk-in shows a network error).
+- Next: area 15 UAT, then the retro.

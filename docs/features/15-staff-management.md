@@ -125,29 +125,86 @@ Worked example: a super admin deactivates Ko Min (admin, owner of 2 students). H
 
 ### 15.3 Assign students and the "Mine" filter
 
-_Details at this step's grill._
+Grilled 2026-12-03. Every staff member can change a student's owner from the student page, every change is kept in an append-only history shown in Activity, and the Students list gets **Mine** and **Unassigned** pills.
+
+**Screens (lead's design, user's call: the recommended layouts)**
+- **Student page, Next card** (`StudentDetailPanels.tsx`): the Owner row keeps its value ("—" when unassigned) and gets a small **Change** link button after it, shown only while the student has an active journey. It opens a small dialog "Change owner" with the existing `OwnerPicker` (active staff only, yourself included) and Cancel / Save. Save is disabled while unchanged or pending. **Unassign** (link button under the picker) is hidden when the journey is already unassigned and saves `ownerId: null` at once after a confirm line inside the dialog ("Remove {name} as owner?"). Success toast: "Owner changed to {name}" / "Owner removed". Phone width: the dialog is the shared full-width sheet pattern (`StudentDialogFrame`); the Change link wraps under the value.
+- **Students list toolbar** (`StudentsToolbar.tsx`): a second pill group labelled Owner (`role="group"`, `aria-pressed`) after the whose-turn pills: **Mine** and **Unassigned**. They share one URL param, so only one is on; tapping the active pill turns it off. At 375 px both groups wrap onto their own lines with no horizontal page scroll. Empty states: Mine alone → "No students are assigned to you."; Unassigned alone → "Every student has an owner."; with any other filter or search → the existing generic empty text.
+- **Activity card** (`detail/ActivityCard.tsx`): a new entry kind `owner_changed`: "Owner: {from} → {to}" (missing side reads "Unassigned"), by {name}; a deactivation reads "Unassigned (staff deactivated)". Names of deactivated staff keep showing. Shows only the active journey's rows, like every Activity entry.
+- My Work tiles keep linking without `owner`; their counts stay everyone's. No button here waits for a later area. Every touched screen is checked in en and my, light and dark.
+
+**Server**
+- Server Action `changeOwner({ studentId, journeyId, expectedRevision, ownerId: number | null })` in `src/app/(workspace)/students/actions.ts` (next to `setNextAction`), logic in `src/features/students/lib/change-owner.ts` (deps pattern), SQL in `src/lib/server/student-detail.ts`. zod: ids as in `setNextAction`, `ownerId` 1…2147483647 or null. Outcomes, in this order:
+  1. No staff session (`getStaff()`, which refuses deactivated people) → `FORBIDDEN`.
+  2. `journeyId` isn't this student's active journey → `NOT_FOUND`.
+  3. Requested owner already the owner → `{ ok: true }`: no write, no history, no revision bump, whatever the revision (a double tap or two staff making the same change both succeed).
+  4. Revision differs → `STALE` (existing `stale` copy; the dialog keeps the revision and owner it opened with, so a background refetch can't make a second Save win).
+  5. New owner isn't active staff → `OWNER_UNAVAILABLE` (existing copy on the field; the picker refetches).
+- One statement: `WITH c AS (UPDATE student_journeys SET owner_id = $owner, revision = revision + 1 WHERE id = $journey AND student_id = $student AND status = 'active' AND revision = $expected AND owner_id IS DISTINCT FROM $owner AND ($owner IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = $owner AND role IN ('admin','super_admin') AND "deactivatedAt" IS NULL FOR SHARE)) RETURNING id, old.owner_id AS f, new.owner_id AS t) INSERT INTO student_owner_changes (…) SELECT id, f, t, 'change_owner', $staff FROM c`. Zero rows → re-read `{ revision, ownerId }` of the active journey and pick outcome 2–5 from it. Only `owner_id` and `revision` change: `next_actor`, the custom action and the check date stay as they are, also when an unowned "No one" journey gets an owner (not intake's owner → Meetta rule).
+- The other owner writers add their history row in the same statement or transaction, from `RETURNING old.owner_id`, never from the client, and only `WHERE old IS DISTINCT FROM new`:
+  - intake create (`student-intake-actions.ts`): `intake`, when an owner was picked, by the creator.
+  - Set next action (`student-detail.ts`): `next_action`, by the session user (the store gains a staff id); a save that keeps the owner writes nothing.
+  - consultation outcome (`consultation-outcome.ts`): `consultation`, only when COALESCE fills an empty owner with the recorder.
+  - deactivation (`staff-accounts.ts`): `deactivation`, one row per cleared journey (closed ones too), from = target, by = caller, inside the existing transaction; `journeysCleared` counts these rows. Reactivate writes none.
+- List filter: `GET /api/students?owner=me|none` (zod `z.enum(['me','none']).optional()`; anything else → 400, as for the other params). `me` = `j.owner_id = <session user id>`, never an id from the client, super admins included; `none` = an active journey with no owner (`j.id IS NOT NULL AND j.owner_id IS NULL`), so students without an active journey (who can't be assigned) never show there. Added in `studentsFrom` so rows and total filter the same way, and combines with search, turn, attention, changes and review.
+- Client: `owner` joins `studentKeys.list`, `StudentsListParams`, the URL state (`?owner=me|none`, default left out, any other value falls back to everyone so the app never sends a 400, changing it goes back to page 1, it survives turn, search and page-size changes) and the "page past the end" effect in `StudentJourneys.tsx`. The `me` key is safe across users because sign-out and a revoked session clear the whole cache.
+- Every Change owner result (ok, STALE, NOT_FOUND, OWNER_UNAVAILABLE) invalidates `studentKeys.all` with `refetchType: "all"` (list, detail with Activity, summary, plan); OWNER_UNAVAILABLE also refetches the staff options. Logs carry ids only: `student.owner_change student= journey= by= from= to=`.
+- `NextActionDialog` captures the revision when it opens (it read `journey.revision` at submit time, so a refetch while open dropped its STALE protection).
+- Mobile: the plan screen's counselor name keeps `COALESCE(owner.name, sender.name)` (a staff display name on the student's own journey; the owner can never be a deactivated person). `student_owner_changes` joins the staff-only guard in `meetta-v3/server/staff-only-intake.test.ts`.
+
+**Status table** (owner states of an active journey; no new staff or journey status)
+
+| Owner state | Staff see | Staff can | Student sees |
+|---|---|---|---|
+| Owned by X | X on list, student page, plan page; Mine for X | Change to anyone active, or Unassign | X as counselor on the plan screen |
+| Unassigned | "—"; listed under Unassigned | Change to anyone active | The plan sender as counselor |
+| Owner deactivated | Never happens: deactivation clears the owner in the same transaction | — | — |
+
+Worked example: Ko Min opens Mya's page, taps Change next to Owner "—", picks Ma Su and saves. Mya now shows under Ma Su's Mine pill and no longer under Unassigned; her Activity reads "Owner: Unassigned → Ma Su, by Ko Min"; her turn and next action stay as they were. If Daw Hla had changed the owner a moment earlier, Ko Min's Save says the student changed and loads the latest; if Ma Su had just been deactivated, it says she's deactivated.
+
+**Undo**: change the owner again. History rows are permanent (append-only).
+
+**Data (meetta-v3, reviewed by security and edge-cases, dry-run on Neon 25/25, rolled back)**
+- Enum `owner_change_reason` (`intake, change_owner, next_action, consultation, deactivation`).
+- Table `student_owner_changes`: `id` uuid, `journey_id` text → `student_journeys`, `from_owner_id` / `to_owner_id` integer → users (NULL = unassigned), `reason`, `changed_by` integer NOT NULL → users, `changed_at` default `clock_timestamp()`; all FKs ON DELETE NO ACTION. CHECKs: from ≠ to; `deactivation` has a from, no to, and a caller other than the from; `intake` has no from and a to; `consultation` has no from and to = the recorder. Index `(journey_id, changed_at DESC, id)`; append-only and no-truncate triggers.
+
+**Test data**: test admin 200 and one of the 3 unowned journeys (never the super admin's 2; never deactivate 7). Record its `owner_id`, `next_actor`, `custom_action`, `next_check` and `revision` first. Sequence: unassigned → 200 → 7 → unassigned; one Set next action that keeps the owner (0 history rows); assign 200, deactivate 200 (1 deactivation row), reactivate 200. End state: owner NULL and the other fields as recorded (`revision` only goes up); 200 active as Admin. Mine is checked as 200 and as 7, one login at a time. History rows stay; their ids are listed in the report.
+
+**Files**
+- meetta-v3: `prisma/schema.prisma` (model `StudentOwnerChange`, enum), `server/staff-only-intake.test.ts`, `docs/database.md`, `docs/history.md`.
+- telent-os: `prisma/schema.prisma` (15.3 hunks only); `src/lib/server/student-detail.ts` (change owner SQL, Set next action history, Activity `owner_changed`), `student-intake-actions.ts`, `consultation-outcome.ts`, `staff-accounts.ts`, `students.ts` (+ tests, db tests); `src/app/(workspace)/students/actions.ts`; `src/features/students/lib/change-owner.ts` (new, + test), `types/detail.ts`, the list schema and `queries.ts`, `hooks/useStudentsUrlState.ts`; components `ChangeOwnerDialog.tsx` (new), `StudentDetailPanels.tsx`, `StudentsToolbar.tsx`, `StudentJourneys.tsx`, `detail/ActivityCard.tsx`, `NextActionDialog.tsx`, `StudentStatus.tsx` (delete the mock `OwnerAvatar`); `en.json`, `my.json` (`students.owner.*`); `docs/history.md`, this doc.
+
+**As built (2026-12-03):** every owner write goes through `withOwnerHistory()` in `src/lib/server/owner-history.ts`, which builds the whole `WITH c AS (<update> RETURNING old/new owner), h AS (INSERT … WHERE f IS DISTINCT FROM t) <tail>` statement; intake keeps its own CTE (it inserts). `changeOwner` writes once and, on zero rows, re-reads the journey (`journeyOwner`) to pick the outcome. Activity orders by `at DESC, kind, key DESC` (`clock_timestamp()` already puts an owner row after its cause). `listStudents` takes the viewer id from the route's `getStaff()`. FORBIDDEN in Change owner clears the cache and goes to `/login`, like the sibling dialogs. The wait-then-refuse race is tested in two rolled-back halves, as in 15.2. Live UAT rows (test admin 200 and Min Khant on UAT student 13's journey, which ends unowned with its other fields unchanged, revision 3 → 9): `abd3a2a1`, `fd75d9c2`, `b34c5015`, `b8cde6a0`, `2743bd1e`, `08da462d`. OWNER_UNAVAILABLE and FORBIDDEN are covered by tests only. The Unassigned-alone empty state wasn't reached live (other journeys are unowned).
+
+**Acceptance checks**
+- [x] SQL applied; Prisma in both repos matches; the mobile guard refuses the new table.
+- [x] Tests: Change owner returns each outcome in the order above; another student's or a closed journey → `NOT_FOUND`, no write; two parallel A→B and A→C: one wins, the other `STALE`; two parallel A→B: both ok, one history row; a held deactivation of the new owner makes the change wait and then refuse; every refusal writes nothing.
+- [x] Tests: Set next action keeping the owner writes 0 rows, changing it writes 1 with the true from; a consultation on an owned journey writes 0, on an unowned one 1 (`consultation`, to = recorder); intake with an owner writes 1 (`intake`); deactivating someone with N journeys writes N rows and a failed insert rolls back the whole deactivation; a Set next action card left open across a Change owner gets `STALE`.
+- [x] Tests: `owner=me` uses the session id (super admins too), `owner=none` lists only active unowned journeys, both combine with every filter with matching totals; any other `owner` value → 400.
+- [x] UI: `?owner=me&page=3` with one page lands on page 1 with no skeleton flash; `?owner=bogus` shows everyone; after Save the Next card, Activity, the cached list page and the plan page show the new owner without a reload; Activity order is stable, an owner row sorts right above the entry that caused it.
+- [x] UAT as in Test data; copy in en and my; dark mode and phone width; `OwnerAvatar` gone; typecheck, lint, test, build and `review:db-test` pass.
 
 ## User flow
 
 1. A super admin changes a staff member's role (admin ↔ super admin) from `/staffs`.
 2. A super admin deactivates a staff member; their sessions end, they cannot sign in, and their students show as unassigned.
-3. A super admin assigns students to a staff member from the students list or student detail.
-4. A staff member's students list can filter to "Mine"; everyone can still see all students unless this feature decides otherwise.
+3. Any staff member changes a student's owner from the student page; every change is kept and shown in Activity.
+4. The Students list shows everyone, with Mine and Unassigned pills.
 
 ## Data
 
-- Assignment: `student_journeys.owner_id` or a separate assignment table. **Open:** which, and whether history of reassignments is kept.
-- Deactivation: **Open:** a nullable `users.deactivated_at` (additive SQL in `meetta-v3/prisma`) or Better Auth's ban fields.
+- Assignment stays `student_journeys.owner_id`; history in `student_owner_changes` (15.3).
+- Deactivation: `users."deactivatedAt"` / `"deactivatedById"` (15.2). Audit: `staff_audit_events` (15.1).
 
 ## API contract
 
-Server Actions only (no mobile endpoint): `changeStaffRole`, `deactivateStaff`, `assignStudent`. Each calls `requireSuperAdmin()` (feature 01) first. `listStaff`, `createStaff`, `resetStaffPassword` already exist from feature 01.
+Server Actions only (no mobile endpoint): `changeStaffRole`, `deactivateStaff`, `reactivateStaff` (`requireSuperAdmin()` first) and `changeOwner` (any active staff). List filter `GET /api/students?owner=me|none`. `listStaff`, `createStaff`, `resetStaffPassword` already exist from feature 01.
 
 ## Rules and edge cases
 
-- Only super admins change roles, deactivate, and assign. Admins read assignments.
+- Only super admins change roles and deactivate. Every staff member changes owners (15.3).
 - The last super admin cannot be demoted or deactivated.
-- **Open:** whether admins see only their assigned students by default or all students with a "Mine" filter.
+- Everyone sees all students; Mine and Unassigned are filters (15.3).
 - Deactivating a staff member ends their sessions; `requireStaff()` refuses deactivated users.
 - Reassigning while a staff member has the student open: their next action re-checks access.
 - **Open:** what else Settings holds beyond My account (language default, notification preferences).
@@ -156,14 +213,14 @@ Server Actions only (no mobile endpoint): `changeStaffRole`, `deactivateStaff`, 
 
 ## Mocks to delete
 
-- `intakeOwners` and other hardcoded owner lists
+- The mock `OwnerAvatar` in `StudentStatus.tsx` (15.3); no `intakeOwners` list remains.
 
 ## Acceptance checks
 
 - [ ] A super admin promotes and demotes staff; the last super admin cannot be demoted.
 - [ ] A deactivated staff member loses access immediately and cannot sign in.
 - [ ] A staff member's "Mine" view shows only assigned students.
-- [ ] An admin cannot change roles, assign, or deactivate (server denies it).
+- [ ] An admin cannot change roles or deactivate (server denies it); every staff member can change an owner.
 
 ## Decisions from grilling
 
@@ -176,6 +233,10 @@ Server Actions only (no mobile endpoint): `changeStaffRole`, `deactivateStaff`, 
 7. **Undo (15.2, user):** Reactivate restores access with the old password.
 8. **Staffs list (15.2, user):** deactivated people stay in the same list after active staff with a Deactivated badge; Reactivate is their only action.
 9. **Their students (15.2, user):** deactivating clears `owner_id` on their journeys in the same transaction; reactivating doesn't give them back; deactivated people are never offered as owner.
+10. **Who assigns (15.3, user):** every staff member can set or change any student's owner, as before 15.3.
+11. **Students list (15.3, user):** shows everyone by default, with Mine and Unassigned pills next to the whose-turn pills; Unassigned means an active journey with no owner (lead).
+12. **Where (15.3, user):** a Change link next to the owner on the student page opens an owner-only dialog; no bulk assign from the list.
+13. **History (15.3, user):** every owner change from every writer goes into the append-only `student_owner_changes` table and shows in Activity; changing the owner bumps the journey revision so open dialogs go stale (lead).
 
 ## Links
 

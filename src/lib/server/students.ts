@@ -20,6 +20,8 @@ type ListRange = Pick<
 > & {
   offset: number;
   limit: number;
+  /** 15.3: a staff id (Mine: the viewer, from the session), "none" (Unassigned), or everyone. */
+  owner: number | "none" | undefined;
 };
 
 /** Raw rows, newest first; journey and owner columns are null without an active journey. */
@@ -34,6 +36,7 @@ const studentsFrom = ({
   attention,
   changes,
   review,
+  owner,
 }: ListRange) => Prisma.sql`
   FROM users u
     LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
@@ -43,7 +46,15 @@ const studentsFrom = ({
     ${turn ? Prisma.sql`AND j.next_actor = ${turn}::next_actor` : Prisma.empty}
     ${attention ? NEEDS_ACTION : Prisma.empty}
     ${changes ? OPEN_CHANGE_REQUEST : Prisma.empty}
-    ${review ? WAITING_REVIEW : Prisma.empty}`;
+    ${review ? WAITING_REVIEW : Prisma.empty}
+    ${ownerFilter(owner)}`;
+
+// Unassigned means an active journey with no owner, so students who can't be assigned never show.
+const ownerFilter = (owner: ListRange["owner"]) => {
+  if (owner === undefined) return Prisma.empty;
+  if (owner === "none") return Prisma.sql`AND j.id IS NOT NULL AND j.owner_id IS NULL`;
+  return Prisma.sql`AND j.owner_id = ${owner}::int`;
+};
 
 // An active journey with no next action (blank counts), or one whose check date passed (Yangon day).
 export const NEEDS_ACTION = Prisma.sql`AND j.id IS NOT NULL
@@ -64,10 +75,11 @@ export const WAITING_REVIEW = Prisma.sql`AND EXISTS (SELECT 1 FROM student_check
 // Search text is matched literally: escape LIKE's wildcards and its escape character.
 export const like = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
 
-const dbReader: StudentReader = {
+/** The SQL reader on a client (db tests pass a rolled-back transaction). */
+export const sqlStudentReader = (client: Pick<typeof db, "$queryRaw">): StudentReader => ({
   async list(range) {
     const [rows, [{ total }]] = await Promise.all([
-      db.$queryRaw<unknown[]>`
+      client.$queryRaw<unknown[]>`
         SELECT u.id, u.name::text, u.email, u.image, u."createdById" IS NOT NULL AS "staffCreated",
           u."claimedAt", u."createdAt", j.current_stage::text AS stage, j.custom_action AS "customAction",
           to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
@@ -80,13 +92,14 @@ const dbReader: StudentReader = {
         ${studentsFrom(range)}
         ORDER BY u."createdAt" DESC, u.id DESC
         LIMIT ${range.limit} OFFSET ${range.offset}`,
-      db.$queryRaw<
+      client.$queryRaw<
         { total: number }[]
       >`SELECT count(*)::int AS total ${studentsFrom(range)}`,
     ]);
     return { rows, total };
   },
-};
+});
+const dbReader = sqlStudentReader(db);
 
 // Only Google profile photos reach the page; any other stored image URL is dropped.
 export function googleImage(image: string | null) {
@@ -142,11 +155,14 @@ const rawRow = z
     }),
   );
 
+/** `viewerId`: the session's staff id, which `owner=me` filters on (never an id from the client). */
 export async function listStudents(
   query: StudentsListQuery,
+  viewerId: number,
   reader: StudentReader = dbReader,
 ): Promise<StudentsList> {
   const { pageSize, q, turn, attention, changes, review } = query;
+  const owner = query.owner === "me" ? viewerId : query.owner;
   const read = (page: number) =>
     reader.list({
       offset: (page - 1) * pageSize,
@@ -156,6 +172,7 @@ export async function listStudents(
       attention,
       changes,
       review,
+      owner,
     });
   let page = query.page;
   let { rows, total } = await read(page);
@@ -170,17 +187,18 @@ export async function listStudents(
 
 const headers = { "Cache-Control": "no-store" };
 
-/** GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review= → { rows, total, page, pageSize } */
+/** GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner= → { rows, total, page, pageSize } */
 export async function studentsListResponse(
   params: URLSearchParams,
   deps: { getStaff: GetStaff; reader?: StudentReader },
 ): Promise<Response> {
-  if (!(await deps.getStaff()))
+  const staff = await deps.getStaff();
+  if (!staff)
     return Response.json({ error: "unauthorized" }, { status: 401, headers });
   const query = studentsListQuerySchema.safeParse(Object.fromEntries(params));
   if (!query.success)
     return Response.json({ error: "invalid" }, { status: 400, headers });
-  return Response.json(await listStudents(query.data, deps.reader), {
+  return Response.json(await listStudents(query.data, staff.userId, deps.reader), {
     headers,
   });
 }
@@ -203,6 +221,7 @@ export async function studentsSummaryResponse(deps: {
       limit: 0,
       q: undefined,
       turn: undefined,
+      owner: undefined,
       ...filter,
     });
   const [noNextAction, changeRequests, documentsToReview] = await Promise.all([
