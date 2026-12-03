@@ -536,3 +536,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - Area 08 UAT found the attempt header read "1 papers". `LegalizedHistory.tsx` now uses the new `papersSentOne` key (en "1 paper", my matching) when an attempt has one paper.
 - Validation: typecheck, lint, tests (753 pass).
+
+## 2026-12-03 — Area 08 retro
+
+- UAT passed (accepted by the user). A new `uat` tester agent ran admin and Expo web steps; it found "1 papers" (fixed `a4f9aef`). The user found the iOS-only `toSorted` crash (fixed meetta-v3 `f2e0bd3`).
+- Keep: the live loop before UAT, and the UAT helper running steps before the user checks the picker and the iPhone.
+- Changes: ux opens every new mobile screen on the iOS simulator; the grill now asks about half-done uploads and badges/labels per state; UAT steps name the login; other sessions pause shared-screen edits during UAT (`AGENTS.md`, `build-feature`, `agents/ux.md`, new `agents/uat.md`).
