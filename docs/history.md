@@ -566,3 +566,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Files: `lib/detail-banner.ts` (+ test), `StudentDetailView.tsx`, `detail/ConsultationSteps.tsx`, `detail/StudentStatusBadge.tsx`, `detail/DetailBanner.tsx`, two keys in en/my.
 - Validation: typecheck, lint, 808 tests; checked live on student 1112.
 - Left for the user in 02 UAT: reschedule and no-show on an app-booked call, the "booked"/"moved" Activity lines, mobile responses.
+
+## 2026-12-03 — Agent docs compaction
+
+- `AGENTS.md`: "Current state" updated to the areas now on real data; the data-fetching and table rules moved to `docs/data-fetching.md` with a short summary left in place; build runs before a commit (teammates only when the lead asks).
+- Workspace side (in `meetta/`, not in this repo): shared teammate rules in the root `AGENTS.md`, `/build-feature` compacted with the grill checklist in `meetta/docs/grill-checklist.md`, agent definitions trimmed, findings routed through the lead, thermonuclear review once per area, roadmap log moved to `ROADMAP-log.md`.
+- Validation: docs only, no code changed.

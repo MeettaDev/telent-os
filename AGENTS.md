@@ -2,13 +2,13 @@
 
 Next.js 16 admin app, Meetta Talent OS, for staff (admin and counselor). Stack: shadcn/ui (Radix), Tailwind v4, TanStack Query, zustand, react-hook-form, and zod, with English and Myanmar dictionaries. Workspace rules (roadmap, git, data, security) live in `../AGENTS.md`.
 
-**Current state:** staff login, roles (`super_admin`, `admin`), the Staff page, and My account are real (feature 01: Better Auth on the shared Neon `users` table, server layer in `src/lib/server/`). The other screens still run on mock data: `src/features/students/stores/students-store.ts`, a zustand store persisted to localStorage, acts as their backend. Each later feature replaces its slice of the mock store.
+**Current state:** staff login, roles, Staffs, Students, Consultations, plans, checklists, Passport and papers review, Universities and Task templates run on real data (areas 01–08, 15, 17, 18). Inbox, notifications, dashboard metrics and the 09–11 reviews still read the mock zustand store `src/features/students/stores/students-store.ts`; each later area deletes its slice.
 
 ## Every session
 
 1. Follow `../AGENTS.md`.
 2. Read the feature doc for your task (table below) before changing code.
-3. Before reporting done, run `npm run typecheck`, `npm run lint`, `npm run build`, and `npm test`. Fix failures your change caused; report unrelated ones.
+3. Before reporting done, run `npm run typecheck`, `npm run lint` and `npm test` (and `npm run build` before a commit; `/build-feature` teammates build only when the lead asks). Fix failures your change caused; report unrelated ones.
 
 ## Feature docs
 
@@ -37,6 +37,7 @@ Read the doc that matches the feature you touch. Each doc lists its area's order
 Other docs:
 
 - [docs/design-system.md](docs/design-system.md): shadcn pieces, layouts, tokens, forms, i18n. Read before UI work.
+- [docs/data-fetching.md](docs/data-fetching.md): queries, cache, tables, pagination, search, loading states. Read before data or table work.
 - [docs/history.md](docs/history.md): implementation log.
 - `../meetta-v3/docs/database.md`: the shared schema and how it changes.
 
@@ -73,18 +74,9 @@ The current redesigned code is the design. New screens reuse its page layouts, c
 
 ## Data fetching
 
-- Every screen that shows server data reads it through TanStack Query (`@tanstack/react-query`, provider in `src/providers/query-provider.tsx`).
-- Cached data is reused when staff switch pages: set `staleTime: Infinity` on each area's queries (no refetch on mount, focus, or reconnect). A query fetches only when it has no data, after a write invalidates it, or on a full page reload.
-- One key factory per area in `src/features/<area>/queries.ts` (for example `staffKeys.all`, `staffKeys.list()`), next to that area's query hooks. Never build query keys inline.
-- The page's Server Component runs the guard only; data loads in the client through the area's query hook, from a guarded route handler (`src/app/api/<area>/route.ts`, `requireStaff()`-equivalent check first, 401 JSON when not allowed, `Cache-Control: no-store`). Don't prefetch on the server: it would hit the database on every page switch.
-- Writes stay Server Actions. After a successful action the client invalidates every key the action touched (`queryClient.invalidateQueries({ queryKey: staffKeys.all })`); the action may also `revalidatePath`.
-- Cache only what the signed-in staff member may see. Sign-out and a revoked session clear the whole cache (`queryClient.clear()`); never seed the cache across users.
-- Tables page on the server: each request fetches one page (`GET /api/<area>?page=1&pageSize=10` → `{ rows, total, page, pageSize }`, the server validates `pageSize` ∈ 5, 10, 25, 100 and defaults to 5). The page and page size are part of the query key (`<area>Keys.list({ page, pageSize })`), each page is cached like any query. Switching to a page that isn't cached yet shows the table skeleton (real column titles, one placeholder row per page-size row) until it arrives; a cached page shows instantly. Keep the pagination row visible with the last known total while a page loads. The shared `src/common/components/Pagination.tsx` shows the page numbers and a rows-per-page select (5 / 10 / 25 / 100); changing the size goes back to page 1. Lists that are still on mock data page in the browser with the same control.
-- Search boxes and filter dropdowns on a table filter on the server: they are query params of the same list route (`?q=&filter=`) and part of the query key. Search waits 1.8 s after the last keystroke before fetching (debounce 1800 ms, skip the request if the trimmed text didn't change); dropdowns and tabs apply at once. While the search is waiting out the debounce or its request is in flight, the search box shows a small spinner where its clear (×) button sits; the × comes back once results arrive. Any search or filter change goes back to page 1, shows the table skeleton for an uncached result, and keeps the typed text while it loads.
-- The skeleton always draws as many rows as the selected page size (25 rows per page → 25 placeholder rows), on every page.
-- Table state lives in the URL: page, page size, search text and every filter/tab are search params (`?page=2&pageSize=25&q=kim&filter=active`), read on load and written with `router.replace` (no new history entry per click; debounced search writes once). Leaving a table and pressing Back restores the same page, size, search and filters. Default values are left out of the URL, and invalid values fall back to the defaults.
-- Tables sit flush in their card: no padding or gap between the card edge and the table (`CardContent` with `p-0`); only the pagination row has its own padding. Rows use the shared table styles (header band, row dividers, hover tint) exactly as the Staffs table does; don't restyle rows per screen.
-- Loading states: no route-level `loading.tsx` page skeletons in `(workspace)`. The page shell (sidebar, header, titles, tabs, buttons, static text) renders immediately; only the regions that show fetched data get a skeleton while their query has no data yet. Tables use `src/common/components/TableSkeleton.tsx`: the real table with its real column titles and pulsing placeholder rows (same row height, padding, and column widths as the loaded table). Add `aria-busy` and the screen-reader "loading" text. Cached data stays on screen during any refetch; no spinners over tables. Respect reduced motion (the pulse stops).
+- Server data reads through TanStack Query with `staleTime: Infinity`, one key factory per area in `src/features/<area>/queries.ts`, loaded on the client from a guarded route handler; writes are Server Actions that invalidate the keys they touch. Sign-out clears the whole cache.
+- Tables page, search and filter on the server, keep their state in the URL, and show `TableSkeleton` while a page loads; no route-level `loading.tsx`.
+- The full rules (page sizes, debounce, skeletons, flush tables, URL params) are in [docs/data-fetching.md](docs/data-fetching.md): read it before building any table or data screen.
 
 ## Testing
 
