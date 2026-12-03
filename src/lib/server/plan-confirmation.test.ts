@@ -579,6 +579,7 @@ function prev(
     completedAt: "2026-12-01T09:00:00.000Z",
     recordedBy: null,
     attempt: null,
+    attempts: [],
     ...over,
   };
 }
@@ -661,6 +662,7 @@ test("carry-over: a submitted step keeps its status and dates, and its latest at
     {
       id: "x",
       requestId: "r",
+      attempt: 1,
       taskId: upload.taskId,
       taskStepId: upload.id,
       status: "submitted",
@@ -672,6 +674,7 @@ test("carry-over: a submitted step keeps its status and dates, and its latest at
         { evidenceFileId: FILE_2, sortOrder: 0 },
         { evidenceFileId: FILE_1, sortOrder: 1 },
       ],
+      papers: [],
     },
   );
 });
@@ -845,4 +848,428 @@ test("carry-over: a submitted step with no attempt starts fresh", () => {
     [upload?.status, upload?.submittedAt, rows.submissions.length],
     ["current", null, 0],
   );
+});
+
+// ---- 08.2 carry-over, paper scope: every attempt, its papers mapped by paper_code ----
+
+const ATTEMPT_1 = "a0000000-0000-4000-8000-000000000011";
+const ATTEMPT_2 = "a0000000-0000-4000-8000-000000000012";
+const NRC_FRONT = "f0000000-0000-4000-8000-000000000011";
+const NRC_BACK = "f0000000-0000-4000-8000-000000000012";
+const HOUSEHOLD = "f0000000-0000-4000-8000-000000000013";
+const RETIRED = "f0000000-0000-4000-8000-000000000014";
+const NRC_FRONT_2 = "f0000000-0000-4000-8000-000000000015";
+
+const paper = (code: string) => ({
+  code,
+  requirement: "required" as const,
+  config: { title: text(code), order: 1, minimumFiles: 1 },
+  applicability: [],
+});
+
+/** Notary is paper scope; `retired` is gone from the new template and `police` is new. */
+const legalizedTree = (
+  notaryPapers: Paper[] = [paper("nrc"), paper("household"), paper("police")],
+): TemplateTree => ({
+  revision: 7,
+  tasks: [
+    task("legalized-papers", [
+      step("legalized-papers:stage-originals", {
+        config: { reviewScope: "paper" },
+        papers: [paper("nrc")],
+      }),
+      step("legalized-papers:stage-notary", {
+        config: { reviewScope: "paper" },
+        prerequisites: needs("legalized-papers:stage-originals"),
+        papers: notaryPapers,
+      }),
+    ]),
+  ],
+});
+type Paper = Step["papers"][number];
+
+/**
+ * Attempt 1 sent nrc (front, back), household, retired; staff approved household and retired and
+ * flagged nrc; attempt 2 resent nrc, flagged again.
+ */
+const notaryFixNeeded = (): CarriedStep =>
+  prev("legalized-papers", "legalized-papers:stage-notary", {
+    status: "changes_requested",
+    completedAt: null,
+    attempt: null,
+    attempts: [
+      {
+        id: ATTEMPT_1,
+        attempt: 1,
+        status: "changes_requested",
+        acknowledgments: ["check-1"],
+        submittedAt: "2026-11-28T09:00:00.000Z",
+        submittedBy: 42,
+        files: [
+          {
+            evidenceFileId: NRC_FRONT,
+            sortOrder: 0,
+            paperCode: "nrc",
+            side: "front",
+          },
+          {
+            evidenceFileId: NRC_BACK,
+            sortOrder: 1,
+            paperCode: "nrc",
+            side: "back",
+          },
+          {
+            evidenceFileId: HOUSEHOLD,
+            sortOrder: 2,
+            paperCode: "household",
+            side: null,
+          },
+          {
+            evidenceFileId: RETIRED,
+            sortOrder: 3,
+            paperCode: "retired",
+            side: null,
+          },
+        ],
+        reviews: [
+          { paperCode: "nrc", status: "changes_requested" },
+          { paperCode: "household", status: "approved" },
+          { paperCode: "retired", status: "approved" },
+        ],
+      },
+      {
+        id: ATTEMPT_2,
+        attempt: 2,
+        status: "changes_requested",
+        acknowledgments: [],
+        submittedAt: "2026-11-30T09:00:00.000Z",
+        submittedBy: 42,
+        files: [
+          {
+            evidenceFileId: NRC_FRONT_2,
+            sortOrder: 0,
+            paperCode: "nrc",
+            side: "front",
+          },
+        ],
+        reviews: [{ paperCode: "nrc", status: "changes_requested" }],
+      },
+    ],
+  });
+
+test("paper carry-over: a changes_requested paper step keeps its status and every attempt in order", () => {
+  const carried = [
+    prev("legalized-papers", "legalized-papers:stage-originals"),
+    notaryFixNeeded(),
+  ];
+  const rows = mod.copyRows(legalizedTree(), carried);
+  const notary = rows.steps.find(
+    (s) => s.stepKey === "legalized-papers:stage-notary",
+  );
+  assert.ok(notary);
+  assert.equal(notary.status, "changes_requested");
+  assert.equal(notary.submittedAt, "2026-11-30T09:00:00.000Z");
+  assert.equal(
+    rows.tasks.find((t) => t.taskKey === "legalized-papers")?.status,
+    "current",
+  );
+  const attempts = rows.submissions.filter((s) => s.taskStepId === notary.id);
+  assert.deepEqual(
+    attempts.map((s) => [s.attempt, s.status, s.carriedFromId]),
+    [
+      [1, "changes_requested", ATTEMPT_1],
+      [2, "changes_requested", ATTEMPT_2],
+    ],
+  );
+  for (const s of attempts) {
+    assert.match(s.id, UUID);
+    assert.match(s.requestId, UUID);
+    assert.equal(s.taskId, notary.taskId);
+  }
+  assert.deepEqual(attempts[0].acknowledgments, ["check-1"]);
+  assert.equal(attempts[1].submittedAt, "2026-11-30T09:00:00.000Z");
+});
+
+test("paper carry-over: papers map to the new step's papers by paper_code; a dropped code loses its paper and files; new codes start empty", () => {
+  const rows = mod.copyRows(legalizedTree(), [notaryFixNeeded()]);
+  const notary = rows.steps.find(
+    (s) => s.stepKey === "legalized-papers:stage-notary",
+  );
+  assert.ok(notary);
+  const paperId = new Map(
+    rows.papers
+      .filter((p) => p.taskStepId === notary.id)
+      .map((p) => [p.paperCode, p.id]),
+  );
+  assert.deepEqual([...paperId.keys()], ["nrc", "household", "police"]);
+  for (const id of paperId.values()) assert.match(id, UUID);
+  const [first, second] = rows.submissions;
+  assert.deepEqual(first.papers, [
+    {
+      paperId: paperId.get("nrc"),
+      files: [
+        { evidenceFileId: NRC_FRONT, side: "front" },
+        { evidenceFileId: NRC_BACK, side: "back" },
+      ],
+    },
+    {
+      paperId: paperId.get("household"),
+      files: [{ evidenceFileId: HOUSEHOLD, side: null }],
+    },
+  ]);
+  // The retired paper's file isn't copied: every file of a paper attempt belongs to a paper.
+  assert.deepEqual(first.files, [
+    { evidenceFileId: NRC_FRONT, sortOrder: 0 },
+    { evidenceFileId: NRC_BACK, sortOrder: 1 },
+    { evidenceFileId: HOUSEHOLD, sortOrder: 2 },
+  ]);
+  assert.deepEqual(second.papers, [
+    {
+      paperId: paperId.get("nrc"),
+      files: [{ evidenceFileId: NRC_FRONT_2, side: "front" }],
+    },
+  ]);
+  // Papers of another step never take these ids.
+  const originals = rows.papers.find(
+    (p) => p.taskStepId !== notary.id && p.paperCode === "nrc",
+  );
+  assert.notEqual(originals?.id, paperId.get("nrc"));
+});
+
+type Decision = "approved" | "changes_requested";
+/** One paper attempt sending `codes` (one file each), with staff decisions per code. */
+const paperAttempt = (
+  attempt: number,
+  status: "submitted" | "changes_requested" | "approved",
+  codes: string[],
+  decisions: Record<string, Decision> = {},
+): CarriedStep["attempts"][number] => ({
+  id: `a0000000-0000-4000-8000-0000000001${attempt}0`,
+  attempt,
+  status,
+  acknowledgments: [],
+  submittedAt: `2026-11-2${attempt}T09:00:00.000Z`,
+  submittedBy: 42,
+  files: codes.map((code, i) => ({
+    evidenceFileId: `f0000000-0000-4000-8000-0000000002${attempt}${i}`,
+    sortOrder: i,
+    paperCode: code,
+    side: null,
+  })),
+  reviews: Object.entries(decisions).map(([paperCode, status]) => ({
+    paperCode,
+    status,
+  })),
+});
+const notaryWith = (
+  status: CarriedStep["status"],
+  ...attempts: CarriedStep["attempts"]
+): CarriedStep =>
+  prev("legalized-papers", "legalized-papers:stage-notary", {
+    status,
+    completedAt: status === "completed" ? "2026-12-01T09:00:00.000Z" : null,
+    attempts,
+  });
+const notaryOf = (rows: ReturnType<typeof mod.copyRows>) =>
+  rows.steps.find((s) => s.stepKey === "legalized-papers:stage-notary");
+const originalsDone = () =>
+  prev("legalized-papers", "legalized-papers:stage-originals");
+
+test("paper carry-over: Fix needed whose only flagged paper was dropped becomes completed, completing its task", () => {
+  const rows = mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [
+    originalsDone(),
+    notaryWith(
+      "changes_requested",
+      paperAttempt(1, "changes_requested", ["nrc", "household", "retired"], {
+        nrc: "approved",
+        household: "approved",
+        retired: "changes_requested",
+      }),
+    ),
+  ]);
+  const notary = notaryOf(rows);
+  assert.equal(notary?.status, "completed");
+  // No date carried: the insert stamps now() on a completed row.
+  assert.equal(notary?.completedAt, null);
+  assert.equal(
+    rows.tasks.find((t) => t.taskKey === "legalized-papers")?.status,
+    "completed",
+  );
+  assert.equal(rows.submissions.length, 1);
+});
+
+test("paper carry-over: Fix needed whose flagged paper was dropped, with a new required code, is current", () => {
+  const rows = mod.copyRows(legalizedTree(), [
+    originalsDone(),
+    notaryWith(
+      "changes_requested",
+      paperAttempt(1, "changes_requested", ["nrc", "household", "retired"], {
+        nrc: "approved",
+        household: "approved",
+        retired: "changes_requested",
+      }),
+    ),
+  ]);
+  assert.equal(notaryOf(rows)?.status, "current");
+  assert.equal(rows.submissions.length, 1);
+});
+
+test("paper carry-over: the latest decision per paper counts, across attempts", () => {
+  const tree = legalizedTree([paper("nrc"), paper("household")]);
+  const flaggedThenFixed = notaryWith(
+    "completed",
+    paperAttempt(1, "changes_requested", ["nrc", "household"], {
+      nrc: "changes_requested",
+      household: "approved",
+    }),
+    paperAttempt(2, "approved", ["nrc"], { nrc: "approved" }),
+  );
+  assert.equal(
+    notaryOf(mod.copyRows(tree, [originalsDone(), flaggedThenFixed]))?.status,
+    "completed",
+  );
+  // A staff reopen on attempt 1 after attempt 2 closed: its later review wins.
+  const reopened = notaryWith(
+    "changes_requested",
+    paperAttempt(1, "changes_requested", ["nrc", "household"], {
+      nrc: "approved",
+      household: "approved",
+    }),
+    paperAttempt(2, "approved", ["household"], { household: "approved" }),
+  );
+  reopened.attempts[0].reviews.push({
+    paperCode: "nrc",
+    status: "changes_requested",
+  });
+  assert.equal(
+    notaryOf(mod.copyRows(tree, [originalsDone(), reopened]))?.status,
+    "changes_requested",
+  );
+});
+
+test("paper carry-over: a completed step with a new required code is current again", () => {
+  const rows = mod.copyRows(legalizedTree(), [
+    originalsDone(),
+    notaryWith(
+      "completed",
+      paperAttempt(1, "approved", ["nrc", "household"], {
+        nrc: "approved",
+        household: "approved",
+      }),
+    ),
+  ]);
+  const notary = notaryOf(rows);
+  assert.deepEqual([notary?.status, notary?.completedAt], ["current", null]);
+  assert.equal(
+    rows.tasks.find((t) => t.taskKey === "legalized-papers")?.status,
+    "current",
+  );
+});
+
+test("paper carry-over: only required papers decide; optional and pending_decision don't block", () => {
+  const tree = legalizedTree([
+    paper("nrc"),
+    { ...paper("extra"), requirement: "optional" },
+    { ...paper("maybe"), requirement: "pending_decision" },
+    { ...paper("skip"), requirement: "not_required" },
+  ]);
+  const rows = mod.copyRows(tree, [
+    originalsDone(),
+    notaryWith(
+      "changes_requested",
+      paperAttempt(1, "changes_requested", ["nrc", "extra", "skip"], {
+        nrc: "approved",
+        extra: "changes_requested",
+        skip: "changes_requested",
+      }),
+    ),
+  ]);
+  assert.equal(notaryOf(rows)?.status, "completed");
+});
+
+test("paper carry-over: an open submitted attempt keeps the step submitted, unless all its papers were dropped", () => {
+  const open = notaryWith(
+    "submitted",
+    paperAttempt(1, "changes_requested", ["nrc", "household"], {
+      nrc: "changes_requested",
+      household: "approved",
+    }),
+    paperAttempt(2, "submitted", ["nrc"]),
+  );
+  const rows = mod.copyRows(legalizedTree(), [originalsDone(), open]);
+  assert.equal(notaryOf(rows)?.status, "submitted");
+  assert.equal(rows.submissions.length, 2);
+  const tree = legalizedTree([paper("household")]);
+  const orphaned = mod.copyRows(tree, [originalsDone(), open]);
+  assert.equal(notaryOf(orphaned)?.status, "completed");
+  // An attempt left with no papers isn't copied: nothing could ever close it.
+  assert.deepEqual(
+    orphaned.submissions.map((s) => [s.attempt, s.papers.length]),
+    [[1, 1]],
+  );
+  assert.ok(orphaned.submissions.every((s) => s.papers.length > 0));
+});
+
+test("paper carry-over: when every code of every attempt is dropped, no attempt is copied and the step recomputes", () => {
+  const sent = notaryWith(
+    "submitted",
+    paperAttempt(1, "submitted", ["retired"]),
+  );
+  // Nothing required remains decided: the step starts by the 05.1 rule.
+  const rows = mod.copyRows(legalizedTree([paper("police")]), [
+    originalsDone(),
+    sent,
+  ]);
+  assert.equal(rows.submissions.length, 0);
+  assert.equal(notaryOf(rows)?.status, "current");
+  // Only optional papers left: nothing required, and still no attempt.
+  const optional = mod.copyRows(
+    legalizedTree([{ ...paper("police"), requirement: "optional" }]),
+    [originalsDone(), sent],
+  );
+  assert.equal(optional.submissions.length, 0);
+  assert.equal(notaryOf(optional)?.status, "current");
+});
+
+test("paper carry-over: a paper step with no paper attempts starts fresh unless staff completed it", () => {
+  for (const status of ["changes_requested", "submitted"] as const) {
+    const rows = mod.copyRows(legalizedTree(), [
+      // An attempt-scope attempt never lands on a paper step.
+      { ...notaryFixNeeded(), status, attempts: [], attempt: approved() },
+    ]);
+    assert.equal(
+      rows.steps.find((s) => s.stepKey === "legalized-papers:stage-notary")
+        ?.status,
+      "locked",
+      status,
+    );
+    assert.equal(rows.submissions.length, 0);
+  }
+  const recorded = mod.copyRows(legalizedTree(), [
+    prev("legalized-papers", "legalized-papers:stage-originals"),
+  ]);
+  assert.equal(
+    recorded.steps.find((s) => s.stepKey === "legalized-papers:stage-originals")
+      ?.status,
+    "completed",
+  );
+});
+
+test("attempt-scope carry-over is unchanged: latest attempt only as attempt 1, no papers; changes_requested starts fresh", () => {
+  const rows = mod.copyRows(passportTree(), [submittedPassport()]);
+  assert.deepEqual(
+    rows.submissions.map((s) => [s.attempt, s.papers, s.carriedFromId]),
+    [[1, [], PREV_ATTEMPT]],
+  );
+  const fixNeeded = mod.copyRows(passportTree(), [
+    { ...submittedPassport(), status: "changes_requested" },
+  ]);
+  assert.equal(fixNeeded.submissions.length, 0);
+});
+
+test("paper carry-over: the previous rows passed in are left as they were", () => {
+  const carried = [notaryFixNeeded()];
+  const before = structuredClone(carried);
+  mod.copyRows(legalizedTree(), carried);
+  assert.deepEqual(carried, before);
 });

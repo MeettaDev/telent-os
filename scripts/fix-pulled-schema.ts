@@ -1,4 +1,4 @@
-// Runs after `prisma db pull`. Introspection reads three composite foreign keys as one-to-one
+// Runs after `prisma db pull`. Introspection reads four composite foreign keys as one-to-one
 // and writes a schema `prisma generate` rejects (P1012). meetta-v3 models them as one-to-many;
 // these edits make the back-relations lists to match. Fails loudly if the pulled text changes.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -9,11 +9,12 @@ const edits = [
   ["booking", "student_plans", "student_plans"],
   ["student_checklists", "student_journeys_student_journeys_active_checklist_id_idTostudent_checklists", "student_journeys"],
   ["student_checklists", "student_journeys_student_journeys_previous_checklist_id_idTostudent_checklists", "student_journeys"],
+  ["submission_file", "submission_file_paper", "submission_file_paper"],
 ] as const;
 
 let schema = readFileSync(path, "utf8");
 const pending = edits.filter(([model, field, related]) => blockOf(model)?.match(fieldLine(field, related, "?")));
-// All three already lists: the pull wrote nothing new, so it failed (connection or pull error above).
+// All already lists: the pull wrote nothing new, so it failed (connection or pull error above).
 if (pending.length === 0 && edits.every(([model, field, related]) => blockOf(model)?.match(fieldLine(field, related, "[]")))) {
   console.error("fix-pulled-schema: schema unchanged. Did `prisma db pull` fail above (connection or pull error)?");
   process.exit(1);
@@ -27,7 +28,7 @@ for (const [model, field, related] of edits) {
   schema = schema.replace(block, block.replace(fieldLine(field, related, "?"), "$1[]"));
 }
 writeFileSync(path, schema);
-console.log("fix-pulled-schema: applied 3 back-relation edits.");
+console.log(`fix-pulled-schema: applied ${edits.length} back-relation edits.`);
 
 function blockOf(model: string) {
   return schema.match(new RegExp(`^model ${model} \\{[^}]*^\\}`, "m"))?.[0];

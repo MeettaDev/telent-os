@@ -14,6 +14,15 @@ import {
 } from "@/features/task-templates/tree-schema";
 import { Prisma } from "./generated/prisma/client";
 import { currentStageOf, prerequisitesMet } from "./checklist-status";
+import {
+  carryPaperAttempt,
+  PAPER_ATTEMPTS,
+  paperAttemptSchema,
+  paperStatus,
+  writeCarriedPapers,
+  type CarriedPaper,
+  type CarriedStatus,
+} from "./plan-confirmation-papers";
 import { dbTransact, type RunSql } from "./sql";
 
 /**
@@ -32,8 +41,9 @@ type Task = TemplateTree["tasks"][number];
 type Step = Task["steps"][number];
 type Paper = Step["papers"][number];
 
-/** `submitted` only on a carried step (07.1). */
-export type InitialStatus = "locked" | "current" | "submitted" | "completed";
+/** `submitted` only on a carried step (07.1); `changes_requested` only on a carried paper-scope step (08.2). */
+export type InitialStatus =
+  "locked" | "current" | "submitted" | "changes_requested" | "completed";
 
 export type ConfirmInput = {
   journeyId: string;
@@ -88,7 +98,10 @@ export type JourneyState = z.infer<typeof journeyStateSchema>;
 
 const timestamp = z.string().min(1);
 
-/** A step of the previous checklist with its latest attempt (07.1 carry-over). */
+/**
+ * A step of the previous checklist with its latest attempt (07.1 carry-over) and, when it is
+ * paper scope, every attempt in order (08.2).
+ */
 const carriedStepSchema = z.object({
   taskKey: z.string(),
   stepKey: z.string(),
@@ -114,6 +127,8 @@ const carriedStepSchema = z.object({
       ),
     })
     .nullable(),
+  /** Empty unless the previous step is paper scope. */
+  attempts: z.array(paperAttemptSchema),
 });
 export type CarriedStep = z.infer<typeof carriedStepSchema>;
 type Attempt = NonNullable<CarriedStep["attempt"]>;
@@ -150,15 +165,22 @@ type StepRow = {
   completedAt: string | null;
   recordedBy: number | null;
 };
-/** A carried attempt, inserted as attempt 1 of its new step. */
+/**
+ * A carried attempt: attempt 1 of its new step (attempt scope), or the same attempt number
+ * (paper scope) with its papers mapped to the new step's papers.
+ */
 type SubmissionRow = Omit<Attempt, "id"> & {
   id: string;
+  attempt: number;
   taskId: string;
   taskStepId: string;
   requestId: string;
   carriedFromId: string;
+  /** submission_papers and submission_file_paper; empty for attempt scope. */
+  papers: CarriedPaper[];
 };
 type PaperRow = {
+  id: string;
   taskId: string;
   taskStepId: string;
   paperCode: string;
@@ -216,6 +238,11 @@ export type ConfirmStore = {
  * completed or submitted, at least one submitted, is submitted (and, like an open task, doesn't
  * satisfy prerequisites).
  *
+ * Paper scope (08.2, the new step's `config.reviewScope` is "paper"): when the previous step has
+ * attempts, every attempt is copied in order with its papers mapped by paper_code (a code the new
+ * step lacks is dropped with its files; a new code starts To do). Reviews stay on the originals,
+ * read through carried_from_id. The status comes from the new step's papers (see paperStatus).
+ *
  * Then 05.1 "Initial status": consultation tasks and their steps are completed; anything else is
  * current when its parent (task or parent step) is open and every prerequisite is met, that is
  * completed or left out of this copy; otherwise locked.
@@ -227,17 +254,25 @@ export function copyRows(
   const copied = new Set(
     selected.tasks.flatMap((t) => [t.key, ...t.steps.map((s) => s.key)]),
   );
-  const carried = new Map(
-    previous
-      // A submitted step with no attempt has nothing to review: it starts fresh.
-      .filter(
-        (p) =>
-          p.status === "completed" ||
-          (p.status === "submitted" && p.attempt !== null),
-      )
-      .map((p) => [`${p.taskKey}\0${p.stepKey}`, p]),
+  const previousOf = new Map(
+    previous.map((p) => [`${p.taskKey}\0${p.stepKey}`, p]),
   );
-  const carriedOf = (t: Task, s: Step) => carried.get(`${t.key}\0${s.key}`);
+  const isPaper = (s: Step) => s.config.reviewScope === "paper";
+  const previousStep = (t: Task, s: Step) =>
+    previousOf.get(`${t.key}\0${s.key}`);
+  /** The status a step carries, or undefined when it starts by the 05.1 rule. */
+  const carriedStatusOf = (t: Task, s: Step): CarriedStatus | undefined => {
+    const p = previousStep(t, s);
+    if (!p) return undefined;
+    if (isPaper(s) && p.attempts.length > 0) return paperStatus(s, p.attempts);
+    // A paper step without paper attempts: only a staff-recorded completion carries.
+    if (isPaper(s)) return p.status === "completed" ? "completed" : undefined;
+    // A submitted step with no attempt has nothing to review: it starts fresh.
+    if (p.status === "completed") return "completed";
+    return p.status === "submitted" && p.attempt !== null
+      ? "submitted"
+      : undefined;
+  };
 
   const completed = new Set<string>();
   // Tasks whose required steps are all completed or submitted, at least one submitted.
@@ -252,7 +287,7 @@ export function copyRows(
       return required.length > 0 && required.every(done);
     };
     const done = (s: Step): boolean =>
-      carriedOf(t, s)?.status === "completed" ||
+      carriedStatusOf(t, s) === "completed" ||
       (s.completion === "children" &&
         allDone(t.steps.filter((c) => c.parentKey === s.key)));
     for (const s of t.steps) if (done(s)) completed.add(s.key);
@@ -265,7 +300,7 @@ export function copyRows(
       const required = t.steps.filter(
         (s) => s.parentKey === null && s.required,
       );
-      const sent = (s: Step) => carriedOf(t, s)?.status === "submitted";
+      const sent = (s: Step) => carriedStatusOf(t, s) === "submitted";
       if (
         t.completion === "children" &&
         required.some(sent) &&
@@ -323,10 +358,15 @@ export function copyRows(
           `plan.confirm: step ${s.key} has no parent ${s.parentKey} in the copy`,
         );
       const id = randomUUID();
-      const prev = carriedOf(t, s);
+      const carried = carriedStatusOf(t, s);
+      // Dates and attempts come along whenever the step carries anything.
+      const prev =
+        carried || (isPaper(s) && previousStep(t, s)?.attempts.length)
+          ? previousStep(t, s)
+          : undefined;
       const status =
-        prev?.status === "submitted"
-          ? "submitted"
+        carried === "submitted" || carried === "changes_requested"
+          ? carried
           : statusOf(s.key, parent?.status ?? taskStatus, s.prerequisites);
       placed.set(s.key, { id, status });
       steps.push({
@@ -344,28 +384,45 @@ export function copyRows(
         prerequisites: s.prerequisites,
         status,
         submittedAt: prev?.submittedAt ?? null,
-        completedAt: prev?.completedAt ?? null,
+        completedAt:
+          status === "completed" ? (prev?.completedAt ?? null) : null,
         recordedBy: prev?.recordedBy ?? null,
       });
-      if (prev?.attempt) {
-        const { id: carriedFromId, ...attempt } = prev.attempt;
-        submissions.push({
-          ...attempt,
-          id: randomUUID(),
-          taskId,
-          taskStepId: id,
-          requestId: randomUUID(),
-          carriedFromId,
-        });
-      }
+      const paperIds = new Map(s.papers.map((p) => [p.code, randomUUID()]));
       for (const p of s.papers)
         papers.push({
+          id: paperIds.get(p.code) ?? randomUUID(),
           taskId,
           taskStepId: id,
           paperCode: p.code,
           requirement: p.requirement,
           config: p.config,
         });
+      if (prev && isPaper(s))
+        for (const a of prev.attempts) {
+          const carriedAttempt = carryPaperAttempt(a, paperIds);
+          if (carriedAttempt)
+            submissions.push({
+              ...carriedAttempt,
+              id: randomUUID(),
+              taskId,
+              taskStepId: id,
+              requestId: randomUUID(),
+            });
+        }
+      else if (prev?.attempt) {
+        const { id: carriedFromId, ...attempt } = prev.attempt;
+        submissions.push({
+          ...attempt,
+          id: randomUUID(),
+          attempt: 1,
+          taskId,
+          taskStepId: id,
+          requestId: randomUUID(),
+          carriedFromId,
+          papers: [],
+        });
+      }
     }
   }
   return { tasks, steps, papers, submissions };
@@ -522,7 +579,8 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
               'files', COALESCE((SELECT json_agg(json_build_object('evidenceFileId', f.evidence_file_id,
                   'sortOrder', f.sort_order) ORDER BY f.sort_order)
                 FROM submission_file f WHERE f.submission_id = a.id), '[]'::json))
-            FROM submission a WHERE a.task_step_id = s.id ORDER BY a.attempt DESC LIMIT 1)) AS step
+            FROM submission a WHERE a.task_step_id = s.id ORDER BY a.attempt DESC LIMIT 1),
+          'attempts', ${PAPER_ATTEMPTS}) AS step
         FROM student_checklist_tasks ct
           JOIN tasks t ON t.id = ct.task_id
           JOIN task_steps s ON s.task_id = t.id
@@ -572,25 +630,29 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
           "submittedAt" timestamptz, "completedAt" timestamptz, "recordedBy" int)`);
       if (papers.length > 0)
         await run(sql`
-          INSERT INTO task_papers (task_id, task_step_id, paper_code, requirement, config)
-          SELECT x."taskId", x."taskStepId", x."paperCode", x.requirement::paper_requirement, x.config
-          FROM jsonb_to_recordset(${json(papers)}) AS x("taskId" uuid, "taskStepId" uuid,
+          INSERT INTO task_papers (id, task_id, task_step_id, paper_code, requirement, config)
+          SELECT x.id, x."taskId", x."taskStepId", x."paperCode", x.requirement::paper_requirement,
+            x.config
+          FROM jsonb_to_recordset(${json(papers)}) AS x(id uuid, "taskId" uuid, "taskStepId" uuid,
             "paperCode" text, requirement text, config jsonb)`);
-      // Carried attempts: attempt 1 of the new step, files pointing at the same evidence_files.
+      // Carried attempts (attempt 1, or every attempt of a paper step), files pointing at the same
+      // evidence_files.
       if (submissions.length > 0) {
         await run(sql`
           INSERT INTO submission (id, task_id, task_step_id, attempt, status, acknowledgments,
             request_id, submitted_by, submitted_at, carried_from_id)
-          SELECT x.id, x."taskId", x."taskStepId", 1, x.status::submission_status,
+          SELECT x.id, x."taskId", x."taskStepId", x.attempt, x.status::submission_status,
             x.acknowledgments, x."requestId", x."submittedBy", x."submittedAt", x."carriedFromId"
           FROM jsonb_to_recordset(${json(submissions)}) AS x(id uuid, "taskId" uuid,
-            "taskStepId" uuid, status text, acknowledgments jsonb, "requestId" uuid,
+            "taskStepId" uuid, attempt int, status text, acknowledgments jsonb, "requestId" uuid,
             "submittedBy" int, "submittedAt" timestamptz, "carriedFromId" uuid)`);
         await run(sql`
           INSERT INTO submission_file (submission_id, task_id, journey_id, evidence_file_id, sort_order)
           SELECT x.id, x."taskId", ${journeyId}, f."evidenceFileId", f."sortOrder"
           FROM jsonb_to_recordset(${json(submissions)}) AS x(id uuid, "taskId" uuid, files jsonb),
             jsonb_to_recordset(x.files) AS f("evidenceFileId" uuid, "sortOrder" int)`);
+        // Paper scope (08.2): each paper sent, and each file's paper and side.
+        await writeCarriedPapers(run, submissions);
       }
       await run(sql`
         INSERT INTO student_checklist_tasks (checklist_id, journey_id, task_key, task_id)

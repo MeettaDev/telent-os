@@ -286,14 +286,15 @@ model student_plans {
 }
 
 model task_papers {
-  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  task_id            String            @db.Uuid
-  task_step_id       String            @db.Uuid
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id            String              @db.Uuid
+  task_step_id       String              @db.Uuid
   paper_code         String
-  requirement        paper_requirement @default(required)
+  requirement        paper_requirement   @default(required)
   requirement_reason String?
   config             Json
-  task_steps         task_steps        @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  submission_papers  submission_papers[]
+  task_steps         task_steps          @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([id, task_step_id, task_id])
   @@unique([task_step_id, paper_code])
@@ -730,6 +731,7 @@ model submission {
   users              users                @relation(fields: [submitted_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   task_steps         task_steps           @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
   submission_file    submission_file[]
+  submission_papers  submission_papers[]
   submission_reviews submission_reviews[]
 
   @@unique([id, task_id])
@@ -742,15 +744,16 @@ model submission {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model submission_file {
-  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  submission_id    String         @db.Uuid
-  task_id          String         @db.Uuid
-  journey_id       String
-  evidence_file_id String         @db.Uuid
-  sort_order       Int
-  evidence_files   evidence_files @relation(fields: [evidence_file_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
-  submission       submission     @relation(fields: [submission_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
-  tasks            tasks          @relation(fields: [task_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submission_id         String                 @db.Uuid
+  task_id               String                 @db.Uuid
+  journey_id            String
+  evidence_file_id      String                 @db.Uuid
+  sort_order            Int
+  evidence_files        evidence_files         @relation(fields: [evidence_file_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  submission            submission             @relation(fields: [submission_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  tasks                 tasks                  @relation(fields: [task_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  submission_file_paper submission_file_paper[]
 
   @@unique([id, submission_id, task_id])
   @@unique([submission_id, evidence_file_id])
@@ -759,22 +762,25 @@ model submission_file {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model submission_reviews {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  submission_id String        @db.Uuid
-  task_step_id  String        @db.Uuid
-  task_id       String        @db.Uuid
-  sequence      Int
-  status        review_status
-  checks        Json          @default("{}")
-  reasons       Json          @default("[]")
-  feedback      String?
-  staff_note    String?
-  reviewer_id   Int
-  reviewed_at   DateTime      @default(now()) @db.Timestamptz(6)
-  users         users         @relation(fields: [reviewer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  submission    submission    @relation(fields: [submission_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submission_id     String             @db.Uuid
+  task_step_id      String             @db.Uuid
+  task_id           String             @db.Uuid
+  sequence          Int
+  status            review_status
+  checks            Json               @default("{}")
+  reasons           Json               @default("[]")
+  feedback          String?
+  staff_note        String?
+  reviewer_id       Int
+  reviewed_at       DateTime           @default(now()) @db.Timestamptz(6)
+  paper_id          String?            @db.Uuid
+  submission_papers submission_papers? @relation(fields: [submission_id, paper_id], references: [submission_id, paper_id], onDelete: NoAction, onUpdate: NoAction, map: "submission_reviews_paper_fk")
+  users             users              @relation(fields: [reviewer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  submission        submission         @relation(fields: [submission_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([submission_id, sequence])
+  @@index([submission_id, paper_id, sequence], map: "submission_reviews_paper", where: raw("(paper_id IS NOT NULL)"))
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -798,6 +804,7 @@ model consultation_outcomes {
   @@index([journey_id, recorded_at(sort: Desc)], map: "consultation_outcomes_journey")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model staff_audit_events {
   id                                        BigInt             @id @default(autoincrement())
   action                                    staff_audit_action
@@ -809,6 +816,33 @@ model staff_audit_events {
   users_staff_audit_events_target_idTousers users              @relation("staff_audit_events_target_idTousers", fields: [target_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([target_id, created_at(sort: Desc), id(sort: Desc)], map: "staff_audit_events_target")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model submission_file_paper {
+  submission_file_id String            @id @db.Uuid
+  submission_id      String            @db.Uuid
+  task_id            String            @db.Uuid
+  paper_id           String            @db.Uuid
+  side               String?
+  submission_file    submission_file   @relation(fields: [submission_file_id, submission_id, task_id], references: [id, submission_id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  submission_papers  submission_papers @relation(fields: [submission_id, paper_id], references: [submission_id, paper_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([submission_id, paper_id, side], map: "submission_file_paper_side", where: raw("(side IS NOT NULL)"))
+}
+
+model submission_papers {
+  submission_id         String                  @db.Uuid
+  task_step_id          String                  @db.Uuid
+  task_id               String                  @db.Uuid
+  paper_id              String                  @db.Uuid
+  submission_file_paper submission_file_paper[]
+  task_papers           task_papers             @relation(fields: [paper_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  submission            submission              @relation(fields: [submission_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  submission_reviews    submission_reviews[]
+
+  @@id([submission_id, paper_id])
+  @@index([paper_id], map: "submission_papers_paper")
 }
 
 enum account_role {

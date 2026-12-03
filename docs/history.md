@@ -504,3 +504,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Test data: permanent test admin (user 200, `UAT_ADMIN_*` in `.env.local`); audit rows 38 (its CLI create), 63 and 64 (UAT promote and demote) stay by design.
 - Validation: typecheck, lint, 709 tests (688 pass, 21 DB tests skipped there), `npm run review:db-test` 21/21 (rolled back), build. Security and edge-cases reviews: no blocking findings; non-blocking fixes folded in (dialog notFound/forbidden handling, refetch on every reset result, reset lock timeout, cookie-cache test, adapter-bypass comment). Browser-checked in en/my, light/dark, phone width.
 - Next: 15.2 Deactivate staff.
+
+## 2026-12-03 — 08.2 Legalized papers (carry-over)
+
+- `src/lib/server/plan-confirmation.ts` + new `plan-confirmation-papers.ts`: plan replacement carries paper-scope attempts (papers mapped by `paper_code`, file sides kept), recomputes the step status from the new papers, and skips an attempt left with no papers (attempt numbers may then skip). `LATEST_PAPER_REVIEWS` is the one admin copy of the latest-review chain query; 08.3 reuses it.
+- `prisma/schema.prisma` pulled for the 08.2 tables; `scripts/fix-pulled-schema.ts` handles `submission_file_paper`.
+- Validation: typecheck, lint, tests, build; a rolled-back replacement on the UAT journey copied attempt 1 with 9 papers and 12 file links, and nothing persisted.
+- Next: 08.3 per-paper review (journey lock, then `reviewed_at = clock_timestamp()`).
