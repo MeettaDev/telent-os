@@ -70,7 +70,11 @@ export function taskGroup(task: ChecklistTask): TaskGroup {
     case "changes_requested":
       if (isLongTermKey(task.taskKey) || hasLongTermStep(task.steps))
         return "longTerm";
-      return task.status === "submitted" ? "checking" : "todo";
+      // A multi-stage task stays current while one of its steps is with staff.
+      return task.status === "submitted" ||
+        task.latestAttempt?.status === "submitted"
+        ? "checking"
+        : "todo";
   }
 }
 

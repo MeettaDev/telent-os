@@ -6,7 +6,6 @@ import {
   createWorkspace,
   students,
   documentRows,
-  paperKeys,
   journeyStages,
 } from "./students-data.ts";
 import {
@@ -41,7 +40,6 @@ test("Every reference label exists in English and Myanmar; fixed date stays dete
       assert.ok(t.now[student.now].title);
     }
     for (const { id } of documentRows) assert.ok(t.documents[id].title);
-    for (const key of paperKeys) assert.ok(t.review.papers[key]);
     for (const key of journeyStages) assert.ok(t.stages[key]);
   }
   assert.equal(dateLabel("2026-10-01", "en", "Today", "No date"), "Today");

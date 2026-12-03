@@ -114,9 +114,11 @@ function fileLine(attempt: ReviewAttempt, paperName: string, one: string, many: 
 export function ReviewFiles({
   attempt,
   previous,
+  docName,
   freshUrl,
 }: {
   attempt: ReviewAttempt;
+  docName: string;
   /** The attempt before it, for Compare. */
   previous?: ReviewAttempt;
   freshUrl: (fileId: string, current: string) => Promise<string>;
@@ -167,7 +169,7 @@ export function ReviewFiles({
       <CardContent className="p-4 sm:p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="min-w-0 flex-1 basis-40 text-sm font-semibold leading-5 wrap-anywhere">
-            {fileLine(attempt, t.papers.passport, p.fileCountOne, p.fileCount)}
+            {fileLine(attempt, docName, p.fileCountOne, p.fileCount)}
           </h2>
           <div className="flex flex-wrap items-center gap-1">
             {hasImage && (

@@ -152,44 +152,31 @@ export const journeyStages = [
   "arrival",
   "career",
 ] as const;
-export const paperKeys = [
-  "fatherNrc",
-  "yourNrc",
-  "motherNrc",
-  "household",
-  "birth",
-  "matriculation",
-  "marks",
-  "relation",
-  "income",
-  "employment",
-] as const;
-/** Documents still on mock data; Passport is real (feature 07). */
-export type MockDocumentId = Exclude<DocumentId, "passport">;
+/** Documents still on mock data; Passport (07), Photo, Application form and Legalized papers (08) are real. */
+export type MockDocumentId = Exclude<
+  DocumentId,
+  "passport" | "legalized" | "photo" | "application"
+>;
 export const documentRows: { id: MockDocumentId; due: string | null }[] = [
-  { id: "legalized", due: "2026-10-03" },
-  { id: "photo", due: "2026-10-02" },
-  { id: "application", due: "2026-09-28" },
   { id: "topik", due: "2026-12-01" },
   { id: "bank", due: "2026-12-20" },
 ];
 export const initialDocumentStatuses: Record<MockDocumentId, DocumentStatus> = {
-  legalized: "checking",
-  photo: "checking",
-  application: "approved",
   topik: "longTerm",
   bank: "longTerm",
 };
 
 export function createPapers(group: MockDocumentId): PaperReview[] {
-  return (group === "legalized" ? paperKeys : [group]).map((id, index) => ({
-    id,
-    status: index === 0 && group !== "application" ? "checking" : "approved",
-    version: index === 0 ? 2 : 1,
-    checks: ["ok", "ok", "ok"],
-    reasons: group === "legalized" && index === 0 ? ["missingBack"] : [],
-    note: "",
-  }));
+  return [
+    {
+      id: group,
+      status: "checking",
+      version: 2,
+      checks: ["ok", "ok", "ok"],
+      reasons: [],
+      note: "",
+    },
+  ];
 }
 
 export function createWorkspace(): WorkspaceData {

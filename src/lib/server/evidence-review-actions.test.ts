@@ -67,6 +67,12 @@ const store: DecideStore = {
         async reviewAt(_id, sequence) {
           return reviews.get(sequence) ?? null;
         },
+        async paperStep() {
+          throw new Error("paper scope only");
+        },
+        async paperReviews() {
+          throw new Error("paper scope only");
+        },
         async checklist(id) {
           events.push(`checklist:${id}`);
           return structuredClone(checklist);
@@ -105,6 +111,8 @@ beforeEach(() => {
     active: true,
     checkCount: 4,
     reviewCount: 0,
+    reviewScope: "attempt",
+    reasonIds: [],
   };
   reviews = new Map();
   writes = [];
@@ -248,6 +256,7 @@ test("approve: review, attempt approved, step completed, task completed, current
   const [w] = writes;
   assert.deepEqual(w.review, {
     sequence: 1,
+    paperId: null,
     status: "approved",
     checks: allOk,
     reasons: [],
@@ -300,6 +309,7 @@ test("fix: attempt and step changes_requested, task current, reasons = fix check
   const [w] = writes;
   assert.deepEqual(w.review, {
     sequence: 1,
+    paperId: null,
     status: "changes_requested",
     checks: { ...allOk, "guidance-3": "fix" },
     reasons: ["guidance-3", "other"],
@@ -418,7 +428,7 @@ test("not found: no active journey, an attempt of another journey or student, or
   const saved = attempt;
   attempt = null;
   assert.deepEqual(await decide(approve()), { ok: false, code: "NOT_FOUND" });
-  attempt = { ...saved!, stepKey: "photo-x2:upload" };
+  attempt = { ...saved!, stepKey: "application-form-preview" };
   assert.deepEqual(await decide(approve()), { ok: false, code: "NOT_FOUND" });
   assert.deepEqual(writes, []);
 });
@@ -432,6 +442,7 @@ test("ALREADY_DECIDED: another reviewer decided since the page loaded; says who"
   };
   reviews.set(1, {
     id: "r1",
+    sequence: 1,
     reviewerId: 9,
     reviewerName: "Staff Mya",
     status: "changes_requested",
@@ -460,6 +471,7 @@ test("idempotent retry: the same decision by the same reviewer after a timeout r
   };
   reviews.set(1, {
     id: "r1",
+    sequence: 1,
     reviewerId: REVIEWER,
     reviewerName: "Staff Su",
     status: "changes_requested",

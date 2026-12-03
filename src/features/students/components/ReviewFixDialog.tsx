@@ -2,56 +2,54 @@
 
 import { useState, type FormEvent } from "react";
 import { dictionaries, type Locale } from "@/common/i18n/dictionaries";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   DialogContent,
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ReviewFixReasons, chipClass, selectedClass } from "./ReviewFixReasons";
 import { Textarea } from "@/components/ui/textarea";
 import { localized } from "@/features/task-templates/labels";
-import {
-  decisionIssue,
-  type CheckValue,
-  type ReviewInput,
-  type ReviewStep,
-} from "@/features/students/types/review";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 
-const chipClass =
-  "h-auto min-h-9 whitespace-normal rounded-full px-3 py-1.5 text-sm";
-const selectedClass =
-  "border-primary bg-primary-tint font-bold text-primary-hover";
+type Check = { id: string; label: { en: string; mm: string } };
 
-/** Request fix (a submitted attempt) and Request a new copy (an approved one): reasons, message, what happens. */
+/**
+ * Fix and new-copy dialog for one document or one paper: reasons, a message in either language, what happens.
+ * With `onSelectedChange` the reasons are chips staff pick here (a paper); without it they are the checks marked Fix.
+ */
 export function ReviewFixDialog({
   mode,
+  scope,
+  docName,
   checks,
-  values,
+  selected,
+  onSelectedChange,
   other,
   onOtherChange,
-  base,
+  hasStaffNote,
   pending,
   onCancel,
   onSend,
 }: {
   mode: "fix" | "newCopy";
-  checks: ReviewStep["checks"];
-  /** The page's current OK / Fix marks. */
-  values: Record<string, CheckValue>;
+  scope: "attempt" | "paper";
+  /** The document or paper name in a language, for the title and the message. */
+  docName: (language: Locale) => string;
+  checks: Check[];
+  /** Check ids chosen as reasons. */
+  selected: string[];
+  onSelectedChange?: (ids: string[]) => void;
   /** The Other reason, kept by the page so its chips and this dialog agree. */
   other: boolean;
   onOtherChange: (other: boolean) => void;
-  /** Everything of the decision but the reasons and message. */
-  base: Pick<
-    ReviewInput,
-    "studentId" | "submissionId" | "expectedSequence" | "staffNote"
-  >;
+  hasStaffNote: boolean;
   pending: boolean;
   onCancel: () => void;
   /** Resolves to an error to show, or null when the decision is done. */
-  onSend: (input: ReviewInput) => Promise<string | null>;
+  onSend: (feedback: string) => Promise<string | null>;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
@@ -59,46 +57,52 @@ export function ReviewFixDialog({
   const [language, setLanguage] = useState<Locale>(locale);
   const [edits, setEdits] = useState<Partial<Record<Locale, string>>>({});
   const [error, setError] = useState("");
-  const fixes = checks.filter((check) => values[check.id] === "fix");
+  const paper = scope === "paper";
+  const fixes = checks.filter((check) => selected.includes(check.id));
   const template = dictionaries[language].studentWorkspace.review.passport.fixDialog;
   const lines = fixes
     .map((check) => localized(check.label, language).replace(/[.။]\s*$/, ""))
     .join("; ");
+  const named = (text: string, lang: Locale) =>
+    text.replace("{doc}", () => docName(lang));
   const message =
     edits[language] ??
     (fixes.length > 0
-      ? template.template.replace("{reasons}", () => lines)
-      : template.templateOther);
-
-  const issue = decisionIssue(
-    {
-      decision: "changes_requested",
-      checks: values,
-      reasons: other ? ["other"] : [],
-      feedback: message,
-    },
-    checks.map((check) => check.id),
-  );
+      ? named(paper ? template.templatePaper : template.template, language).replace(
+          "{reasons}",
+          () => lines,
+        )
+      : named(paper ? template.templatePaperOther : template.templateOther, language));
+  const canSend =
+    (fixes.length > 0 || other) &&
+    message.trim().length >= 1 &&
+    message.length <= 2000;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (issue || pending) return;
-    setError(
-      (await onSend({
-        ...base,
-        decision: "changes_requested",
-        checks: values,
-        reasons: other ? ["other"] : [],
-        feedback: message.trim(),
-      })) ?? "",
-    );
+    if (!canSend || pending) return;
+    setError((await onSend(message.trim())) ?? "");
   }
 
   const effects = [
-    [copy.app, mode === "fix" ? copy.appFix : copy.appNewCopy],
+    [
+      copy.app,
+      named(
+        mode === "fix"
+          ? paper
+            ? copy.appFixPaper
+            : copy.appFix
+          : paper
+            ? copy.appNewCopyPaper
+            : copy.appNewCopy,
+        locale,
+      ),
+    ],
     [copy.history, copy.historyDetail],
-    ...(mode === "newCopy" ? [[copy.unlockedLabel, copy.unlocked]] : []),
-    ...(base.staffNote ? [[copy.staffNoteLabel, copy.staffNote]] : []),
+    ...(mode === "newCopy" && !paper
+      ? [[copy.unlockedLabel, named(copy.unlocked, locale)]]
+      : []),
+    ...(hasStaffNote ? [[copy.staffNoteLabel, copy.staffNote]] : []),
   ];
 
   return (
@@ -108,59 +112,23 @@ export function ReviewFixDialog({
       className="max-h-9/10 max-w-xl p-5 max-sm:inset-0 max-sm:h-full max-sm:max-h-none max-sm:max-w-none max-sm:rounded-none sm:p-7"
     >
       <DialogTitle className="pr-8 text-xl font-bold wrap-anywhere">
-        {mode === "fix" ? copy.title : copy.newCopyTitle}
+        {named(
+          mode === "fix"
+            ? paper ? copy.titlePaper : copy.title
+            : paper ? copy.newCopyTitlePaper : copy.newCopyTitle,
+          locale,
+        )}
       </DialogTitle>
       <form onSubmit={submit} className="mt-5 space-y-4">
-        <fieldset className="min-w-0">
-          <legend className="mb-3 text-xs font-bold uppercase text-primary-hover">
-            {copy.reasons}
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {fixes.map((check) => (
-              <span
-                key={check.id}
-                className={buttonVariants({
-                  variant: "outline",
-                  className: cn(
-                    chipClass,
-                    selectedClass,
-                    "h-auto max-w-full cursor-default text-left",
-                  ),
-                })}
-              >
-                {localized(check.label, locale)}
-              </span>
-            ))}
-            <label>
-              <input
-                type="checkbox"
-                checked={other}
-                className="peer sr-only"
-                onChange={(event) => {
-                  onOtherChange(event.target.checked);
-                  setError("");
-                }}
-              />
-              <span
-                className={buttonVariants({
-                  variant: "outline",
-                  className: cn(
-                    chipClass,
-                    "cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
-                    other && selectedClass,
-                  ),
-                })}
-              >
-                {copy.other}
-              </span>
-            </label>
-          </div>
-          {fixes.length === 0 && !other && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {copy.reasonsEmpty}
-            </p>
-          )}
-        </fieldset>
+        <ReviewFixReasons
+          checks={checks}
+          fixes={fixes}
+          selected={selected}
+          onSelectedChange={onSelectedChange}
+          other={other}
+          onOtherChange={onOtherChange}
+          onChange={() => setError("")}
+        />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label
             htmlFor="fix-message"
@@ -230,7 +198,7 @@ export function ReviewFixDialog({
             </Button>
             <Button
               type="submit"
-              disabled={issue !== null || pending}
+              disabled={!canSend || pending}
               className="bg-orange-700 text-sm text-white hover:bg-orange-800"
             >
               {pending ? copy.sending : copy.send}

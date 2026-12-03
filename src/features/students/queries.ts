@@ -1,12 +1,23 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { reviewDocuments, ReviewDocumentId } from "./review-documents";
 import type { Actor } from "./types/student";
 import { staffOptionsSchema } from "./types/create";
 import { studentDetailSchema } from "./types/detail";
 import { studentsListSchema, studentsSummarySchema } from "./types/list";
 import { clearPlanDrafts } from "./lib/plan-form";
 import { planPageSchema } from "./types/plan";
-import { documentReviewSchema } from "./types/review";
+import {
+  documentReviewSchema,
+  paperDocumentReviewSchema,
+} from "./types/review";
 import { studentChecklistPageSchema, type ChecklistView } from "./types/checklist";
+
+/** The review pages that read one attempt (Passport, Photo, Application form). */
+export type AttemptDocumentId = {
+  [K in ReviewDocumentId]: (typeof reviewDocuments)[K]["scope"] extends "attempt"
+    ? K
+    : never;
+}[ReviewDocumentId];
 
 /** `q` is the trimmed search ("" = none); `turn` undefined = everyone; `attention` = the No next action list. */
 type StudentsListParams = {
@@ -45,8 +56,8 @@ export const studentKeys = {
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
   summary: () => [...studentKeys.all, "summary"] as const,
   plan: (id: number) => [...studentKeys.all, "plan", id] as const,
-  review: (id: number, document: "passport") =>
-    [...studentKeys.all, "review", id, document] as const,
+  review: (id: number, document: ReviewDocumentId, stage?: string) =>
+    [...studentKeys.all, "review", id, document, stage ?? ""] as const,
   checklist: (id: number, view: ChecklistView) =>
     [...studentKeys.all, "checklist", id, view] as const,
 };
@@ -244,31 +255,64 @@ export function useStudentChecklist(id: number | null, view: ChecklistView) {
   });
 }
 
-/**
- * A student's Passport review from GET /api/students/[id]/review/passport: the latest attempt, its signed
- * file links (5 minutes), the checks and every decision. The student sends from the app, so it refetches on page
- * open and window focus (a new send or an expired link shows up). `id` null never fetches.
- */
-export function usePassportReview(id: number | null) {
-  const queryClient = useQueryClient();
-  return useQuery({
-    queryKey: studentKeys.review(id ?? 0, "passport"),
-    enabled: id !== null,
+/** Options shared by the review pages: the student sends from the app, so they refetch on open and focus. */
+function reviewQueryOptions(queryClient: ReturnType<typeof useQueryClient>) {
+  return {
     staleTime: 0,
     // The signed file links last 5 minutes: renew them every 4 while the page is visible.
     refetchInterval: 4 * 60_000,
     refetchIntervalInBackground: false,
-    refetchOnMount: "always",
+    refetchOnMount: "always" as const,
     refetchOnWindowFocus: true,
     refetchOnReconnect: false,
     retry: noRetry4xx,
-    queryFn: async () => {
-      const response = await fetch(`/api/students/${id}/review/passport`, {
-        cache: "no-store",
-      });
+    fetchJson: async (url: string) => {
+      const response = await fetch(url, { cache: "no-store" });
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
-      return documentReviewSchema.parse(await response.json());
+      return (await response.json()) as unknown;
     },
+  };
+}
+
+/**
+ * A student's Passport, Photo or Application form review from GET /api/students/[id]/review/[document]: the
+ * latest attempt, its signed file links (5 minutes), the checks and every decision. `id` null never fetches.
+ */
+export function useDocumentReview(
+  id: number | null,
+  document: AttemptDocumentId,
+) {
+  const { fetchJson, ...options } = reviewQueryOptions(useQueryClient());
+  return useQuery({
+    ...options,
+    queryKey: studentKeys.review(id ?? 0, document),
+    enabled: id !== null,
+    queryFn: async () =>
+      documentReviewSchema.parse(
+        await fetchJson(`/api/students/${id}/review/${document}`),
+      ),
+  });
+}
+
+/** The Legalized papers review: all stages, and the chosen stage's papers and attempts (`stage` null = the default). */
+export function useLegalizedReview(
+  id: number | null,
+  stage: string | null,
+  /** The stage to request; the page pins it after the first load while the cache key stays `stage`. */
+  fetchStage: string | null = stage,
+) {
+  const { fetchJson, ...options } = reviewQueryOptions(useQueryClient());
+  return useQuery({
+    ...options,
+    queryKey: studentKeys.review(id ?? 0, "legalized-papers", stage ?? ""),
+    enabled: id !== null,
+    queryFn: async () =>
+      paperDocumentReviewSchema.parse(
+        await fetchJson(
+          `/api/students/${id}/review/legalized-papers` +
+            (fetchStage ? `?stage=${encodeURIComponent(fetchStage)}` : ""),
+        ),
+      ),
   });
 }

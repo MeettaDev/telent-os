@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { reviewDocumentOfTask } from "@/features/students/review-documents";
 import { Check } from "lucide-react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
@@ -52,8 +53,7 @@ const rowGrid = (withAction: boolean) =>
       : "@xl:grid-cols-[minmax(0,1fr)_9rem_6rem_3.5rem]",
   );
 
-/** Documents that have a review page (Passport so far; 08 to 11 add theirs). */
-const reviewableTaskKeys: ReadonlySet<string> = new Set(["passport-copy"]);
+
 
 const actionPill =
   "order-last col-span-full h-9 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:order-none @xl:col-span-1 @xl:w-auto @xl:justify-self-end";
@@ -127,8 +127,9 @@ function TaskRow({
     }).format(new Date(iso));
   const due = row.dueAt ? date(row.dueAt) : "—";
   const attempt = task?.latestAttempt ?? null;
-  const reviewable = task ? reviewableTaskKeys.has(task.taskKey) : false;
-  const reviewHref = `/students/${studentId}/review/passport`;
+  const reviewDocument = task ? reviewDocumentOfTask(task.taskKey) : null;
+  const reviewable = reviewDocument !== null;
+  const reviewHref = `/students/${studentId}/review/${reviewDocument}`;
   const action = actionFor(group, row.status, reviewable && attempt !== null);
   const stepsText = row.stepsTotal
     ? d.stepsDone
@@ -157,6 +158,8 @@ function TaskRow({
     group === "checking" || group === "todo" || group === "longTerm"
       ? turnVariant[group]
       : null;
+  // A multi-stage task stays "current" while one stage is with staff: show it as waiting for review.
+  const shownStatus = group === "checking" ? "submitted" : row.status;
   const title = localized(row.title, locale);
   return (
     <li
@@ -173,10 +176,10 @@ function TaskRow({
         )}
       </div>
       <Badge
-        variant={statusVariant[row.status]}
+        variant={statusVariant[shownStatus]}
         className="order-2 col-span-full justify-self-start text-xs @xl:order-none @xl:col-span-1"
       >
-        {d.appStatus[row.status]}
+        {d.appStatus[shownStatus]}
       </Badge>
       <p className="order-3 col-span-full text-sm @xl:order-none @xl:col-span-1">
         {turn ? (
@@ -300,7 +303,7 @@ export function StageTasksCard({
         actionFor(
           item.group,
           row.status,
-          Boolean(task && reviewableTaskKeys.has(task.taskKey) && task.latestAttempt),
+          Boolean(task && reviewDocumentOfTask(task.taskKey) && task.latestAttempt),
         ) !== null
       );
     }),

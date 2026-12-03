@@ -31,3 +31,6 @@ export function reviewDate(iso: string, locale: Locale) {
     year: "numeric",
   }).format(date);
 }
+
+/** The dictionary key (`review.papers`) of each attempt-scope review page. */
+export type DocKey = "passport" | "photo" | "application";

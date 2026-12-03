@@ -33,9 +33,8 @@ import { useLocale } from "@/providers/locale-provider";
 
 type FileAction = Extract<MessageAction, { kind: "file" }>;
 
-const fatherFile = { document: "legalized", paper: "fatherNrc" } as const;
+// The legalized-paper request is hidden until the Inbox goes real (feature 13).
 const options = {
-  father: fatherFile,
   passport: { document: "passport" },
   photo: { document: "photo" },
   other: { document: null },
@@ -46,16 +45,14 @@ const selectedPill = "border-primary bg-primary-tint text-primary-hover";
 
 export function InboxFileSheet({
   student,
-  may,
   onClose,
   onRestoreFocus,
   onSend,
 }: {
   student: Student;
-  may: boolean;
   onClose: () => void;
   onRestoreFocus: () => void;
-  onSend: (file: FileAction, message: string, seededOpen: boolean) => void;
+  onSend: (file: FileAction, message: string) => void;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
@@ -65,9 +62,7 @@ export function InboxFileSheet({
   const reviews = useStudentsStore((state) => state.reviews);
   const messages = useStudentsStore((state) => state.messages);
   const [today] = useState(yangonToday);
-  const [selected, setSelected] = useState<keyof typeof options>(
-    may ? "father" : "passport",
-  );
+  const [selected, setSelected] = useState<keyof typeof options>("passport");
   const [fileName, setFileName] = useState("");
   const [dateChoice, setDateChoice] = useState<string>();
   const [customDate, setCustomDate] = useState("");
@@ -79,11 +74,6 @@ export function InboxFileSheet({
     ...options[selected],
     ...(selected === "other" && { fileName: fileName.trim() }),
   };
-  const fatherStatus = reviews[student.id + ":legalized"]?.find(
-    ({ id }) => id === fatherFile.paper,
-  )?.status;
-  const seededOpen =
-    may && selected === "father" && fatherStatus !== "approved";
   const existing = openFileRequest(
     { documents, reviews, messages },
     student.id,
@@ -110,19 +100,12 @@ export function InboxFileSheet({
       ? customDate
       : (dateOptions.find(({ key }) => key === choice)?.date ?? "");
   const message =
-    note ?? existing?.text ?? (selected === "father" ? f.defaultMessage : "");
-  const fileTitle =
-    selected === "father"
-      ? t.initialFile
-      : file.document
-        ? s.documents[file.document].title
-        : fileName.trim() || f.other;
+    note ?? existing?.text ?? "";
+  const fileTitle = file.document
+    ? s.documents[file.document].title
+    : fileName.trim() || f.other;
   const checklist =
-    selected === "father"
-      ? [s.review.checks.names, s.review.checks.sides, f.clear]
-      : selected === "passport"
-        ? [f.colorCopy, f.clear]
-        : [f.clear];
+    selected === "passport" ? [f.colorCopy, f.clear] : [f.clear];
   const valid =
     (selected !== "other" || Boolean(fileName.trim())) &&
     dateSchema.safeParse(dueDate).success &&
@@ -132,7 +115,7 @@ export function InboxFileSheet({
     event.preventDefault();
     if (!valid) return;
     try {
-      onSend({ kind: "file", ...file, date: dueDate }, message, seededOpen);
+      onSend({ kind: "file", ...file, date: dueDate }, message);
       onClose();
     } catch {
       setError(s.saveError);
@@ -175,26 +158,17 @@ export function InboxFileSheet({
               <legend className={sectionLabel}>{f.whatFile}</legend>
               <div className="mt-2 divide-y overflow-hidden rounded-xl border">
                 {(Object.keys(options) as (keyof typeof options)[])
-                  .filter((key) => may || key !== "father")
                   .map((key) => {
                     const option = options[key];
                     const status =
                       option.document &&
-                      (key === "father" && fatherStatus !== "approved"
-                        ? "fix"
-                        : documents[student.id + ":" + option.document]);
-                    const title =
-                      key === "father"
-                        ? t.initialFile
-                        : option.document
-                          ? s.documents[option.document].title
-                          : f.other;
-                    const detail =
-                      key === "father"
-                        ? f.fatherDetail
-                        : option.document
-                          ? s.documents[option.document].detail
-                          : f.otherHint;
+                      documents[student.id + ":" + option.document];
+                    const title = option.document
+                      ? s.documents[option.document].title
+                      : f.other;
+                    const detail = option.document
+                      ? s.documents[option.document].detail
+                      : f.otherHint;
                     return (
                       <label
                         key={key}
@@ -240,7 +214,7 @@ export function InboxFileSheet({
                   onChange={(event) => setFileName(event.target.value)}
                 />
               )}
-              {(existing || seededOpen) && (
+              {existing && (
                 <div className="mt-2 flex items-start gap-2 rounded-lg bg-warning/15 p-3 text-xs leading-relaxed text-warning">
                   <TriangleAlert
                     className="size-4 shrink-0"

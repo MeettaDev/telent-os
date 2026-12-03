@@ -6,7 +6,13 @@ import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 
 /** The papers under review: one row for the Passport now (08 adds more). The selected row is filled and outlined. */
-export function ReviewPapers({ attempt }: { attempt: ReviewAttempt }) {
+export function ReviewPapers({
+  attempt,
+  docName,
+}: {
+  attempt: ReviewAttempt;
+  docName: string;
+}) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.review;
   const p = t.passport;
@@ -37,7 +43,7 @@ export function ReviewPapers({ attempt }: { attempt: ReviewAttempt }) {
           </span>
           <span className="min-w-0">
             <span className="block text-sm font-semibold leading-5 wrap-anywhere">
-              {t.papers.passport}
+              {docName}
             </span>
             <span className="mt-1 block text-xs leading-4.5 text-muted-foreground">
               v{attempt.attempt} ·{" "}

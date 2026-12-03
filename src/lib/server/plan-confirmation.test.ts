@@ -1273,3 +1273,48 @@ test("paper carry-over: the previous rows passed in are left as they were", () =
   mod.copyRows(legalizedTree(), carried);
   assert.deepEqual(carried, before);
 });
+
+test("paper carry-over (08.3): an open attempt whose remaining papers are all decided is closed by rule 2; the step status follows", () => {
+  // Attempt 1 is still open only because `retired` is undecided; the new template drops `retired`.
+  const open = (reviews: { paperCode: string; status: "approved" | "changes_requested" }[]) => {
+    const step = notaryFixNeeded();
+    return {
+      ...step,
+      status: "submitted" as const,
+      attempts: [{ ...step.attempts[0], status: "submitted" as const, reviews }],
+    };
+  };
+  const notaryOf = (rows: ReturnType<typeof mod.copyRows>) => {
+    const notary = rows.steps.find((s) => s.stepKey === "legalized-papers:stage-notary");
+    assert.ok(notary);
+    return {
+      status: notary.status,
+      attempts: rows.submissions
+        .filter((s) => s.taskStepId === notary.id)
+        .map((s) => s.status),
+    };
+  };
+  const approvedBoth = [
+    { paperCode: "nrc", status: "approved" as const },
+    { paperCode: "household", status: "approved" as const },
+  ];
+  // Every required paper approved → attempt approved, step completed.
+  assert.deepEqual(
+    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [open(approvedBoth)])),
+    { status: "completed", attempts: ["approved"] },
+  );
+  // A Fix among them → attempt and step changes_requested.
+  assert.deepEqual(
+    notaryOf(
+      mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [
+        open([approvedBoth[0], { paperCode: "household", status: "changes_requested" }]),
+      ]),
+    ),
+    { status: "changes_requested", attempts: ["changes_requested"] },
+  );
+  // A paper still undecided keeps the attempt open and the step submitted.
+  assert.deepEqual(
+    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [open([approvedBoth[0]])])),
+    { status: "submitted", attempts: ["submitted"] },
+  );
+});

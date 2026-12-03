@@ -36,7 +36,7 @@ test("Inbox replies and action cards persist and clear waiting threads", async (
   store.getState().sendMessage(id, "  Thanks for the update.  ", "Hsu Wai");
   assert.equal(waitingCount(store.getState().messages), 3);
   assert.equal(store.getState().messages[id][0].text, "Thanks for the update.");
-  const file = { kind: "file", document: "application", date: "2026-11-09" };
+  const file = { kind: "file", document: "topik", date: "2026-11-09" };
   const call = { kind: "call", date: "2026-11-10", time: "10:30" };
   const guide = { kind: "guide", guide: "topik" };
   store.getState().sendMessage(id, "Application form", "Hsu Wai", file);
@@ -50,9 +50,9 @@ test("Inbox replies and action cards persist and clear waiting threads", async (
       .map((message) => message.action),
     [file, call, guide],
   );
-  assert.equal(store.getState().documents[id + ":application"], "toSend");
+  assert.equal(store.getState().documents[id + ":topik"], "toSend");
   assert.equal(
-    store.getState().reviews[id + ":application"][0].status,
+    store.getState().reviews[id + ":topik"][0].status,
     "checking",
   );
   assert.equal(waitingCount(store.getState().messages), 3);
@@ -85,10 +85,18 @@ test("Existing workspace picks up Thiri's fixture and keeps saved messages", asy
 });
 
 test("Requesting an approved file resets review approval", () => {
-  store.getState().requestFile(id, "application", "Resend application");
+  const key = id + ":topik";
+  store.setState((state) => ({
+    documents: { ...state.documents, [key]: "approved" },
+    reviews: {
+      ...state.reviews,
+      [key]: state.reviews[key].map((paper) => ({ ...paper, status: "approved" })),
+    },
+  }));
+  store.getState().requestFile(id, "topik", "Resend certificate");
   const state = store.getState();
-  assert.equal(state.documents[id + ":application"], "toSend");
-  assert.equal(state.reviews[id + ":application"][0].status, "checking");
+  assert.equal(state.documents[key], "toSend");
+  assert.equal(state.reviews[key][0].status, "checking");
 });
 
 test("A new file request reopens completed document work", () => {
@@ -104,7 +112,7 @@ test("A new file request reopens completed document work", () => {
         : student,
     ),
   });
-  store.getState().requestFile(id, "application", "Resend application");
+  store.getState().requestFile(id, "topik", "Resend certificate");
   const student = store
     .getState()
     .students.find((student) => student.id === id);
@@ -128,31 +136,29 @@ test("Hydration repairs invalid dates without losing valid workspace edits", asy
   assert.equal(store.getState().students[1].start, "");
 });
 
-test("Inbox updates an open paper request and Undo preserves later replies", () => {
-  const { requestInboxFile, sendMessage, reviews } = store.getState();
-  const key = id + ":legalized";
+test("Inbox updates an open file request and Undo preserves later replies", () => {
+  const { requestInboxFile, sendMessage } = store.getState();
+  const key = id + ":topik";
   const file = {
     kind: "file",
-    document: "legalized",
-    paper: "fatherNrc",
+    document: "topik",
     date: "2026-11-13",
   };
-  requestInboxFile(id, file, "Both sides, please.", "Hsu Wai", true);
+  requestInboxFile(id, file, "Both sides, please.", "Hsu Wai");
   const original = store.getState().messages[id][0];
   const undo = requestInboxFile(
     id,
     { ...file, date: "2026-11-16" },
     "On one page, please.",
     "Hsu Wai",
-    false,
   );
   const state = store.getState();
   assert.equal(state.messages[id].length, 1);
   assert.equal(state.messages[id][0].id, original.id);
   assert.equal(state.messages[id][0].action.date, "2026-11-16");
   assert.equal(state.messages[id][0].action.request.updated, true);
-  assert.equal(state.documents[key], "fix");
-  assert.deepEqual(state.reviews[key].slice(1), reviews[key].slice(1));
+  assert.equal(state.documents[key], "toSend");
+  assert.equal(state.reviews[key][0].status, "checking");
 
   sendMessage(id, "Thanks!", "Hsu Wai");
   undo();
@@ -168,16 +174,15 @@ test("Custom requests accept blank notes, deduplicate by name, and persist", asy
     fileName: "  University certificate  ",
     date: "2026-11-13",
   };
-  const undo = requestInboxFile(id, file, "", "Hsu Wai", false);
+  const undo = requestInboxFile(id, file, "", "Hsu Wai");
   undo();
   assert.deepEqual(store.getState().messages[id], []);
-  requestInboxFile(id, file, "", "Hsu Wai", false);
+  requestInboxFile(id, file, "", "Hsu Wai");
   requestInboxFile(
     id,
     { ...file, fileName: "university certificate" },
     "",
     "Hsu Wai",
-    false,
   );
   await store.persist.rehydrate();
   const { messages } = store.getState();

@@ -1,6 +1,14 @@
 import "server-only";
 import { z } from "zod";
 import type { TemplateTree } from "@/features/task-templates/tree-schema";
+import {
+  closedStatus,
+  historyOf,
+  paperStatusOf,
+  stageComplete,
+  stageRequirement,
+  type PaperHistory,
+} from "./evidence-review-papers";
 import { Prisma } from "./generated/prisma/client";
 import type { RunSql } from "./sql";
 
@@ -45,37 +53,45 @@ export type CarriedPaper = {
 export type CarriedStatus = "submitted" | "changes_requested" | "completed";
 
 /**
- * A carried paper step's status from the new step's papers: an open attempt that still holds a
- * paper keeps it submitted; else, by each required paper's latest decision (attempts in order,
- * reviews in theirs), any Fix needed is changes_requested, all Approved is completed, and
- * anything else starts by the 05.1 rule (undefined). Only `required` papers count, as on mobile.
+ * An attempt as the new step holds it: only the papers whose code the step still has, and an open
+ * attempt whose every remaining paper is already decided (through carried_from_id) closed by
+ * rule 2 (08.3), since no decision is left to close it later.
+ */
+function asCarried(a: PaperAttempt, codes: ReadonlySet<string>): PaperHistory {
+  const h = historyOf(a);
+  const kept = { ...h, papers: h.papers.filter((c) => codes.has(c)) };
+  return { ...kept, status: closedStatus(kept) };
+}
+
+/**
+ * A carried paper step's status from the new step's papers, by the 08.3 rules on the attempts as
+ * carried (asCarried; attempts left with no paper are not carried): an open attempt keeps it
+ * submitted; else every required paper Approved is completed (stageComplete), any required paper
+ * Fix needed is changes_requested, and anything else starts by the 05.1 rule (undefined).
  */
 export function paperStatus(
   s: Step,
   attempts: PaperAttempt[],
 ): CarriedStatus | undefined {
   const codes = new Set(s.papers.map((p) => p.code));
-  const open = attempts.find((a) => a.status === "submitted");
-  if (open?.files.some((f) => f.paperCode !== null && codes.has(f.paperCode)))
-    return "submitted";
-  const latest = new Map<string, string>();
-  for (const a of attempts)
-    for (const r of a.reviews) latest.set(r.paperCode, r.status);
-  const required = s.papers.filter((p) => p.requirement === "required");
-  if (required.some((p) => latest.get(p.code) === "changes_requested"))
+  const carried = attempts
+    .map((a) => asCarried(a, codes))
+    .filter((a) => a.papers.length > 0);
+  if (carried.some((a) => a.status === "submitted")) return "submitted";
+  if (stageComplete(s.papers, carried)) return "completed";
+  const required = s.papers.filter(
+    (p) => stageRequirement(p.requirement) === "required",
+  );
+  if (required.some((p) => paperStatusOf(p.code, carried) === "changes_requested"))
     return "changes_requested";
-  if (
-    required.length > 0 &&
-    required.every((p) => latest.get(p.code) === "approved")
-  )
-    return "completed";
   return undefined;
 }
 
 /**
  * A paper attempt mapped onto the new step's papers (`paperIds` by paper_code): files of a
- * dropped code are left out. Null when no paper is left: an empty attempt could never be closed,
- * so it stays only in the previous checklist.
+ * dropped code are left out, and an open attempt left fully decided is closed (asCarried). Null
+ * when no paper is left: an empty attempt could never be closed, so it stays only in the previous
+ * checklist.
  */
 export function carryPaperAttempt(
   a: PaperAttempt,
@@ -95,7 +111,7 @@ export function carryPaperAttempt(
   }
   return {
     attempt: a.attempt,
-    status: a.status,
+    status: asCarried(a, new Set(paperIds.keys())).status,
     acknowledgments: a.acknowledgments,
     submittedAt: a.submittedAt,
     submittedBy: a.submittedBy,

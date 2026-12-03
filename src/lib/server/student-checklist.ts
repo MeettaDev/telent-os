@@ -166,9 +166,12 @@ type Token = keyof typeof fallbacks;
 const tokens: Token[] = ["school", "course", "level"];
 type Fill = (value: Text) => Text;
 
-/** Literal replace of {{school}} {{course}} {{level}}; an empty plan value uses each language's fallback. */
-function filler(header: HeaderRow): Fill {
-  const value = (token: Token, lang: "en" | "mm") => header[token]?.trim() || fallbacks[token][lang];
+/**
+ * Literal replace of {{school}} {{course}} {{level}}; an empty plan value uses each language's fallback.
+ * The one admin filler: the checklist read and the document review read (08.3) both use it.
+ */
+export function fillPlaceholders(plan: Pick<HeaderRow, Token>): Fill {
+  const value = (token: Token, lang: "en" | "mm") => plan[token]?.trim() || fallbacks[token][lang];
   // One pass over the template so a plan value holding "{{course}}" stays literal.
   const fill = (input: string, lang: "en" | "mm") =>
     input
@@ -219,7 +222,7 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
   const hasPrevious = hasJourney && header.has_previous;
   if (!hasJourney || !header.checklist_id || !rows) return { hasJourney, hasPrevious, checklist: null };
 
-  const fill = filler(header);
+  const fill = fillPlaceholders(header);
   const papersByStep = Map.groupBy(rows.papers, (paper) => paper.task_step_id);
   const attemptByTask = new Map(rows.attempts.map((a) => [a.task_id, a]));
   const stepsByParent = Map.groupBy(rows.steps, (step) => step.parent_step_id ?? `task:${step.task_id}`);

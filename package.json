@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --import ./scripts/test-hooks.mjs --test \"src/**/*.test.ts\" \"src/**/*.test.mjs\"",
     "postinstall": "prisma generate",
-    "review:db-test": "REVIEW_DB_TEST=1 node --env-file=.env.local --import tsx --import ./scripts/test-hooks.mjs --test src/lib/server/*.db.test.ts",
+    "review:db-test": "REVIEW_DB_TEST=1 node --env-file=.env.local --import tsx --import ./scripts/test-hooks.mjs --test --test-concurrency=1 src/lib/server/*.db.test.ts",
     "staff:create": "node --env-file=.env.local --conditions=react-server --import tsx scripts/create-staff.ts",
     "db:pull": "(prisma db pull || true) && node --import tsx scripts/fix-pulled-schema.ts && prisma generate"
   },

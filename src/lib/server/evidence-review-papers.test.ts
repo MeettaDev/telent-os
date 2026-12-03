@@ -1,0 +1,567 @@
+// 08.3 paper-scope review: the derived paper status, and decideSubmission with paperId (rules 1–5)
+// over a fake transaction. The real SQL is proved in evidence-review-papers.db.test.ts.
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import { paperDecisionIssue } from "@/features/students/types/review";
+import { testEnv } from "./auth-test-utils";
+import type { Checklist } from "./checklist-status";
+import type {
+  AttemptState,
+  DecideStore,
+  DecideWrite,
+  LockedJourney,
+  PaperStepState,
+  ReviewAt,
+} from "./evidence-review-actions";
+import type { PaperAttempt } from "./plan-confirmation-papers";
+
+let actions: typeof import("./evidence-review-actions");
+let papers: typeof import("./evidence-review-papers");
+
+before(async () => {
+  Object.assign(process.env, testEnv);
+  actions = await import("./evidence-review-actions");
+  papers = await import("./evidence-review-papers");
+});
+
+const A1 = "11111111-1111-4111-8111-111111111111";
+const A2 = "22222222-2222-4222-8222-222222222222";
+const P = {
+  your: "aaaaaaaa-0000-4000-8000-000000000001",
+  father: "aaaaaaaa-0000-4000-8000-000000000002",
+  employ: "aaaaaaaa-0000-4000-8000-000000000003",
+};
+const REVIEWER = 7;
+
+const paperAttempt = (
+  id: string,
+  attempt: number,
+  status: PaperAttempt["status"],
+  codes: string[],
+  reviews: PaperAttempt["reviews"] = [],
+): PaperAttempt => ({
+  id,
+  attempt,
+  status,
+  acknowledgments: [],
+  submittedAt: "2026-12-02T05:00:00Z",
+  submittedBy: 13,
+  files: codes.map((paperCode, i) => ({
+    evidenceFileId: `f-${id}-${i}`,
+    sortOrder: i,
+    paperCode,
+    side: null,
+  })),
+  reviews,
+});
+
+let journey: LockedJourney | null;
+let attempt: AttemptState | null;
+let paperStep: PaperStepState;
+let own: ReviewAt[];
+let checklist: Checklist;
+let writes: DecideWrite[];
+
+const store: DecideStore = {
+  async transact(fn) {
+    return fn({
+      async lockJourney() {
+        return journey;
+      },
+      async attempt() {
+        return attempt;
+      },
+      async reviewAt() {
+        return null;
+      },
+      async paperStep() {
+        return structuredClone(paperStep);
+      },
+      async paperReviews() {
+        return own;
+      },
+      async checklist() {
+        return structuredClone(checklist);
+      },
+      async write(w) {
+        writes.push(w);
+        return "review-new";
+      },
+    });
+  },
+};
+
+const step = (
+  id: string,
+  key: string,
+  status: Checklist["steps"][number]["status"],
+  prerequisites: { key: string }[] = [],
+) => ({
+  id,
+  taskId: "T-legal",
+  key,
+  parentId: null,
+  required: true,
+  completion: "review",
+  prerequisites,
+  status,
+});
+
+beforeEach(() => {
+  journey = {
+    journeyId: "J",
+    activeChecklistId: "C2",
+    currentStage: "documents",
+  };
+  attempt = {
+    id: A1,
+    taskId: "T-legal",
+    stepId: "S-orig",
+    stepKey: "legalized-papers:stage-originals",
+    status: "submitted",
+    stepStatus: "submitted",
+    latest: true,
+    active: true,
+    checkCount: 0,
+    reviewCount: 0,
+    reviewScope: "paper",
+    reasonIds: ["check-1-1", "check-1-2", "check-1-3"],
+  };
+  paperStep = {
+    papers: [
+      { id: P.your, code: "your-nrc", requirement: "required" },
+      { id: P.father, code: "fathers-nrc", requirement: "required" },
+      { id: P.employ, code: "employment-letter", requirement: "optional" },
+    ],
+    attempts: [
+      paperAttempt(A1, 1, "submitted", [
+        "your-nrc",
+        "fathers-nrc",
+        "employment-letter",
+      ]),
+    ],
+  };
+  own = [];
+  writes = [];
+  checklist = {
+    tasks: [
+      {
+        id: "T-legal",
+        key: "legalized-papers",
+        stage: "documents",
+        required: true,
+        completion: "children",
+        prerequisites: [],
+        status: "submitted",
+      },
+    ],
+    steps: [
+      step("S-orig", "legalized-papers:stage-originals", "submitted"),
+      step("S-notary", "legalized-papers:stage-notary", "locked", [
+        { key: "legalized-papers:stage-originals" },
+      ]),
+    ],
+  };
+});
+
+const input = (over: Record<string, unknown> = {}) => ({
+  studentId: 13,
+  submissionId: A1,
+  paperId: P.your,
+  expectedPaperCount: 0,
+  intent: "decide",
+  decision: "approved",
+  reasons: [],
+  ...over,
+});
+const reopenInput = (over: Record<string, unknown> = {}) =>
+  fixInput({ intent: "reopen", expectedPaperCount: 1, ...over });
+const fixInput = (over: Record<string, unknown> = {}) =>
+  input({
+    decision: "changes_requested",
+    reasons: ["check-1-2"],
+    feedback: "  Licence number unreadable ",
+    staffNote: " checked twice ",
+    ...over,
+  });
+const decide = (raw: unknown, reviewerId = REVIEWER) =>
+  actions.decide(raw, reviewerId, store);
+/** Adds a decision already stored on attempt `id` (as PAPER_ATTEMPTS would read it back). */
+const decided = (
+  id: string,
+  paperCode: string,
+  status: "approved" | "changes_requested",
+) => paperStep.attempts.find((a) => a.id === id)!.reviews.push({ paperCode, status });
+
+// ---------- derived status ----------
+
+test("derive: To do, Checking in the open attempt, latest review wins across attempts in order", () => {
+  const history: {
+    attempt: number;
+    status: "submitted" | "changes_requested" | "approved";
+    papers: string[];
+    reviews: { paperCode: string; status: "approved" | "changes_requested" }[];
+  }[] = [
+    { attempt: 2, status: "submitted", papers: ["fathers-nrc"], reviews: [] },
+    {
+      attempt: 1,
+      status: "changes_requested",
+      papers: ["your-nrc", "fathers-nrc"],
+      reviews: [
+        { paperCode: "your-nrc", status: "approved" },
+        { paperCode: "fathers-nrc", status: "changes_requested" },
+      ],
+    },
+  ];
+  assert.equal(papers.paperStatusOf("your-nrc", history), "approved");
+  assert.equal(papers.paperStatusOf("fathers-nrc", history), "checking");
+  assert.equal(papers.paperStatusOf("birth-certificate", history), "to_do");
+  // A reopen on attempt 1 later than its approval.
+  history[1].reviews.push({ paperCode: "your-nrc", status: "changes_requested" });
+  assert.equal(papers.paperStatusOf("your-nrc", history), "changes_requested");
+  // A decision on the open attempt shows to staff.
+  history[0].reviews.push({ paperCode: "fathers-nrc", status: "approved" });
+  assert.equal(papers.paperStatusOf("fathers-nrc", history), "approved");
+});
+
+// ---------- input and scope ----------
+
+test("paper input: bad shapes are INVALID; a reason the stage doesn't have is INVALID", async () => {
+  assert.deepEqual(await decide(input({ paperId: "nope" })), { ok: false, code: "INVALID" });
+  assert.deepEqual(await decide(input({ checks: {} })), { ok: false, code: "INVALID" });
+  assert.deepEqual(await decide(fixInput({ reasons: ["check-9-9"] })), {
+    ok: false,
+    code: "INVALID",
+  });
+  assert.deepEqual(writes, []);
+});
+
+test("PAPER_SCOPE_MISMATCH: paperId on an attempt-scope step, or none on a paper step", async () => {
+  attempt = { ...attempt!, reviewScope: "attempt", stepKey: "photo-x2:upload", checkCount: 4 };
+  assert.deepEqual(await decide(input()), { ok: false, code: "PAPER_SCOPE_MISMATCH" });
+  attempt = { ...attempt, reviewScope: "paper", stepKey: "legalized-papers:stage-originals" };
+  assert.deepEqual(
+    await decide({
+      studentId: 13,
+      submissionId: A1,
+      expectedSequence: 0,
+      decision: "approved",
+      checks: {},
+      reasons: [],
+    }),
+    { ok: false, code: "PAPER_SCOPE_MISMATCH" },
+  );
+  assert.deepEqual(writes, []);
+});
+
+test("PAPER_NOT_IN_ATTEMPT: a paper of the step that this attempt doesn't hold, or another step's paper", async () => {
+  paperStep.attempts[0] = paperAttempt(A1, 1, "submitted", ["your-nrc"]);
+  assert.deepEqual(await decide(input({ paperId: P.father })), {
+    ok: false,
+    code: "PAPER_NOT_IN_ATTEMPT",
+  });
+  assert.deepEqual(
+    await decide(input({ paperId: "bbbbbbbb-0000-4000-8000-000000000009" })),
+    { ok: false, code: "PAPER_NOT_IN_ATTEMPT" },
+  );
+  assert.deepEqual(writes, []);
+});
+
+// ---------- rule 1: open attempt ----------
+
+test("rule 1: deciding one paper of an open attempt writes only the review (paper id, sequence, trimmed text)", async () => {
+  const result = await decide(fixInput());
+  assert.deepEqual(result, { ok: true, reviewId: "review-new", sequence: 1 });
+  assert.equal(writes.length, 1);
+  const w = writes[0];
+  assert.deepEqual(w.review, {
+    sequence: 1,
+    paperId: P.your,
+    status: "changes_requested",
+    checks: {},
+    reasons: ["check-1-2"],
+    feedback: "Licence number unreadable",
+    staffNote: "checked twice",
+    reviewerId: REVIEWER,
+  });
+  assert.equal(w.attemptStatus, null);
+  assert.equal(w.stepStatus, null);
+  assert.deepEqual(w.tasks, []);
+  assert.deepEqual(w.steps, []);
+  assert.equal(w.currentStage, null);
+});
+
+test("rule 1: approve stores no reasons or message; a decided paper can change again before close", async () => {
+  await decide(input({ reasons: ["check-1-1"], feedback: "ignored" }));
+  assert.deepEqual(writes[0].review.reasons, []);
+  assert.equal(writes[0].review.feedback, null);
+  decided(A1, "your-nrc", "approved");
+  attempt = { ...attempt!, reviewCount: 1 };
+  own = [{ id: "r1", sequence: 1, reviewerId: REVIEWER, reviewerName: "Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" }];
+  const again = await decide(fixInput({ expectedPaperCount: 1 }));
+  assert.deepEqual(again, { ok: true, reviewId: "review-new", sequence: 2 });
+  assert.equal(writes[1].attemptStatus, null);
+});
+
+// ---------- rule 2: close ----------
+
+test("rule 2: the last decision closes: all approved → attempt approved, step completed, next stage opens", async () => {
+  decided(A1, "your-nrc", "approved");
+  decided(A1, "employment-letter", "approved");
+  attempt = { ...attempt!, reviewCount: 2 };
+  const result = await decide(input({ paperId: P.father }));
+  assert.deepEqual(result, { ok: true, reviewId: "review-new", sequence: 3 });
+  const w = writes[0];
+  assert.equal(w.attemptStatus, "approved");
+  assert.equal(w.stepStatus, "completed");
+  assert.deepEqual(w.steps, [{ id: "S-notary", status: "current" }]);
+  assert.equal(w.currentStage, "documents");
+});
+
+test("rule 2: a Fix on a required paper closes as changes_requested; task current; nothing unlocks", async () => {
+  decided(A1, "your-nrc", "approved");
+  decided(A1, "employment-letter", "approved");
+  attempt = { ...attempt!, reviewCount: 2 };
+  await decide(fixInput({ paperId: P.father }));
+  const w = writes[0];
+  assert.equal(w.attemptStatus, "changes_requested");
+  assert.equal(w.stepStatus, "changes_requested");
+  assert.deepEqual(w.tasks, [{ id: "T-legal", status: "current" }]);
+  assert.deepEqual(w.steps, []);
+  assert.equal(w.currentStage, null);
+});
+
+test("rule 2: a flagged optional paper doesn't block: attempt changes_requested, step completed", async () => {
+  decided(A1, "your-nrc", "approved");
+  decided(A1, "fathers-nrc", "approved");
+  attempt = { ...attempt!, reviewCount: 2 };
+  await decide(fixInput({ paperId: P.employ }));
+  assert.equal(writes[0].attemptStatus, "changes_requested");
+  assert.equal(writes[0].stepStatus, "completed");
+});
+
+test("rule 2: attempt 2 with the one fixed paper approved completes the step over attempt 1's approvals", async () => {
+  paperStep.attempts = [
+    paperAttempt(A1, 1, "changes_requested", ["your-nrc", "fathers-nrc"], [
+      { paperCode: "your-nrc", status: "approved" },
+      { paperCode: "fathers-nrc", status: "changes_requested" },
+    ]),
+    paperAttempt(A2, 2, "submitted", ["fathers-nrc"]),
+  ];
+  attempt = { ...attempt!, id: A2 };
+  await decide(input({ submissionId: A2, paperId: P.father }));
+  assert.equal(writes[0].attemptStatus, "approved");
+  assert.equal(writes[0].stepStatus, "completed");
+});
+
+test("rule 2: a required paper never sent (To do) keeps the step from completing", async () => {
+  paperStep.papers.push({
+    id: "aaaaaaaa-0000-4000-8000-000000000004",
+    code: "birth-certificate",
+    requirement: "required",
+  });
+  decided(A1, "your-nrc", "approved");
+  decided(A1, "employment-letter", "approved");
+  attempt = { ...attempt!, reviewCount: 2 };
+  await decide(input({ paperId: P.father }));
+  assert.equal(writes[0].attemptStatus, "approved");
+  assert.equal(writes[0].stepStatus, "changes_requested");
+});
+
+// ---------- rule 3: reopen ----------
+
+const closedAttempt1 = (status: PaperAttempt["status"], stepStatus: AttemptState["stepStatus"]) => {
+  paperStep.attempts = [
+    paperAttempt(A1, 1, status, ["your-nrc", "fathers-nrc"], [
+      { paperCode: "your-nrc", status: "approved" },
+      { paperCode: "fathers-nrc", status: status === "approved" ? "approved" : "changes_requested" },
+    ]),
+  ];
+  attempt = { ...attempt!, status, stepStatus, reviewCount: 2 };
+  checklist.steps[0].status = stepStatus;
+  own = [{ id: "r1", sequence: 1, reviewerId: REVIEWER, reviewerName: "Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" }];
+};
+
+test("rule 3: reopen on a closed changes_requested attempt: one review, no status change", async () => {
+  closedAttempt1("changes_requested", "changes_requested");
+  const result = await decide(reopenInput());
+  assert.deepEqual(result, { ok: true, reviewId: "review-new", sequence: 3 });
+  assert.equal(writes[0].attemptStatus, null);
+  assert.equal(writes[0].stepStatus, null);
+});
+
+test("rule 3: reopen on a closed approved attempt with no open attempt: attempt and step changes_requested", async () => {
+  // A carried step that started by the 05.1 rule (current) over an approved attempt.
+  closedAttempt1("approved", "current");
+  await decide(reopenInput());
+  assert.equal(writes[0].attemptStatus, "changes_requested");
+  assert.equal(writes[0].stepStatus, "changes_requested");
+  // Already changes_requested: only the attempt moves.
+  writes = [];
+  closedAttempt1("approved", "changes_requested");
+  await decide(reopenInput());
+  assert.equal(writes[0].attemptStatus, "changes_requested");
+  assert.equal(writes[0].stepStatus, null);
+});
+
+test("rule 3: reopen of an older approved attempt while a newer attempt is open: the review only; attempt and step unchanged", async () => {
+  closedAttempt1("approved", "submitted");
+  paperStep.attempts.push(paperAttempt(A2, 2, "submitted", ["employment-letter"]));
+  const result = await decide(reopenInput());
+  assert.deepEqual(result, { ok: true, reviewId: "review-new", sequence: 3 });
+  assert.equal(writes[0].review.status, "changes_requested");
+  assert.equal(writes[0].attemptStatus, null);
+  assert.equal(writes[0].stepStatus, null);
+});
+
+test("rule 3: then closing the newer attempt can't complete the stage over the reopened paper", async () => {
+  closedAttempt1("approved", "submitted");
+  decided(A1, "your-nrc", "changes_requested"); // the reopen above, read back (attempt 1 stays approved)
+  paperStep.attempts.push(paperAttempt(A2, 2, "submitted", ["employment-letter"]));
+  attempt = { ...attempt!, id: A2, status: "submitted", reviewCount: 0 };
+  own = [];
+  await decide(input({ submissionId: A2, paperId: P.employ }));
+  assert.equal(writes[0].attemptStatus, "approved");
+  assert.equal(writes[0].stepStatus, "changes_requested");
+});
+
+test("rule 3: STAGE_COMPLETED after the stage completed; approving a closed paper or reopening a fixed one is STALE_ATTEMPT", async () => {
+  closedAttempt1("approved", "completed");
+  assert.deepEqual(await decide(reopenInput()), {
+    ok: false,
+    code: "STAGE_COMPLETED",
+  });
+  closedAttempt1("changes_requested", "changes_requested");
+  assert.deepEqual(await decide(input({ expectedPaperCount: 1 })), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+  own = [{ ...own[0], status: "changes_requested" }];
+  assert.deepEqual(
+    await decide(reopenInput({ paperId: P.father })),
+    { ok: false, code: "STALE_ATTEMPT" },
+  );
+  assert.deepEqual(writes, []);
+});
+
+test("rule 3: an older attempt when a newer one holds the paper is STALE_ATTEMPT", async () => {
+  closedAttempt1("changes_requested", "submitted");
+  paperStep.attempts.push(paperAttempt(A2, 2, "submitted", ["your-nrc"]));
+  assert.deepEqual(await decide(reopenInput()), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+});
+
+// ---------- concurrency, retries, stale ----------
+
+test("ALREADY_DECIDED per paper: another reviewer decided it since the page loaded; says who", async () => {
+  own = [{ id: "r1", sequence: 1, reviewerId: 9, reviewerName: "Staff Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" }];
+  attempt = { ...attempt!, reviewCount: 1 };
+  assert.deepEqual(await decide(fixInput()), {
+    ok: false,
+    code: "ALREADY_DECIDED",
+    decidedBy: { name: "Staff Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" },
+  });
+  assert.deepEqual(writes, []);
+});
+
+test("idempotent retry: the same decision by the same reviewer returns the first review", async () => {
+  own = [{ id: "r1", sequence: 4, reviewerId: REVIEWER, reviewerName: "Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" }];
+  attempt = { ...attempt!, reviewCount: 4 };
+  assert.deepEqual(await decide(input()), { ok: true, reviewId: "r1", sequence: 4 });
+  assert.deepEqual(writes, []);
+});
+
+test("STALE_ATTEMPT: plan replaced (attempt off the active checklist); expectedPaperCount ahead of the store", async () => {
+  attempt = { ...attempt!, active: false };
+  assert.deepEqual(await decide(input()), { ok: false, code: "STALE_ATTEMPT" });
+  attempt = { ...attempt, active: true };
+  assert.deepEqual(await decide(input({ expectedPaperCount: 2 })), {
+    ok: false,
+    code: "STALE_ATTEMPT",
+  });
+  assert.deepEqual(writes, []);
+});
+
+test("form rules: paperDecisionIssue is the server's rule", () => {
+  const ids = ["check-1-1"];
+  assert.equal(paperDecisionIssue({ decision: "approved", reasons: [] }, ids), null);
+  assert.equal(paperDecisionIssue({ decision: "changes_requested", reasons: [], feedback: "x" }, ids), "REASON_REQUIRED");
+  assert.equal(paperDecisionIssue({ decision: "changes_requested", reasons: ["other"] }, ids), "FEEDBACK_REQUIRED");
+  assert.equal(paperDecisionIssue({ decision: "changes_requested", reasons: ["other"], feedback: "x".repeat(2001) }, ids), "FEEDBACK_REQUIRED");
+  assert.equal(paperDecisionIssue({ decision: "changes_requested", reasons: ["check-1-1"], feedback: "x" }, ids), null);
+  assert.equal(paperDecisionIssue({ decision: "approved", reasons: ["check-2-1"] }, ids), "INVALID");
+});
+
+// ---------- intent, carried attempts, two reopens ----------
+
+test("intent: A opens Fix on a decided paper, B closes the attempt with the last paper, A's Fix is STALE_ATTEMPT (not a silent reopen)", async () => {
+  // Paper 3 (employment) was approved; A's page has it with expectedPaperCount 1.
+  decided(A1, "employment-letter", "approved");
+  decided(A1, "your-nrc", "approved");
+  attempt = { ...attempt!, reviewCount: 2 };
+  // B decides the last paper: the attempt closes.
+  const closing = await decide(input({ paperId: P.father }), 9);
+  assert.equal(closing.ok, true);
+  assert.equal(writes[0].attemptStatus, "approved");
+  // The store now reads the attempt closed.
+  decided(A1, "fathers-nrc", "approved");
+  paperStep.attempts[0].status = "approved";
+  attempt = { ...attempt, status: "approved", stepStatus: "completed", reviewCount: 3 };
+  own = [{ id: "r-e", sequence: 1, reviewerId: REVIEWER, reviewerName: "Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" }];
+  assert.deepEqual(
+    await decide(fixInput({ paperId: P.employ, expectedPaperCount: 1 })),
+    { ok: false, code: "STALE_ATTEMPT" },
+  );
+  assert.equal(writes.length, 1);
+});
+
+test("intent: reopen on an open attempt, or reopen with Approve, is STALE_ATTEMPT; a missing intent is INVALID", async () => {
+  decided(A1, "your-nrc", "approved");
+  own = [{ id: "r1", sequence: 1, reviewerId: REVIEWER, reviewerName: "Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" }];
+  assert.deepEqual(await decide(reopenInput()), { ok: false, code: "STALE_ATTEMPT" });
+  closedAttempt1("changes_requested", "changes_requested");
+  assert.deepEqual(
+    await decide(reopenInput({ decision: "approved" })),
+    { ok: false, code: "STALE_ATTEMPT" },
+  );
+  assert.deepEqual(await decide(input({ intent: undefined })), { ok: false, code: "INVALID" });
+  assert.deepEqual(writes, []);
+});
+
+test("carried submitted attempt: expectedPaperCount counts its own reviews only; the close counts carried decisions", async () => {
+  // Attempt 1 carried from the old checklist: your-nrc decided there (read through carried_from_id).
+  paperStep.attempts[0] = paperAttempt(A1, 1, "submitted", ["your-nrc", "fathers-nrc"], [
+    { paperCode: "your-nrc", status: "approved" },
+  ]);
+  attempt = { ...attempt!, reviewCount: 0 };
+  own = [];
+  // Changing the carried decision: own count 0.
+  const change = await decide(input({ expectedPaperCount: 0 }));
+  assert.deepEqual(change, { ok: true, reviewId: "review-new", sequence: 1 });
+  assert.equal(writes[0].attemptStatus, null, "fathers-nrc is still undecided");
+  // Deciding the only undecided paper closes it, counting the carried approval.
+  writes = [];
+  await decide(input({ paperId: P.father }));
+  assert.equal(writes[0].attemptStatus, "approved");
+  assert.equal(writes[0].stepStatus, "completed");
+});
+
+test("two reopens of one paper on a closed attempt by different staff: the second is ALREADY_DECIDED", async () => {
+  closedAttempt1("changes_requested", "changes_requested");
+  assert.equal((await decide(reopenInput())).ok, true);
+  // Staff B's page still has expectedPaperCount 1; the store now holds A's reopen.
+  own = [
+    ...own,
+    { id: "r-reopen", sequence: 3, reviewerId: REVIEWER, reviewerName: "Staff Su", status: "changes_requested", reviewedAt: "2026-12-02T06:00:00.000Z" },
+  ];
+  assert.deepEqual(await decide(reopenInput(), 9), {
+    ok: false,
+    code: "ALREADY_DECIDED",
+    decidedBy: { name: "Staff Su", status: "changes_requested", reviewedAt: "2026-12-02T06:00:00.000Z" },
+  });
+  // A's own retry succeeds with the same review.
+  assert.deepEqual(await decide(reopenInput()), { ok: true, reviewId: "r-reopen", sequence: 3 });
+  assert.equal(writes.length, 1);
+});

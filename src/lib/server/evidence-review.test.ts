@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
-import { documentReviewSchema } from "@/features/students/types/review";
+import {
+  documentReviewSchema,
+  paperDocumentReviewSchema,
+} from "@/features/students/types/review";
 import { testEnv } from "./auth-test-utils";
 import type { ReviewReader } from "./evidence-review";
 import type { R2Reader } from "./r2";
@@ -46,19 +49,28 @@ let logs: string[];
 let student: unknown;
 let step: unknown;
 let attempts: unknown[];
+/** Paper scope: the stage steps and each stage's attempts and papers. */
+let stageSteps: unknown[];
+let stageAttempts: Record<string, unknown[]>;
+let papers: unknown[];
 
 const reader: ReviewReader = {
   async student(id) {
     calls.push(`student:${id}`);
     return student;
   },
-  async step(id, taskKey, stepKey) {
-    calls.push(`step:${id}:${taskKey}:${stepKey}`);
-    return step;
+  async steps(id, taskKey, stepKeys) {
+    calls.push(`steps:${id}:${taskKey}:${stepKeys.join(",")}`);
+    if (taskKey === "legalized-papers") return stageSteps;
+    return step ? [step] : [];
   },
   async attempts(stepId) {
     calls.push(`attempts:${stepId}`);
-    return attempts;
+    return stageAttempts[stepId] ?? attempts;
+  },
+  async papers(stepId) {
+    calls.push(`papers:${stepId}`);
+    return papers;
   },
 };
 const r2: R2Reader = {
@@ -81,9 +93,17 @@ beforeEach(() => {
   student = { id: 13, name: "Aye Aye" };
   step = {
     id: "step-1",
+    key: "passport-copy:upload",
     status: "submitted",
     content: { title: { en: "Passport copy", mm: "" }, guidance },
+    config: { reviewScope: "attempt" },
+    school: "Hanyang University",
+    course: null,
+    level: null,
   };
+  stageAttempts = {};
+  stageSteps = [];
+  papers = [];
   attempts = [
     {
       id: "a2",
@@ -145,6 +165,7 @@ test("read: non-numeric, out-of-range id and unknown document are 404 without re
     ["13.5", "passport"],
     ["99999999999", "passport"],
     ["13", "photo"],
+    ["13", "passport-copy"],
     ["13", "toString"],
   ]) {
     const response = await get(id, document);
@@ -166,11 +187,12 @@ test("read: no Passport step on the active checklist gives step null", async () 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     student: { id: 13, name: "Aye Aye" },
+    scope: "attempt",
     step: null,
   });
   assert.deepEqual(calls, [
     "student:13",
-    "step:13:passport-copy:passport-copy:upload",
+    "steps:13:passport-copy:passport-copy:upload",
   ]);
 });
 
@@ -196,6 +218,8 @@ test("read: the step, its checks from the copied guidance, attempts newest first
     sizeBytes: 120334,
     url: "https://signed/students/13-aye/passport-copy/f3.jpg?type=application/pdf",
     expiresAt: "2026-12-02T04:05:00.000Z",
+    paperCode: null,
+    side: null,
   });
   // Storage keys never leave the server.
   assert.ok(!JSON.stringify(body).includes("storageKey"));
@@ -219,6 +243,7 @@ test("read: the step, its checks from the copied guidance, attempts newest first
     reviewer: { id: 7, name: "Staff Su" },
     reviewedAt: "2026-12-02T04:00:00.123Z",
     carried: false,
+    paperCode: null,
   });
 });
 
@@ -313,4 +338,220 @@ test("r2: a missing setting throws naming the variable, never its value", () => 
     () => r2mod.createR2Reader({ ...r2Env, R2_BUCKET: undefined }),
     /R2_BUCKET is required/,
   );
+});
+
+// ---------- 08.3: Photo, Application form, Legalized papers ----------
+
+test("read: photo-x2 and application-form use the attempt page; copied text is filled with the plan's school", async () => {
+  step = {
+    ...(step as object),
+    key: "application-form:upload",
+    content: {
+      title: { en: "Application form", mm: "လျှောက်လွှာ" },
+      guidance: [{ en: "{{school}}’s form", mm: "{{school}} ပုံစံ" }],
+    },
+  };
+  const body = documentReviewSchema.parse(
+    await (await get("13", "application-form")).json(),
+  );
+  assert.deepEqual(body.step?.checks[0].label, {
+    en: "Hanyang University’s form",
+    mm: "Hanyang University ပုံစံ",
+  });
+  assert.equal(calls[1], "steps:13:application-form:application-form:upload");
+  await get("13", "photo-x2");
+  assert.equal(calls.at(-2), "steps:13:photo-x2:photo-x2:upload");
+});
+
+const stage = (id: string, key: string, status: string, title: string) => ({
+  id,
+  key: `legalized-papers:${key}`,
+  status,
+  content: { title: { en: title, mm: "" } },
+  config: {
+    reviewScope: "paper",
+    preparationChecks: [
+      { id: `check-${id}-1`, label: "Names match your NRC" },
+      { id: `check-${id}-2`, label: { en: "At {{school}}", mm: "" } },
+    ],
+  },
+  school: "Hanyang University",
+  course: null,
+  level: null,
+});
+const paper = (id: string, code: string, requirement: string, config: object = {}) => ({
+  id,
+  code,
+  requirement,
+  config,
+});
+const paperFile = (id: string, paperCode: string, side: string | null) => ({
+  ...file(id),
+  paperCode,
+  side,
+});
+const paperReview = (paperCode: string, status: string, over: object = {}) =>
+  review({ id: `r-${paperCode}-${status}`, status, paperCode, checks: {}, ...over });
+
+const legalized = (stageKey?: string) =>
+  mod.documentReviewResponse("13", "legalized-papers", {
+    stage: stageKey,
+    getStaff: async () => ({ userId: 7 }),
+    reader,
+    r2: () => r2,
+    logError: (line) => logs.push(line),
+  });
+
+function legalizedFixture() {
+  stageSteps = [
+    stage("1", "stage-originals", "changes_requested", "Originals + Copies"),
+    stage("2", "stage-notary", "locked", "Notary"),
+  ];
+  papers = [
+    paper("p-your", "your-nrc", "required", {
+      title: { en: "Your NRC", mm: "သင့်မှတ်ပုံတင်" },
+      group: "group-family",
+      order: 1,
+      slots: ["front", "back"],
+    }),
+    paper("p-father", "fathers-nrc", "required", { title: { en: "Father’s NRC" }, order: 2 }),
+    paper("p-birth", "birth-certificate", "required"),
+    paper("p-employ", "employment-letter", "optional"),
+    paper("p-gone", "old-paper", "not_required"),
+  ];
+  stageAttempts["1"] = [
+    {
+      id: "a2",
+      attempt: 2,
+      status: "submitted",
+      submittedAt: "2026-12-03T05:00:00Z",
+      acknowledgments: ["check-1-1"],
+      carriedFrom: null,
+      expectedSequence: 0,
+      papers: ["fathers-nrc"],
+      files: [paperFile("f5", "fathers-nrc", "front"), paperFile("f6", "fathers-nrc", "back")],
+      reviews: [],
+    },
+    {
+      id: "a1",
+      attempt: 1,
+      status: "changes_requested",
+      submittedAt: "2026-12-02T05:00:00Z",
+      acknowledgments: ["check-1-1"],
+      carriedFrom: null,
+      expectedSequence: 3,
+      papers: ["your-nrc", "fathers-nrc"],
+      files: [
+        paperFile("f1", "your-nrc", "front"),
+        paperFile("f2", "your-nrc", "back"),
+        paperFile("f3", "fathers-nrc", "front"),
+        paperFile("f4", "fathers-nrc", "back"),
+      ],
+      reviews: [
+        paperReview("your-nrc", "approved", { sequence: 1, feedback: null }),
+        paperReview("fathers-nrc", "changes_requested", { sequence: 2 }),
+        // A reopen of Your NRC (made while attempt 2 is open).
+        paperReview("your-nrc", "changes_requested", { sequence: 3 }),
+      ],
+    },
+  ];
+}
+
+test("read: legalized-papers shows the stage switcher, the stage with an open attempt, papers with derived status and targets", async () => {
+  legalizedFixture();
+  stageSteps[0] = { ...(stageSteps[0] as object), status: "submitted" };
+  const response = await legalized();
+  assert.equal(response.status, 200);
+  const body = paperDocumentReviewSchema.parse(await response.json());
+  assert.deepEqual(
+    body.stages.map((s) => [s.key, s.status, s.title.mm]),
+    [
+      ["legalized-papers:stage-originals", "submitted", "Originals + Copies"],
+      ["legalized-papers:stage-notary", "locked", "Notary"],
+    ],
+  );
+  const step = body.step;
+  assert.ok(step);
+  assert.equal(step.key, "legalized-papers:stage-originals");
+  assert.equal(step.stageIndex, 1);
+  assert.equal(step.stageCount, 2);
+  assert.deepEqual(step.checks, [
+    { id: "check-1-1", label: { en: "Names match your NRC", mm: "Names match your NRC" } },
+    { id: "check-1-2", label: { en: "At Hanyang University", mm: "At Hanyang University" } },
+  ]);
+  // not_required papers are hidden.
+  assert.deepEqual(
+    step.papers.map((p) => [p.code, p.requirement, p.status, p.versions, p.target]),
+    [
+      ["your-nrc", "required", "changes_requested", 1, { submissionId: "a1", attempt: 1, expectedPaperCount: 2 }],
+      ["fathers-nrc", "required", "checking", 2, { submissionId: "a2", attempt: 2, expectedPaperCount: 0 }],
+      ["birth-certificate", "required", "to_do", 0, null],
+      ["employment-letter", "optional", "to_do", 0, null],
+    ],
+  );
+  assert.deepEqual(step.papers[0].title, { en: "Your NRC", mm: "သင့်မှတ်ပုံတင်" });
+  assert.deepEqual(step.papers[0].slots, ["front", "back"]);
+  assert.equal(step.papers[0].group, "group-family");
+  assert.deepEqual(step.papers[1].title, { en: "Father’s NRC", mm: "Father’s NRC" });
+  assert.deepEqual(step.papers[2].title.en, "birth-certificate");
+  assert.deepEqual(
+    step.attempts[1].files.map((f) => [f.id, f.paperCode, f.side]),
+    [
+      ["f1", "your-nrc", "front"],
+      ["f2", "your-nrc", "back"],
+      ["f3", "fathers-nrc", "front"],
+      ["f4", "fathers-nrc", "back"],
+    ],
+  );
+  assert.equal(step.attempts[1].reviews[2].paperCode, "your-nrc");
+  // Staff see the staff note; storage keys never leave the server.
+  assert.equal(step.attempts[1].reviews[1].staffNote, "Checked with the embassy list");
+  assert.ok(!JSON.stringify(body).includes("storageKey"));
+  assert.deepEqual(calls, [
+    "student:13",
+    "steps:13:legalized-papers:legalized-papers:stage-originals,legalized-papers:stage-notary,legalized-papers:stage-mofa,legalized-papers:stage-embassy",
+    "attempts:1",
+    "papers:1",
+  ]);
+});
+
+test("read: ?stage picks another stage; an unknown stage is 404; no submitted stage shows the open one", async () => {
+  legalizedFixture();
+  const notary = paperDocumentReviewSchema.parse(
+    await (await legalized("legalized-papers:stage-notary")).json(),
+  );
+  assert.equal(notary.step?.key, "legalized-papers:stage-notary");
+  assert.equal(notary.step?.stageIndex, 2);
+  assert.equal((await legalized("legalized-papers:stage-nope")).status, 404);
+  const open = paperDocumentReviewSchema.parse(await (await legalized()).json());
+  assert.equal(open.step?.key, "legalized-papers:stage-originals");
+});
+
+test("read: no Legalized steps on the checklist gives stages [] and step null", async () => {
+  stageSteps = [];
+  assert.deepEqual(await (await legalized()).json(), {
+    student: { id: 13, name: "Aye Aye" },
+    scope: "paper",
+    stages: [],
+    step: null,
+  });
+});
+
+test("read: a malformed ?stage is 404 without reading; an empty one is ignored", async () => {
+  legalizedFixture();
+  for (const bad of ["Legalized Papers", "x".repeat(65), "stage';--", "../stage"]) {
+    assert.equal((await legalized(bad)).status, 404, bad);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal((await legalized("")).status, 200);
+});
+
+test("read: a task with every stage locked shows Originals; every stage completed shows the last", async () => {
+  legalizedFixture();
+  stageSteps = stageSteps.map((s) => ({ ...(s as object), status: "locked" }));
+  let body = paperDocumentReviewSchema.parse(await (await legalized()).json());
+  assert.equal(body.step?.key, "legalized-papers:stage-originals");
+  stageSteps = stageSteps.map((s) => ({ ...(s as object), status: "completed" }));
+  body = paperDocumentReviewSchema.parse(await (await legalized()).json());
+  assert.equal(body.step?.key, "legalized-papers:stage-notary");
 });

@@ -54,6 +54,24 @@ describe("taskGroup", () => {
     assert.equal(taskGroup(task("a", "locked")), "later");
     assert.equal(taskGroup(task("a", "completed")), "done");
   });
+  it("a current task whose newest attempt is submitted is Checking", () => {
+    const attempt = (status: "submitted" | "approved" | "changes_requested") => ({
+      attempt: 1,
+      submittedAt: "2026-12-02T10:00:00.000Z",
+      status,
+      decidedBy: null,
+      decidedAt: null,
+    });
+    const group = (
+      status: WorkflowStatus,
+      latestAttempt: ChecklistTask["latestAttempt"],
+    ) => taskGroup(task("a", status, { latestAttempt }));
+    assert.equal(group("current", attempt("submitted")), "checking");
+    assert.equal(group("changes_requested", attempt("submitted")), "checking");
+    assert.equal(group("current", attempt("approved")), "todo");
+    assert.equal(group("current", attempt("changes_requested")), "todo");
+    assert.equal(group("current", null), "todo");
+  });
   it("an active task with a long-term step is Long-term, at any depth", () => {
     const goal = [step("s", "current", "goal_check_in")];
     const nested = [

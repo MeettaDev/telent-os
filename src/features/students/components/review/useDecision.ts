@@ -13,7 +13,10 @@ type Kind = "approved" | "fix" | "newCopy";
  * Sends one decision. Resolves to a message to show beside the form (a rule the form should have caught),
  * or null when it is done: success, or a stale page that was refetched and shows its own notice.
  */
-export function useDecision(onNotice: (message: string) => void) {
+export function useDecision(
+  onNotice: (message: string) => void,
+  docName: string,
+) {
   const { dictionary } = useLocale();
   const p = dictionary.studentWorkspace.review.passport;
   const queryClient = useQueryClient();
@@ -29,7 +32,7 @@ export function useDecision(onNotice: (message: string) => void) {
         await queryClient.invalidateQueries({ queryKey: studentKeys.all });
         toast.success(
           kind === "approved"
-            ? p.approvedToast
+            ? p.approvedToast.replace("{doc}", docName)
             : kind === "fix"
               ? p.fixToast
               : p.newCopyToast,

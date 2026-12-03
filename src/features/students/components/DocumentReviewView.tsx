@@ -11,7 +11,8 @@ import {
 } from "@/common/components/RegionSkeleton";
 import {
   isNotFoundError,
-  usePassportReview,
+  useDocumentReview,
+  type AttemptDocumentId,
 } from "@/features/students/queries";
 import type { ReviewAttempt } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
@@ -19,6 +20,7 @@ import { ReviewDecisionPanel } from "./review/ReviewDecisionPanel";
 import { ReviewFiles } from "./review/ReviewFiles";
 import { ReviewHistory } from "./review/ReviewHistory";
 import { ReviewPapers } from "./review/ReviewPapers";
+import { reviewDocuments } from "@/features/students/review-documents";
 
 const isOlderThan4Minutes = (updatedAt: number) =>
   Date.now() - updatedAt >= 4 * 60_000;
@@ -43,14 +45,22 @@ function statusBadge(
   return { label: p.statusChecking, variant: "purple" as const };
 }
 
-/** The Passport review page: files, the student's ticked lines, the checks, the decision and every attempt's history. */
-export function DocumentReviewView({ studentId }: { studentId: string }) {
+/** The Passport, Photo and Application form review page: files, the student's ticked lines, the checks, the decision and every attempt's history. */
+export function DocumentReviewView({
+  studentId,
+  page = "passport",
+}: {
+  studentId: string;
+  page?: AttemptDocumentId;
+}) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
   const p = t.review.passport;
+  const docKey = reviewDocuments[page].nameKey;
+  const docName = t.review.papers[docKey];
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
   const { data, error, isError, refetch, dataUpdatedAt } =
-    usePassportReview(id);
+    useDocumentReview(id, page);
   // The notice belongs to the attempt state it was raised on: a different attempt or review count drops it.
   const [notice, setNotice] = useState<{ message: string; key: string } | null>(
     null,
@@ -78,7 +88,7 @@ export function DocumentReviewView({ studentId }: { studentId: string }) {
   };
   const header = (actions?: React.ReactNode) => (
     <WorkspacePageHeader
-      title={t.review.title + " · " + t.review.papers.passport}
+      title={t.review.title + " · " + docName}
       description={
         name ? name + (attempt ? " · " + p.attempt.replace("{n}", String(attempt.attempt)) : "") : undefined
       }
@@ -90,7 +100,7 @@ export function DocumentReviewView({ studentId }: { studentId: string }) {
       breadcrumbs={[
         { label: t.breadcrumb, href: "/students" },
         ...(name ? [{ label: name, href: "/students/" + id }] : []),
-        { label: t.review.papers.passport },
+        { label: docName },
       ]}
       actions={actions}
     />
@@ -131,9 +141,13 @@ export function DocumentReviewView({ studentId }: { studentId: string }) {
         <div className="px-4 pb-10 md:px-6 xl:px-8">
           <Card>
             <CardContent className="py-10 text-center">
-              <h2 className="text-base font-semibold">{p.noStep}</h2>
+              <h2 className="text-base font-semibold">
+                {p.noStep.replace("{doc}", docName)}
+              </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                {p.noStepBody.replace("{name}", data.student.name)}
+                {p.noStepBody
+                  .replace("{doc}", docName)
+                  .replace("{name}", data.student.name)}
               </p>
             </CardContent>
           </Card>
@@ -152,7 +166,9 @@ export function DocumentReviewView({ studentId }: { studentId: string }) {
                 : step.status === "locked"
                   ? p.locked
                   : p.waitingStudent
-              ).replace("{name}", data.student.name)}
+              )
+                .replace("{doc}", docName)
+                .replace("{name}", data.student.name)}
             </CardContent>
           </Card>
         </div>
@@ -173,12 +189,13 @@ export function DocumentReviewView({ studentId }: { studentId: string }) {
       )}
       <div className={gridClass}>
         <div className="min-w-0 xl:col-span-3">
-          <ReviewPapers attempt={attempt} />
+          <ReviewPapers attempt={attempt} docName={docName} />
         </div>
         <div className="min-w-0 xl:col-span-5">
           <ReviewFiles
             attempt={attempt}
             previous={step.attempts[1]}
+            docName={docName}
             freshUrl={freshUrl}
           />
         </div>
@@ -186,6 +203,7 @@ export function DocumentReviewView({ studentId }: { studentId: string }) {
           <ReviewDecisionPanel
             key={attempt.id + ":" + attempt.expectedSequence}
             studentId={data.student.id}
+            docKey={docKey}
             step={step}
             attempt={attempt}
             onNotice={(message) =>

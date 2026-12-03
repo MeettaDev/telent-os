@@ -10,6 +10,7 @@ let NEEDS_ACTION: typeof import("./students").NEEDS_ACTION;
 let OPEN_CHANGE_REQUEST: typeof import("./students").OPEN_CHANGE_REQUEST;
 let WAITING_REVIEW: typeof import("./students").WAITING_REVIEW;
 let studentsSummaryResponse: typeof import("./students").studentsSummaryResponse;
+let reviewStepKeys: readonly string[];
 
 before(async () => {
   Object.assign(process.env, testEnv);
@@ -21,6 +22,7 @@ before(async () => {
     OPEN_CHANGE_REQUEST,
     WAITING_REVIEW,
   } = await import("./students"));
+  ({ reviewStepKeys } = await import("./evidence-review"));
 });
 
 let calls: unknown[];
@@ -405,8 +407,8 @@ test("review SQL: a step of the active checklist whose latest attempt is submitt
   const text = WAITING_REVIEW.sql.replace(/\s+/g, " ");
   assert.match(text, /ct\.checklist_id = j\.active_checklist_id/);
   // Only steps staff can open on a review page count.
-  assert.match(text, /s\.step_key IN \(\?\)/);
-  assert.deepEqual(WAITING_REVIEW.values, ["passport-copy:upload"]);
+  assert.match(text, /s\.step_key IN \(\?(,\?)*\)/);
+  assert.deepEqual(WAITING_REVIEW.values, [...reviewStepKeys]);
   assert.match(text, /a\.status = 'submitted'/);
   assert.match(
     text,

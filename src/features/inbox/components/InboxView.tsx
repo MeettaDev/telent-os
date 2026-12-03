@@ -264,10 +264,10 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
           : ""}
       </p>
       <Link
-        href={review ? studentUrl + "/review/legalized" : studentUrl}
+        href={studentUrl}
         className="w-fit rounded-sm text-sm font-semibold text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {review ? s.detail.openReview : t.openStudent} ›
+        {t.openStudent} ›
       </Link>
     </>
   );
@@ -527,11 +527,9 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
                     item.kind === "file"
                       ? (item.fileName ??
                         (item.paper
-                          ? item.request && item.paper === "fatherNrc"
-                            ? t.initialFile
-                            : (s.review.papers[
-                                item.paper as keyof typeof s.review.papers
-                              ] ?? item.paper)
+                          ? (s.review.papers[
+                              item.paper as keyof typeof s.review.papers
+                            ] ?? item.paper)
                           : item.document
                             ? s.documents[item.document].title
                             : t.fileRequest.other))
@@ -676,16 +674,14 @@ export function InboxView({ initialStudent }: { initialStudent?: string }) {
                 <InboxFileSheet
                   key={id}
                   student={student}
-                  may={fixture?.key === "may"}
                   onClose={() => setAction(null)}
                   onRestoreFocus={() => drawerTrigger.current?.focus()}
-                  onSend={(file, message, seededOpen) => {
+                  onSend={(file, message) => {
                     const undo = requestFile(
                       id,
                       file,
                       message,
                       user.name,
-                      seededOpen,
                     );
                     setSelectedId(id);
                     setError("");

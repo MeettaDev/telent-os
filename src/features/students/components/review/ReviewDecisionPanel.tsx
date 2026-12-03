@@ -4,6 +4,7 @@ import { Check, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { dictionaries } from "@/common/i18n/dictionaries";
 import { Textarea } from "@/components/ui/textarea";
 import { localized } from "@/features/task-templates/labels";
 import {
@@ -17,6 +18,7 @@ import { reviewDate } from "./format";
 import { useLocale } from "@/providers/locale-provider";
 import { ReviewFixDialog } from "../ReviewFixDialog";
 import { orangeOutlineButton } from "./styles";
+import type { DocKey } from "./format";
 import { useDecision } from "./useDecision";
 
 /** The checks a form starts from: the attempt's last decision, so an approved Passport opens all OK. */
@@ -33,9 +35,11 @@ export function ReviewDecisionPanel({
   studentId,
   step,
   attempt,
+  docKey,
   onNotice,
 }: {
   studentId: number;
+  docKey: DocKey;
   step: ReviewStep;
   attempt: ReviewAttempt;
   onNotice: (message: string) => void;
@@ -48,7 +52,8 @@ export function ReviewDecisionPanel({
   const [staffNote, setStaffNote] = useState("");
   const [dialog, setDialog] = useState<"fix" | "newCopy" | null>(null);
   const [error, setError] = useState("");
-  const { decide, pending } = useDecision(onNotice);
+  const docName = t.papers[docKey];
+  const { decide, pending } = useDecision(onNotice, docName);
   const ids = step.checks.map((check) => check.id);
   const open = attempt.status === "submitted";
   const approved = attempt.status === "approved";
@@ -147,7 +152,7 @@ export function ReviewDecisionPanel({
                             : "bg-card text-orange-700 shadow-sm dark:text-orange-300"),
                       )}
                       onClick={() => {
-                        setValues({ ...values, [check.id]: value });
+                        setValues((current) => ({ ...current, [check.id]: value }));
                         setError("");
                       }}
                     >
@@ -195,7 +200,7 @@ export function ReviewDecisionPanel({
                 role="status"
                 className="text-sm text-emerald-700 dark:text-emerald-300"
               >
-                {p.approvedBody}
+                {p.approvedBody.replace("{doc}", docName)}
               </p>
               {canReopen && (
                 <Button
@@ -264,10 +269,10 @@ export function ReviewDecisionPanel({
                 aria-pressed={values[check.id] === "fix"}
                 className={chip(values[check.id] === "fix")}
                 onClick={() =>
-                  setValues({
-                    ...values,
-                    [check.id]: values[check.id] === "fix" ? "ok" : "fix",
-                  })
+                  setValues((current) => ({
+                    ...current,
+                    [check.id]: current[check.id] === "fix" ? "ok" : "fix",
+                  }))
                 }
               >
                 {localized(check.label, locale)}
@@ -308,16 +313,26 @@ export function ReviewDecisionPanel({
         {dialog && (
           <ReviewFixDialog
             mode={dialog}
+            scope="attempt"
+            docName={(language) =>
+              dictionaries[language].studentWorkspace.review.papers[docKey]
+            }
             checks={step.checks}
-            values={values}
+            selected={ids.filter((id) => values[id] === "fix")}
             other={other}
             onOtherChange={setOther}
-            base={base}
+            hasStaffNote={Boolean(staffNote)}
             pending={pending}
             onCancel={() => setDialog(null)}
-            onSend={async (input) => {
+            onSend={async (feedback) => {
               const message = await decide(
-                input,
+                {
+                  ...base,
+                  decision: "changes_requested",
+                  checks: values,
+                  reasons: other ? ["other"] : [],
+                  feedback,
+                },
                 dialog === "fix" ? "fix" : "newCopy",
               );
               if (!message) setDialog(null);

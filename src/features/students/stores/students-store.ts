@@ -40,28 +40,20 @@ type State = WorkspaceData & {
     action: FileAction,
     text: string,
     author: string,
-    seededOpen: boolean,
   ) => () => void;
 };
 
 export function openFileRequest(
   state: Pick<WorkspaceData, "messages" | "documents" | "reviews">,
   id: string,
-  file: Pick<FileAction, "document" | "paper" | "fileName">,
+  file: Pick<FileAction, "document" | "fileName">,
 ) {
   const key = id + ":" + file.document;
-  if (
-    state.documents[key] === "approved" ||
-    (file.paper &&
-      state.reviews[key]?.find(({ id }) => id === file.paper)?.status ===
-        "approved")
-  )
-    return;
+  if (state.documents[key] === "approved") return;
   return state.messages[id]?.findLast(
     ({ action }) =>
       action?.kind === "file" &&
       action.document === file.document &&
-      action.paper === file.paper &&
       action.fileName?.toLowerCase() === file.fileName?.toLowerCase(),
   );
 }
@@ -138,24 +130,18 @@ export const useStudentsStore = create<State>()(
           history: appendHistory(state, id, entry),
         }));
       },
-      requestInboxFile(id, action, text, author, seededOpen) {
+      requestInboxFile(id, action, text, author) {
         const parsed = messageActionSchema.parse(action);
         if (parsed.kind !== "file") throw new Error("Expected a file request");
         const previous = get();
         const key = id + ":" + parsed.document;
         const existing = openFileRequest(previous, id, parsed);
-        const status = parsed.paper ? "fix" : "toSend";
+        const status = "toSend";
         const oldPapers = previous.reviews[key] ?? [];
-        if (parsed.paper && !oldPapers.some(({ id }) => id === parsed.paper))
-          throw new Error("Unknown paper");
-        const papers = oldPapers.map((paper) =>
-          parsed.paper && paper.id !== parsed.paper
-            ? paper
-            : {
-                ...paper,
-                status: parsed.paper ? ("fix" as const) : ("checking" as const),
-              },
-        );
+        const papers = oldPapers.map((paper) => ({
+          ...paper,
+          status: "checking" as const,
+        }));
         const entry = event("fileRequested", text.trim());
         const message: StudentMessage = {
           id: existing?.id ?? entry.id,
@@ -164,7 +150,7 @@ export const useStudentsStore = create<State>()(
           author,
           action: {
             ...parsed,
-            request: { updated: Boolean(existing || seededOpen) },
+            request: { updated: Boolean(existing) },
           },
         };
         const earlier = previous.messages[id] ?? [];
