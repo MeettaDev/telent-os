@@ -300,7 +300,7 @@ const rawLayout = z.object({
   firstChannel: studentDetailSchema.shape.firstChannel,
 });
 
-const rawDetail = z
+export const rawDetail = z
   .looseObject({
     id: z.number().int(),
     name: z.string(),

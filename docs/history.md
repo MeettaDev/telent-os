@@ -572,3 +572,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - `AGENTS.md`: "Current state" updated to the areas now on real data; the data-fetching and table rules moved to `docs/data-fetching.md` with a short summary left in place; build runs before a commit (teammates only when the lead asks).
 - Workspace side (in `meetta/`, not in this repo): shared teammate rules in the root `AGENTS.md`, `/build-feature` compacted with the grill checklist in `meetta/docs/grill-checklist.md`, agent definitions trimmed, findings routed through the lead, thermonuclear review once per area, roadmap log moved to `ROADMAP-log.md`.
 - Validation: docs only, no code changed.
+
+## 2026-12-03 — 13.1 Group text chat (Inbox)
+
+- Inbox is real: `GET /api/inbox/threads` (Waiting / All / Mine, name search, keyset paging, every student from Neon joined with Stream) and `/api/inbox/threads/[studentId]` (step, university, next action; ensures the channel), staff token route `GET /api/chat/token`, browser Stream client with a per-channel outbox. Thread list, conversation with sender names, reactions, quote replies, emoji picker, edit, delete own (with confirm), Seen, side panel with Open review, phone layout (list → conversation → details sheet).
+- Staff chat membership follows the staff actions: Add staff adds, Deactivate removes and revokes Stream tokens and deactivates the Stream user, Reactivate adds back, Add student creates the channel; Stream failures are logged and never undo the action. Dependencies: `@stream-io/node-sdk` (server), `stream-chat` ^10 (browser).
+- Mocks removed: `inbox-data.ts`, inbox fixture keys and branches, the `messages` slice of `students-store.ts`. The file, call and guide sheets stay unmounted for 13.3 and 13.4; the sidebar Inbox count waits for area 20.
+- Validation: typecheck, lint, `npm test` (821 pass, 0 fail), `npm run build`; security and edge-cases reviews with no blocking findings left; signed-in test with `UAT_ADMIN_*` at desktop and 375 px, light and dark, English and Myanmar.
+- Next: 13.2 Images, video and stickers.

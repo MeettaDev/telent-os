@@ -13,6 +13,12 @@ type Deps = {
   createStaffAccount: (input: CreateStaffInput, actorId: number) => Promise<{ id: number }>;
   revalidatePath: (path: string) => void;
   log: (line: string) => void;
+  /**
+   * 13.1: adds the new staff member to every student chat. Must not fail the action.
+   * shortcut: the `npm run staff:create` CLI (scripts/create-staff.ts) skips this; run
+   * `npm run chat:backfill` in meetta-v3 after it to sync membership.
+   */
+  staffCreated: (userId: number) => Promise<void>;
 };
 
 /** The createStaff Server Action's logic, with its collaborators passed in so tests can bind them. */
@@ -32,6 +38,12 @@ export function createStaffWith(deps: Deps) {
     // IDs and role only: never the email or password.
     deps.log(`staff.create actor=${actor.userId} target=${created.id} role=${parsed.data.role}`);
     deps.revalidatePath("/staffs");
+    // After the account row exists; a Stream failure is logged and fixed by `npm run chat:backfill`.
+    try {
+      await deps.staffCreated(created.id);
+    } catch {
+      deps.log(`staff.create_chat_failed target=${created.id}`);
+    }
     return { ok: true };
   };
 }

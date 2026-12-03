@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { chat } from "@/lib/server/chat";
 import { requireSuperAdmin } from "@/lib/server/staff";
 import {
   changeStaffAccountRole,
@@ -30,6 +31,7 @@ const runCreateStaff = createStaffWith({
   createStaffAccount: (input, actorId) => createStaffAccount(input, { source: "admin", actorId }),
   revalidatePath: (path) => revalidatePath(path),
   log,
+  staffCreated: (userId) => chat.staffCreated(userId),
 });
 
 /** Super admins only. Expected failures come back as error codes, never as a thrown 500. */
@@ -67,6 +69,10 @@ const deactivationDeps = {
   setDeactivated: setStaffAccountDeactivated,
   revalidatePath: (path: string) => revalidatePath(path),
   log,
+  chat: {
+    staffDeactivated: (userId: number) => chat.staffDeactivated(userId),
+    staffReactivated: (userId: number) => chat.staffReactivated(userId),
+  },
 };
 const runDeactivateStaff = setStaffDeactivatedWith(deactivationDeps, "deactivate");
 const runReactivateStaff = setStaffDeactivatedWith(deactivationDeps, "reactivate");

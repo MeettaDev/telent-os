@@ -12,6 +12,8 @@ let calls: { input: CreateStaffInput; actorId: number }[];
 let outcome: () => Promise<{ id: number }>;
 let revalidated: string[];
 let logged: string[];
+let chatCalls: number[];
+let chatError: Error | null;
 let createStaff: (input: unknown) => Promise<unknown>;
 let Errors: typeof StaffAccountError;
 
@@ -24,6 +26,8 @@ beforeEach(async () => {
   outcome = async () => ({ id: 42 });
   revalidated = [];
   logged = [];
+  chatCalls = [];
+  chatError = null;
   const { createStaffGuards } = await import("@/lib/server/staff");
   Errors = (await import("@/lib/server/staff-accounts")).StaffAccountError;
   const { createStaffWith } = await import("./create-staff");
@@ -35,6 +39,11 @@ beforeEach(async () => {
     },
     revalidatePath: (path) => void revalidated.push(path),
     log: (line) => void logged.push(line),
+    // 13.1: Stream membership; the real one (chat.staffCreated) logs its own failures and never throws.
+    staffCreated: async (userId) => {
+      chatCalls.push(userId);
+      if (chatError) throw chatError;
+    },
   });
 });
 
@@ -59,6 +68,7 @@ function assertNothingWritten() {
   assert.deepEqual(calls, []);
   assert.deepEqual(revalidated, []);
   assert.deepEqual(logged, []);
+  assert.deepEqual(chatCalls, []);
 }
 
 test("a super admin adds staff as the actor; revalidated and logged with IDs and role, no secrets", async () => {
@@ -108,4 +118,27 @@ test("an unexpected error (e.g. a failed audit insert) is rethrown and nothing i
   await assert.rejects(createStaff(input), boom);
   assert.deepEqual(revalidated, []);
   assert.deepEqual(logged, []);
+});
+
+test("13.1: after the account exists, the new staff member is added to every student chat", async () => {
+  await signInAs("super_admin");
+  assert.deepEqual(await createStaff(input), { ok: true });
+  assert.deepEqual(chatCalls, [42]);
+});
+
+test("13.1: a chat failure never fails Add staff; it is logged with ids only", async () => {
+  const actor = await signInAs("super_admin");
+  chatError = new Error("stream down");
+  assert.deepEqual(await createStaff(input), { ok: true });
+  assert.deepEqual(revalidated, ["/staffs"]);
+  assert.deepEqual(logged, [`staff.create actor=${actor} target=42 role=admin`, "staff.create_chat_failed target=42"]);
+});
+
+test("13.1: a refused or failed create never touches chat", async () => {
+  await signInAs("super_admin");
+  outcome = async () => {
+    throw new Errors("refused", "staffExists");
+  };
+  await createStaff(input);
+  assert.deepEqual(chatCalls, []);
 });

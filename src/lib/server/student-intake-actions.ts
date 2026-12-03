@@ -200,10 +200,13 @@ const matchShape = z.object({
 export function createIntakeActions({
   getStaff,
   store = dbStore,
+  studentCreated,
   log = (line) => console.info(line),
 }: {
   getStaff: GetStaff;
   store?: IntakeStore;
+  /** 13.1: ensures the new student's Stream channel. Must not fail the action. */
+  studentCreated: (studentId: number) => Promise<void>;
   log?: (line: string) => void;
 }) {
   async function createStudent(input: unknown): Promise<CreateStudentResult> {
@@ -242,6 +245,13 @@ export function createIntakeActions({
       });
       // Only the owner check can stop the insert (a null owner always passes).
       if (studentId === null) return { ok: false, code: "OWNER_UNAVAILABLE" };
+      // After the row committed, so staff can write before the student first signs in. A
+      // Stream failure is logged; the next token call or `npm run chat:backfill` repairs it.
+      try {
+        await studentCreated(studentId);
+      } catch {
+        log(`student.create_chat_failed student=${studentId}`);
+      }
       return { ok: true, studentId };
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;

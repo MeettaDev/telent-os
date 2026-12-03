@@ -1,82 +1,129 @@
 # 13 — Inbox
 
-> Draft — confirm in this feature's /grill-me before building.
-
 Platform: Admin (`telent-os`) · Other side: [mobile chat](../../../meetta-v3/docs/features/13-chat.md)
 
 ## Goal
-A real staff inbox over student chat. Every student has a chat from the moment their account is registered.
+A real staff Inbox over every student's group chat. Every student has a chat from the moment their account exists; any staff member reads and replies, and staff see who wrote each message.
 
 ## Current state (from code)
 **Inbox** — route `src/app/(workspace)/inbox/page.tsx` → `src/features/inbox/components/InboxView.tsx`.
 - Threads = fixture `inboxThreads` (`src/features/inbox/mocks/inbox-data.ts`: 5 student IDs, `waiting` flags, fixed times) ∪ students with messages in `students-store.ts`. Incoming student texts are dictionary fixtures (`inboxWorkspace.incoming.*`). Filters `waiting | all | mine` ("mine" = counselor and `owner === "H"`, hardcoded).
-- Composer + templates; actions: `InboxFileSheet.tsx` (ask for father's NRC / passport / photo / other named file, due date, message, 10 s undo via `requestInboxFile`), `InboxCallSheet.tsx` (30-min call, `online|office`, host, slot clash check `isCallSlotTaken` in `src/features/students/lib/student-workflow.ts`), `InboxActionDialog.tsx` (share guide `passport|topik|consultation`).
-- Messages (`messageSchema`: text, author, optional `file|call|guide` action) live only in localStorage. Students always see sender "Meetta".
-- Sidebar inbox badge = `waitingCount()` from the fixture.
+- Composer + templates; actions: `InboxFileSheet.tsx`, `InboxCallSheet.tsx`, `InboxActionDialog.tsx` (designs for 13.3 and 13.4).
+- Messages (`messageSchema`) live only in localStorage. Students always see sender "Meetta".
 
-**DB** — No message tables exist in Prisma; the dbml plans a `message` table.
+**DB** — No message tables; chat lives on Stream.
 
 ## Steps
 
-The ordered step list lives in [13-chat.md](../../../meetta-v3/docs/features/13-chat.md#steps). This doc details steps 13.1, 13.2, 13.3.
+The ordered step list lives in [13-chat.md](../../../meetta-v3/docs/features/13-chat.md#steps) (13.1 group text chat, 13.2 images/video/stickers, 13.3 custom cards, 13.4 guides and templates). This doc details the admin side.
 
-### 13.1 Text chat
+### 13.1 Group text chat
 
-Decisions: [mobile 13.1](../../../meetta-v3/docs/features/13-chat.md#131-text-chat).
+Model, grants, welcome, access and message states: [mobile 13.1](../../../meetta-v3/docs/features/13-chat.md#131-group-text-chat). Design: `meetta/chat-admin.png`, first frame.
 
-### 13.2 Event lines, file and call actions
+**Who and where**
+
+- Route `/inbox`, sidebar label "Inbox". Every active staff member (`admin`, `super_admin`) sees every thread and can reply; no student is hidden from any staff member. Students never reach it.
+- Staff connect to Stream on every workspace page (one client, loaded once in the workspace shell), so "Online" on mobile means a staff member has the admin open.
+
+**Thread list (left column)**
+
+- Pills: **Waiting N** (the student sent the last message; system and staff messages never count), **All**, **Mine** (the student's journey owner is the session user, from 15.3; empty until assigned). Waiting is the default.
+- Search by student name above the list.
+- Row: avatar initial, student name, time of last message (today: time; yesterday: "Yesterday"; older: date), and the last message's first two lines. Waiting rows show the time in the overdue colour, as in the design.
+- Sorted by last message, newest first; 30 per page, more on scroll. Students with no message yet appear only in All and in search.
+- The list is read on the server through the guarded route `GET /api/inbox/threads?filter=&q=&cursor=` and the `inboxKeys` query hook (repo data-fetching rule; search debounced 1.8 s, filter and search in the URL): Stream server client for channels and last messages, joined with Neon for name, owner, step and university; filtering happens on the server. It refreshes live when a new message arrives on any channel (Stream event → invalidate `inboxKeys`).
+
+**Conversation (middle column)**
+
+- Header: avatar, student name, current step (e.g. "Documents · Legalized papers step 1 · app"), "active now" when the student is online; **Open student** → `/students/<id>`.
+- Messages as in the design: student left (grey), staff right. Above or under each staff message: the sender's name and time (e.g. "Hsu Wai · 08:40"); welcome and other system messages show "Meetta". Seen on staff messages once the student read them.
+- Hover a message (long-press on a phone): React (same six as mobile), Reply, Copy; Edit on own messages; **Delete on own messages only**, with a confirm ("Delete this message? The student will see 'Message deleted'."). "Edited" and "Message deleted" as on mobile.
+- Composer: "Write in English or Burmese...", an emoji button with a small picker, Send; Enter sends, Shift+Enter is a new line; 1000-character limit. Failed send keeps the text with Retry; retry never duplicates.
+- Opening a thread marks it read for the session user.
+- Hidden in 13.1: Ask for a file, Book a call (13.3); Share a guide, Templates (13.4).
+
+**Side panel (right column)**
+
+- Student name; university and program with intake (e.g. "Kunjang · Advanced Materials · Mar 2027") where a saved university or plan exists; nothing otherwise.
+- "NOW · <whose turn>": the student's current next action from the existing next-action read, with **Open review ›** when it is a review (links to the existing review page) and nothing when there is none.
+
+**Phone width**
+
+- The thread list is the first screen; a thread opens the conversation full screen with a back button; the side panel opens as a sheet from an info button in the header; the composer stays above the keyboard.
+
+**Staff membership** (with the 01 and 15 staff actions)
+
+- Add staff (`create-staff.ts`) adds the new person to every student channel after the user row exists; a Stream failure is logged and fixed by rerunning `npm run chat:backfill` in `meetta-v3` (which also re-syncs members), never by failing staff creation.
+- Deactivate (`deactivate-staff.ts`) removes the person from every channel; Reactivate adds them back. Deactivate also revokes their Stream tokens (user's call, Q2).
+- Add student (`src/lib/server/students.ts`, 02) ensures the student's Stream user and channel.
+
+**Tile and count targets**
+
+- "Waiting N" pill = the rows the Waiting filter shows.
+- Sidebar Inbox count: hidden until area 20 (the fixture count is removed).
+
+**Refresh:** everything in the Inbox is live from Stream events; Neon data in the header and side panel (step, owner, next action) is read when the thread opens.
+
+**Dark mode** on every part, matching the existing workspace pages.
+
+**Files (`telent-os`)**
+
+- `src/lib/server/chat.ts`: Stream server client, `ensureStudentChannel`, staff membership add/remove.
+- `src/app/api/chat/token/route.ts`: staff token (active staff only, 1 hour).
+- `src/features/inbox/`: `queries.ts` (`inboxKeys`), `src/app/api/inbox/threads/route.ts` and its server read; `InboxView.tsx` rewritten into thread list, conversation, side panel and composer components (each file under the repo's size rule); Stream client provider in the workspace shell.
+- `create-staff.ts`, `deactivate-staff.ts` (membership), `src/lib/server/students.ts` (ensure channel on Add student).
+- Dictionary `inboxWorkspace.*` (en, my).
+- Delete: `src/features/inbox/mocks/inbox-data.ts`; `inboxWorkspace.incoming`, `initialReply*`, `times` fixture keys; fixture branches in `InboxView.tsx`; `messages` parts of `students-store.ts`. `InboxFileSheet.tsx`, `InboxCallSheet.tsx` and `InboxActionDialog.tsx` stay unmounted until 13.3 and 13.4 replace them.
+- `package.json`: `stream-chat`.
+
+**Acceptance checks**
+
+- [ ] Inbox shows the real threads; Waiting, All, Mine and search return the right students (Mine matches the 15.3 owner).
+- [ ] A staff reply appears on mobile as "Meetta" and in the Inbox with the sender's name; a retried send does not duplicate.
+- [ ] Two staff signed in at once both see a new student message live and can both reply.
+- [ ] Staff can delete only their own messages; edit shows "Edited".
+- [ ] The token route refuses signed-out and deactivated staff (`npm test`).
+- [ ] Add staff → the new person is in every channel; Deactivate → removed and tokens revoked, an open Inbox stops working.
+- [ ] Phone width (375 px) and dark mode for list, conversation and side panel sheet.
+
+### 13.2 Images, video and stickers
 
 _Details at this step's grill._
 
-### 13.3 Guides and templates
+### 13.3 Custom cards
+
+_Details at this step's grill: Ask for a file creates the real task request (07–11) and its card opens the exact page on mobile; Book a call creates the real 03 booking._
+
+### 13.4 Guides and templates
 
 _Details at this step's grill._
-
-## User flow
-1. Inbox lists real threads per journey, newest first, with "waiting" = last message from the student and unanswered.
-2. Staff reply, ask for a file (creates/updates a real task request, 07–11), book a call (03 booking), or share a guide; the student sees "Meetta".
-3. The sidebar inbox badge counts waiting threads.
-
-## Data
-- Chat runs on Stream Chat (no chat tables in Neon); actions in 13.2 become messages with custom data. Model: [mobile 13.1](../../../meetta-v3/docs/features/13-chat.md#131-text-chat).
 
 ## API contract
-Server Actions / reads in `telent-os`:
 
-| Action | Input | Result / errors |
+| Action / route | Input | Result / errors |
 |---|---|---|
-| `listThreads(filter)` | `waiting \| all \| mine` | threads with last message, waiting flag |
-| `sendStaffMessage` | `{ journeyId, body, action?, idempotencyKey }` | `{ messageId }` · `UNAUTHORIZED`, `INVALID_ACTION`, `SLOT_TAKEN` |
+| `GET /api/chat/token` | — | `{ apiKey, userId, token, expiresAt }` · 401 signed out, 403 deactivated |
+| `GET /api/inbox/threads` | `?filter=waiting\|all\|mine&q=&cursor=` | `{ threads: [{ studentId, channelId, name, lastMessage: { text, at, fromStudent }, waiting }], waitingCount, nextCursor }` |
 
-Student-side chat endpoints: [mobile 13](../../../meetta-v3/docs/features/13-chat.md).
+Sending, editing, deleting, reactions and read state go from the browser to Stream with the staff token. Student-side: [mobile 13](../../../meetta-v3/docs/features/13-chat.md).
 
 ## Rules and edge cases
-- Any staff user can read and reply to any thread; author is the session user; students see "Meetta" or the assigned counselor (see decisions).
-- Retried sends with the same idempotency key create one message.
-- "Mine" filter: the student's journey owner (`student_journeys.owner_id`) is the session user; empty until assignment.
-
-## Mocks to delete
-- `src/features/inbox/mocks/inbox-data.ts`; `inboxWorkspace.incoming`, `initialReply*`, `times` fixture keys; fixture branches (`fixture?.key === "may"`) in `InboxView.tsx` / `InboxFileSheet.tsx`.
-- Inbox badge from the fixture in `AppSidebar.tsx`.
-- `messages` parts of `students-store.ts`.
-
-## Acceptance checks
-- [ ] Inbox shows real threads; a staff reply appears in the mobile chat as "Meetta"; a retried send does not duplicate.
-- [ ] File request from the inbox creates the real task request seen on mobile.
+- Any staff user can read and reply to any thread; the author is the staff member's own Stream user.
+- Waiting = the last message is from the student.
+- Mine = `student_journeys.owner_id` is the session user.
 
 ## Decisions from grilling
-- 2026-12-01 · Chat runs on Stream Chat. Both apps keep their own customized screens (designs: mobile Chat tab and admin Inbox screenshots from the grill) on Stream's plain `stream-chat` client, not Stream's UI kits.
-- 2026-12-01 · Every student has a chat with Meetta from the moment their account is registered (replaces the earlier "opens at plan confirmation" call). (User's call.)
-- 2026-12-01 · The student sees "Meetta" until their journey has an owner, then the assigned counselor ("Hsu Wai · Meetta") with Online for that counselor (any staff before assignment). Any staff member can reply; staff messages show no sender name to the student. (User's call.)
-- 2026-12-01 · Text only for now: no photos or files in chat; the user will revisit this later. Documents go through their task's upload step. (User's call.)
-- 2026-12-01 · 13.2: when staff send "Ask for a file", the card in the student's chat opens the exact page where the student fixes or uploads that paper. (User's call.)
-- 2026-12-01 · 13.1 adds an unread badge on the mobile Chat tab; push for chat messages comes with area 19. (User's call.)
-- 2026-12-01 · A new chat starts with a real welcome message from Meetta, sent by the server, in the student's app language, with wording that fits the student's situation (for example account only vs consultation booked). Each message is sent at most once per student and never again, also when the backfill reruns; a sent flag on the Stream channel guards it. Staff messages never make a thread Waiting. (User's call; exact list of situations: see the next decision.)
-- 2026-12-01 · Automatic messages are split by step: the once-only welcome is 13.1; the once-only counselor introduction on the student's first booking ("Hi Nang Mya, I'm Hsu Wai. See you on Wednesday at 09:30…") is 13.2 with the other event lines. The backfill applies the same rules, once each. (User's call.)
-- 2026-12-01 · The admin Inbox works on phones in 13.1, and from now on every new or changed admin screen must work at phone width (rule in `telent-os/docs/design-system.md`, checked in every grill and ui review). (User's call.)
-- 2026-12-01 · Area 13 split into three areas, all kept last: 13 Chat (this inbox), [19 Notifications](19-notifications.md), and [20 Dashboard metrics](20-dashboard-metrics.md). Catalog editing had already moved to [17](17-catalog-management.md). (User's call.)
+- 2026-12-01 · Chat runs on Stream Chat. Both apps keep their own customized screens on Stream's plain `stream-chat` client, not Stream's UI kits.
+- 2026-12-01 · Every student has a chat with Meetta from the moment their account exists. (User's call.)
+- 2026-12-01 · Staff messages never make a thread Waiting. (User's call.)
+- 2026-12-01 · The admin Inbox works on phones, and every new or changed admin screen must work at phone width (rule in `docs/design-system.md`). (User's call.)
+- 2026-12-01 · Area 13 split into three areas, all kept last: 13 Chat (this inbox), [19 Notifications](19-notifications.md), and [20 Dashboard metrics](20-dashboard-metrics.md). (User's call.)
+- 2026-12-03 · Group chat: every staff member is in every student's chat; the student sees "Meetta"; the admin shows each staff sender's name. Four steps: 13.1 group text chat, 13.2 images/video/stickers, 13.3 custom cards, 13.4 guides and templates. (User's call.)
+- 2026-12-03 · Edit own messages (both sides, "Edited"); delete only in the admin, own messages only. (User's call.)
+- 2026-12-03 · Deactivate revokes Stream tokens and removes chat membership; `stream-chat` added; docs approved. (User's call.)
+- 2026-12-03 · Lead's calls: thread list read on the server and filtered there; search by name; Stream client on every workspace page; sidebar count waits for area 20; 13.3/13.4 sheets stay unmounted until their step.
 
 ## Links
 - [Mobile 13](../../../meetta-v3/docs/features/13-chat.md) · [19 Notifications](19-notifications.md) · [20 Dashboard metrics](20-dashboard-metrics.md)
-- [03 Consultation booking](03-consultation-booking.md) (call booking) · [07 Passport review](07-passport-review.md) (file requests)
-- `meetta-v3/docs/reference/meetta-system-fixes.md` §16 · `meetta-v3/docs/reference/meetta.dbml` (`message`)
+- [03 Consultation booking](03-consultation-booking.md) (call booking) · [07 Passport review](07-passport-review.md) (file requests) · [15 Staff management](15-staff-management.md) (owner, deactivation)

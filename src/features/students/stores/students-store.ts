@@ -7,12 +7,10 @@ import {
   students as studentFixtures,
 } from "@/features/students/mocks/students-data";
 import {
-  messageActionSchema,
   storedWorkspaceSchema,
   type DocumentId,
   type HistoryEvent,
   type MessageAction,
-  type StudentMessage,
   type WorkspaceData,
 } from "@/features/students/types/student";
 
@@ -20,27 +18,8 @@ type FileAction = Extract<MessageAction, { kind: "file" }>;
 
 type State = WorkspaceData & {
   hydrated: boolean;
-  sendMessage: (
-    id: string,
-    text: string,
-    author: string,
-    action?: MessageAction,
-  ) => void;
-  requestFile: (
-    id: string,
-    group: DocumentId,
-    detail: string,
-    message?: {
-      author: string;
-      action: Extract<MessageAction, { kind: "file" }>;
-    },
-  ) => void;
-  requestInboxFile: (
-    id: string,
-    action: FileAction,
-    text: string,
-    author: string,
-  ) => () => void;
+  /** Reopens a document's review for a new file request (the Inbox card for it comes in 13.3). */
+  requestFile: (id: string, group: DocumentId, detail: string) => void;
 };
 
 export function openFileRequest(
@@ -59,152 +38,30 @@ export function openFileRequest(
 }
 
 function event(kind: HistoryEvent["kind"], detail = ""): HistoryEvent {
-  return {
-    id: crypto.randomUUID(),
-    at: new Date().toISOString(),
-    kind,
-    detail,
-  };
-}
-
-function appendHistory(state: State, id: string, entry: HistoryEvent) {
-  return { ...state.history, [id]: [entry, ...(state.history[id] ?? [])] };
-}
-
-function appendMessage(state: State, id: string, message: StudentMessage) {
-  return { ...state.messages, [id]: [...(state.messages[id] ?? []), message] };
+  return { id: crypto.randomUUID(), at: new Date().toISOString(), kind, detail };
 }
 
 export const useStudentsStore = create<State>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       ...createWorkspace(),
       hydrated: false,
-      sendMessage(id, text, author, action) {
-        if (!text.trim()) return;
-        if (action) action = messageActionSchema.parse(action);
-        if (action?.kind === "file" && action.document) {
-          get().requestFile(id, action.document, text.trim(), {
-            author,
-            action,
-          });
-          return;
-        }
-        const entry = event("messageSent", text.trim());
-        set((state) => ({
-          messages: appendMessage(state, id, {
-            id: entry.id,
-            at: entry.at,
-            text: entry.detail,
-            author,
-            action,
-          }),
-          history: appendHistory(state, id, entry),
-        }));
-      },
-      requestFile(id, group, detail, message) {
+      requestFile(id, group, detail) {
         const key = id + ":" + group;
         const entry = event("fileRequested", detail);
         set((state) => ({
           documents: { ...state.documents, [key]: "toSend" },
-          ...(message && {
-            messages: appendMessage(state, id, {
-              id: entry.id,
-              at: entry.at,
-              text: detail,
-              ...message,
-            }),
-          }),
           reviews: {
             ...state.reviews,
-            [key]: (state.reviews[key] ?? []).map((paper) => ({
-              ...paper,
-              status: "checking",
-            })),
+            [key]: (state.reviews[key] ?? []).map((paper) => ({ ...paper, status: "checking" })),
           },
           students: state.students.map((student) =>
             student.id === id && student.now === "documentsApproved"
               ? { ...student, now: "fixRequested", turn: "student" }
               : student,
           ),
-          history: appendHistory(state, id, entry),
+          history: { ...state.history, [id]: [entry, ...(state.history[id] ?? [])] },
         }));
-      },
-      requestInboxFile(id, action, text, author) {
-        const parsed = messageActionSchema.parse(action);
-        if (parsed.kind !== "file") throw new Error("Expected a file request");
-        const previous = get();
-        const key = id + ":" + parsed.document;
-        const existing = openFileRequest(previous, id, parsed);
-        const status = "toSend";
-        const oldPapers = previous.reviews[key] ?? [];
-        const papers = oldPapers.map((paper) => ({
-          ...paper,
-          status: "checking" as const,
-        }));
-        const entry = event("fileRequested", text.trim());
-        const message: StudentMessage = {
-          id: existing?.id ?? entry.id,
-          at: entry.at,
-          text: entry.detail,
-          author,
-          action: {
-            ...parsed,
-            request: { updated: Boolean(existing) },
-          },
-        };
-        const earlier = previous.messages[id] ?? [];
-        set((state) => ({
-          messages: {
-            ...state.messages,
-            [id]: [...earlier.filter(({ id }) => id !== message.id), message],
-          },
-          history: appendHistory(state, id, entry),
-          ...(parsed.document && {
-            documents: { ...state.documents, [key]: status },
-            reviews: { ...state.reviews, [key]: papers },
-          }),
-        }));
-        const deadline = Date.now() + 10_000;
-        return () => {
-          if (Date.now() >= deadline) return;
-          set((state) => {
-            const current = state.messages[id] ?? [];
-            if (!current.includes(message)) return state;
-            const restored = current.filter((item) => item !== message);
-            if (existing) {
-              const later = earlier.slice(earlier.indexOf(existing) + 1);
-              const next = restored.findIndex(
-                (item) => later.includes(item) || !earlier.includes(item),
-              );
-              restored.splice(
-                next === -1 ? restored.length : next,
-                0,
-                existing,
-              );
-            }
-            const canRestoreDocument =
-              parsed.document &&
-              state.reviews[key] === papers &&
-              state.documents[key] === status;
-            return {
-              messages: { ...state.messages, [id]: restored },
-              history: {
-                ...state.history,
-                [id]: (state.history[id] ?? []).filter(
-                  (item) => item.id !== entry.id,
-                ),
-              },
-              ...(canRestoreDocument && {
-                documents: {
-                  ...state.documents,
-                  [key]: previous.documents[key],
-                },
-                reviews: { ...state.reviews, [key]: oldPapers },
-              }),
-            };
-          });
-        };
       },
     }),
     {
@@ -217,8 +74,7 @@ export const useStudentsStore = create<State>()(
         reviews,
         documents,
         history,
-        messages,
-      }) => ({ students, reviews, documents, history, messages }),
+      }) => ({ students, reviews, documents, history }),
       merge: (saved, current) => {
         const parsed = storedWorkspaceSchema.safeParse(saved);
         if (!parsed.success) return current;

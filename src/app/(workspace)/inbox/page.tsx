@@ -1,19 +1,15 @@
+import { Suspense } from "react";
 import { InboxView } from "@/features/inbox/components/InboxView";
 import { StudentWorkspace } from "@/features/students/components/StudentWorkspace";
 import { requireStaff } from "@/lib/server/staff";
 
-export default async function Page({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default async function Page() {
   await requireStaff();
-  const { student } = await searchParams;
   return (
     <StudentWorkspace>
-      <InboxView
-        initialStudent={typeof student === "string" ? student : undefined}
-      />
+      <Suspense>
+        <InboxView />
+      </Suspense>
     </StudentWorkspace>
   );
 }

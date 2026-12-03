@@ -37,9 +37,10 @@ import { createDetailActions, dbDetailStore } from "@/lib/server/student-detail"
 import { createPlanActions } from "@/lib/server/student-plan";
 import { createIntakeActions } from "@/lib/server/student-intake-actions";
 import { getStaff } from "@/lib/server/staff";
+import { chat } from "@/lib/server/chat";
 
 // No staff session returns FORBIDDEN (no redirect); each action re-checks the role.
-const actions = createIntakeActions({ getStaff });
+const actions = createIntakeActions({ getStaff, studentCreated: (studentId) => chat.studentCreated(studentId) });
 const detailActions = createDetailActions({ getStaff });
 const planActions = createPlanActions({ getStaff });
 const outcomeActions = createOutcomeActions({ getStaff });

@@ -66,8 +66,16 @@ const store: IntakeStore = {
   },
 };
 
+// 13.1: the student's Stream channel; the real one (chat.studentCreated) logs its own failures.
+let ensured: number[];
+let chatError: Error | null;
+const studentCreated = async (studentId: number) => {
+  ensured.push(studentId);
+  if (chatError) throw chatError;
+};
+
 const actions = () =>
-  mod.createIntakeActions({ getStaff: async () => staff, store, log: (line) => void logged.push(line) });
+  mod.createIntakeActions({ getStaff: async () => staff, store, studentCreated, log: (line) => void logged.push(line) });
 
 beforeEach(() => {
   calls = [];
@@ -81,6 +89,8 @@ beforeEach(() => {
   revision = { revision: 4 };
   contact = { name: "Aye Aye", inserted: true };
   logged = [];
+  ensured = [];
+  chatError = null;
 });
 
 const input = (overrides: Record<string, unknown> = {}) => ({
@@ -229,7 +239,7 @@ test("createStudent: a Gmail taken between the check and the insert still resolv
     },
   };
   const result = await mod
-    .createIntakeActions({ getStaff: async () => staff, store: racing })
+    .createIntakeActions({ getStaff: async () => staff, store: racing, studentCreated })
     .createStudent(input());
   assert.deepEqual(result, {
     ok: false,
@@ -250,7 +260,7 @@ test("createStudent: a staff Gmail taken during the insert is EMAIL_IN_USE", asy
     },
   };
   const result = await mod
-    .createIntakeActions({ getStaff: async () => staff, store: racing })
+    .createIntakeActions({ getStaff: async () => staff, store: racing, studentCreated })
     .createStudent(input());
   assert.deepEqual(result, { ok: false, code: "EMAIL_IN_USE" });
 });
@@ -572,4 +582,23 @@ test("staff options: an over-long search is a 400", async () => {
     store,
   });
   assert.equal(response.status, 400);
+});
+
+test("13.1 createStudent: the student's chat channel is ensured after the row exists", async () => {
+  assert.deepEqual(await actions().createStudent(input()), { ok: true, studentId: 41 });
+  assert.deepEqual(ensured, [41]);
+});
+
+test("13.1 createStudent: a chat failure never fails Add student; logged with ids only", async () => {
+  chatError = new Error("stream down");
+  assert.deepEqual(await actions().createStudent(input()), { ok: true, studentId: 41 });
+  assert.deepEqual(logged, ["student.create_chat_failed student=41"]);
+});
+
+test("13.1 createStudent: no channel when nothing was created", async () => {
+  created = null;
+  assert.deepEqual(await actions().createStudent(input()), { ok: false, code: "OWNER_UNAVAILABLE" });
+  byName = match;
+  await actions().createStudent(input());
+  assert.deepEqual(ensured, []);
 });

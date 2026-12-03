@@ -12,6 +12,11 @@ type Deps = {
   setDeactivated: (actorId: number, userId: number, action: DeactivationAction) => Promise<{ journeysCleared: number } | null>;
   revalidatePath: (path: string) => void;
   log: (line: string) => void;
+  /** 13.1: Stream membership, tokens and user. Must not fail or undo the action. */
+  chat: {
+    staffDeactivated: (userId: number) => Promise<void>;
+    staffReactivated: (userId: number) => Promise<void>;
+  };
 };
 
 /** The deactivateStaff or reactivateStaff Server Action's logic, with its collaborators passed in. */
@@ -38,6 +43,13 @@ export function setStaffDeactivatedWith(deps: Deps, action: DeactivationAction) 
           ? `staff.deactivate actor=${actor.userId} target=${userId} journeys_cleared=${changed.journeysCleared}`
           : `staff.reactivate actor=${actor.userId} target=${userId}`,
       );
+    }
+    // After the locked transaction committed. Also when nothing changed: a rerun repairs a chat
+    // cleanup that failed half-way. Stream failures are logged and never undo the change.
+    try {
+      await (action === "deactivate" ? deps.chat.staffDeactivated(userId) : deps.chat.staffReactivated(userId));
+    } catch {
+      deps.log(`staff.${action}_chat_failed target=${userId}`);
     }
     return { ok: true };
   };

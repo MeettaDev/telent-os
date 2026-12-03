@@ -12,6 +12,8 @@ let calls: Call[];
 let outcome: () => Promise<{ journeysCleared: number } | null>;
 let revalidated: string[];
 let logged: string[];
+let chatCalls: string[];
+let chatError: Error | null;
 let deactivate: (input: unknown) => Promise<unknown>;
 let reactivate: (input: unknown) => Promise<unknown>;
 let Errors: typeof StaffAccountError;
@@ -23,6 +25,8 @@ beforeEach(async () => {
   outcome = async () => ({ journeysCleared: 2 });
   revalidated = [];
   logged = [];
+  chatCalls = [];
+  chatError = null;
   const { createStaffGuards } = await import("@/lib/server/staff");
   Errors = (await import("@/lib/server/staff-accounts")).StaffAccountError;
   const { setStaffDeactivatedWith } = await import("./deactivate-staff");
@@ -34,6 +38,17 @@ beforeEach(async () => {
     },
     revalidatePath: (path: string) => void revalidated.push(path),
     log: (line: string) => void logged.push(line),
+    // 13.1: Stream membership, tokens and the Stream user; the real hooks never throw.
+    chat: {
+      staffDeactivated: async (userId: number) => {
+        chatCalls.push(`deactivated ${userId}`);
+        if (chatError) throw chatError;
+      },
+      staffReactivated: async (userId: number) => {
+        chatCalls.push(`reactivated ${userId}`);
+        if (chatError) throw chatError;
+      },
+    },
   };
   deactivate = setStaffDeactivatedWith(deps, "deactivate");
   reactivate = setStaffDeactivatedWith(deps, "reactivate");
@@ -60,6 +75,7 @@ function assertNothingWritten() {
   assert.deepEqual(calls, []);
   assert.deepEqual(revalidated, []);
   assert.deepEqual(logged, []);
+  assert.deepEqual(chatCalls, []);
 }
 
 test("a super admin deactivates another staff member: revalidated and logged with ids and the cleared count", async () => {
@@ -137,4 +153,50 @@ test("an unexpected error (a failed audit insert, a lock timeout) is rethrown an
   await assert.rejects(deactivate({ userId: 42 }), boom);
   assert.deepEqual(revalidated, []);
   assert.deepEqual(logged, []);
+});
+
+test("13.1: Deactivate removes chat access after the transaction; Reactivate gives it back", async () => {
+  await signInAs("super_admin");
+  const order: string[] = [];
+  const { setStaffDeactivatedWith } = await import("./deactivate-staff");
+  const deps = {
+    requireSuperAdmin: async () => ({ userId: 1 }),
+    setDeactivated: async () => {
+      order.push("transaction");
+      return { journeysCleared: 0 };
+    },
+    revalidatePath: () => {},
+    log: () => {},
+    chat: {
+      staffDeactivated: async (userId: number) => void order.push(`chat deactivated ${userId}`),
+      staffReactivated: async (userId: number) => void order.push(`chat reactivated ${userId}`),
+    },
+  };
+  await setStaffDeactivatedWith(deps, "deactivate")({ userId: 42 });
+  await setStaffDeactivatedWith(deps, "reactivate")({ userId: 42 });
+  assert.deepEqual(order, ["transaction", "chat deactivated 42", "transaction", "chat reactivated 42"]);
+});
+
+test("13.1: already deactivated still re-runs the chat cleanup (repairs a half-finished one)", async () => {
+  await signInAs("super_admin");
+  outcome = async () => null;
+  await deactivate({ userId: 42 });
+  assert.deepEqual(chatCalls, ["deactivated 42"]);
+});
+
+test("13.1: a chat failure never undoes or fails the deactivation; logged with ids only", async () => {
+  const actor = await signInAs("super_admin");
+  chatError = new Error("stream down");
+  assert.deepEqual(await deactivate({ userId: 42 }), { ok: true });
+  assert.deepEqual(calls, [{ actorId: actor, userId: 42, action: "deactivate" }]);
+  assert.deepEqual(logged, [`staff.deactivate actor=${actor} target=42 journeys_cleared=2`, "staff.deactivate_chat_failed target=42"]);
+});
+
+test("13.1: refusals never touch chat", async () => {
+  await signInAs("super_admin");
+  outcome = async () => {
+    throw new Errors("refused", "lastSuperAdmin");
+  };
+  await deactivate({ userId: 42 });
+  assert.deepEqual(chatCalls, []);
 });
