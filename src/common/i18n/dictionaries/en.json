@@ -2473,6 +2473,7 @@
         "historyTitle": "History",
         "historyEmpty": "No attempts yet.",
         "papersSent": "{n} papers",
+        "papersSentOne": "1 paper",
         "decisionApproved": "Approved",
         "decisionReopened": "New copy requested",
         "otherFiles": "Other files"

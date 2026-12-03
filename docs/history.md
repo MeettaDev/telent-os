@@ -531,3 +531,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Live loop on UAT student 13 (permanent, accepted test data): Originals attempt 1 — 8 approved, Mother's NRC asked to fix; attempt 2 (`4ad829b1…`) approved → Originals completed, Notary current. Photo fix → attempt 2 approved. Application form approved. Passport attempt 2 still waiting. The two resends went through the student API (headless picker limit); a real file pick is left for UAT.
 - Validation: typecheck, lint, `npm test` (738 pass), `npm run review:db-test` (now one file at a time), build. Security and edge-cases: no blocking findings; non-blocking fixed. Left: `evidence-review.ts` (411), `evidence-review-papers.ts` (302), `evidence-review-tx.ts` (272) over 250 lines; no DB test for two concurrent closing decisions (append-only rows can't be cleaned; lock test + live loop cover it). Myanmar review copy needs a native check.
 - Next: area 08 UAT, then the retro.
+
+## 2026-12-03 — Fix: "1 papers" in Legalized history
+
+- Area 08 UAT found the attempt header read "1 papers". `LegalizedHistory.tsx` now uses the new `papersSentOne` key (en "1 paper", my matching) when an attempt has one paper.
+- Validation: typecheck, lint, tests (753 pass).

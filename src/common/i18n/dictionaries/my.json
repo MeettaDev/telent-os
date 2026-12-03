@@ -2473,6 +2473,7 @@
         "historyTitle": "မှတ်တမ်း",
         "historyEmpty": "ပို့ထားသော အကြိမ် မရှိသေးပါ။",
         "papersSent": "စာရွက် {n} ရွက်",
+        "papersSentOne": "စာရွက် 1 ရွက်",
         "decisionApproved": "အတည်ပြုပြီး",
         "decisionReopened": "မိတ္တူအသစ် တောင်းဆိုပြီး",
         "otherFiles": "အခြားဖိုင်များ"

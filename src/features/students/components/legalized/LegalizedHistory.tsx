@@ -150,7 +150,9 @@ export function LegalizedHistory({ step }: { step: PaperStep }) {
                 <span className="text-xs text-muted-foreground">
                   {p.sentAt.replace("{time}", reviewTime(attempt.submittedAt, locale))}
                   {" · "}
-                  {l.papersSent.replace("{n}", String(attempt.papers.length))}
+                  {attempt.papers.length === 1
+                    ? l.papersSentOne
+                    : l.papersSent.replace("{n}", String(attempt.papers.length))}
                 </span>
                 {attempt.carriedFrom && (
                   <Badge variant="secondary" className="text-xs">
