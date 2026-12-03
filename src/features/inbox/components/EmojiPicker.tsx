@@ -19,18 +19,18 @@ export function EmojiPicker({ label, pickerLabel, onPick, disabled }: Props) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" size="icon" variant="ghost" aria-label={label} disabled={disabled}>
+        <Button type="button" size="icon" variant="ghost" className="pointer-coarse:size-11" aria-label={label} disabled={disabled}>
           <Smile aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" side="top" className="w-64" aria-label={pickerLabel}>
-        <div className="grid grid-cols-8 gap-1">
+      <PopoverContent align="end" side="top" className="w-64 pointer-coarse:w-80" aria-label={pickerLabel}>
+        <div className="grid grid-cols-8 gap-1 pointer-coarse:grid-cols-6">
           {emojis.map((emoji) => (
             <button
               key={emoji}
               type="button"
               aria-label={emoji}
-              className="flex size-7 cursor-pointer items-center justify-center rounded-md text-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex size-7 pointer-coarse:size-11 cursor-pointer items-center justify-center rounded-md text-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
                 onPick(emoji);
                 setOpen(false);

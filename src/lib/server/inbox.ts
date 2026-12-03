@@ -66,7 +66,12 @@ function threadOf(student: InboxStudent, channel: ChannelThread | undefined): In
     studentId: student.id,
     channelId: channelIdOf(student.id),
     name: student.name,
-    lastMessage: last && { text: last.text, at: new Date(last.at).toISOString(), fromStudent },
+    lastMessage: last && {
+      text: last.text,
+      at: new Date(last.at).toISOString(),
+      fromStudent,
+      attachments: last.attachments,
+    },
     waiting: fromStudent,
     ownerId: student.ownerId,
   };

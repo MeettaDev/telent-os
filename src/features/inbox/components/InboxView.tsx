@@ -12,9 +12,11 @@ import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { dateLabel } from "@/features/students/lib/student-workflow";
+import { attachmentLabel } from "../lib/attachment-label";
 import { rowTime } from "../lib/format";
 import { inboxKeys, useInboxThread, useInboxThreads } from "../queries";
 import { inboxFilters, type InboxFilter, type InboxThreadDetail } from "../types";
+import { useViewportHeight } from "../hooks/useViewportHeight";
 import { Conversation } from "./Conversation";
 import { SidePanel } from "./SidePanel";
 import { ThreadList } from "./ThreadList";
@@ -48,6 +50,7 @@ function useInboxParams() {
 }
 
 export function InboxView() {
+  useViewportHeight();
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
   const s = dictionary.studentWorkspace;
@@ -81,7 +84,7 @@ export function InboxView() {
     <main
       id="main-content"
       className={cn(
-        "flex h-dvh min-w-0 flex-col overflow-hidden [&>header]:shrink-0",
+        "flex h-[var(--inbox-vh,100dvh)] min-w-0 flex-col overflow-hidden [&>header]:shrink-0",
         open && "max-md:[&>header]:hidden",
       )}
     >
@@ -139,7 +142,9 @@ export function InboxView() {
                 name: thread.name,
                 initial: thread.name.charAt(0).toUpperCase(),
                 time: rowTime(thread.lastMessage?.at, locale, t.yesterday),
-                preview: thread.lastMessage?.text ?? "",
+                preview:
+                  thread.lastMessage?.text ||
+                  (thread.lastMessage ? attachmentLabel(t, thread.lastMessage.attachments) : ""),
                 waiting: thread.waiting,
                 selected: thread.studentId === studentId,
                 onSelect: () => select(thread.studentId),

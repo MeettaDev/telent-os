@@ -45,7 +45,7 @@ export function ThreadList({
             variant="ghost"
             aria-pressed={activeFilter === item.id}
             className={cn(
-              "h-auto min-h-8 whitespace-normal rounded-full bg-muted px-3 py-1 text-sm",
+              "h-auto min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 whitespace-normal rounded-full bg-muted px-3 py-1 text-sm",
               activeFilter === item.id &&
                 "bg-foreground text-background hover:bg-foreground/90",
             )}

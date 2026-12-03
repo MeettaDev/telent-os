@@ -1,0 +1,110 @@
+"use client";
+
+import { toast } from "sonner";
+import { useLocale } from "@/providers/locale-provider";
+import { attachmentLabel } from "../lib/attachment-label";
+import { timeLabel } from "../lib/format";
+import type { ThreadMessage } from "../lib/messages";
+import type { useThread } from "../hooks/useThread";
+import { MessageActions } from "./MessageActions";
+import { MessageAttachments } from "./MessageAttachments";
+import { MessageBubble } from "./MessageBubble";
+import { QuoteBlock } from "./QuoteBlock";
+import { ReactionChips } from "./ReactionChips";
+
+type Props = {
+  message: ThreadMessage;
+  thread: ReturnType<typeof useThread>;
+  nameOf: (senderId: string) => string;
+  /** Show "Seen" under this staff message. */
+  seen: boolean;
+  onOpenImage: (index: number) => void;
+  onOpenQuote: (id: string) => void;
+  onReply: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+};
+
+/** One message: bubble, attachments, quote, reactions and its hover menu. */
+export function ConversationMessage({ message: m, thread, nameOf, seen, onOpenImage, onOpenQuote, onReply, onEdit, onDelete }: Props) {
+  const { dictionary, locale } = useLocale();
+  const t = dictionary.inboxWorkspace;
+  const canAct = m.state === "sent" && !m.deleted;
+  return (
+    <div id={`msg-${m.id}`} className="flex flex-col">
+      <MessageBubble
+        text={m.text}
+        from={m.fromStudent ? "student" : "staff"}
+        meta={`${nameOf(m.senderId)} · ${timeLabel(m.at, locale)}`}
+        seenLabel={seen ? t.seen : undefined}
+        editedLabel={m.edited ? t.edited : undefined}
+        deletedLabel={m.deleted ? t.messageDeleted : undefined}
+        sending={m.state === "sending"}
+        failed={
+          m.state === "failed"
+            ? {
+                label: t.sentFailed,
+                retryLabel: t.retry,
+                // A refused file can never go: no Retry until the staff member removes it.
+                onRetry: m.uploads.some((u) => u.refused) ? undefined : () => thread.retry(m.id),
+              }
+            : undefined
+        }
+        attachments={
+          m.images.length + m.files.length + m.uploads.length > 0 && !m.deleted ? (
+            <MessageAttachments
+              message={m}
+              onOpenImage={onOpenImage}
+              onLinkError={() => void thread.refreshLinks(m.id)}
+              getFreshUrl={(index) => thread.freshUrl(m.id, index)}
+              onDiscard={() => thread.discard(m.id)}
+              onDropFile={(fileId) => thread.dropFile(m.id, fileId)}
+              onRetry={() => thread.retry(m.id)}
+              onOpenFailed={() => toast.error(t.attachOpenFailed)}
+            />
+          ) : undefined
+        }
+        quote={
+          m.quote ? (
+            <QuoteBlock
+              author={nameOf(m.quote.senderId)}
+              text={
+                m.quote.deleted
+                  ? t.messageDeleted
+                  : m.quote.text || attachmentLabel(t, { images: m.quote.images, files: m.quote.files })
+              }
+              onOpen={() => onOpenQuote(m.quote!.id)}
+            />
+          ) : undefined
+        }
+        reactions={
+          m.reactions.length ? (
+            <ReactionChips
+              reactions={m.reactions}
+              onToggle={(emoji) => thread.toggleReaction(m.id, emoji)}
+              getLabel={(r) => t.reactionLabel.replace("{emoji}", r.emoji).replace("{count}", String(r.count))}
+            />
+          ) : undefined
+        }
+        actions={
+          canAct ? (
+            <MessageActions
+              selected={m.reactions.filter((r) => r.mine).map((r) => r.emoji)}
+              onReact={(emoji) => thread.toggleReaction(m.id, emoji)}
+              onReply={onReply}
+              onCopy={
+                m.text
+                  ? () => {
+                      void navigator.clipboard.writeText(m.text).then(() => toast.success(t.copied));
+                    }
+                  : undefined
+              }
+              onEdit={m.mine ? onEdit : undefined}
+              onDelete={m.mine ? onDelete : undefined}
+            />
+          ) : undefined
+        }
+      />
+    </div>
+  );
+}

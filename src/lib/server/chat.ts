@@ -1,5 +1,6 @@
 import "server-only";
 import { nsToMs, StreamClient } from "@stream-io/node-sdk";
+import { attachmentSummary, type AttachmentSummary } from "@/features/inbox/lib/attachment-summary";
 import { db } from "./db";
 import { prop } from "./pg-errors";
 
@@ -16,7 +17,15 @@ export const channelIdOf = (studentId: number) => `student-${studentId}`;
 
 export type ChatUser = { id: string; name: string; role: "user" | "staff" };
 /** A channel message as the Inbox needs it; `at` is epoch ms. */
-export type ChatMessage = { id: string; userId: string; text: string; at: number; deleted: boolean };
+export type ChatMessage = {
+  id: string;
+  userId: string;
+  text: string;
+  at: number;
+  deleted: boolean;
+  /** Its uploaded images and files (13.2). */
+  attachments: AttachmentSummary;
+};
 /** A student channel with its newest messages, newest first. */
 export type ChannelThread = { channelId: string; messages: ChatMessage[] };
 export type MintedToken = { apiKey: string; userId: string; token: string; expiresAt: string };
@@ -310,6 +319,7 @@ export function streamGateway(env: Record<string, string | undefined> = process.
                 at: nsToMs(m.created_at),
                 // Only regular messages count; a deleted one comes back as type `deleted`.
                 deleted: m.type !== "regular" || m.deleted_at != null,
+                attachments: attachmentSummary(m.attachments),
               }))
               .reverse(),
           });

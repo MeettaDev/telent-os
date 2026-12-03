@@ -109,7 +109,7 @@ function SidebarContent({
                 ? dictionary.sidebar.expand
                 : dictionary.sidebar.collapse
             }
-            className="text-muted-foreground"
+            className="text-muted-foreground pointer-coarse:size-11"
             onClick={toggleSidebar}
           >
             {collapsed ? (

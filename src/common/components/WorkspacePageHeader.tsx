@@ -79,7 +79,7 @@ export function WorkspacePageHeader({
             size="icon"
             type="button"
             aria-label={dictionary.sidebar.open}
-            className="shrink-0 lg:hidden"
+            className="shrink-0 pointer-coarse:size-11 lg:hidden"
             onClick={toggle}
           >
             <Menu aria-hidden="true" />

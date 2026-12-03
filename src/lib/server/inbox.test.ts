@@ -3,6 +3,7 @@ import { before, beforeEach, test } from "node:test";
 import { testEnv } from "./auth-test-utils";
 import type { ChannelThread, ChatMessage } from "./chat";
 import type { InboxStudent } from "./inbox";
+import { inboxThreadsPageSchema as threadsPageSchema } from "@/features/inbox/types";
 
 // GET /api/inbox/threads (13.1): Neon students left-joined with Stream channels, filtered and
 // paged on the server. Stream and Neon are fakes here.
@@ -21,12 +22,20 @@ let searched: string[];
 let threadCalls: { ids: string[]; viewer: number }[];
 
 const t0 = Date.parse("2026-12-03T08:00:00.000Z");
-const msg = (userId: string, minutes: number, text = `m${minutes}`, deleted = false): ChatMessage => ({
+const none = { images: 0, files: 0, firstFileName: null };
+const msg = (
+  userId: string,
+  minutes: number,
+  text = `m${minutes}`,
+  deleted = false,
+  attachments: ChatMessage["attachments"] = none,
+): ChatMessage => ({
   id: `${userId}-${minutes}`,
   userId,
   text,
   at: t0 + minutes * 60_000,
   deleted,
+  attachments,
 });
 // Newest first, as the gateway returns them.
 const channel = (studentId: number, ...messages: ChatMessage[]): ChannelThread => ({
@@ -103,12 +112,22 @@ test("Waiting is the default: the newest non-deleted message is the student's; s
     studentId: 10,
     channelId: "student-10",
     name: "Nang Mya",
-    lastMessage: { text: "Can I join from my phone?", at: new Date(t0 + 5 * 60_000).toISOString(), fromStudent: true },
+    lastMessage: {
+      text: "Can I join from my phone?",
+      at: new Date(t0 + 5 * 60_000).toISOString(),
+      fromStudent: true,
+      attachments: none,
+    },
     waiting: true,
     ownerId: ME,
   });
   // A deleted staff reply is skipped: the thread shows the student's message and is Waiting again.
-  assert.deepEqual(body.threads[1].lastMessage, { text: "hello", at: new Date(t0 + 2 * 60_000).toISOString(), fromStudent: true });
+  assert.deepEqual(body.threads[1].lastMessage, {
+    text: "hello",
+    at: new Date(t0 + 2 * 60_000).toISOString(),
+    fromStudent: true,
+    attachments: none,
+  });
   assert.deepEqual(threadCalls, [{ ids: ["student-10", "student-11", "student-12", "student-13", "student-14"], viewer: ME }]);
 });
 
@@ -180,6 +199,25 @@ test("a channel whose messages are all deleted counts as no message", async () =
   const { body } = await get("filter=all");
   assert.equal(body.threads.find((row: { studentId: number }) => row.studentId === 10).lastMessage, null);
   assert.equal(body.waitingCount, 0);
+});
+
+test("attachments (13.2): an attachment-only student message makes the thread Waiting and carries its counts", async () => {
+  const photos = { images: 2, files: 0, firstFileName: null };
+  const guide = { images: 0, files: 1, firstFileName: "guide.pdf" };
+  channels = [
+    channel(10, msg("1", 1, "Hi"), msg("10", 2, "", false, photos)),
+    channel(11, msg("11", 1, "Need it"), msg("2", 3, "", false, guide)),
+  ];
+  const { body } = await get("filter=all");
+  const row = (id: number) => body.threads.find((r: { studentId: number }) => r.studentId === id);
+  assert.deepEqual(row(10).lastMessage, { text: "", at: new Date(t0 + 2 * 60_000).toISOString(), fromStudent: true, attachments: photos });
+  assert.equal(row(10).waiting, true);
+  // A staff file never makes the thread Waiting.
+  assert.deepEqual(row(11).lastMessage, { text: "", at: new Date(t0 + 3 * 60_000).toISOString(), fromStudent: false, attachments: guide });
+  assert.equal(row(11).waiting, false);
+  assert.equal(body.waitingCount, 1);
+  // The page parses against the client schema.
+  assert.ok(threadsPageSchema.safeParse(body).success);
 });
 
 test("Stream failure: 503 JSON", async () => {

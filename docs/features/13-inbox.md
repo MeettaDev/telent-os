@@ -15,7 +15,7 @@ A real staff Inbox over every student's group chat. Every student has a chat fro
 
 ## Steps
 
-The ordered step list lives in [13-chat.md](../../../meetta-v3/docs/features/13-chat.md#steps) (13.1 group text chat, 13.2 images/video/stickers, 13.3 custom cards, 13.4 guides and templates). This doc details the admin side.
+The ordered step list lives in [13-chat.md](../../../meetta-v3/docs/features/13-chat.md#steps) (13.1 group text chat, 13.2 images and files, 13.3 custom cards, 13.4 guides and templates). This doc details the admin side.
 
 ### 13.1 Group text chat
 
@@ -87,9 +87,16 @@ Model, grants, welcome, access and message states: [mobile 13.1](../../../meetta
 - [ ] Add staff → the new person is in every channel; Deactivate → removed and tokens revoked, an open Inbox stops working.
 - [ ] Phone width (375 px) and dark mode for list, conversation and side panel sheet.
 
-### 13.2 Images, video and stickers
+### 13.2 Images and files
 
-_Details at this step's grill._
+Decisions, rules and states: [mobile 13.2](../../../meetta-v3/docs/features/13-chat.md#132-images-and-files). Admin parts: attach button and drag and drop, attachment strip with progress and Retry, image grid and full-screen preview with Download, file rows (PDF in a new tab, Office files download), "📷 / 📄" thread previews, staff delete of own attachment messages through a server action that removes the files.
+
+**Phone and tablet (user, 2026-12-03):** staff use the Inbox in a phone or tablet browser as well as on desktop, with touch.
+- Layout by width: under 768 px one screen at a time (thread list → conversation with back; side panel as a sheet from the info button); 768–1279 px thread list and conversation side by side, side panel as a sheet; 1280 px and up three columns. Checked at 375, 390, 768, 1024 (both orientations of an iPad) and 1440 px.
+- Touch: everything reachable by hover on desktop (React, Reply, Copy, Edit, Delete) opens with a tap or long-press on touch screens; buttons are at least 44 px; nothing depends on drag and drop (Attach opens the device's photo and file picker, including the camera where the browser offers it).
+- Composer stays above the on-screen keyboard and inside the safe area; the conversation keeps its scroll position when the keyboard opens.
+- Image preview: swipe between images and pinch to zoom; Download saves on desktop and Android, and on iPhone/iPad Safari opens the image so staff can share or save it.
+- No sideways scroll at any width; long names and Myanmar text wrap.
 
 ### 13.3 Custom cards
 

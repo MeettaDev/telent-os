@@ -1,5 +1,7 @@
-// Mirror of meetta-v3/src/features/chat/utils/messages.ts for stampMs, isAlreadyExists and sendVerdict: keep identical.
+// Mirror of meetta-v3/src/features/chat/utils/messages.ts for stampMs, isAlreadyExists, isUploadRefused and sendVerdict: keep identical.
 import { reactionOptions } from "./reactions";
+import { uploadOf, type AttachmentKind } from "./attachment-rules";
+import type { ChatAttachment } from "./stream-upload";
 
 type Stamp = number | string | Date | null | undefined;
 
@@ -23,10 +25,79 @@ export type StreamMessageLike = {
   quoted_message?: StreamMessageLike | null;
   reaction_groups?: Record<string, { count: number }> | null;
   own_reactions?: { type: string }[] | null;
+  attachments?: StreamAttachment[] | null;
+};
+
+/** The fields of a Stream attachment the Inbox reads. */
+export type StreamAttachment = {
+  type?: string;
+  image_url?: string;
+  asset_url?: string;
+  title?: string;
+  fallback?: string;
+  /** Stream keeps the type and size of an upload here. */
+  custom?: { mime_type?: string; file_size?: number | string } | null;
+  og_scrape_url?: string;
+};
+
+/** A picked file that is going out with an unsent message. */
+export type OutboxFile = {
+  id: string;
+  name: string;
+  size: number;
+  kind: AttachmentKind;
+  file: File;
+  /** Object URL of an image, for the thumbnail. */
+  previewUrl?: string;
+  /** 0 to 1. */
+  progress: number;
+  /** Set once uploaded; a Retry uploads only the files without it. */
+  uploaded?: ChatAttachment;
+  /** Stream refused the file (its content does not match its type): never retried, the staff member removes it. */
+  refused?: boolean;
 };
 
 /** A message this staff member sent that Stream has not confirmed yet. */
-export type OutboxEntry = { id: string; text: string; quotedId?: string; at: Date; failed: boolean };
+export type OutboxEntry = {
+  id: string;
+  text: string;
+  quotedId?: string;
+  at: Date;
+  failed: boolean;
+  files?: OutboxFile[];
+};
+
+/** `uri` opens in the preview; `thumbUri` is what the bubble loads. */
+export type ThreadImage = { id: string; uri: string; thumbUri: string; name: string };
+/** `index` is the place in the message's attachments (for a fresh link). */
+export type ThreadFile = { id: string; index: number; url: string; name: string; size: number; mimeType: string };
+export type ThreadUpload = {
+  id: string;
+  name: string;
+  size: number;
+  previewUrl?: string;
+  progress: number;
+  status: "uploading" | "failed" | "ready";
+  refused?: boolean;
+};
+
+/** The images and files of a Stream message, in order; link previews are not uploads. */
+export function attachmentsOf(message: StreamMessageLike): { images: ThreadImage[]; files: ThreadFile[] } {
+  const images: ThreadImage[] = [];
+  const files: ThreadFile[] = [];
+  (message.attachments ?? []).forEach((a, index) => {
+    // One rule with the server delete and the thread list (uploadOf): only Stream CDN https links
+    // are ever shown, opened or downloaded, so a crafted URL never reaches the DOM.
+    const upload = uploadOf(a);
+    if (!upload) return;
+    const id = `${message.id}-${index}`;
+    if (upload.kind === "image")
+      images.push({ id, uri: upload.url, thumbUri: upload.url, name: a.fallback || a.title || "image" });
+    else
+      files.push({ id, index, url: upload.url, name: a.title || a.fallback || "file", size: upload.size ?? 0, mimeType: upload.mimeType ?? "" });
+  });
+  return { images, files };
+}
 
 export type ThreadMessage = {
   id: string;
@@ -41,8 +112,12 @@ export type ThreadMessage = {
   state: "sent" | "sending" | "failed";
   /** The student read it (staff messages). */
   seen: boolean;
-  quote?: { id: string; senderId: string; text: string; deleted: boolean };
+  quote?: { id: string; senderId: string; text: string; deleted: boolean; images: number; files: number };
   reactions: { emoji: string; count: number; mine: boolean }[];
+  images: ThreadImage[];
+  files: ThreadFile[];
+  /** Files of an unsent message, with their progress. */
+  uploads: ThreadUpload[];
 };
 
 const shown = new Set(["regular", "reply", "deleted"]);
@@ -61,8 +136,17 @@ function quoteOf(message: StreamMessageLike, byId: Map<string, StreamMessageLike
   const id = message.quoted_message_id ?? message.quoted_message?.id;
   if (!id) return undefined;
   const original = byId.get(id) ?? message.quoted_message;
-  if (!original) return { id, senderId: "", text: "", deleted: false };
-  return { id, senderId: original.user?.id ?? "", text: original.text ?? "", deleted: isDeleted(original) };
+  if (!original) return { id, senderId: "", text: "", deleted: false, images: 0, files: 0 };
+  const deleted = isDeleted(original);
+  const { images, files } = deleted ? { images: [], files: [] } : attachmentsOf(original);
+  return {
+    id,
+    senderId: original.user?.id ?? "",
+    text: original.text ?? "",
+    deleted,
+    images: images.length,
+    files: files.length,
+  };
 }
 
 /** Stream messages (oldest first) plus unsent ones, as display messages. */
@@ -78,7 +162,8 @@ export function buildThreadMessages(
     if (!shown.has(message.type ?? "regular")) return [];
     const deleted = isDeleted(message);
     const text = message.text ?? "";
-    if (!deleted && !text.trim()) return [];
+    const { images, files } = deleted ? { images: [], files: [] } : attachmentsOf(message);
+    if (!deleted && !text.trim() && images.length + files.length === 0) return [];
     const at = new Date(stampMs(message.created_at));
     const senderId = message.user?.id ?? "";
     return [
@@ -95,6 +180,9 @@ export function buildThreadMessages(
         seen: studentReadAt >= at.getTime(),
         quote: quoteOf(message, byId),
         reactions: deleted ? [] : reactionsOf(message),
+        images,
+        files,
+        uploads: [],
       },
     ];
   });
@@ -116,6 +204,17 @@ export function buildThreadMessages(
           ? quoteOf({ id: entry.id, quoted_message_id: entry.quotedId, quoted_message: byId.get(entry.quotedId) }, byId)
           : undefined,
         reactions: [],
+        images: [],
+        files: [],
+        uploads: (entry.files ?? []).map((f) => ({
+          id: f.id,
+          name: f.name,
+          size: f.size,
+          previewUrl: f.previewUrl,
+          progress: f.progress,
+          status: f.uploaded ? "ready" : entry.failed || f.refused ? "failed" : "uploading",
+          ...(f.refused ? { refused: true } : {}),
+        })),
       }),
     );
   return [...sent, ...unsent];
@@ -146,6 +245,15 @@ export function lastSeenStaffId(messages: ThreadMessage[]): string | undefined {
 export function isAlreadyExists(error: unknown): boolean {
   const { code, message } = (error ?? {}) as { code?: number; message?: string };
   return code === 4 && /already exists/i.test(message ?? "");
+}
+
+/**
+ * Stream refused an uploaded file (400, code 4: e.g. the content does not match its extension), or
+ * our own rules did. Trying again can never work; a network error or a 5xx is not a refusal.
+ */
+export function isUploadRefused(error: unknown): boolean {
+  const { code, status, name } = (error ?? {}) as { code?: number; status?: number; name?: string };
+  return name === "AttachmentRefusedError" || code === 4 || status === 400;
 }
 
 /** What a failed send means: already stored (sent), no network (wait for reconnect), else Not sent. */

@@ -17,7 +17,15 @@ export const inboxThreadSchema = z.object({
   /** From Neon (users.name), never from Stream. */
   name: z.string(),
   /** The newest non-deleted message; null when the student has none yet. `at` is ISO. */
-  lastMessage: z.object({ text: z.string(), at: z.iso.datetime(), fromStudent: z.boolean() }).nullable(),
+  lastMessage: z
+    .object({
+      text: z.string(),
+      at: z.iso.datetime(),
+      fromStudent: z.boolean(),
+      /** Counts for the row preview when the text is empty (13.2). */
+      attachments: z.object({ images: z.number().int(), files: z.number().int(), firstFileName: z.string().nullable() }),
+    })
+    .nullable(),
   /** The student sent the newest non-deleted message. */
   waiting: z.boolean(),
   /** The active journey's owner (15.3); null when unassigned or no journey. */

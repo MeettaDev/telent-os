@@ -9,7 +9,7 @@ import { useThreadFeed } from "./useThreadFeed";
 export function useThread(client: StreamChat | null, channelId: string, studentId: number, me: string) {
   const student = String(studentId);
   const feed = useThreadFeed(client, channelId, student, me);
-  const actions = useThreadActions(client, feed.channel, channelId, me, feed.messages, feed.addMessage);
+  const actions = useThreadActions(client, channelId, me, feed.messages, feed.addMessage);
   const messages = buildThreadMessages(feed.messages as StreamMessageLike[], actions.outbox, me, student, feed.studentReadAt);
   const unreadFromStudent = feed.messages.some(
     (m) => m.user?.id === student && m.type !== "deleted" && feed.ownReadAt < stampMs(m.created_at),
@@ -29,6 +29,10 @@ export function useThread(client: StreamChat | null, channelId: string, studentI
     reload: feed.reload,
     send: actions.send,
     retry: actions.retry,
+    discard: actions.discard,
+    dropFile: actions.dropFile,
+    refreshLinks: actions.refreshLinks,
+    freshUrl: actions.freshUrl,
     edit: actions.edit,
     remove: actions.remove,
     toggleReaction: actions.toggleReaction,

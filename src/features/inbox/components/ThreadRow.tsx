@@ -7,6 +7,8 @@ export type ThreadRowProps = {
   /** Last message time, already formatted ("09:12", "Yesterday", "Sep 30"). */
   time: string;
   preview: string;
+  /** Leading icon for an attachment message; the text already says what it is. */
+  previewIcon?: "photo" | "file";
   /** The student sent the last message: time in the overdue colour. */
   waiting?: boolean;
   selected?: boolean;
@@ -18,6 +20,7 @@ export function ThreadRow({
   initial,
   time,
   preview,
+  previewIcon,
   waiting,
   selected,
   onSelect,
@@ -56,6 +59,11 @@ export function ThreadRow({
             waiting ? "text-foreground/85" : "text-muted-foreground",
           )}
         >
+          {previewIcon && (
+            <span aria-hidden="true">
+              {previewIcon === "photo" ? "📷 " : "📄 "}
+            </span>
+          )}
           {preview}
         </span>
       </span>

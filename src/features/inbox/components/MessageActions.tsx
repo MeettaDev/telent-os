@@ -12,13 +12,14 @@ type Props = {
   selected: string[];
   onReact: (emoji: string) => void;
   onReply: () => void;
-  onCopy: () => void;
+  /** Hidden when the message has no caption. */
+  onCopy?: () => void;
   /** Own messages only. */
   onEdit?: () => void;
   onDelete?: () => void;
 };
 
-/** Hover (and keyboard / phone) menu: six reactions, Reply, Copy; Edit and Delete on own messages. */
+/** Hover menu on a mouse, always-visible on touch screens (and keyboard): six reactions, Reply, Copy; Edit and Delete on own messages. */
 export function MessageActions({ selected, onReact, onReply, onCopy, onEdit, onDelete }: Props) {
   const { dictionary } = useLocale();
   const t = dictionary.inboxWorkspace;
@@ -30,7 +31,7 @@ export function MessageActions({ selected, onReact, onReply, onCopy, onEdit, onD
           size="icon"
           variant="ghost"
           aria-label={t.actionsLabel}
-          className="size-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"
+          className="size-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
         >
           <MoreHorizontal aria-hidden="true" />
         </Button>
@@ -51,9 +52,11 @@ export function MessageActions({ selected, onReact, onReply, onCopy, onEdit, onD
         <DropdownMenuItem onSelect={onReply}>
           <Reply aria-hidden="true" /> {t.reply}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onCopy}>
-          <Copy aria-hidden="true" /> {t.copy}
-        </DropdownMenuItem>
+        {onCopy && (
+          <DropdownMenuItem onSelect={onCopy}>
+            <Copy aria-hidden="true" /> {t.copy}
+          </DropdownMenuItem>
+        )}
         {onEdit && (
           <DropdownMenuItem onSelect={onEdit}>
             <Pencil aria-hidden="true" /> {t.edit}

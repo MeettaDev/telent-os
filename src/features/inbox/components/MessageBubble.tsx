@@ -13,9 +13,11 @@ type Props = {
   /** Shown in place of the text ("Message deleted"). */
   deletedLabel?: string;
   /** Failed send: keeps the bubble with Retry. */
-  failed?: { label: string; retryLabel: string; onRetry: () => void };
+  failed?: { label: string; retryLabel: string; onRetry?: () => void };
   sending?: boolean;
   quote?: ReactNode;
+  /** ImageGrid and FileRows, above the caption. */
+  attachments?: ReactNode;
   reactions?: ReactNode;
   /** Hover / long-press menu trigger, positioned by the bubble. */
   actions?: ReactNode;
@@ -31,6 +33,7 @@ export function MessageBubble({
   failed,
   sending,
   quote,
+  attachments,
   reactions,
   actions,
 }: Props) {
@@ -47,11 +50,11 @@ export function MessageBubble({
       )}
     >
       {staff && metaNode}
-      <div className="flex items-center gap-1">
+      <div className="flex min-w-0 max-w-full items-center gap-1">
         {staff && actions}
         <div
           className={cn(
-            "w-fit rounded-2xl border px-4 py-3 text-sm leading-5",
+            "w-fit min-w-0 max-w-full rounded-2xl border px-4 py-3 text-sm leading-5",
             staff
               ? "border-primary/30 bg-primary-tint"
               : "border-transparent bg-muted",
@@ -59,11 +62,14 @@ export function MessageBubble({
           )}
         >
           {quote}
+          {!deletedLabel && attachments && (
+            <div className={cn("space-y-1", text && "mb-2")}>{attachments}</div>
+          )}
           {deletedLabel ? (
             <p className="italic text-muted-foreground">{deletedLabel}</p>
-          ) : (
+          ) : text ? (
             <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
-          )}
+          ) : null}
         </div>
         {!staff && actions}
       </div>
@@ -71,14 +77,19 @@ export function MessageBubble({
       {!staff && metaNode}
       {failed && (
         <p className="text-xs text-destructive">
-          {failed.label} ·{" "}
-          <button
-            type="button"
-            onClick={failed.onRetry}
-            className="cursor-pointer rounded-sm font-semibold underline focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {failed.retryLabel}
-          </button>
+          {failed.label}
+          {failed.onRetry && (
+            <>
+              {" · "}
+              <button
+                type="button"
+                onClick={failed.onRetry}
+                className="cursor-pointer rounded-sm font-semibold underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {failed.retryLabel}
+              </button>
+            </>
+          )}
         </p>
       )}
     </div>

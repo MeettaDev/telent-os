@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Info } from "lucide-react";
+import { ArrowLeft, Info, UserRound } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 
 type Props = {
@@ -38,7 +38,7 @@ export function ConversationHeader({
         type="button"
         size="icon"
         variant="ghost"
-        className="md:hidden"
+        className="md:hidden pointer-coarse:size-11"
         aria-label={backLabel}
         onClick={onBack}
       >
@@ -63,16 +63,19 @@ export function ConversationHeader({
         className={buttonVariants({
           variant: "outline",
           size: "sm",
-          className: "text-sm max-sm:hidden",
+          className: "text-sm max-sm:hidden pointer-coarse:min-h-11 max-xl:size-10 max-xl:px-0 pointer-coarse:max-xl:size-11",
         })}
+        aria-label={openStudentLabel}
+        title={openStudentLabel}
       >
-        {openStudentLabel}
+        <UserRound aria-hidden="true" className="xl:hidden" />
+        <span className="max-xl:hidden">{openStudentLabel}</span>
       </Link>
       <Button
         type="button"
         size="icon"
         variant="ghost"
-        className="xl:hidden"
+        className="xl:hidden pointer-coarse:size-11"
         aria-label={infoLabel}
         onClick={onInfo}
       >

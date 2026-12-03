@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildThreadItems, buildThreadMessages, lastSeenStaffId, isAlreadyExists, sendVerdict, type StreamMessageLike } from "./messages";
+import { attachmentsOf, buildThreadItems, buildThreadMessages, lastSeenStaffId, isAlreadyExists, sendVerdict, type StreamMessageLike } from "./messages";
 
 const student: StreamMessageLike = { id: "s1", text: "Hi", type: "regular", created_at: "2026-08-10T09:00:00Z", user: { id: "9" } };
 const staff: StreamMessageLike = {
@@ -42,7 +42,7 @@ test("unsent entries follow and vanish once Stream has them", () => {
 test("quotes follow live text and deletion", () => {
   const reply = { ...staff, id: "r", quoted_message_id: "s1", quoted_message: student };
   const live = buildThreadMessages([student, reply], [], "3", "9", 0)[1];
-  assert.deepEqual(live.quote, { id: "s1", senderId: "9", text: "Hi", deleted: false });
+  assert.deepEqual(live.quote, { id: "s1", senderId: "9", text: "Hi", deleted: false, images: 0, files: 0 });
   const gone = buildThreadMessages([{ ...student, type: "deleted", text: "" }, reply], [], "3", "9", 0)[1];
   assert.equal(gone.quote?.deleted, true);
 });
@@ -65,4 +65,58 @@ test('a failed send is Sent, waits for the network, or is Not sent', () => {
   assert.equal(sendVerdict(new Error('network'), true), "wait");
   assert.equal(sendVerdict(new Error('network'), false), "failed");
   assert.equal(sendVerdict({ status: 500 }, true), "failed");
+});
+
+test("attachment-only messages show; images and files are read from Stream's attachments; deleted ones drop them", () => {
+  const photo: StreamMessageLike = {
+    id: "p1",
+    text: "",
+    type: "regular",
+    created_at: "2026-08-10T09:00:00Z",
+    user: { id: "9" },
+    attachments: [
+      { type: "image", image_url: "https://x.stream-io-cdn.com/a.jpg", fallback: "a.jpg" },
+      { type: "file", asset_url: "https://x.stream-io-cdn.com/b.pdf", title: "b.pdf", custom: { file_size: 2048, mime_type: "application/pdf" } },
+      { type: "image", og_scrape_url: "https://example.com" },
+      { type: "file", asset_url: "javascript:alert(1)", title: "evil.pdf" },
+      { type: "image", image_url: "https://evil.example/a.jpg" },
+    ],
+  };
+  const [shown] = buildThreadMessages([photo], [], "3", "9", 0);
+  assert.equal(shown.images.length, 1);
+  assert.deepEqual([shown.files[0].name, shown.files[0].size, shown.files[0].index], ["b.pdf", 2048, 1]);
+  const [gone] = buildThreadMessages([{ ...photo, type: "deleted" }], [], "3", "9", 0);
+  assert.equal(gone.images.length + gone.files.length, 0);
+  assert.equal(buildThreadMessages([{ ...photo, attachments: [] }], [], "3", "9", 0).length, 0);
+});
+
+test("attachmentsOf: hostile or foreign links never become images or files", () => {
+  const hostile = [
+    "javascript:alert(1)",
+    "data:text/html;base64,PHNjcmlwdD4=",
+    "http://x.stream-io-cdn.com/a.pdf",
+    "https://evil.test/a.pdf",
+    "https://stream-io-cdn.com.evil.com/a.pdf",
+    "https://user@evil.com/a.pdf",
+  ];
+  const message: StreamMessageLike = {
+    id: "h1",
+    text: "",
+    type: "regular",
+    created_at: "2026-08-10T09:00:00Z",
+    user: { id: "9" },
+    attachments: hostile.flatMap((url) => [
+      { type: "image", image_url: url },
+      { type: "image", asset_url: url },
+      { type: "file", asset_url: url, title: "x.pdf" },
+    ]),
+  };
+  assert.deepEqual(attachmentsOf(message), { images: [], files: [] });
+});
+
+test("an unsent message with files shows its uploads and state", () => {
+  const file = { id: "f1", name: "a.pdf", size: 5, kind: "file" as const, file: new File(["x"], "a.pdf"), progress: 0.4 };
+  const entry = { id: "e1", text: "", at: new Date(0), failed: true, files: [file] };
+  const [m] = buildThreadMessages([], [entry], "3", "9", 0);
+  assert.deepEqual(m.uploads.map((u) => [u.name, u.status, u.progress]), [["a.pdf", "failed", 0.4]]);
 });

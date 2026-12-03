@@ -1,10 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { Channel, MessageResponse, StreamChat } from "stream-chat";
+import type { MessageResponse, StreamChat } from "stream-chat";
+import { useQueryClient } from "@tanstack/react-query";
 import { useOutboxStore } from "@/providers/staff-chat-provider";
 import { newMessageId } from "../lib/stream-client";
-import { sendVerdict, type OutboxEntry } from "../lib/messages";
+import { deleteStaffAttachmentMessage } from "../actions";
+import { uploadsOf } from "../lib/attachment-rules";
+import type { OutboxEntry, OutboxFile } from "../lib/messages";
+import { cancelOutboxEntry, flushOutbox } from "../lib/outbox-store";
+import { linkAt } from "../lib/fresh-link";
+import { freshAttachments } from "../lib/stream-upload";
+import { inboxKeys } from "../queries";
 import { reactionTypeFor } from "../lib/reactions";
 
 export const MAX_LENGTH = 1000;
@@ -12,13 +19,14 @@ export const MAX_LENGTH = 1000;
 /** Sending (Retry reuses the id), editing, deleting and reactions in one student's channel. */
 export function useThreadActions(
   client: StreamChat | null,
-  channel: Channel | null,
   channelId: string,
   me: string,
   messages: MessageResponse[],
   addMessage: (message: MessageResponse) => void,
 ) {
   const store = useOutboxStore();
+  const queryClient = useQueryClient();
+  const refreshed = useRef(new Set<string>());
   const outbox = useSyncExternalStore(
     store.subscribe,
     () => store.get(channelId),
@@ -32,35 +40,14 @@ export function useThreadActions(
   const setBox = useCallback((next: OutboxEntry[]) => store.set(channelId, next), [store, channelId]);
 
   const flush = useCallback(async () => {
-    if (!channel || !client || flushing.current) return;
+    if (!client || flushing.current) return;
     flushing.current = true;
-    const isOffline = () => client.networkConnection.isOnline === false;
     try {
-      for (const entry of [...store.get(channelId)]) {
-        if (entry.failed) continue;
-        if (isOffline()) break;
-        const drop = () => setBox(store.get(channelId).filter((e) => e.id !== entry.id));
-        try {
-          const response = await channel.sendMessage({
-            message: {
-              id: entry.id,
-              text: entry.text,
-              ...(entry.quotedId ? { quoted_message_id: entry.quotedId } : {}),
-            },
-          });
-          addMessage(response.message);
-          drop();
-        } catch (error) {
-          const verdict = sendVerdict(error, isOffline());
-          if (verdict === "sent") drop(); // stored by an earlier attempt
-          else if (verdict === "wait") break; // goes out on reconnect
-          else setBox(store.get(channelId).map((e) => (e.id === entry.id ? { ...e, failed: true } : e)));
-        }
-      }
+      await flushOutbox(client, store, channelId, (message) => addMessage(message));
     } finally {
       flushing.current = false;
     }
-  }, [channel, client, channelId, store, addMessage, setBox]);
+  }, [client, channelId, store, addMessage]);
 
   useEffect(() => {
     if (!client) return;
@@ -71,10 +58,13 @@ export function useThreadActions(
   }, [client, flush]);
 
   const send = useCallback(
-    (text: string, quotedId?: string) => {
+    (text: string, quotedId?: string, files?: OutboxFile[]) => {
       const body = text.trim();
-      if (!body || body.length > MAX_LENGTH || !me) return false;
-      setBox([...store.get(channelId), { id: newMessageId(me), text: body, quotedId, at: new Date(), failed: false }]);
+      if ((!body && !files?.length) || body.length > MAX_LENGTH || !me) return false;
+      setBox([
+        ...store.get(channelId),
+        { id: newMessageId(me), text: body, quotedId, at: new Date(), failed: false, ...(files?.length ? { files } : {}) },
+      ]);
       void flush();
       return true;
     },
@@ -83,6 +73,8 @@ export function useThreadActions(
 
   const retry = useCallback(
     (id: string) => {
+      // A refused file can never be sent: it has to be removed first.
+      if (store.get(channelId).find((e) => e.id === id)?.files?.some((f) => f.refused)) return;
       setBox(store.get(channelId).map((e) => (e.id === id ? { ...e, failed: false } : e)));
       void flush();
     },
@@ -90,9 +82,10 @@ export function useThreadActions(
   );
 
   const edit = useCallback(
-    async (id: string, text: string): Promise<"ok" | "deleted" | "error"> => {
+    async (id: string, text: string, hasAttachments = false): Promise<"ok" | "deleted" | "error"> => {
       const body = text.trim();
-      if (!client || !body || body.length > MAX_LENGTH) return "error";
+      // A caption may be cleared when the message has attachments; the partial update keeps them.
+      if (!client || (!body && !hasAttachments) || body.length > MAX_LENGTH) return "error";
       try {
         const response = await client.updateMessagePartial({ id }, { set: { text: body } });
         if (response.message) addMessage(response.message);
@@ -114,9 +107,64 @@ export function useThreadActions(
     [client, messages, addMessage],
   );
 
+  /** Drops an unsent message (Cancel while uploading, or remove after a failure). */
+  const discard = useCallback(
+    (id: string) => {
+      cancelOutboxEntry(id);
+      setBox(store.get(channelId).filter((e) => e.id !== id));
+    },
+    [channelId, store, setBox],
+  );
+
+  /** Removes one file of an unsent message (a refused one); the message goes when nothing is left. */
+  const dropFile = useCallback(
+    (id: string, fileId: string) => {
+      const entry = store.get(channelId).find((e) => e.id === id);
+      const rest = entry?.files?.filter((f) => f.id !== fileId) ?? [];
+      if (!entry) return;
+      if (rest.length === 0 && !entry.text) return discard(id);
+      setBox(store.get(channelId).map((e) => (e.id === id ? { ...e, files: rest } : e)));
+    },
+    [channelId, store, setBox, discard],
+  );
+
+  /** Re-reads a message for fresh image links, once per message while the thread is open. */
+  const refreshLinks = useCallback(
+    async (id: string) => {
+      if (!client || refreshed.current.has(id)) return;
+      refreshed.current.add(id);
+      const current = messages.find((m) => m.id === id);
+      if (!current) return;
+      try {
+        addMessage({ ...current, attachments: await freshAttachments(client, id) });
+      } catch {
+        // The links stay as they were; the next error may try again.
+      }
+    },
+    [client, messages, addMessage],
+  );
+
+  /** A fresh link for one attachment (PDF tabs), or null. */
+  const freshUrl = useCallback(
+    async (id: string, index: number) => {
+      if (!client) return null;
+      return linkAt(await freshAttachments(client, id), index);
+    },
+    [client],
+  );
+
   const remove = useCallback(
     async (id: string) => {
       if (!client) return false;
+      const target = messages.find((m) => m.id === id);
+      if (target && uploadsOf(target.attachments).length > 0) {
+        // Files go with the message: the server soft-deletes it (the bubble stays "Message deleted").
+        const result = await deleteStaffAttachmentMessage(id);
+        if (!result.ok) return false; // including "notFound": the caller shows the error toast
+        addMessage({ ...target, type: "deleted", attachments: [] });
+        void queryClient.invalidateQueries({ queryKey: inboxKeys.threads() });
+        return true;
+      }
       try {
         const response = await client.deleteMessage({ id });
         if (response.message) addMessage(response.message);
@@ -125,7 +173,7 @@ export function useThreadActions(
         return false;
       }
     },
-    [client, addMessage],
+    [client, messages, addMessage, queryClient],
   );
 
   const toggleReaction = useCallback(
@@ -147,5 +195,5 @@ export function useThreadActions(
     [client],
   );
 
-  return { outbox, offline, send, retry, edit, remove, toggleReaction };
+  return { outbox, offline, send, retry, discard, edit, remove, dropFile, refreshLinks, freshUrl, toggleReaction };
 }

@@ -587,3 +587,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Right-aligned the pure-number columns: Task templates (tasks, steps, papers), Routes (min TOPIK, programs, universities, needs check), Universities (programs, needs check), the papers table in the task dialog (minimum files), and the upload preview's row numbers.
 - Rule recorded in `docs/design-system.md` (Tables) and the `ux` agent.
 - Validation: typecheck, lint, tests; checked signed in on Task templates, Universities and Routes.
+
+## 2026-12-03 — 13.2 Images and files (Inbox)
+
+- Staff attach up to 5 photos or files per message (picker or drag and drop; refused files named in one message), with per-file progress, cancel, Not sent · Retry (only failed uploads, one send) and "This file type can't be sent" for Stream refusals. Image grid with thumbnails, full-screen preview (arrows, swipe, pinch, Esc) and Download (fetch to file; new tab on iPhone/iPad); PDF opens in a new tab with a fresh link, Office files download. Thread list previews "📷 Photo", "📷 N photos", "📄 name", "📎 N attachments"; attachment-only student messages count for Waiting.
+- Staff delete their own photo or file messages through the `deleteStaffAttachmentMessage` server action (`src/lib/server/chat-attachments.ts`): files removed first, then soft delete. Attachments render only from Stream's CDN (`lib/attachment-rules.ts`, mirrored from meetta-v3), closing a `javascript:` link that could run script on the admin origin.
+- Phone and tablet (user's call): touch "…" menu on every message, Enter = new line on touch keyboards, composer above the on-screen keyboard, 44 px touch targets, no sideways scroll from 375 to 1440 px; "Open student" is icon-only at tablet width.
+- Validation: typecheck, lint, `npm test` (959 pass, 0 fail), build; security and edge-cases reviews with no blocking findings left; signed-in tests with the UAT admin on student 13 at desktop, 375 px and iPhone/iPad emulation, both themes and languages; test messages deleted. Not run: a real on-screen keyboard (area UAT).
+- Next: 13.3 Custom cards.
