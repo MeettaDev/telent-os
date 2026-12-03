@@ -173,9 +173,9 @@ test("createStudent: invalid input is INVALID and nothing is read or written", a
   assert.deepEqual(calls, []);
 });
 
-test("createStudent: an owner who is not staff (checked in the insert) is INVALID", async () => {
+test("createStudent: an owner who is deactivated or not staff (checked in the insert) is OWNER_UNAVAILABLE", async () => {
   created = null;
-  assert.deepEqual(await actions().createStudent(input()), { ok: false, code: "INVALID" });
+  assert.deepEqual(await actions().createStudent(input()), { ok: false, code: "OWNER_UNAVAILABLE" });
   assert.equal(calls.at(-1)?.[0], "create");
 });
 
@@ -505,7 +505,14 @@ test("sqlStore: the SQL keeps its guards", async () => {
     cameInBy: null,
     heardFrom: null,
   });
-  const [create, record, intake] = sql;
+  await sqlStore.staffOptions("");
+  const [create, record, intake, options] = sql;
+  // An active staff owner, locked so a racing deactivation waits for this insert (or wins first).
+  assert.match(
+    create,
+    /EXISTS \( SELECT 1 FROM users WHERE id = \$::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)/,
+  );
+  assert.match(options, /WHERE role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL/);
   assert.equal(create.match(/INSERT INTO/g)?.length, 3);
   assert.match(create, /INSERT INTO users .* INSERT INTO student_journeys .* INSERT INTO student_contacts/);
   assert.match(create, /gen_random_uuid\(\) FROM j/);

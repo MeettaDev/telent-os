@@ -5,19 +5,35 @@ import { createTestAuth, insertUser, signIn } from "@/lib/server/auth-test-utils
 let t: Awaited<ReturnType<typeof createTestAuth>>;
 let requestHeaders: Headers;
 let getStaffList: (query?: string) => Promise<Response>;
+let ranges: { offset: number; limit: number }[];
+
+// listStaff's SQL (order, paging, fields) is tested in staff-directory.test.ts and on Neon in
+// staff-accounts.db.test.ts; here it is a fake over a fixed list.
+const member = (id: number) => ({
+  id,
+  name: `Staff ${id}`,
+  email: `staff${id}@meetta.test`,
+  role: "admin" as const,
+  createdAt: "2026-11-30T08:00:00.000Z",
+  deactivated: false,
+});
+const fixture = Array.from({ length: 7 }, (_, index) => member(index + 1));
 
 beforeEach(async () => {
   t = await createTestAuth();
   requestHeaders = new Headers();
   const { createStaffGuards } = await import("@/lib/server/staff");
-  const { listStaff } = await import("@/lib/server/staff-directory");
   const { staffListResponse } = await import("./staff-list-route");
   const { getStaff } = createStaffGuards(() => t.auth.api.getSession({ headers: requestHeaders }));
   getStaffList = (query = "") =>
     staffListResponse(new Request(`http://localhost:3000/api/staff${query}`), {
       getStaff,
-      listStaff: (range) => listStaff(range, t.auth),
+      listStaff: async (range) => {
+        ranges.push(range);
+        return { rows: fixture.slice(range.offset, range.offset + range.limit), total: fixture.length };
+      },
     });
+  ranges = [];
   await insertUser(t.auth, { email: "boss@meetta.test", role: "super_admin", password: "correct-horse" });
   await insertUser(t.auth, { email: "student@meetta.test", role: "student", password: "correct-horse" });
 });
@@ -42,31 +58,21 @@ test("a session whose user is a student gets 401", async () => {
   assert.equal((await getStaffList()).status, 401);
 });
 
-test("staff get page 1 of 5 by default, with only the five public fields per row, no-store", async () => {
+test("staff get page 1 of 5 by default, no-store", async () => {
   await insertUser(t.auth, { email: "admin@meetta.test", role: "admin", password: "correct-horse" });
   await signInAs("admin@meetta.test");
   const response = await getStaffList();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  const body = await response.json();
-  assert.deepEqual({ ...body, rows: undefined }, { rows: undefined, total: 2, page: 1, pageSize: 5 });
-  assert.deepEqual(
-    body.rows.map((row: Record<string, unknown>) => row.email),
-    ["boss@meetta.test", "admin@meetta.test"],
-  );
-  for (const row of body.rows) assert.deepEqual(Object.keys(row).sort(), ["createdAt", "email", "id", "name", "role"]);
+  assert.deepEqual(await response.json(), { rows: fixture.slice(0, 5), total: 7, page: 1, pageSize: 5 });
+  assert.deepEqual(ranges, [{ offset: 0, limit: 5 }]);
 });
 
 test("page and pageSize select one page of the list", async () => {
-  for (let index = 1; index <= 6; index++) {
-    await insertUser(t.auth, { email: `admin${index}@meetta.test`, role: "admin", password: "correct-horse" });
-  }
   await signInAs("boss@meetta.test");
   const body = await (await getStaffList("?page=2&pageSize=5")).json();
-  assert.equal(body.total, 7);
-  assert.equal(body.page, 2);
-  assert.equal(body.pageSize, 5);
-  assert.equal(body.rows.length, 2);
+  assert.deepEqual(ranges, [{ offset: 5, limit: 5 }]);
+  assert.deepEqual(body, { rows: fixture.slice(5), total: 7, page: 2, pageSize: 5 });
 });
 
 test("an unsupported page size or page is a 400, never a silent default", async () => {

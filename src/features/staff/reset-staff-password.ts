@@ -1,8 +1,8 @@
 import "server-only";
-import { StaffAccountError } from "@/lib/server/staff-accounts";
+import { refusalCode } from "@/lib/server/staff-accounts";
 import { resetStaffPasswordSchema } from "./schemas";
 
-export type ResetStaffPasswordResult = { ok: true } | { ok: false; error: "invalid" | "notFound" | "self" | "protected" };
+export type ResetStaffPasswordResult = { ok: true } | { ok: false; error: "invalid" | "notFound" | "self" | "protected" | "deactivated" | "forbidden" };
 
 type Deps = {
   requireSuperAdmin: () => Promise<{ userId: number }>;
@@ -26,9 +26,8 @@ export function resetStaffPasswordWith(deps: Deps) {
       // change-password, and the staff:create CLI stays the recovery path).
       await deps.resetStaffPassword(userId, password, actor.userId);
     } catch (error) {
-      if (error instanceof StaffAccountError && (error.code === "notFound" || error.code === "protected")) {
-        return { ok: false, error: error.code };
-      }
+      const code = refusalCode(error, ["notFound", "protected", "deactivated", "forbidden"]);
+      if (code) return { ok: false, error: code };
       throw error; // Unexpected: Next logs it and sends the client only a digest.
     }
     deps.log(`staff.password_reset actor=${actor.userId} target=${userId}`);

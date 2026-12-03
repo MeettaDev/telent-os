@@ -88,6 +88,8 @@ export function AddStaffDialog() {
       }
       if (result.error === "staffExists") {
         setError("email", { message: "staffExists" });
+      } else if (result.error === "staffDeactivated") {
+        setError("email", { message: "staffDeactivated" });
       } else if (result.error === "emailUnavailable") {
         setError("email", { message: "emailUnavailable" });
       } else {

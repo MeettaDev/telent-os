@@ -1,11 +1,11 @@
 import "server-only";
-import { StaffAccountError } from "@/lib/server/staff-accounts";
+import { refusalCode } from "@/lib/server/staff-accounts";
 import type { StaffRole } from "@/lib/staff-role";
 import { changeStaffRoleSchema } from "./schemas";
 
 export type ChangeStaffRoleResult =
   | { ok: true }
-  | { ok: false; error: "invalid" | "self" | "notFound" | "forbidden" | "lastSuperAdmin" };
+  | { ok: false; error: "invalid" | "self" | "notFound" | "forbidden" | "lastSuperAdmin" | "deactivated" };
 
 type Deps = {
   requireSuperAdmin: () => Promise<{ userId: number }>;
@@ -27,12 +27,8 @@ export function changeStaffRoleWith(deps: Deps) {
     try {
       changed = await deps.changeStaffRole(actor.userId, userId, role);
     } catch (error) {
-      if (
-        error instanceof StaffAccountError &&
-        (error.code === "notFound" || error.code === "forbidden" || error.code === "lastSuperAdmin")
-      ) {
-        return { ok: false, error: error.code };
-      }
+      const code = refusalCode(error, ["notFound", "forbidden", "lastSuperAdmin", "deactivated"]);
+      if (code) return { ok: false, error: code };
       throw error; // Unexpected: Next logs it and sends the client only a digest.
     }
     deps.revalidatePath("/staffs");

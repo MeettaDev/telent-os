@@ -65,12 +65,12 @@ export function ChangeRoleDialog({
         toast.success(t.success.replace("{name}", () => staffMember.name));
         return;
       }
-      if (result.error === "notFound") {
+      if (result.error === "notFound" || result.error === "deactivated") {
         // The row unmounts when the list refetches, so report outside the dialog.
         pending.current = false;
         setIsPending(false);
         setOpen(false);
-        toast.error(t.errors.notFound);
+        toast.error(t.errors[result.error]);
         return;
       }
       // Re-read the server's canManage so the manage buttons drop for a demoted caller.

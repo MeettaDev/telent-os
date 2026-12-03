@@ -539,6 +539,8 @@ model users {
   profile                                                             Json?
   createdById                                                         Int?
   claimedAt                                                           DateTime?                 @db.Timestamptz(6)
+  deactivatedAt                                                       DateTime?                 @db.Timestamptz(6)
+  deactivatedById                                                     Int?
   accounts                                                            accounts[]
   booking                                                             booking[]
   consultation_blocks_consultation_blocks_created_byTousers           consultation_blocks[]     @relation("consultation_blocks_created_byTousers")
@@ -571,6 +573,8 @@ model users {
   university_programs_university_programs_updated_byTousers           university_programs[]     @relation("university_programs_updated_byTousers")
   users                                                               users?                    @relation("usersTousers", fields: [createdById], references: [id], onUpdate: NoAction)
   other_users                                                         users[]                   @relation("usersTousers")
+  users_users_deactivatedByIdTousers                                  users?                    @relation("users_deactivatedByIdTousers", fields: [deactivatedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  other_users_users_deactivatedByIdTousers                            users[]                   @relation("users_deactivatedByIdTousers")
 }
 
 model verifications {
@@ -979,4 +983,6 @@ enum staff_audit_action {
   password_reset
   password_change
   role_change
+  deactivate
+  reactivate
 }

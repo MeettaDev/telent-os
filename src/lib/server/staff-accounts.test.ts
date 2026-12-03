@@ -43,10 +43,55 @@ test("findUserByEmail reports the owner of an email and whether they are staff",
   assert.deepEqual(await accounts.findUserByEmail(" AYE.CHAN@meetta.test", t.auth), {
     id: Number(admin.id),
     staffRole: "admin",
+    deactivated: false,
   });
   assert.deepEqual(await accounts.findUserByEmail("student@meetta.test", t.auth), {
     id: Number(student.id),
     staffRole: null,
+    deactivated: false,
   });
   assert.equal(await accounts.findUserByEmail("nobody@meetta.test", t.auth), null);
+  await insertUser(t.auth, { email: "gone@meetta.test", role: "admin", password: "gone-password", deactivatedAt: new Date() });
+  assert.equal((await accounts.findUserByEmail("gone@meetta.test", t.auth))?.deactivated, true);
+});
+
+// A deadlock victim is rolled back whole, so the write reruns once; anything else is not retried.
+test("deactivate, role change and reset rerun their transaction once after a deadlock (40P01) only", async () => {
+  const deadlock = () =>
+    Object.assign(new Error("Raw query failed"), {
+      code: "P2010",
+      meta: { driverAdapterError: { cause: { originalCode: "40P01" } } },
+    });
+  // Actor 1 is an active super admin; target 2 an active admin.
+  const run = async () => [
+    { id: 1, role: "super_admin", deactivated: false },
+    { id: 2, role: "admin", deactivated: false },
+  ];
+  const failing = (errors: Error[]) => {
+    let calls = 0;
+    const transact: Transact = (fn) => {
+      calls++;
+      const error = errors.shift();
+      return error ? Promise.reject(error) : fn(run);
+    };
+    return { deps: { transact, hash: deps.hash }, calls: () => calls };
+  };
+
+  let t1 = failing([deadlock()]);
+  assert.equal(await accounts.setStaffAccountDeactivated(1, 2, "reactivate", t1.deps), null);
+  assert.equal(t1.calls(), 2);
+  t1 = failing([deadlock()]);
+  assert.equal(await accounts.changeStaffAccountRole(1, 2, "admin", t1.deps), null);
+  assert.equal(t1.calls(), 2);
+  t1 = failing([deadlock()]);
+  await accounts.resetStaffPassword(2, "new-password", { source: "cli" }, {}, t1.deps);
+  assert.equal(t1.calls(), 2);
+
+  t1 = failing([deadlock(), deadlock()]);
+  await assert.rejects(accounts.setStaffAccountDeactivated(1, 2, "deactivate", t1.deps), { code: "P2010" });
+  assert.equal(t1.calls(), 2);
+  const timeout = Object.assign(new Error("lock timeout"), { code: "55P03" });
+  t1 = failing([timeout]);
+  await assert.rejects(accounts.setStaffAccountDeactivated(1, 2, "deactivate", t1.deps), timeout);
+  assert.equal(t1.calls(), 1);
 });

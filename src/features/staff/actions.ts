@@ -5,14 +5,23 @@ import { requireSuperAdmin } from "@/lib/server/staff";
 import {
   changeStaffAccountRole,
   createStaffAccount,
+  setStaffAccountDeactivated,
   resetStaffPassword as resetStaffAccountPassword,
 } from "@/lib/server/staff-accounts";
 import { changeStaffRoleWith, type ChangeStaffRoleResult } from "./change-staff-role";
 import { createStaffWith, type CreateStaffResult } from "./create-staff";
+import { setStaffDeactivatedWith, type DeactivateStaffResult } from "./deactivate-staff";
 import { resetStaffPasswordWith, type ResetStaffPasswordResult } from "./reset-staff-password";
-import type { ChangeStaffRoleInput, CreateStaffInput, ResetStaffPasswordInput } from "./schemas";
+import type { ChangeStaffRoleInput, CreateStaffInput, ResetStaffPasswordInput, StaffUserIdInput } from "./schemas";
 
-export type { ChangeStaffRoleInput, ChangeStaffRoleResult, CreateStaffResult, ResetStaffPasswordResult };
+export type {
+  ChangeStaffRoleInput,
+  ChangeStaffRoleResult,
+  CreateStaffResult,
+  DeactivateStaffResult,
+  ResetStaffPasswordResult,
+  StaffUserIdInput,
+};
 
 const log = (line: string) => console.info(line);
 
@@ -51,4 +60,23 @@ const runChangeStaffRole = changeStaffRoleWith({
 /** Super admins only, never for themselves; the last super admin can't be demoted. */
 export async function changeStaffRole(input: ChangeStaffRoleInput): Promise<ChangeStaffRoleResult> {
   return runChangeStaffRole(input);
+}
+
+const deactivationDeps = {
+  requireSuperAdmin,
+  setDeactivated: setStaffAccountDeactivated,
+  revalidatePath: (path: string) => revalidatePath(path),
+  log,
+};
+const runDeactivateStaff = setStaffDeactivatedWith(deactivationDeps, "deactivate");
+const runReactivateStaff = setStaffDeactivatedWith(deactivationDeps, "reactivate");
+
+/** Super admins only, never themselves or the last active super admin. Ends their sessions and unassigns their students. */
+export async function deactivateStaff(input: StaffUserIdInput): Promise<DeactivateStaffResult> {
+  return runDeactivateStaff(input);
+}
+
+/** Super admins only. Gives access back with the old password; their students stay unassigned. */
+export async function reactivateStaff(input: StaffUserIdInput): Promise<DeactivateStaffResult> {
+  return runReactivateStaff(input);
 }

@@ -48,12 +48,23 @@ export async function createTestAuth(
 }
 
 /** Inserts a user with a credential password, bypassing staff rules (e.g. a student). */
-export async function insertUser(auth: Auth, user: { email: string; role: string; password: string }) {
+export async function insertUser(
+  auth: Auth,
+  user: { email: string; role: string; password: string; deactivatedAt?: Date },
+) {
   const ctx = await auth.$context;
   const now = new Date();
   const created = await ctx.adapter.create<Record<string, unknown>, { id: string }>({
     model: "user",
-    data: { name: "Test User", email: user.email, role: user.role, emailVerified: false, createdAt: now, updatedAt: now },
+    data: {
+      name: "Test User",
+      email: user.email,
+      role: user.role,
+      emailVerified: false,
+      createdAt: now,
+      updatedAt: now,
+      deactivatedAt: user.deactivatedAt ?? null,
+    },
   });
   await ctx.adapter.create({
     model: "account",

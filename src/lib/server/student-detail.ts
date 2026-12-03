@@ -33,7 +33,7 @@ export type DetailStore = {
   find(studentId: number): Promise<unknown>;
   /**
    * Conditional update of the student's active journey at `expectedRevision`, bumping `revision`.
-   * False when nothing matched (stale, missing, or owner not staff).
+   * False when nothing matched (stale, missing, or owner deactivated or not staff).
    */
   setNextAction(row: NextActionRow): Promise<boolean>;
   /** The active journey's current revision when it belongs to the student, else null. */
@@ -160,13 +160,15 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
   },
   async setNextAction(r) {
     // One statement: the revision check, the staff-owner check and the write happen together.
+    // FOR SHARE makes a racing deactivation wait (it then clears this owner) or win first (refused here).
     const rows = await client.$queryRaw<unknown[]>`
       UPDATE student_journeys SET custom_action = ${r.customAction}, next_check = ${r.nextCheck}::date,
         next_actor = ${r.turn}::next_actor, owner_id = ${r.ownerId}::int, revision = revision + 1
       WHERE id = ${r.journeyId} AND student_id = ${r.studentId} AND status = 'active'
         AND revision = ${r.expectedRevision}
         AND (${r.ownerId}::int IS NULL OR EXISTS (
-          SELECT 1 FROM users WHERE id = ${r.ownerId}::int AND role IN ('admin', 'super_admin')))
+          SELECT 1 FROM users WHERE id = ${r.ownerId}::int AND role IN ('admin', 'super_admin')
+            AND "deactivatedAt" IS NULL FOR SHARE))
       RETURNING id`;
     return rows.length > 0;
   },
@@ -344,7 +346,7 @@ export function createDetailActions({
     const current = await store.journeyRevision(journeyId, studentId);
     if (!current) return { ok: false, code: "NOT_FOUND" };
     if (current.revision !== expectedRevision) return { ok: false, code: "STALE" };
-    return { ok: false, code: "INVALID" };
+    return { ok: false, code: ownerId == null ? "INVALID" : "OWNER_UNAVAILABLE" };
   }
 
   return { setNextAction };

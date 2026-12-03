@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
@@ -45,6 +46,7 @@ export function ResetPasswordDialog({
   const { dictionary } = useLocale();
   const t = dictionary.staff.reset;
   const queryClient = useQueryClient();
+  const router = useRouter();
   const prefix = useId();
   const [open, setOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -88,17 +90,19 @@ export function ResetPasswordDialog({
         toast.success(t.success);
         return;
       }
-      if (result.error === "notFound") {
+      if (result.error === "notFound" || result.error === "deactivated") {
         // The row unmounts when the list refetches, so report outside the dialog.
         pending.current = false;
         setIsPending(false);
         setOpen(false);
         reset(defaults);
-        toast.error(t.errors.notFound);
+        toast.error(t.errors[result.error]);
         void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "all" });
         return;
       }
       void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "all" });
+      // Re-read the server's canManage so the manage buttons drop for a demoted caller.
+      if (result.error === "forbidden") router.refresh();
       setFormError(t.errors[result.error]);
     } catch {
       setFormError(t.errors.failed);

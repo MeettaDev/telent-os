@@ -1,79 +1,64 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { createTestAuth, insertUser } from "./auth-test-utils";
+import { testEnv } from "./auth-test-utils";
+import type { RunSql } from "./sql";
 
-let t: Awaited<ReturnType<typeof createTestAuth>>;
+// The SQL's order and paging across the active/deactivated boundary run on Neon in
+// staff-accounts.db.test.ts; here, what listStaff sends and how it shapes the rows.
 let listStaff: typeof import("./staff-directory").listStaff;
+let queries: { sql: string; values: unknown[] }[];
+let result: unknown[];
+const run: RunSql = async (query) => {
+  queries.push({ sql: query.sql, values: query.values });
+  return result;
+};
 
 beforeEach(async () => {
-  t = await createTestAuth();
+  Object.assign(process.env, testEnv);
   ({ listStaff } = await import("./staff-directory"));
+  queries = [];
 });
 
-async function addUser(email: string, role: string, name: string) {
-  const user = await insertUser(t.auth, { email, role, password: "correct-horse" });
-  const row = t.store.user.find((candidate) => candidate.id === user.id);
-  assert.ok(row);
-  row.name = name;
-  row.createdAt = new Date("2026-11-30T08:00:00.000Z");
-  return Number(user.id);
-}
+const row = (id: number, role: string, deactivated = false) => ({
+  total: 3,
+  id,
+  name: `Staff ${id}`,
+  email: `staff${id}@meetta.test`,
+  role,
+  createdAt: new Date("2026-11-30T08:00:00.000Z"),
+  deactivated,
+});
 
-test("lists only staff, super admins first, then by name, with the staff total", async () => {
-  const zaw = await addUser("zaw@meetta.test", "admin", "Zaw");
-  await addUser("student@meetta.test", "student", "Aung Student");
-  const may = await addUser("may@meetta.test", "super_admin", "May");
-  const aye = await addUser("aye@meetta.test", "admin", "Aye");
-  const bo = await addUser("bo@meetta.test", "super_admin", "Bo");
-
-  const { rows, total } = await listStaff({ offset: 0, limit: 10 }, t.auth);
-
-  assert.equal(total, 4);
+test("one query for the page and the total; rows carry deactivated and only the public fields", async () => {
+  result = [row(1, "super_admin"), row(2, "admin"), row(3, "admin", true)];
+  const { rows, total } = await listStaff({ offset: 5, limit: 25 }, run);
+  assert.equal(queries.length, 1);
+  assert.deepEqual(queries[0].values, [5, 25]);
+  assert.equal(total, 3);
+  assert.deepEqual(rows[2], {
+    id: 3,
+    name: "Staff 3",
+    email: "staff3@meetta.test",
+    role: "admin",
+    createdAt: "2026-11-30T08:00:00.000Z",
+    deactivated: true,
+  });
   assert.deepEqual(
-    rows.map((member) => [member.id, member.role]),
+    rows.map((member) => [member.id, member.deactivated]),
     [
-      [bo, "super_admin"],
-      [may, "super_admin"],
-      [aye, "admin"],
-      [zaw, "admin"],
+      [1, false],
+      [2, false],
+      [3, true],
     ],
   );
-  assert.deepEqual(rows[0], {
-    id: bo,
-    name: "Bo",
-    email: "bo@meetta.test",
-    role: "super_admin",
-    createdAt: "2026-11-30T08:00:00.000Z",
-  });
 });
 
-test("pages keep the order across the super admin / admin boundary", async () => {
-  for (const [name, role] of [
-    ["Cho", "super_admin"],
-    ["Ali", "super_admin"],
-    ["Bo", "super_admin"],
-    ["Zin", "admin"],
-    ["Hla", "admin"],
-    ["Aye", "admin"],
-    ["Mya", "admin"],
-  ]) {
-    await addUser(`${name.toLowerCase()}@meetta.test`, role, name);
-  }
-  await addUser("student@meetta.test", "student", "Aaa Student");
-  const names = async (offset: number, limit: number) => {
-    const { rows, total } = await listStaff({ offset, limit }, t.auth);
-    assert.equal(total, 7);
-    return rows.map((member) => member.name);
-  };
-
-  assert.deepEqual(await names(0, 2), ["Ali", "Bo"]);
-  assert.deepEqual(await names(2, 2), ["Cho", "Aye"]);
-  assert.deepEqual(await names(4, 2), ["Hla", "Mya"]);
-  assert.deepEqual(await names(6, 2), ["Zin"]);
-  assert.deepEqual(await names(8, 2), []);
+test("a page past the end keeps the total with no rows", async () => {
+  result = [{ total: 3, id: null, name: null, email: null, role: null, createdAt: null, deactivated: null }];
+  assert.deepEqual(await listStaff({ offset: 10, limit: 5 }, run), { rows: [], total: 3 });
 });
 
-test("returns no rows and a zero total when there are no staff", async () => {
-  await addUser("student@meetta.test", "student", "Aung Student");
-  assert.deepEqual(await listStaff({ offset: 0, limit: 10 }, t.auth), { rows: [], total: 0 });
+test("a non-staff row never reaches the client", async () => {
+  result = [row(1, "student")];
+  assert.deepEqual((await listStaff({ offset: 0, limit: 5 }, run)).rows, []);
 });

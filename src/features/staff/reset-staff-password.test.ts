@@ -94,7 +94,7 @@ test("the caller's own ID returns self", async () => {
 
 test("a non-staff target or a super admin comes back as its error code, unlogged", async () => {
   await signInAs("super_admin");
-  for (const code of ["notFound", "protected"] as const) {
+  for (const code of ["notFound", "protected", "deactivated", "forbidden"] as const) {
     outcome = async () => {
       throw new Errors("refused", code);
     };

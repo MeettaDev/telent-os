@@ -206,12 +206,14 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
           ${r.previousStartsAt}::timestamptz, ${r.newStartsAt}::timestamptz, ${r.recordedBy}::int)`);
     },
     async setNextAction(journeyId, staffId, next) {
-      // revision + 1 makes a Set next action dialog left open stale (02.3).
+      // revision + 1 makes a Set next action dialog left open stale (02.3). The recorder becomes the
+      // owner only while active staff (FOR SHARE: a racing deactivation waits, then clears it).
       const set = next
         ? sql`custom_action = ${next.text}, next_check = ${next.due}::date, next_actor = 'meetta'::next_actor`
         : sql`custom_action = NULL, next_check = NULL`;
       const rows = await run(sql`
-        UPDATE student_journeys SET ${set}, owner_id = COALESCE(owner_id, ${staffId}::int),
+        UPDATE student_journeys SET ${set}, owner_id = COALESCE(owner_id, (SELECT id FROM users
+            WHERE id = ${staffId}::int AND role IN ('admin', 'super_admin') AND "deactivatedAt" IS NULL FOR SHARE)),
           revision = revision + 1
         WHERE id = ${journeyId} AND status = 'active' RETURNING id`);
       return rows.length > 0;

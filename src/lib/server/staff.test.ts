@@ -72,3 +72,13 @@ test("requireSuperAdmin refuses an admin", async () => {
 test("getStaff returns null instead of redirecting", async () => {
   assert.equal(await guards.getStaff(), null);
 });
+
+test("a deactivated staff member who still holds a session is refused by every guard", async () => {
+  const user = await signInAs("admin");
+  const row = t.store.user.find((candidate) => candidate.id === user.id);
+  assert.ok(row);
+  row.deactivatedAt = new Date();
+  assert.equal(await guards.getStaff(), null);
+  assert.equal(await redirectTarget(() => guards.requireStaff()), "/login");
+  assert.equal(await redirectTarget(() => guards.requireSuperAdmin()), "/login");
+});

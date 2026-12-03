@@ -19,3 +19,8 @@ export type ResetStaffPasswordInput = z.infer<typeof resetStaffPasswordSchema>;
 export const changeStaffRoleSchema = z.object({ userId: userIdSchema, role: staffRoleSchema });
 
 export type ChangeStaffRoleInput = z.infer<typeof changeStaffRoleSchema>;
+
+/** The Deactivate and Reactivate dialogs and their actions. */
+export const staffUserIdSchema = z.object({ userId: userIdSchema });
+
+export type StaffUserIdInput = z.infer<typeof staffUserIdSchema>;

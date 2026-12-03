@@ -23,6 +23,10 @@ const liveDeps: AuthDeps = {
 // sessions, ...) answers 404 so a staff session can't reach features we never reviewed.
 const ALLOWED_PATHS = new Set(["/sign-in/email", "/sign-out", "/get-session", "/change-password"]);
 
+/** An admin or super admin who is not deactivated. */
+const isActiveStaff = (user: { role?: unknown; deactivatedAt?: unknown } | null | undefined) =>
+  staffRoleSchema.safeParse(user?.role).success && user?.deactivatedAt == null;
+
 export function createAuth(
   database: BetterAuthOptions["database"],
   { log, recordPasswordChange }: AuthDeps = liveDeps,
@@ -40,6 +44,8 @@ export function createAuth(
           required: false,
           defaultValue: "student",
         },
+        // Set and cleared only by the deactivate/reactivate SQL (deactivatedById stays out of auth).
+        deactivatedAt: { type: "date", input: false, required: false },
       },
     },
     // Separate cookie from mobile web on the same host. Cookie cache stays off (the default)
@@ -60,8 +66,8 @@ export function createAuth(
         if (!ALLOWED_PATHS.has(ctx.path)) throw new APIError("NOT_FOUND", { code: "NOT_FOUND", message: "Not found" });
         if (ctx.path !== "/change-password") return;
         // Staff only, and the new password follows the shared rules (Better Auth checks length only).
-        const session = await getSessionFromCtx<{ role?: unknown }>(ctx);
-        if (!staffRoleSchema.safeParse(session?.user.role).success) {
+        const session = await getSessionFromCtx<{ role?: unknown; deactivatedAt?: unknown }>(ctx);
+        if (!isActiveStaff(session?.user)) {
           throw new APIError("UNAUTHORIZED", { code: "UNAUTHORIZED", message: "Unauthorized" });
         }
         // Decision 6: an own change always ends the user's other sessions; the client can't opt out.
@@ -95,13 +101,13 @@ export function createAuth(
     databaseHooks: {
       session: {
         create: {
-          // Only staff may hold an admin session. Same error as a wrong password.
+          // Only active staff may hold an admin session. Same error as a wrong password.
           before: async (session, ctx) => {
-            const user = await ctx?.context.adapter.findOne<{ role: unknown }>({
+            const user = await ctx?.context.adapter.findOne<{ role: unknown; deactivatedAt?: unknown }>({
               model: "user",
               where: [{ field: "id", value: String(session.userId) }],
             });
-            if (!staffRoleSchema.safeParse(user?.role).success) {
+            if (!isActiveStaff(user)) {
               throw new APIError("UNAUTHORIZED", {
                 code: "INVALID_EMAIL_OR_PASSWORD",
                 message: "Invalid email or password",

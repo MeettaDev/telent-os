@@ -595,3 +595,18 @@ test("No-show on a moved booking marked no-show on the Consultations page still 
   assert.equal(outcomes[0].result, "no_show");
   assert.equal(nextActions.length, 1);
 });
+
+// A deactivated recorder never becomes the owner: the COALESCE fallback takes only an active
+// staff member, locked so a racing deactivation waits (its owner clear then sees this row).
+test("sqlOutcomeTx: setNextAction makes only an active staff recorder the owner", async () => {
+  const sql: string[] = [];
+  const tx = mod.sqlOutcomeTx(async (query) => {
+    sql.push(query.sql.replace(/\s+/g, " "));
+    return [{ id: "j-1" }];
+  });
+  await tx.setNextAction("j-1", 3, null);
+  assert.match(
+    sql[0],
+    /owner_id = COALESCE\(owner_id, \(SELECT id FROM users WHERE id = \?::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)\)/,
+  );
+});

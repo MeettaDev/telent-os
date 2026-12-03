@@ -72,7 +72,56 @@ Grilled 2026-12-02. A super admin changes another staff member's role (Admin ↔
 
 ### 15.2 Deactivate staff
 
-_Details at this step's grill._
+Grilled 2026-12-02/03. A super admin deactivates another staff member: their sessions end at once, they can't sign in, and their students become unassigned. Reactivate gives access back with their old password.
+
+**Screen (`/staffs`, lead's design, user's call)**
+- Deactivated people stay in the one list, after all active staff, with a grey **Deactivated** badge next to their role. Order: active super admins, active admins, then deactivated, each by name, then id. The total counts everyone.
+- Super admins see **Deactivate** on every other active row (after Change role and Reset). It opens a confirm dialog: "Deactivate {name}? They're signed out now and can't sign in until a super admin reactivates them. Their students become unassigned." with Cancel / Deactivate (destructive). A deactivated row's only button is **Reactivate**, with a short confirm: "Reactivate {name}? They can sign in again with their old password. Their students stay unassigned." Admins see the badge but no buttons.
+- Both dialogs have a pending guard. Success toasts name the person ("{name} deactivated" / "{name} reactivated"); the row moves to its new place (the last page for a deactivation). Every result invalidates `staffKeys.all` and `studentKeys.all` with `refetchType: "all"` (lists, detail, plan and the owner picker).
+- Phone width and dark mode as in 15.1. No button here waits for a later area.
+
+**Server**
+- Server Actions `deactivateStaff({ userId })` and `reactivateStaff({ userId })` in `src/features/staff/actions.ts`, logic in `deactivate-staff.ts` (deps pattern), SQL in `staff-accounts.ts`. `requireSuperAdmin()` first, zod `userId` 1…2147483647, self → `self`.
+- One `dbTransact` each: `lock_timeout` 5 s; `SELECT id, role, "deactivatedAt" FROM users WHERE (role = 'super_admin' AND "deactivatedAt" IS NULL) OR id = $target ORDER BY id FOR NO KEY UPDATE` (not `FOR UPDATE`: that also blocks the key-share lock every insert referencing a staff user takes, and deadlocked live in UAT; the whole transaction is retried once on `40P01`); caller not among the locked active super admins → `forbidden`; target missing or not staff → `notFound`; already in the requested state → `{ ok: true }`, no write, no audit; deactivating the last active super admin → `lastSuperAdmin`.
+  - Deactivate, in this order: set `"deactivatedAt" = now()`, `"deactivatedById"` = caller; delete all the target's `sessions` (mobile shares the table); `UPDATE student_journeys SET owner_id = NULL, revision = revision + 1 WHERE owner_id = $target`; audit `deactivate` (details `{}`); log `staff.deactivate actor= target= journeys_cleared=N`.
+  - Reactivate: clear both columns; delete the target's sessions again (a sign-in that raced the deactivation can't come back to life); audit `reactivate`; log `staff.reactivate actor= target=`.
+- 15.1 changes: the role-change lock and the reset lock count only **active** super admins; Change role and Reset return `deactivated` ("This person is deactivated.") for a deactivated target.
+- Sign-in and sessions: Better Auth `additionalFields.deactivatedAt` (`type: "date"`, `input: false`, not required; `deactivatedById` stays out). The session-create hook refuses a deactivated user with the generic "Invalid email or password"; `getStaff()` returns null for one (so every guard and route handler refuses); the `/change-password` before-hook refuses one (UNAUTHORIZED, hash not written).
+- Owner writes refuse a deactivated owner and lock the owner row so a racing deactivation can't leave one behind: intake create (`student-intake-actions.ts`) and Set next action (`student-detail.ts`) use `EXISTS (SELECT 1 FROM users WHERE id = $owner AND role IN ('admin','super_admin') AND "deactivatedAt" IS NULL FOR SHARE)` and return a new `OWNER_UNAVAILABLE` ("{name} is deactivated. Pick someone else." on the owner field; the picker refetches); the consultation outcome uses `COALESCE(owner_id, (SELECT id FROM users WHERE id = $staff AND role IN ('admin','super_admin') AND "deactivatedAt" IS NULL FOR SHARE))`. `staffOptions` lists active staff only. A deadlock or lock timeout surfaces as the existing generic retry error, never a 500 with the message.
+- Create and recovery: `createStaff` with a deactivated person's email returns `staffDeactivated` ("This person is deactivated. Reactivate them instead."); `npm run staff:create` refuses to reset a deactivated account and says so.
+- Other staff's open browsers keep a stale owner picker until a reload or their next write; the server refusal above covers it.
+
+**Status table**
+
+| Staff state | They see | A super admin can |
+|---|---|---|
+| Active admin | Workspace; Staffs read-only | Change role, Reset password, Deactivate |
+| Active super admin | Everything | Change role, Deactivate (never the last active super admin) |
+| Deactivated (either role) | Can't sign in (generic error). Open tabs: the next page load or list fetch goes to `/login`; a dialog that saves through `getStaff()` (Set next action) shows its forbidden error | Reactivate only (Change role and Reset are refused on the server too) |
+
+Worked example: a super admin deactivates Ko Min (admin, owner of 2 students). His open tab goes to `/login` on the next page load and his password stops working; his row shows "Admin · Deactivated" with Reactivate; the 2 students show Unassigned on the Students list, student page and plan page, still on Meetta's turn (the next Set next action asks for an owner; the next consultation outcome makes its recorder the owner); nobody can pick him as owner. Reactivate: he signs in with his old password; the students stay unassigned.
+
+**History stays**: names joined from `users.name` (catalog and template "updated by", consultation completed-by, plan sent-by, checklist and step recorded-by, change requests) keep showing for deactivated people, with no badge. The mobile plan screen's counselor name falls back to the plan sender while the owner is empty; 15.3 assignment revisits it.
+
+**Data (meetta-v3, reviewed by security, dry-run on Neon 11/11, rolled back)**
+- Part 1, run alone: `ALTER TYPE staff_audit_action ADD VALUE 'deactivate'`, `'reactivate'`.
+- Part 2, one transaction: `users."deactivatedAt"` timestamptz and `users."deactivatedById"` integer → users (ON DELETE NO ACTION); CHECKs `users_deactivated_together` (both or neither), `users_deactivated_staff` (only admin/super_admin can be deactivated), `users_deactivated_not_self`; `staff_audit_events_deactivation` (deactivate/reactivate rows need an actor other than the target and `details = {}`). The refusal cases for the new audit actions are dry-run right after part 1 is applied, before part 2.
+
+**Test data**: test admin 200 and one of the 3 unowned journeys (never the super admin's 2): note the journey's `owner_id` (NULL), `next_actor` and `revision`; assign 200 as owner on the student page; deactivate 200 and check every screen above; reactivate; 200 ends active as Admin and the journey ends unowned with its `next_actor` restored (its `revision` only goes up). The super-admin deactivation path is covered by database tests only. Audit row ids are listed in the report.
+
+**Files**
+- meetta-v3: `prisma/schema.prisma` (users columns), `docs/database.md`, `docs/history.md`.
+- telent-os: `prisma/schema.prisma` (15.2 hunks only), `src/lib/server/auth.ts` (+ test, `auth-test-utils.ts`), `staff.ts` (+ test), `staff-accounts.ts` (+ tests, db test), `staff-directory.ts` (+ test: one SQL query, `deactivated: boolean` in rows), `student-intake-actions.ts`, `student-detail.ts`, `consultation-outcome.ts` (+ tests), `scripts/create-staff.ts`, `src/lib/staff-schemas.ts`, `src/features/staff/actions.ts`, `deactivate-staff.ts` (new, + test), `create-staff.ts`, `schemas.ts` (+ tests), `components/DeactivateStaffDialog.tsx` (new, deactivate and reactivate), `StaffView.tsx`, `ChangeRoleDialog.tsx`, `ResetPasswordDialog.tsx` (`deactivated` error), the student owner picker and dialogs that show `OWNER_UNAVAILABLE`, `en.json`, `my.json` (`staff.deactivate.*` and the new error keys), `docs/history.md`, this doc.
+
+**As built (2026-12-03):** lock `FOR NO KEY UPDATE` with one deadlock retry (see Server); reset shares the lock (the CLI passes no actor); race tests prove the owner writes wait on a held deactivation and refuse afterwards, all rolled back; `lastSuperAdmin` is tested on the SQL function; the deactivate/reactivate confirm is its own dialog on the shared `Dialog` primitive (ConfirmDialog has no error slot). Live check: sign-in refusal verified on a fresh production build, because `next dev` keeps the auth instance on `globalThis`.
+
+**Acceptance checks**
+- [x] Both SQL parts applied; Prisma in both repos matches; the new audit CHECK refuses a NULL actor, actor = target and non-empty details.
+- [x] Tests: deactivate/reactivate refuse a signed-out caller, an admin, self, a student or missing target; no-ops write nothing; the last active super admin can't be deactivated or demoted even when a deactivated super admin exists; two super admins deactivating each other leave one active and the second gets `forbidden`; deactivation deletes sessions, clears owners with a revision bump and writes one audit row, all rolled back if the audit fails; reactivation deletes sessions too.
+- [x] Tests: `getStaff()` refuses a deactivated user who still has a session; sign-in fails with the generic error; change-password returns 401 and writes no hash; Change role and Reset return `deactivated`.
+- [x] Tests: intake, Set next action and the consultation outcome never leave a deactivated owner, also against a held deactivation transaction (rolled back); `staffOptions` omits deactivated people; `listStaff` pages across the active/deactivated boundary with no duplicates or gaps.
+- [x] UAT on test admin 200 as in Test data: Unassigned on list, student page and plan page without a reload; a stale picker save is refused with the message; 200's open tab goes to `/login`; reactivated 200 signs in with the old password.
+- [x] Copy in en and my; dark mode and phone width; `telent-os` typecheck, lint, test, build and `review:db-test` pass.
 
 ### 15.3 Assign students and the "Mine" filter
 
@@ -123,6 +172,10 @@ Server Actions only (no mobile endpoint): `changeStaffRole`, `deactivateStaff`, 
 3. **Staffs screen (15.1, user: lead decides):** a Change role button per other row and a small dialog, as in 15.1.
 4. **Test admin (15.1, user):** agents create one permanent test admin with `npm run staff:create` and save it as `UAT_ADMIN_*`.
 5. **No-op and races (15.1, lead):** a change to the role someone already has succeeds with no write; no `expectedRole` (with two roles it adds nothing). Enum labels without dots so Prisma can name them.
+6. **Deactivation marker (15.2, user):** own columns `users."deactivatedAt"` and `"deactivatedById"`, not the Better Auth ban plugin (its `/admin/*` endpoints and second role model aren't wanted).
+7. **Undo (15.2, user):** Reactivate restores access with the old password.
+8. **Staffs list (15.2, user):** deactivated people stay in the same list after active staff with a Deactivated badge; Reactivate is their only action.
+9. **Their students (15.2, user):** deactivating clears `owner_id` on their journeys in the same transaction; reactivating doesn't give them back; deactivated people are never offered as owner.
 
 ## Links
 

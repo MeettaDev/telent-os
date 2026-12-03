@@ -557,10 +557,34 @@ test("setNextAction: journey missing or another student's is NOT_FOUND", async (
   assert.deepEqual(await actions().setNextAction(input()), { ok: false, code: "NOT_FOUND" });
 });
 
-test("setNextAction: same revision but no row updated means the owner isn't staff: INVALID", async () => {
+test("setNextAction: same revision but no row updated means the owner is deactivated or not staff: OWNER_UNAVAILABLE", async () => {
   updated = false;
   current = { revision: 4 };
-  assert.deepEqual(await actions().setNextAction(input()), { ok: false, code: "INVALID" });
+  assert.deepEqual(await actions().setNextAction(input()), { ok: false, code: "OWNER_UNAVAILABLE" });
+  assert.deepEqual(await actions().setNextAction(input({ ownerId: null })), { ok: false, code: "INVALID" });
+});
+
+test("sqlDetailStore: setNextAction takes only an active staff owner, locked against a racing deactivation", async () => {
+  let sql = "";
+  const client = {
+    $queryRaw: async (strings: TemplateStringsArray) => {
+      sql = strings.join("$").replace(/\s+/g, " ");
+      return [];
+    },
+  } as unknown as Parameters<typeof mod.sqlDetailStore>[0];
+  await mod.sqlDetailStore(client).setNextAction({
+    studentId: 21,
+    journeyId: "j-1",
+    expectedRevision: 4,
+    customAction: null,
+    nextCheck: null,
+    turn: "meetta",
+    ownerId: 7,
+  });
+  assert.match(
+    sql,
+    /EXISTS \( SELECT 1 FROM users WHERE id = \$::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)/,
+  );
 });
 
 // The rule lives in the SQL: a self-signed-up student came in by the app, whatever staff record later.

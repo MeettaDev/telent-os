@@ -40,7 +40,7 @@ export type ContactRow = z.output<typeof recordContactInputSchema> & { recordedB
 export type IntakeStore = {
   /**
    * Inserts the user, its active journey and the first contact entry atomically; throws on a taken
-   * email. Returns the user id, or null when the owner is not staff (checked in the same statement).
+   * email. Returns the user id, or null when the owner is deactivated or not staff (same statement).
    */
   create(row: NewStudent): Promise<number | null>;
   /**
@@ -73,13 +73,15 @@ export type IntakeStore = {
 export const sqlStore = (client: Pick<typeof db, "$queryRaw">): IntakeStore => ({
   async create(s) {
     // One statement, so the owner check, the user, its journey and the first contact entry commit
-    // together or not at all.
+    // together or not at all. FOR SHARE: a racing deactivation waits for this insert, then clears
+    // the new owner_id; or it commits first and the re-checked owner fails here.
     const [row] = await client.$queryRaw<{ id: number }[]>`
       WITH u AS (
         INSERT INTO users (name, email, "emailVerified", role, "createdById")
         SELECT ${s.name}, ${s.email}, false, 'student', ${s.createdById}
         WHERE ${s.ownerId}::int IS NULL OR EXISTS (
-          SELECT 1 FROM users WHERE id = ${s.ownerId}::int AND role IN ('admin', 'super_admin'))
+          SELECT 1 FROM users WHERE id = ${s.ownerId}::int AND role IN ('admin', 'super_admin')
+            AND "deactivatedAt" IS NULL FOR SHARE)
         RETURNING id),
       j AS (
         INSERT INTO student_journeys (id, student_id, owner_id, next_actor,
@@ -156,7 +158,7 @@ export const sqlStore = (client: Pick<typeof db, "$queryRaw">): IntakeStore => (
   async staffOptions(q) {
     return client.$queryRaw<unknown[]>`
       SELECT id, name::text FROM users
-      WHERE role IN ('admin', 'super_admin') ${q ? Prisma.sql`AND name ILIKE ${like(q)}` : Prisma.empty}
+      WHERE role IN ('admin', 'super_admin') AND "deactivatedAt" IS NULL ${q ? Prisma.sql`AND name ILIKE ${like(q)}` : Prisma.empty}
       ORDER BY name, id LIMIT 10`;
   },
 });
@@ -234,7 +236,8 @@ export function createIntakeActions({
         firstNote: match && overrideReason ? `Not ${match.name}: ${overrideReason}`.slice(0, 1000) : null,
         nextActor: ownerId != null ? "meetta" : "noOne",
       });
-      if (studentId === null) return { ok: false, code: "INVALID" };
+      // Only the owner check can stop the insert (a null owner always passes).
+      if (studentId === null) return { ok: false, code: "OWNER_UNAVAILABLE" };
       return { ok: true, studentId };
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
@@ -302,7 +305,7 @@ const optionsQuery = z.object({
 });
 const optionRows = z.array(z.object({ id: z.number().int(), name: z.string() }));
 
-/** GET /api/staff-options?q= → [{ id, name }]: up to 10 staff by name, for the owner picker. */
+/** GET /api/staff-options?q= → [{ id, name }]: up to 10 active staff by name, for the owner picker. */
 export async function staffOptionsResponse(
   params: URLSearchParams,
   { getStaff, store = dbStore }: { getStaff: GetStaff; store?: IntakeStore },

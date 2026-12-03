@@ -108,7 +108,7 @@ test("the caller's own ID returns self", async () => {
 
 test("refusals from the locked transaction come back as error codes, unlogged", async () => {
   await signInAs("super_admin");
-  for (const code of ["notFound", "forbidden", "lastSuperAdmin"] as const) {
+  for (const code of ["notFound", "forbidden", "lastSuperAdmin", "deactivated"] as const) {
     outcome = async () => {
       throw new Errors("refused", code);
     };

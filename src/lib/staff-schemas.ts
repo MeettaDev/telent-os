@@ -28,6 +28,7 @@ export const staffMemberSchema = z.object({
   email: z.string(),
   role: staffRoleSchema,
   createdAt: z.string(),
+  deactivated: z.boolean(),
 });
 
 export type StaffMember = z.infer<typeof staffMemberSchema>;

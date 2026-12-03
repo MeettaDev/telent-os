@@ -14,17 +14,28 @@ const opts = { skip: !enabled && "set REVIEW_DB_TEST=1 (npm run review:db-test)"
 
 type Mods = {
   sql: typeof import("./sql");
+  db: typeof import("./db").db;
   accounts: typeof import("./staff-accounts");
+  directory: typeof import("./staff-directory");
+  intake: typeof import("./student-intake-actions");
+  detail: typeof import("./student-detail");
+  outcome: typeof import("./consultation-outcome");
   auth: typeof import("./auth").auth;
   Prisma: typeof import("./generated/prisma/client").Prisma;
 };
+type Tx = Parameters<Parameters<Mods["db"]["$transaction"]>[0]>[0];
 let m: Mods;
 
 before(async () => {
   if (!enabled) return;
   m = {
     sql: await import("./sql"),
+    db: (await import("./db")).db,
     accounts: await import("./staff-accounts"),
+    directory: await import("./staff-directory"),
+    intake: await import("./student-intake-actions"),
+    detail: await import("./student-detail"),
+    outcome: await import("./consultation-outcome"),
     auth: (await import("./auth")).auth,
     Prisma: (await import("./generated/prisma/client")).Prisma,
   };
@@ -62,6 +73,7 @@ function nested(outer: RunSql, { failAudit = false } = {}): Transact {
 
 type Ctx = {
   run: RunSql;
+  tx: Tx;
   deps: { transact: Transact; hash: (password: string) => Promise<string> };
   failingDeps: { transact: Transact; hash: (password: string) => Promise<string> };
   seed: (role: string, password?: string) => Promise<number>;
@@ -74,7 +86,8 @@ async function rolledBack(fn: (ctx: Ctx) => Promise<void>) {
   const sql = m.Prisma.sql;
   const hash = async (password: string) => (await m.auth.$context).password.hash(password);
   await assert.rejects(
-    m.sql.dbTransact(async (run) => {
+    m.db.$transaction(async (tx) => {
+      const run: RunSql = (query) => tx.$queryRaw<unknown[]>(query);
       const seed = async (role: string, password = "seed-password") => {
         const [row] = rowsOf(
           await run(sql`
@@ -98,6 +111,7 @@ async function rolledBack(fn: (ctx: Ctx) => Promise<void>) {
         String(rowsOf(await run(sql`SELECT role::text AS role FROM users WHERE id = ${id}`))[0]?.role);
       await fn({
         run,
+        tx,
         deps: { transact: nested(run), hash },
         failingDeps: { transact: nested(run, { failAudit: true }), hash },
         seed,
@@ -105,7 +119,7 @@ async function rolledBack(fn: (ctx: Ctx) => Promise<void>) {
         roleOf,
       });
       throw new Rollback();
-    }),
+    }, { maxWait: 10_000, timeout: 20_000 }),
     Rollback,
   );
 }
@@ -359,6 +373,22 @@ test("db: the audit table refuses details beyond from/to/role/source", opts, asy
   });
 });
 
+/** A real transaction that does its work, then holds its locks until released, then rolls back. */
+function holding() {
+  let reached = () => {};
+  let release = () => {};
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const transact: Transact = (fn) =>
+    m.sql.dbTransact(async (run) => {
+      const result = await fn(run);
+      reached();
+      await gate;
+      throw new Rollback(JSON.stringify(result));
+    });
+  return { transact, atGate, release };
+}
+
 // Two real transactions on the live staff rows, both rolled back: the second role change waits on
 // the first one's row locks (super admins + target, in id order) instead of reading stale roles.
 // Once the first commits, READ COMMITTED re-checks the locked rows, which is the sequential case above.
@@ -373,22 +403,6 @@ test("db: parallel role changes serialize on the locked super admin rows", opts,
   assert.ok(boss && admin, "needs a super admin and an admin");
   const actor = Number(boss.id);
   const target = Number(admin.id);
-
-  // A real transaction that does the change, then holds its locks until released, then rolls back.
-  const holding = () => {
-    let reached = () => {};
-    let release = () => {};
-    const atGate = new Promise<void>((resolve) => (reached = resolve));
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    const transact: Transact = (fn) =>
-      m.sql.dbTransact(async (run) => {
-        const result = await fn(run);
-        reached();
-        await gate;
-        throw new Rollback(JSON.stringify(result));
-      });
-    return { transact, atGate, release };
-  };
 
   const one = holding();
   const first = m.accounts.changeStaffAccountRole(actor, target, "super_admin", { transact: one.transact });
@@ -407,7 +421,7 @@ test("db: parallel role changes serialize on the locked super admin rows", opts,
     const rows = rowsOf(
       await m.sql.runDb(sql`
         SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%' AND query LIKE '%super_admin%'`),
+        WHERE wait_event_type = 'Lock' AND query LIKE '%FOR NO KEY UPDATE%' AND query LIKE '%super_admin%'`),
     );
     waiting = Number(rows[0].n) > 0;
   }
@@ -422,3 +436,513 @@ test("db: parallel role changes serialize on the locked super admin rows", opts,
   const [after] = rowsOf(await m.sql.runDb(sql`SELECT role::text AS role FROM users WHERE id = ${target}`));
   assert.equal(after.role, "admin");
 });
+
+// Deactivation (15.2)
+
+/** A student with an active journey (revision 0) owned by `ownerId`, through the intake SQL. */
+async function seedJourney(ctx: Ctx, createdById: number, ownerId: number | null) {
+  const studentId = await m.intake.sqlStore(ctx.tx).create(newStudent(createdById, ownerId));
+  assert.ok(studentId, "the owner must be active staff");
+  return { studentId, journeyId: await journeyOf(ctx.run, studentId) };
+}
+
+const newStudent = (createdById: number, ownerId: number | null): import("./student-intake-actions").NewStudent => ({
+  name: "DB Test Student",
+  email: `db-test-${randomUUID()}@meetta.test`,
+  createdById,
+  ownerId,
+  phone: null,
+  contactChannel: "viber",
+  contactPerson: "student",
+  cameInBy: "office",
+  heardFrom: null,
+  firstNote: null,
+  nextActor: ownerId === null ? "noOne" : "meetta",
+});
+
+async function journeyOf(run: RunSql, studentId: number) {
+  const [row] = rowsOf(await run(m.Prisma.sql`SELECT id FROM student_journeys WHERE student_id = ${studentId}`));
+  return String(row.id);
+}
+
+async function journey(run: RunSql, journeyId: string) {
+  const [row] = rowsOf(
+    await run(m.Prisma.sql`SELECT owner_id AS "ownerId", revision FROM student_journeys WHERE id = ${journeyId}`),
+  );
+  return { ownerId: row.ownerId === null ? null : Number(row.ownerId), revision: Number(row.revision) };
+}
+
+async function addSession(run: RunSql, userId: number) {
+  await run(m.Prisma.sql`
+    INSERT INTO sessions (id, "expiresAt", token, "updatedAt", "userId")
+    VALUES (${randomUUID()}, now() + interval '1 day', ${randomUUID()}, now(), ${userId})`);
+}
+
+async function sessionCount(run: RunSql, userId: number) {
+  return rowsOf(await run(m.Prisma.sql`SELECT 1 FROM sessions WHERE "userId" = ${userId}`)).length;
+}
+
+async function marker(run: RunSql, userId: number) {
+  const [row] = rowsOf(
+    await run(m.Prisma.sql`SELECT "deactivatedAt" IS NOT NULL AS deactivated, "deactivatedById" AS by FROM users WHERE id = ${userId}`),
+  );
+  return { deactivated: row.deactivated, by: row.by === null ? null : Number(row.by) };
+}
+
+const setNextAction = (studentId: number, journeyId: string, ownerId: number | null, expectedRevision: number) => ({
+  studentId,
+  journeyId,
+  expectedRevision,
+  customAction: null,
+  nextCheck: null,
+  turn: "meetta" as const,
+  ownerId,
+});
+
+test("db: the deactivation audit CHECK refuses a NULL actor, actor = target and non-empty details", opts, async () => {
+  await rolledBack(async ({ run, seed }) => {
+    const sql = m.Prisma.sql;
+    const actor = await seed("super_admin");
+    const target = await seed("admin");
+    for (const action of ["deactivate", "reactivate"]) {
+      for (const [actorId, details] of [
+        [null, "{}"],
+        [target, "{}"],
+        [actor, '{"source":"admin"}'],
+      ] as const) {
+        await run(sql`SAVEPOINT bad_audit`);
+        await assert.rejects(
+          run(sql`
+            INSERT INTO staff_audit_events (action, actor_id, target_id, details)
+            VALUES (${action}::staff_audit_action, ${actorId}, ${target}, ${details}::jsonb)`),
+          /staff_audit_events_deactivation|violates check constraint/,
+          `${action} ${actorId} ${details}`,
+        );
+        await run(sql`ROLLBACK TO SAVEPOINT bad_audit`);
+      }
+    }
+  });
+});
+
+test("db: deactivate sets the marker, ends only their sessions, unassigns only their students with a revision bump, one audit row", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, deps, seed, audit } = ctx;
+    const actor = await seed("super_admin");
+    const target = await seed("admin");
+    const other = await seed("admin");
+    for (const userId of [target, target, other]) await addSession(run, userId);
+    const mine = [await seedJourney(ctx, actor, target), await seedJourney(ctx, actor, target)];
+    const theirs = await seedJourney(ctx, actor, other);
+
+    assert.deepEqual(await m.accounts.setStaffAccountDeactivated(actor, target, "deactivate", deps), { journeysCleared: 2 });
+    assert.deepEqual(await marker(run, target), { deactivated: true, by: actor });
+    assert.equal(await sessionCount(run, target), 0);
+    assert.equal(await sessionCount(run, other), 1);
+    for (const { journeyId } of mine) assert.deepEqual(await journey(run, journeyId), { ownerId: null, revision: 1 });
+    assert.deepEqual(await journey(run, theirs.journeyId), { ownerId: other, revision: 0 });
+    assert.deepEqual(await audit(target), [{ action: "deactivate", actorId: actor, targetId: target, details: {} }]);
+  });
+});
+
+test("db: reactivate clears the marker, ends their sessions again, leaves students unassigned, one audit row", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, deps, seed, audit } = ctx;
+    const actor = await seed("super_admin");
+    const target = await seed("admin", "old-password");
+    const { journeyId } = await seedJourney(ctx, actor, target);
+    await m.accounts.setStaffAccountDeactivated(actor, target, "deactivate", deps);
+    // A session that raced the deactivation.
+    await addSession(run, target);
+    assert.deepEqual(await m.accounts.setStaffAccountDeactivated(actor, target, "reactivate", deps), { journeysCleared: 0 });
+    assert.deepEqual(await marker(run, target), { deactivated: false, by: null });
+    assert.equal(await sessionCount(run, target), 0);
+    assert.deepEqual(await journey(run, journeyId), { ownerId: null, revision: 1 });
+    const [account] = rowsOf(await run(m.Prisma.sql`SELECT password FROM accounts WHERE "userId" = ${target}`));
+    assert.equal(await verify(account.password, "old-password"), true);
+    assert.deepEqual(
+      (await audit(target)).map((row) => row.action),
+      ["deactivate", "reactivate"],
+    );
+  });
+});
+
+test("db: deactivating or reactivating into the current state writes nothing (double submit)", opts, async () => {
+  await rolledBack(async ({ run, deps, seed, audit }) => {
+    const actor = await seed("super_admin");
+    const target = await seed("admin");
+    await addSession(run, target);
+    assert.equal(await m.accounts.setStaffAccountDeactivated(actor, target, "reactivate", deps), null);
+    assert.equal(await sessionCount(run, target), 1);
+    await m.accounts.setStaffAccountDeactivated(actor, target, "deactivate", deps);
+    assert.equal(await m.accounts.setStaffAccountDeactivated(actor, target, "deactivate", deps), null);
+    assert.equal((await audit(target)).length, 1);
+  });
+});
+
+test("db: deactivate refuses a student or missing target (notFound) and an admin or deactivated caller (forbidden)", opts, async () => {
+  await rolledBack(async ({ deps, seed, audit }) => {
+    const actor = await seed("super_admin");
+    const admin = await seed("admin");
+    const student = await seed("student");
+    const ghost = await seed("super_admin");
+    await assert.rejects(m.accounts.setStaffAccountDeactivated(actor, student, "deactivate", deps), { code: "notFound" });
+    await assert.rejects(m.accounts.setStaffAccountDeactivated(actor, 2_147_483_647, "deactivate", deps), { code: "notFound" });
+    await assert.rejects(m.accounts.setStaffAccountDeactivated(admin, student, "deactivate", deps), { code: "forbidden" });
+    await m.accounts.setStaffAccountDeactivated(actor, ghost, "deactivate", deps);
+    await assert.rejects(m.accounts.setStaffAccountDeactivated(ghost, admin, "deactivate", deps), { code: "forbidden" });
+    await assert.rejects(m.accounts.changeStaffAccountRole(ghost, admin, "super_admin", deps), { code: "forbidden" });
+    assert.deepEqual([...(await audit(student)), ...(await audit(admin))], []);
+  });
+});
+
+test("db: the last active super admin can't be deactivated or demoted while a deactivated super admin exists", opts, async () => {
+  await rolledBack(async ({ run, deps, seed, audit, roleOf }) => {
+    const sql = m.Prisma.sql;
+    // Inside this rolled-back transaction only: every other active super admin becomes admin.
+    await run(sql`UPDATE users SET role = 'admin' WHERE role = 'super_admin' AND "deactivatedAt" IS NULL`);
+    const last = await seed("super_admin");
+    const ghost = await seed("super_admin");
+    await m.accounts.setStaffAccountDeactivated(last, ghost, "deactivate", deps);
+    // The actions refuse `self` before this; called directly, the count of active super admins holds.
+    await assert.rejects(m.accounts.setStaffAccountDeactivated(last, last, "deactivate", deps), { code: "lastSuperAdmin" });
+    await assert.rejects(m.accounts.changeStaffAccountRole(last, last, "admin", deps), { code: "lastSuperAdmin" });
+    assert.equal(await roleOf(last), "super_admin");
+    assert.deepEqual(await marker(run, last), { deactivated: false, by: null });
+    assert.deepEqual(await audit(last), []);
+  });
+});
+
+test("db: two super admins deactivating each other: the second is forbidden and one stays active", opts, async () => {
+  await rolledBack(async ({ run, deps, seed, audit }) => {
+    const a = await seed("super_admin");
+    const b = await seed("super_admin");
+    await m.accounts.setStaffAccountDeactivated(a, b, "deactivate", deps);
+    await assert.rejects(m.accounts.setStaffAccountDeactivated(b, a, "deactivate", deps), { code: "forbidden" });
+    assert.deepEqual(await marker(run, a), { deactivated: false, by: null });
+    assert.equal((await audit(a)).length + (await audit(b)).length, 1);
+  });
+});
+
+test("db: a failed audit insert rolls the deactivation back (marker, sessions and owners kept)", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, failingDeps, seed } = ctx;
+    const actor = await seed("super_admin");
+    const target = await seed("admin");
+    await addSession(run, target);
+    const { journeyId } = await seedJourney(ctx, actor, target);
+    await assert.rejects(m.accounts.setStaffAccountDeactivated(actor, target, "deactivate", failingDeps), {
+      message: "audit insert failed",
+    });
+    assert.deepEqual(await marker(run, target), { deactivated: false, by: null });
+    assert.equal(await sessionCount(run, target), 1);
+    assert.deepEqual(await journey(run, journeyId), { ownerId: target, revision: 0 });
+  });
+});
+
+test("db: change role, reset (app and CLI) and create refuse a deactivated person", opts, async () => {
+  await rolledBack(async ({ run, deps, seed, audit }) => {
+    const actor = await seed("super_admin");
+    const target = await seed("admin", "old-password");
+    await m.accounts.setStaffAccountDeactivated(actor, target, "deactivate", deps);
+    await assert.rejects(m.accounts.changeStaffAccountRole(actor, target, "super_admin", deps), { code: "deactivated" });
+    await assert.rejects(m.accounts.changeStaffAccountRole(actor, target, "admin", deps), { code: "deactivated" });
+    const by = { source: "admin", actorId: actor } as const;
+    await assert.rejects(m.accounts.resetStaffPassword(target, "new-password", by, { allowSuperAdmin: false }, deps), {
+      code: "deactivated",
+    });
+    await assert.rejects(m.accounts.resetStaffPassword(target, "new-password", { source: "cli" }, undefined, deps), {
+      code: "deactivated",
+    });
+    const [user] = rowsOf(await run(m.Prisma.sql`SELECT email FROM users WHERE id = ${target}`));
+    await assert.rejects(
+      m.accounts.createStaffAccount({ name: "Again", email: String(user.email), password: "first-password", role: "admin" }, by, deps),
+      { code: "staffDeactivated" },
+    );
+    const [account] = rowsOf(await run(m.Prisma.sql`SELECT password FROM accounts WHERE "userId" = ${target}`));
+    assert.equal(await verify(account.password, "old-password"), true);
+    assert.equal((await audit(target)).length, 1);
+  });
+});
+
+test("db: intake, Set next action and the consultation outcome never take a deactivated owner; staffOptions omits them", opts, async () => {
+  await rolledBack(async (ctx) => {
+    const { run, tx, deps, seed } = ctx;
+    const actor = await seed("super_admin");
+    const target = await seed("admin");
+    await run(m.Prisma.sql`UPDATE users SET name = ${`DB Test ${target}`} WHERE id = ${target}`);
+    const store = m.intake.sqlStore(tx);
+    assert.ok((await store.staffOptions(`DB Test ${target}`)).length === 1);
+    const { studentId, journeyId } = await seedJourney(ctx, actor, null);
+    await m.accounts.setStaffAccountDeactivated(actor, target, "deactivate", deps);
+
+    assert.deepEqual(await store.staffOptions(`DB Test ${target}`), []);
+    assert.equal(await store.create(newStudent(actor, target)), null);
+    assert.equal(await m.detail.sqlDetailStore(tx).setNextAction(setNextAction(studentId, journeyId, target, 0)), false);
+    assert.equal(await m.outcome.sqlOutcomeTx(run).setNextAction(journeyId, target, null), true);
+    assert.deepEqual(await journey(run, journeyId), { ownerId: null, revision: 1 });
+    // An active recorder still becomes the owner.
+    assert.equal(await m.outcome.sqlOutcomeTx(run).setNextAction(journeyId, actor, null), true);
+    assert.deepEqual(await journey(run, journeyId), { ownerId: actor, revision: 2 });
+  });
+});
+
+test("db: listStaff pages across the active / deactivated boundary with no duplicates or gaps", opts, async () => {
+  await rolledBack(async ({ run, deps, seed }) => {
+    const actor = await seed("super_admin");
+    for (const role of ["super_admin", "admin", "admin"]) {
+      await m.accounts.setStaffAccountDeactivated(actor, await seed(role), "deactivate", deps);
+    }
+    await seed("admin");
+    await seed("student");
+    const { rows: all, total } = await m.directory.listStaff({ offset: 0, limit: 10_000 }, run);
+    assert.equal(all.length, total);
+    const rank = (row: (typeof all)[number]) => (row.deactivated ? 2 : row.role === "super_admin" ? 0 : 1);
+    assert.deepEqual(all.map(rank), all.map(rank).toSorted((x, y) => x - y));
+    assert.ok(all.some((row) => row.deactivated) && all.some((row) => !row.deactivated));
+    for (const size of [1, 2, 3]) {
+      const paged = [];
+      for (let offset = 0; offset < total + size; offset += size) {
+        const page = await m.directory.listStaff({ offset, limit: size }, run);
+        assert.equal(page.total, total);
+        paged.push(...page.rows);
+      }
+      assert.deepEqual(paged.map((row) => row.id), all.map((row) => row.id), `page size ${size}`);
+    }
+  });
+});
+
+/**
+ * Held deactivation: a real transaction deactivates a live admin and holds its locks; an owner
+ * write naming that admin, in its own real transaction, must wait on the admin's row (FOR SHARE)
+ * rather than read the pre-deactivation row. Both roll back, so nothing is committed; what the
+ * write sees after a committed deactivation is the sequential test above (READ COMMITTED re-checks
+ * the locked row).
+ */
+async function heldDeactivation(write: (tx: Tx, run: RunSql, ownerId: number, createdById: number) => Promise<unknown>) {
+  const { boss, admin: owner } = await liveStaff();
+
+  // The writer seeds its own creator first (no lock on the rows the deactivation takes), then waits.
+  let seeded = () => {};
+  let go = () => {};
+  const atSeed = new Promise<void>((resolve) => (seeded = resolve));
+  const goGate = new Promise<void>((resolve) => (go = resolve));
+  let writeDone = false;
+  const writer = m.db
+    .$transaction(
+      async (tx) => {
+        const run: RunSql = (query) => tx.$queryRaw<unknown[]>(query);
+        const creator = await seedCreator(run);
+        seeded();
+        await goGate;
+        const result = await write(tx, run, owner, creator);
+        writeDone = true;
+        throw new Rollback(JSON.stringify(result));
+      },
+      { maxWait: 10_000, timeout: 20_000 },
+    )
+    .catch((error: unknown) => error);
+  await atSeed;
+
+  const held = holding();
+  const deactivation = m.accounts.setStaffAccountDeactivated(boss, owner, "deactivate", { transact: held.transact });
+  await held.atGate;
+  go();
+
+  assert.equal(await waitsOnLock("FOR SHARE"), true, "the owner write should wait on the held deactivation");
+  assert.equal(writeDone, false);
+
+  held.release();
+  await assert.rejects(deactivation, Rollback);
+  const outcome = await writer;
+  assert.ok(outcome instanceof Rollback, String(outcome));
+  assert.equal(writeDone, true);
+  assert.deepEqual(await marker(m.sql.runDb, owner), { deactivated: false, by: null });
+}
+
+test("db: intake create waits on a held deactivation of its owner", opts, async () => {
+  await heldDeactivation((tx, _run, owner, creator) => m.intake.sqlStore(tx).create(newStudent(creator, owner)));
+});
+
+test("db: Set next action waits on a held deactivation of its owner", opts, async () => {
+  await heldDeactivation(async (tx, run, owner, creator) => {
+    const studentId = await m.intake.sqlStore(tx).create(newStudent(creator, null));
+    assert.ok(studentId);
+    const journeyId = await journeyOf(run, studentId);
+    return m.detail.sqlDetailStore(tx).setNextAction(setNextAction(studentId, journeyId, owner, 0));
+  });
+});
+
+test("db: the consultation outcome waits on a held deactivation of its recorder", opts, async () => {
+  await heldDeactivation(async (tx, run, owner, creator) => {
+    const studentId = await m.intake.sqlStore(tx).create(newStudent(creator, null));
+    assert.ok(studentId);
+    return m.outcome.sqlOutcomeTx(run).setNextAction(await journeyOf(run, studentId), owner, null);
+  });
+});
+
+/**
+ * Writes the rows a consultation outcome holds on its recorder before it sets the owner: the booking
+ * (completed_by, booked or walk-in) and the outcome row (recorded_by), each an FK key-share lock on X.
+ */
+async function recordOutcomeRows(run: RunSql, journeyId: string, recorder: number, path: "booked" | "walkIn") {
+  const tx = m.outcome.sqlOutcomeTx(run);
+  // A minute far in the past, so the open-slot index never meets a real booking.
+  const startsAt = new Date(Date.UTC(2020, 0, 1) + Math.floor(Math.random() * 1e6) * 60_000).toISOString();
+  let bookingId: string;
+  if (path === "walkIn") {
+    bookingId = await tx.insertWalkIn({ journeyId, mode: "office", startsAt, staffId: recorder });
+  } else {
+    const [row] = rowsOf(
+      await run(m.Prisma.sql`
+        INSERT INTO booking (journey_id, mode, starts_at) VALUES (${journeyId}, 'office', ${startsAt}::timestamptz)
+        RETURNING id::text AS id`),
+    );
+    bookingId = String(row.id);
+    await tx.setBooking(bookingId, { status: "completed", staffId: recorder });
+  }
+  await tx.insertOutcome({
+    bookingId,
+    journeyId,
+    result: "completed",
+    outcome: "not_now",
+    routeId: null,
+    notes: null,
+    previousStartsAt: null,
+    newStartsAt: null,
+    recordedBy: recorder,
+  });
+}
+
+for (const path of ["booked", "walkIn"] as const) {
+  test(`db: an outcome (${path}) recorded by X, then X deactivated: the owner ends NULL`, opts, async () => {
+    await rolledBack(async (ctx) => {
+      const { run, deps, seed } = ctx;
+      const actor = await seed("super_admin");
+      const recorder = await seed("admin");
+      const { journeyId } = await seedJourney(ctx, actor, null);
+      await recordOutcomeRows(run, journeyId, recorder, path);
+      assert.equal(await m.outcome.sqlOutcomeTx(run).setNextAction(journeyId, recorder, null), true);
+      assert.deepEqual(await journey(run, journeyId), { ownerId: recorder, revision: 1 });
+      assert.deepEqual(await m.accounts.setStaffAccountDeactivated(actor, recorder, "deactivate", deps), {
+        journeysCleared: 1,
+      });
+      assert.deepEqual(await journey(run, journeyId), { ownerId: null, revision: 2 });
+    });
+  });
+
+  // Two real transactions, both rolled back: the outcome holds key-share locks on X (completed_by,
+  // recorded_by) when X's deactivation starts. The deactivation's FOR NO KEY UPDATE doesn't wait on
+  // them; the outcome's FOR SHARE on X then waits on the deactivation, and both finish with no
+  // deadlock. The NULL owner after both commit is the sequential case above.
+  test(`db: an outcome (${path}) holding recorded_by = X, then X's deactivation: no deadlock`, opts, async () => {
+    const { boss, admin: recorder } = await liveStaff();
+    let holdingRows = () => {};
+    let proceed = () => {};
+    const atRows = new Promise<void>((resolve) => (holdingRows = resolve));
+    const proceedGate = new Promise<void>((resolve) => (proceed = resolve));
+    const outcome = m.db
+      .$transaction(
+        async (tx) => {
+          const run: RunSql = (query) => tx.$queryRaw<unknown[]>(query);
+          const creator = await seedCreator(run);
+          const studentId = await m.intake.sqlStore(tx).create(newStudent(creator, null));
+          assert.ok(studentId);
+          const journeyId = await journeyOf(run, studentId);
+          await recordOutcomeRows(run, journeyId, recorder, path);
+          holdingRows();
+          await proceedGate;
+          const updated = await m.outcome.sqlOutcomeTx(run).setNextAction(journeyId, recorder, null);
+          throw new Rollback(JSON.stringify({ updated, ...(await journey(run, journeyId)) }));
+        },
+        { maxWait: 10_000, timeout: 20_000 },
+      )
+      .catch((error: unknown) => error);
+    await atRows;
+
+    const held = holding();
+    const deactivation = m.accounts.setStaffAccountDeactivated(boss, recorder, "deactivate", {
+      transact: held.transact,
+    });
+    await within(held.atGate, "the deactivation should not wait on the outcome's key-share locks");
+    proceed();
+    assert.equal(await waitsOnLock("FOR SHARE"), true, "the outcome's owner lock should wait on the deactivation");
+    held.release();
+    await assert.rejects(deactivation, Rollback);
+    const result = await outcome;
+    assert.ok(result instanceof Rollback, `the outcome should finish, not deadlock: ${String(result)}`);
+    // The deactivation rolled back, so X was still active when the outcome's lock went through.
+    assert.deepEqual(JSON.parse(result.message), { updated: true, ownerId: recorder, revision: 1 });
+    assert.deepEqual(await marker(m.sql.runDb, recorder), { deactivated: false, by: null });
+  });
+}
+
+// The deadlock ux hit live: the old FOR UPDATE blocked every FK insert that references a locked
+// staff user (FOR KEY SHARE), so a transaction holding a journey and inserting such a row could
+// cycle with a deactivation that holds the user and wants the journey. FOR NO KEY UPDATE lets
+// those inserts through.
+test("db: an FK insert referencing a staff user doesn't wait on a held deactivation of them", opts, async () => {
+  const { boss, admin } = await liveStaff();
+  const held = holding();
+  const deactivation = m.accounts.setStaffAccountDeactivated(boss, admin, "deactivate", { transact: held.transact });
+  await held.atGate;
+  try {
+    // A session row for each locked user, in its own transaction that gives up after 2 s on a lock.
+    const insert = m.sql.dbTransact(async (run) => {
+      await run(m.Prisma.sql`SELECT set_config('lock_timeout', '2s', true)`);
+      for (const userId of [boss, admin]) await addSession(run, userId);
+      throw new Rollback("inserted");
+    });
+    await assert.rejects(insert, { message: "inserted" });
+  } finally {
+    held.release();
+  }
+  await assert.rejects(deactivation, Rollback);
+});
+
+/** The first active super admin and the first active admin on Neon (live rows; tests only lock them). */
+async function liveStaff() {
+  const staff = rowsOf(
+    await m.sql.runDb(m.Prisma.sql`
+      SELECT id, role::text AS role FROM users
+      WHERE role IN ('admin', 'super_admin') AND "deactivatedAt" IS NULL ORDER BY role DESC, id`),
+  );
+  const boss = staff.find((row) => row.role === "super_admin");
+  const admin = staff.find((row) => row.role === "admin");
+  assert.ok(boss && admin, "needs an active super admin and an active admin");
+  return { boss: Number(boss.id), admin: Number(admin.id) };
+}
+
+/** A staff user only this transaction sees, so seeding takes no lock on live staff rows. */
+async function seedCreator(run: RunSql) {
+  const [creator] = rowsOf(
+    await run(m.Prisma.sql`
+      INSERT INTO users (name, email, role, "emailVerified")
+      VALUES ('DB test', ${`db-test-${randomUUID()}@meetta.test`}, 'admin', false) RETURNING id`),
+  );
+  return Number(creator.id);
+}
+
+/** Whether some backend waits on a row lock in a statement containing `text`, within ~4 s. */
+async function waitsOnLock(text: string) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const rows = rowsOf(
+      await m.sql.runDb(m.Prisma.sql`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query LIKE ${`%${text}%`}`),
+    );
+    if (Number(rows[0].n) > 0) return true;
+  }
+  return false;
+}
+
+/** Resolves when `promise` does within 4 s, else fails with `message`. */
+async function within(promise: Promise<unknown>, message: string) {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(message)), 4_000)));
+  try {
+    await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

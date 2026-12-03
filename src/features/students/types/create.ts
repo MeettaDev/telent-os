@@ -114,10 +114,11 @@ export type DuplicateMatch = {
  * NAME_MATCH: a student with the same name (case and repeated spaces ignored); resend the form
  * with `overrideReason` to save anyway.
  * EMAIL_IN_USE: the email belongs to a staff member (no id is ever given).
+ * OWNER_UNAVAILABLE: the picked owner is deactivated or no longer staff.
  */
 export type CreateStudentResult =
   | { ok: true; studentId: number }
-  | { ok: false; code: "INVALID" | "EMAIL_IN_USE" | "FORBIDDEN" }
+  | { ok: false; code: "INVALID" | "EMAIL_IN_USE" | "FORBIDDEN" | "OWNER_UNAVAILABLE" }
   | { ok: false; code: "STUDENT_EXISTS"; studentId: number; signedUp: boolean; match: DuplicateMatch }
   | { ok: false; code: "NAME_MATCH"; match: DuplicateMatch };
 

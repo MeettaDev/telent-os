@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DeactivateStaffDialog } from "@/features/staff/components/DeactivateStaffDialog";
 import { ChangeRoleDialog } from "@/features/staff/components/ChangeRoleDialog";
 import { AddStaffDialog } from "@/features/staff/components/AddStaffDialog";
 import { ResetPasswordDialog } from "@/features/staff/components/ResetPasswordDialog";
@@ -138,7 +139,7 @@ export function StaffView({
                           key={member.id}
                           className="transition-colors hover:bg-muted/40"
                         >
-                          <TableCell className="font-semibold wrap-anywhere">
+                          <TableCell className="min-w-28 font-semibold wrap-anywhere">
                             {member.name}
                             {member.id === currentUserId && (
                               <Badge variant="tint" className="ml-2 py-0.5">
@@ -161,6 +162,11 @@ export function StaffView({
                                 ? dictionary.sidebar.superAdminRole
                                 : dictionary.sidebar.adminRole}
                             </Badge>
+                            {member.deactivated && (
+                              <Badge variant="secondary" className="ml-2">
+                                {t.deactivated}
+                              </Badge>
+                            )}
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
                             {dateFormat.format(new Date(member.createdAt))}
@@ -178,8 +184,18 @@ export function StaffView({
                                   </Button>
                                 }
                               />
+                            ) : canManage && member.deactivated ? (
+                              <div className="flex flex-wrap justify-end gap-2">
+                                <DeactivateStaffDialog
+                                  mode="reactivate"
+                                  staffMember={{
+                                    id: member.id,
+                                    name: member.name,
+                                  }}
+                                />
+                              </div>
                             ) : canManage ? (
-                              <div className="flex justify-end gap-2">
+                              <div className="flex flex-wrap justify-end gap-2">
                                 <ChangeRoleDialog
                                   staffMember={{
                                     id: member.id,
@@ -195,6 +211,13 @@ export function StaffView({
                                     }}
                                   />
                                 )}
+                                <DeactivateStaffDialog
+                                  mode="deactivate"
+                                  staffMember={{
+                                    id: member.id,
+                                    name: member.name,
+                                  }}
+                                />
                               </div>
                             ) : null}
                           </TableCell>

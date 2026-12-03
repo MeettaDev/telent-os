@@ -26,3 +26,8 @@ export function isUniqueViolation(error: unknown): boolean {
 export function isCheckViolation(error: unknown): boolean {
   return hasPgCode(error, "23514");
 }
+
+/** Postgres picked this transaction as a deadlock victim (40P01): it was rolled back whole. */
+export function isDeadlock(error: unknown): boolean {
+  return hasPgCode(error, "40P01");
+}

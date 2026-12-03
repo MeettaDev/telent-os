@@ -1,5 +1,6 @@
 // npm run staff:create -- --email a@b.c --name "Full Name" --role super_admin|admin
 // Creates a staff account, or resets the password of an existing staff email (role never changes).
+// A deactivated account is refused: a super admin reactivates it in the app first.
 // Both write a staff_audit_events row with source cli and no actor.
 import { stdin, stdout } from "node:process";
 import { parseArgs } from "node:util";
@@ -58,6 +59,9 @@ async function main() {
   // Refuse a student email before asking for anything else.
   const existing = await findUserByEmail(values.email);
   if (existing && !existing.staffRole) throw new StaffAccountError("This email can't be used for a staff account.");
+  if (existing?.deactivated) {
+    throw new StaffAccountError(`Staff ${existing.id} is deactivated. A super admin reactivates them on the Staffs page first.`);
+  }
   if (!existing && !values.name) throw new StaffAccountError("--name is required for a new staff account.");
 
   const password = await promptHidden("Password (8 to 128 characters): ");

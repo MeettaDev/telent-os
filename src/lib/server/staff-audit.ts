@@ -11,7 +11,8 @@ export type StaffAuditEvent =
   | { action: "create"; by: AuditSource; targetId: number; role: StaffRole }
   | { action: "password_reset"; by: AuditSource; targetId: number }
   | { action: "password_change"; actorId: number }
-  | { action: "role_change"; actorId: number; targetId: number; from: StaffRole; to: StaffRole };
+  | { action: "role_change"; actorId: number; targetId: number; from: StaffRole; to: StaffRole }
+  | { action: "deactivate" | "reactivate"; actorId: number; targetId: number };
 
 function row(event: StaffAuditEvent): { actorId: number | null; targetId: number; details: Record<string, string> } {
   const actorOf = (by: AuditSource) => (by.source === "admin" ? by.actorId : null);
@@ -24,6 +25,9 @@ function row(event: StaffAuditEvent): { actorId: number | null; targetId: number
       return { actorId: event.actorId, targetId: event.actorId, details: {} };
     case "role_change":
       return { actorId: event.actorId, targetId: event.targetId, details: { from: event.from, to: event.to } };
+    case "deactivate":
+    case "reactivate":
+      return { actorId: event.actorId, targetId: event.targetId, details: {} };
   }
 }
 

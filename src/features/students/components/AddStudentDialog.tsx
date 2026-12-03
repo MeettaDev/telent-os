@@ -135,6 +135,21 @@ export function AddStudentDialog({
       }
     },
     onSuccess(result) {
+      if (!result.ok && result.code === "OWNER_UNAVAILABLE") {
+        // The picked owner was deactivated: show it on the field and refresh the options.
+        void queryClient.invalidateQueries({
+          queryKey: [...studentKeys.all, "staffOptions"],
+          refetchType: "all",
+        });
+        ownerField.setError(
+          dictionary.students.ownerUnavailable.replace(
+            "{name}",
+            () => ownerField.owner?.name ?? "",
+          ),
+        );
+        document.getElementById(ownerField.id)?.focus();
+        return;
+      }
       if (!result.ok) return setFailure(result);
       toast.success(s.success);
       onClose();

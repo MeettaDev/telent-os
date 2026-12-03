@@ -19,6 +19,8 @@ export function createStaffGuards(getSession: () => Promise<Session | null>) {
   async function getStaff(): Promise<Staff | null> {
     const session = await getSession();
     if (!session) return null;
+    // Sessions are deleted on deactivation; this also covers one that raced it.
+    if (session.user.deactivatedAt != null) return null;
     const role = staffRoleSchema.safeParse(session.user.role);
     const userId = Number(session.user.id);
     if (!role.success || !Number.isSafeInteger(userId)) return null;

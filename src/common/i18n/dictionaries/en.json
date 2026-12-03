@@ -213,6 +213,7 @@
       "notFound": "This student no longer exists."
     },
     "addOwnerPick": "Pick a name from the list, or clear this field.",
+    "ownerUnavailable": "{name} is deactivated. Pick someone else.",
     "addExistsNotSignedUp": "Already added — not signed up yet",
     "detailDue": "Due",
     "detailNoAction": "No next action set",
@@ -763,7 +764,34 @@
         "notFound": "This staff member no longer exists.",
         "self": "Use Change password for your own account.",
         "protected": "Super admin passwords can't be reset here.",
+        "forbidden": "You can no longer manage staff.",
+        "deactivated": "This person is deactivated.",
         "failed": "Couldn't reset password. Try again."
+      }
+    },
+    "deactivated": "Deactivated",
+    "deactivate": {
+      "trigger": "Deactivate",
+      "title": "Deactivate {name}?",
+      "description": "They're signed out now and can't sign in until a super admin reactivates them. Their students become unassigned.",
+      "submit": "Deactivate",
+      "submitting": "Deactivating",
+      "success": "{name} deactivated",
+      "reactivateTrigger": "Reactivate",
+      "reactivateTitle": "Reactivate {name}?",
+      "reactivateDescription": "They can sign in again with their old password. Their students stay unassigned.",
+      "reactivateSubmit": "Reactivate",
+      "reactivateSubmitting": "Reactivating",
+      "reactivateSuccess": "{name} reactivated",
+      "cancel": "Cancel",
+      "close": "Close",
+      "errors": {
+        "invalid": "Couldn't update this person. Try again.",
+        "self": "You can't deactivate your own account.",
+        "notFound": "This person is no longer staff.",
+        "forbidden": "You can no longer manage staff.",
+        "lastSuperAdmin": "There must be at least one active super admin.",
+        "failed": "Couldn't update this person. Try again."
       }
     },
     "role": {
@@ -783,6 +811,7 @@
         "notFound": "This person is no longer staff.",
         "forbidden": "You can no longer change roles.",
         "lastSuperAdmin": "There must be at least one super admin.",
+        "deactivated": "This person is deactivated.",
         "failed": "Couldn't change the role. Try again."
       }
     },
@@ -806,6 +835,7 @@
         "passwordLength": "Use 8 to 128 characters.",
         "invalidCharacters": "Remove control characters.",
         "staffExists": "This email already belongs to a staff member.",
+        "staffDeactivated": "This person is deactivated. Reactivate them instead.",
         "emailUnavailable": "This email can't be used for a staff account.",
         "invalid": "Check the details and try again.",
         "failed": "Couldn't add staff member. Try again."

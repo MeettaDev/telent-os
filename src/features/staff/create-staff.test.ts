@@ -89,7 +89,7 @@ test("invalid input returns invalid without writing", async () => {
 
 test("an existing staff or student email comes back as its error code, unlogged", async () => {
   await signInAs("super_admin");
-  for (const code of ["staffExists", "emailUnavailable"] as const) {
+  for (const code of ["staffExists", "emailUnavailable", "staffDeactivated"] as const) {
     outcome = async () => {
       throw new Errors("refused", code);
     };

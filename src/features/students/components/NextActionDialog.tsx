@@ -77,6 +77,18 @@ export function NextActionDialog({
         void queryClient.invalidateQueries({ queryKey: studentKeys.all });
         setDone(true);
       }
+      if (result.code === "OWNER_UNAVAILABLE") {
+        // The picked owner was deactivated: show it on the field and refresh the options.
+        void queryClient.invalidateQueries({
+          queryKey: [...studentKeys.all, "staffOptions"],
+          refetchType: "all",
+        });
+        ownerField.setError(
+          s.ownerUnavailable.replace("{name}", () => ownerField.owner?.name ?? ""),
+        );
+        document.getElementById(ownerField.id)?.focus();
+        return;
+      }
       setError(
         result.code === "STALE"
           ? s.detailDialogStale

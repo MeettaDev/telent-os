@@ -37,6 +37,15 @@ test("a student with valid credentials is refused like a wrong password, and no 
   assert.equal(t.store.session.length, 0);
 });
 
+test("a deactivated staff member with the right password is refused like a wrong password, and no session is created", async () => {
+  await insertUser(t.auth, { email: "gone@meetta.test", role: "admin", password: "correct-horse", deactivatedAt: new Date() });
+  await insertUser(t.auth, { email: "admin@meetta.test", role: "admin", password: "correct-horse" });
+  const gone = await signInStatus("gone@meetta.test", "correct-horse");
+  assert.equal(gone.status, 401);
+  assert.deepEqual(gone, await signInStatus("admin@meetta.test", "wrong-password"));
+  assert.equal(t.store.session.length, 0);
+});
+
 // Over HTTP, as the browser calls it. Each request gets its own client IP so the (enabled)
 // rate limiter doesn't pool test requests into one bucket.
 let nextIp = 1;
@@ -200,5 +209,19 @@ describe("change own password", () => {
     row.role = "admin";
     assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 200);
     assert.deepEqual(logged, []);
+  });
+
+  test("a deactivated staff member's session cannot change the password (401, hash not written)", async () => {
+    const row = t.store.user.find((candidate) => candidate.id === userId);
+    assert.ok(row);
+    row.deactivatedAt = new Date();
+    for (const revokeOtherSessions of [true, false]) {
+      const response = await change(firstTab, "old-password", "new-password", { revokeOtherSessions });
+      assert.equal(response.status, 401);
+    }
+    row.deactivatedAt = null;
+    assert.equal((await signInStatus("admin@meetta.test", "old-password")).status, 200);
+    assert.deepEqual(logged, []);
+    assert.deepEqual(audited, []);
   });
 });

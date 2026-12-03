@@ -1,9 +1,11 @@
 import "server-only";
 import type { CreateStaffInput } from "./schemas";
 import { createStaffSchema } from "./schemas";
-import { StaffAccountError } from "@/lib/server/staff-accounts";
+import { refusalCode } from "@/lib/server/staff-accounts";
 
-export type CreateStaffResult = { ok: true } | { ok: false; error: "staffExists" | "emailUnavailable" | "invalid" };
+export type CreateStaffResult =
+  | { ok: true }
+  | { ok: false; error: "staffExists" | "staffDeactivated" | "emailUnavailable" | "invalid" };
 
 type Deps = {
   requireSuperAdmin: () => Promise<{ userId: number }>;
@@ -23,9 +25,8 @@ export function createStaffWith(deps: Deps) {
     try {
       created = await deps.createStaffAccount(parsed.data, actor.userId);
     } catch (error) {
-      if (error instanceof StaffAccountError && (error.code === "staffExists" || error.code === "emailUnavailable")) {
-        return { ok: false, error: error.code };
-      }
+      const code = refusalCode(error, ["staffExists", "staffDeactivated", "emailUnavailable"]);
+      if (code) return { ok: false, error: code };
       throw error; // Unexpected: Next logs it and sends the client only a digest.
     }
     // IDs and role only: never the email or password.

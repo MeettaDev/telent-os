@@ -220,7 +220,10 @@ export type ActivityEntry = z.infer<typeof activityEntrySchema>;
 export type StudentDetail = z.infer<typeof studentDetailSchema>;
 export type SetNextActionInput = z.input<typeof setNextActionInputSchema>;
 
-/** STALE: someone changed the journey since it was read; reload and try again. */
+/**
+ * STALE: someone changed the journey since it was read; reload and try again.
+ * OWNER_UNAVAILABLE: the picked owner is deactivated or no longer staff.
+ */
 export type SetNextActionResult =
   | { ok: true }
-  | { ok: false; code: "STALE" | "INVALID" | "NOT_FOUND" | "FORBIDDEN" };
+  | { ok: false; code: "STALE" | "INVALID" | "NOT_FOUND" | "FORBIDDEN" | "OWNER_UNAVAILABLE" };
