@@ -152,6 +152,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const banner = detailBannerState(data, now);
   const { openBooking, lastCompleted, lastClosed, plan } = data;
   const modeLabel: Record<string, string> = dictionary.consultations.mode;
+  const outcomeLabels: Record<string, string> =
+    dictionary.recordOutcome.outcomes;
   const text = {
     noJourney: b.noJourney,
     confirmed: journey ? t.stages[stageKey(journey.stage)] : "",
@@ -167,6 +169,12 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
       "{name}",
       data.name,
     ),
+    consultationDone: dictionary.consultationCard.banner.consultationDone
+      .replace("{name}", () => data.name)
+      .replace(
+        "{outcome}",
+        () => outcomeLabels[data.latestOutcome?.outcome ?? ""] ?? "",
+      ),
     booked: openBooking
       ? b.booked
           .replace("{day}", yangonDay(openBooking.startsAt, locale))

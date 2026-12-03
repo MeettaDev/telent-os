@@ -2813,7 +2813,8 @@
       "planSent": "Plan sent",
       "planToWrite": "Plan to write",
       "booked": "Consultation booked",
-      "notBooked": "Not booked"
+      "notBooked": "Not booked",
+      "consultationDone": "Consultation done"
     },
     "steps": {
       "title": "Consultation",
@@ -2915,7 +2916,8 @@
     "banner": {
       "recordOutcome": "Record the outcome for {name}",
       "planToWrite": "Write your plan for {name}",
-      "openPlanEditor": "Open plan editor"
+      "openPlanEditor": "Open plan editor",
+      "consultationDone": "Consultation done for {name} · {outcome}"
     }
   },
   "activity": {

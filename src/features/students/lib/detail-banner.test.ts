@@ -5,6 +5,7 @@ import { detailBannerState, type DetailBannerInput } from "./detail-banner";
 const now = new Date("2026-12-02T10:00:00Z");
 const past = "2026-12-02T09:00:00Z";
 const future = "2026-12-02T11:00:00Z";
+const ready = { outcome: "ready_for_plan" } as const;
 const base: DetailBannerInput = {
   journey: {},
   changePending: false,
@@ -57,12 +58,20 @@ describe("detailBannerState", () => {
       badge: "planToWrite",
     });
   });
-  it("consultation done with an outcome, no plan sent (a draft is no plan): Open plan editor", () => {
-    assert.deepEqual(of({ lastCompleted: {}, latestOutcome: {} }), {
+  it("Ready for a plan, no plan sent (a draft is no plan): Open plan editor", () => {
+    assert.deepEqual(of({ lastCompleted: {}, latestOutcome: ready }), {
       kind: "planToWrite",
       button: "openPlan",
       badge: "planToWrite",
     });
+  });
+  it("any other latest outcome: Consultation done, no button", () => {
+    for (const outcome of ["needs_help_choosing", "not_now", "not_eligible"] as const)
+      assert.deepEqual(of({ lastCompleted: {}, latestOutcome: { outcome } }), {
+        kind: "consultationDone",
+        button: null,
+        badge: "consultationDone",
+      });
   });
   it("a plan sent without an outcome stays Plan sent (old rows)", () => {
     assert.equal(of({ lastCompleted: {}, plan: { status: "sent" } }).kind, "planSent");
@@ -70,7 +79,7 @@ describe("detailBannerState", () => {
   });
   it("a completed booking and an open one: the completed one wins", () => {
     assert.equal(
-      of({ lastCompleted: {}, latestOutcome: {}, openBooking: { startsAt: past } }).kind,
+      of({ lastCompleted: {}, latestOutcome: ready, openBooking: { startsAt: past } }).kind,
       "planToWrite",
     );
     assert.equal(of({ lastCompleted: {}, openBooking: { startsAt: past } }).kind, "recordOutcome");

@@ -10,6 +10,7 @@ const statusBadgeVariant = {
   changeRequested: "destructive",
   planSent: "tint",
   planToWrite: "warning",
+  consultationDone: "secondary",
   booked: "purple",
   notBooked: "secondary",
 } as const;

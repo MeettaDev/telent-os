@@ -559,3 +559,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Keep: security and edge-cases review new SQL and rules during the grill (15.3's build review then found 1 blocking issue); rolled-back dry runs on Neon before applying; the `uat` agent running the whole area.
 - Changes (in `/build-feature`): every new row lock is tested against a real concurrent write before review, and the lead asks for a dev-server restart after any auth config change (15.2 deadlock, stale `next dev` auth instance); grills name the reused component for each new dialog and quote the exact copy; a second backend only when the second repo has real server code.
 - Reminder added to ROADMAP: a pre-existing walk-in vs deactivation deadlock, to fix before launch.
+
+## 2026-12-03 — 02 UAT fix: banner after outcomes other than Ready for a plan
+
+- The 02.6–02.7 admin UAT (`uat` agent, test students 1111 and 1112) passed; it found the banner still said "Write your plan" after Not eligible or Needs help choosing. Now only a latest outcome of Ready for a plan shows "Write your plan" / Open plan editor / Plan to write; any other outcome shows "Consultation done for <name> · <outcome>", no button, badge Consultation done, and step 4 stays grey (user's call).
+- Files: `lib/detail-banner.ts` (+ test), `StudentDetailView.tsx`, `detail/ConsultationSteps.tsx`, `detail/StudentStatusBadge.tsx`, `detail/DetailBanner.tsx`, two keys in en/my.
+- Validation: typecheck, lint, 808 tests; checked live on student 1112.
+- Left for the user in 02 UAT: reschedule and no-show on an app-booked call, the "booked"/"moved" Activity lines, mobile responses.

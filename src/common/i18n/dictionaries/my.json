@@ -2813,7 +2813,8 @@
       "planSent": "အစီအစဉ် ပို့ပြီး",
       "planToWrite": "အစီအစဉ် ရေးရန်",
       "booked": "ဆွေးနွေးမှု ကြိုတင်ထားသည်",
-      "notBooked": "မကြိုတင်ရသေးပါ"
+      "notBooked": "မကြိုတင်ရသေးပါ",
+      "consultationDone": "တိုင်ပင်ခြင်း ပြီး"
     },
     "steps": {
       "title": "ဆွေးနွေးတိုင်ပင်မှု",
@@ -2915,7 +2916,8 @@
     "banner": {
       "recordOutcome": "{name} ၏ ရလဒ်ကို မှတ်တမ်းတင်ရန်",
       "planToWrite": "{name} အတွက် အစီအစဉ် ရေးရန်",
-      "openPlanEditor": "အစီအစဉ် ရေးသားရန် ဖွင့်ရန်"
+      "openPlanEditor": "အစီအစဉ် ရေးသားရန် ဖွင့်ရန်",
+      "consultationDone": "{name} အတွက် တိုင်ပင်ခြင်း ပြီး · {outcome}"
     }
   },
   "activity": {

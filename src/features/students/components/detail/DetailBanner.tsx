@@ -17,6 +17,7 @@ const icons: Record<StatusBadgeKind, LucideIcon> = {
   changeRequested: MessageSquareWarning,
   planSent: Send,
   planToWrite: FileText,
+  consultationDone: CheckCircle2,
   booked: CalendarClock,
   notBooked: CalendarClock,
 };

@@ -177,7 +177,11 @@ export function ConsultationSteps({
     },
     { done: !!planSent, title: c.plan, detail: planDetail },
   ];
-  const firstOpen = steps.findIndex((step) => !step.done);
+  // Only Ready for a plan makes the plan step current (user, 02 UAT 2026-12-03).
+  const planDue = !outcome?.outcome || outcome.outcome === "ready_for_plan";
+  const firstOpen = steps.findIndex(
+    (step, index) => !step.done && (index < 3 || planDue),
+  );
   return (
     <Card>
       <CardHeader className="pb-4">
