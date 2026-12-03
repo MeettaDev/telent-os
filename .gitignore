@@ -9,3 +9,6 @@
 
 # Prisma client (rebuilt by postinstall)
 /src/lib/server/generated/
+
+# JetBrains editor settings
+.idea/
