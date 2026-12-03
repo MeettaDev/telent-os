@@ -21,6 +21,7 @@ export type SkeletonColumn = {
   srOnlyLabel?: boolean;
   placeholder: "text" | "badge" | "button";
   width: string;
+  numeric?: boolean; // a pure-number column: header and placeholder align right
   extra?: ReactNode; // e.g. room for a badge after a name
 };
 
@@ -68,7 +69,7 @@ export function TableSkeleton({
         <TableHeader>
           <TableRow>
             {columns.map((column) => (
-              <TableHead key={column.label}>
+              <TableHead key={column.label} numeric={column.numeric}>
                 {typeof columnsProp === "number" ? (
                   <div
                     aria-hidden="true"
@@ -88,7 +89,12 @@ export function TableSkeleton({
             <TableRow key={row}>
               {columns.map((column) => (
                 <TableCell key={column.label}>
-                  <div className="flex items-center gap-2">
+                  <div
+                    className={cn(
+                      "flex items-center gap-2",
+                      column.numeric && "justify-end",
+                    )}
+                  >
                     <div
                       className={cn(
                         "bg-muted",

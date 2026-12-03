@@ -55,6 +55,9 @@ shadcn (`components.json`: style `base-nova`, RSC on, lucide icons, CSS variable
 - Dates: `dateLabel`, `callDateLabel`, `yangonToday` in `src/features/students/lib/student-workflow.ts` (Yangon time).
 - Mobile task content uses `{ en, mm }`; map admin `my` → `mm`.
 
+## Tables
+- Alignment: text and text-with-number columns (names, dates, "Regional: ₩…", "Revision 3") align left, the table default. Pure-number columns (counts, scores, row numbers, a count badge) align right: pass `numeric` to both the `TableHead` and the `TableCell`, and to the `TableSkeleton` column. `numeric` also sets `tabular-nums`.
+
 ## Forms
 - `react-hook-form` + `zodResolver` with the schema in the feature's `lib/` (reference: `AddStudentDialog.tsx` + `lib/student-intake.ts`).
 - zod messages are dictionary keys (`"required"`, `"invalidPhone"`); the form maps them via `copy.errors[message]`, falling back to `t.required`.

@@ -36,6 +36,12 @@ const columns = [
   "universities",
   "needsCheck",
 ] as const;
+const numericColumns = new Set<string>([
+  "minTopik",
+  "programs",
+  "universities",
+  "needsCheck",
+]);
 
 export function RoutesView() {
   const { dictionary } = useLocale();
@@ -88,6 +94,7 @@ export function RoutesView() {
                     label: t.routeColumns.minTopik,
                     placeholder: "text",
                     width: "w-8",
+                    numeric: true,
                   },
                   {
                     label: t.routeColumns.bankProof,
@@ -98,16 +105,19 @@ export function RoutesView() {
                     label: t.routeColumns.programs,
                     placeholder: "text",
                     width: "w-8",
+                    numeric: true,
                   },
                   {
                     label: t.routeColumns.universities,
                     placeholder: "text",
                     width: "w-8",
+                    numeric: true,
                   },
                   {
                     label: t.routeColumns.needsCheck,
                     placeholder: "text",
                     width: "w-8",
+                    numeric: true,
                   },
                 ]}
               />
@@ -117,7 +127,9 @@ export function RoutesView() {
                   <TableHeader>
                     <TableRow>
                       {columns.map((key) => (
-                        <TableHead key={key}>{t.routeColumns[key]}</TableHead>
+                        <TableHead key={key} numeric={numericColumns.has(key)}>
+                          {t.routeColumns[key]}
+                        </TableHead>
                       ))}
                     </TableRow>
                   </TableHeader>
@@ -165,7 +177,7 @@ export function RoutesView() {
                               : "—"}
                           </div>
                         </TableCell>
-                        <TableCell>{route.minTopik ?? "—"}</TableCell>
+                        <TableCell numeric>{route.minTopik ?? "—"}</TableCell>
                         <TableCell className="text-sm">
                           <p>
                             {t.bankProofRegional}:{" "}
@@ -176,13 +188,13 @@ export function RoutesView() {
                             {formatKrw(route.bankProofCapitalKrw)}
                           </p>
                         </TableCell>
-                        <TableCell className="font-semibold">
+                        <TableCell numeric className="font-semibold">
                           {route.programCount}
                         </TableCell>
-                        <TableCell className="font-semibold">
+                        <TableCell numeric className="font-semibold">
                           {route.universityCount}
                         </TableCell>
-                        <TableCell>
+                        <TableCell numeric>
                           {route.needsCheckCount > 0 ? (
                             <Badge variant="warning" className="text-xs">
                               {route.needsCheckCount}

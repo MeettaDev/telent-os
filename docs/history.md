@@ -580,3 +580,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Mocks removed: `inbox-data.ts`, inbox fixture keys and branches, the `messages` slice of `students-store.ts`. The file, call and guide sheets stay unmounted for 13.3 and 13.4; the sidebar Inbox count waits for area 20.
 - Validation: typecheck, lint, `npm test` (821 pass, 0 fail), `npm run build`; security and edge-cases reviews with no blocking findings left; signed-in test with `UAT_ADMIN_*` at desktop and 375 px, light and dark, English and Myanmar.
 - Next: 13.2 Images, video and stickers.
+
+## 2026-12-03 — Table column alignment
+
+- `table.tsx`: `TableHead` and `TableCell` take `numeric` (right-aligned, tabular digits); `TableSkeleton` columns take it too. Text and text-with-number columns stay left.
+- Right-aligned the pure-number columns: Task templates (tasks, steps, papers), Routes (min TOPIK, programs, universities, needs check), Universities (programs, needs check), the papers table in the task dialog (minimum files), and the upload preview's row numbers.
+- Rule recorded in `docs/design-system.md` (Tables) and the `ux` agent.
+- Validation: typecheck, lint, tests; checked signed in on Task templates, Universities and Routes.

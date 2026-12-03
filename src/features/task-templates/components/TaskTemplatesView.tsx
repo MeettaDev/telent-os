@@ -25,6 +25,7 @@ const columns = [
   "papers",
   "published",
 ] as const;
+const numericColumns = new Set<string>(["tasks", "steps", "papers"]);
 
 export function TaskTemplatesView() {
   const { dictionary } = useLocale();
@@ -54,12 +55,23 @@ export function TaskTemplatesView() {
                     placeholder: "badge",
                     width: "w-10",
                   },
-                  { label: t.columns.tasks, placeholder: "text", width: "w-8" },
-                  { label: t.columns.steps, placeholder: "text", width: "w-8" },
+                  {
+                    label: t.columns.tasks,
+                    placeholder: "text",
+                    width: "w-8",
+                    numeric: true,
+                  },
+                  {
+                    label: t.columns.steps,
+                    placeholder: "text",
+                    width: "w-8",
+                    numeric: true,
+                  },
                   {
                     label: t.columns.papers,
                     placeholder: "text",
                     width: "w-8",
+                    numeric: true,
                   },
                   {
                     label: t.columns.published,
@@ -73,7 +85,9 @@ export function TaskTemplatesView() {
                 <TableHeader>
                   <TableRow>
                     {columns.map((key) => (
-                      <TableHead key={key}>{t.columns[key]}</TableHead>
+                      <TableHead key={key} numeric={numericColumns.has(key)}>
+                        {t.columns[key]}
+                      </TableHead>
                     ))}
                   </TableRow>
                 </TableHeader>
@@ -97,13 +111,13 @@ export function TaskTemplatesView() {
                         v{data.revision}
                       </Badge>
                     </TableCell>
-                    <TableCell className="font-semibold">
+                    <TableCell numeric className="font-semibold">
                       {data.counts.tasks}
                     </TableCell>
-                    <TableCell className="font-semibold">
+                    <TableCell numeric className="font-semibold">
                       {data.counts.steps}
                     </TableCell>
-                    <TableCell className="font-semibold">
+                    <TableCell numeric className="font-semibold">
                       {data.counts.papers}
                     </TableCell>
                     <TableCell>{formatTimestamp(data.publishedAt)}</TableCell>

@@ -310,7 +310,12 @@ export function NodeDialog({
                     <TableHeader>
                       <TableRow>
                         {columns.map((c) => (
-                          <TableHead key={c}>{c}</TableHead>
+                          <TableHead
+                            key={c}
+                            numeric={c === t.columns.minimumFiles}
+                          >
+                            {c}
+                          </TableHead>
                         ))}
                         {canEditPapers && (
                           <TableHead className="sticky end-0 w-12 bg-muted">
@@ -373,7 +378,7 @@ export function NodeDialog({
                               <span className="text-muted-foreground">—</span>
                             )}
                           </TableCell>
-                          <TableCell>{paper.minimumFiles}</TableCell>
+                          <TableCell numeric>{paper.minimumFiles}</TableCell>
                           <TableCell>
                             <AppliesTo
                               applies={paper.applies}

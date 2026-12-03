@@ -37,6 +37,7 @@ const columns = [
   "programs",
   "needsCheck",
 ] as const;
+const numericColumns = new Set<string>(["programs", "needsCheck"]);
 
 export function UniversitiesView() {
   const { dictionary } = useLocale();
@@ -212,11 +213,13 @@ export function UniversitiesView() {
                     label: t.columns.programs,
                     placeholder: "text",
                     width: "w-8",
+                    numeric: true,
                   },
                   {
                     label: t.columns.needsCheck,
                     placeholder: "text",
                     width: "w-8",
+                    numeric: true,
                   },
                 ]}
               />
@@ -230,7 +233,9 @@ export function UniversitiesView() {
                   <TableHeader>
                     <TableRow>
                       {columns.map((key) => (
-                        <TableHead key={key}>{t.columns[key]}</TableHead>
+                        <TableHead key={key} numeric={numericColumns.has(key)}>
+                          {t.columns[key]}
+                        </TableHead>
                       ))}
                     </TableRow>
                   </TableHeader>
@@ -279,10 +284,10 @@ export function UniversitiesView() {
                               : "—"}
                           </div>
                         </TableCell>
-                        <TableCell className="font-semibold">
+                        <TableCell numeric className="font-semibold">
                           {row.programCount}
                         </TableCell>
-                        <TableCell>
+                        <TableCell numeric>
                           {row.needsCheckCount > 0 ? (
                             <Badge variant="warning" className="text-xs">
                               {row.needsCheckCount}

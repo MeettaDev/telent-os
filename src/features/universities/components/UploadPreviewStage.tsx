@@ -97,6 +97,7 @@ export function UploadPreviewStage({
               ).map((key) => (
                 <TableHead
                   key={key}
+                  numeric={key === "rows"}
                   className={
                     key === "departments"
                       ? "min-w-44"
@@ -122,7 +123,10 @@ export function UploadPreviewStage({
                   hasWarnings={line.warnings.length > 0}
                   cells={
                     <>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                      <TableCell
+                        numeric
+                        className="whitespace-nowrap text-muted-foreground"
+                      >
                         {line.rows.join(", ")}
                       </TableCell>
                       <TableCell className="font-semibold wrap-anywhere">
