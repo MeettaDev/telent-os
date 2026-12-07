@@ -50,6 +50,9 @@ export function BookingCard({
           <ModeIcon className="mr-1 size-3.5" aria-hidden="true" />
           {t.mode[booking.mode]}
         </Badge>
+        {booking.purpose === "interview_practice" && (
+          <Badge variant="purple">{t.purpose.interviewPractice}</Badge>
+        )}
         {booking.meetingLink && (
           <a
             href={booking.meetingLink}

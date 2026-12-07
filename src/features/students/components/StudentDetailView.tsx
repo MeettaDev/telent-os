@@ -317,6 +317,9 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <div className="min-w-0 space-y-5">
                 {journey && stage && stage !== "consultation" && (
+                  <ApplicationSteps studentId={data.id} stage={stage} />
+                )}
+                {journey && stage && stage !== "consultation" && (
                   <div id="student-stage-panel" role="tabpanel">
                     <StageTasksCard
                       studentId={data.id}
@@ -329,7 +332,6 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                   <>
                     {/* One slot per area card (09 / 10 / 11); each card decides when it shows. */}
                     <LongTermGoalsCard studentId={data.id} stage={stage} />
-                    <ApplicationSteps studentId={data.id} stage={stage} />
                     <VisaCard studentId={data.id} stage={stage} />
                   </>
                 )}

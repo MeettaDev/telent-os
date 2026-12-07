@@ -1,6 +1,6 @@
 # 10 — University application review
 
-> Grilled 2026-12-03 (area grill, user answers Q8–Q11 and Q16; lead calls marked). Docs waiting for approval.
+> Grilled 2026-12-03 (area grill, user answers Q8–Q11 and Q16; lead calls marked). Docs approved by the user 2026-12-03.
 
 Platform: Admin (`telent-os`) · Other side: [mobile doc](../../../meetta-v3/docs/features/10-university-application.md)
 
@@ -23,6 +23,8 @@ Staff run a student's Application stage from the student page: review the self-i
 The ordered step list lives in the [mobile doc](../../../meetta-v3/docs/features/10-university-application.md#steps). This doc details 10.2.
 
 ### 10.2 Application review and records
+
+Base commits (building started 2026-12-07): telent-os `50376c2`, meetta-v3 `aa40e29` (10.1 committed).
 
 **Builds after 09.0 and 10.1.** 09.0 builds for this step (spec here): the registry entries `self-introduction`, `study-plan` (`onTaskRow: false`) and the writing reopen guard; the staff record core with `latestRecord` and every effect of the application kinds (complete, relock on Accepted → Not accepted, certificate completes the task); `staff-uploads.ts` and `step_record_files`; outcome-aware `settle`; `consultations.ts` `purpose` in the day read and `completeBooking`'s practice branch; `withdrawPlanReplacement`; `copyRows` (H1); the card slot in `StudentDetailView.tsx` and the query key `studentKeys.application`. 10.2 edits only the files in its Files list.
 
@@ -57,11 +59,11 @@ Card header badge (one, from the first open step): Locked (`secondary`) · Writi
 |---|---|---|
 | Record application sent | Sent on (date, Yangon, not in the future); Application number (optional, trimmed, 1–60 chars) | `application_sent` on `application-submit`; step completed; `settle` (opens `school-interview`) |
 | Record school interview | Interview date (date, not in the future). Hint when a practice is open: "An interview practice is still booked on <day>. Mark it on the Consultations page." | `school_interview` on `school-interview`; step completed; `settle` (opens `application-result`) |
-| Record result | Result: Accepted · Not accepted (segmented); Decided on (date, not in the future). Accepted adds: Tuition amount (number > 0; KRW whole won ≤ 1,000,000,000, USD ≤ 2 decimals ≤ 10,000,000), Currency (KRW · USD), Pay by (date, not before Decided on), Invoice file (optional, image or PDF, ≤ 10 MB). Not accepted shows the note: "The app shows: Not accepted, your counselor will contact you. Next, send a new plan for the backup school from the Plan page." | Accepted: `application_result` (`accepted`) on `application-result` → step completed → `settle` (opens `acceptance-tuition`, `tuition-receipt`, `tuition-invoice`) → `tuition_invoice` on `acceptance-tuition` (+ `step_record_files` when a file). Not accepted: `application_result` (`rejected`); step stays `current` |
+| Record result | Result: Accepted · Not accepted (segmented); Decided on (date, not in the future). Accepted adds: Tuition amount (number > 0; KRW whole won ≤ 1,000,000,000, USD ≤ 2 decimals ≤ 10,000,000), Currency (KRW · USD), Pay by (date, not before Decided on), Invoice file (optional, image or PDF, ≤ 25 MB, the 09.0 staff-upload limit). Not accepted shows the note: "The app shows: Not accepted, your counselor will contact you. Next, send a new plan for the backup school from the Plan page." | Accepted: `application_result` (`accepted`) on `application-result` → step completed → `settle` (opens `acceptance-tuition`, `tuition-receipt`, `tuition-invoice`) → `tuition_invoice` on `acceptance-tuition` (+ `step_record_files` when a file). Not accepted: `application_result` (`rejected`); step stays `current` |
 | Change invoice | Amount, Currency, Pay by, Invoice file (optional; keep, replace or remove) | new `tuition_invoice` row |
-| Record Certificate of Admission | Received on (date, not in the future); Certificate file (required, image or PDF, ≤ 10 MB) | `admission_certificate` (`admission_certificate_received`) on `acceptance-tuition` + `step_record_files`; step completed; `settle` (task completed; Visa task `current` by the outcome prerequisite) |
+| Record Certificate of Admission | Received on (date, not in the future); Certificate file (required, image or PDF, ≤ 25 MB) | `admission_certificate` (`admission_certificate_received`) on `acceptance-tuition` + `step_record_files`; step completed; `settle` (task completed; Visa task `current` by the outcome prerequisite) |
 
-Files: the sheet uploads first through 09.0 `staff-uploads.ts` (presigned PUT to the student's folder, then complete), shows progress, Retry and Remove; Save sends the completed `evidenceFileId`. A file removed or a sheet closed leaves an unattached staff file that 09.0 cleanup removes after 24 h.
+Files: a staff upload on a `locked` `acceptance-tuition` is allowed only while `application-result` on the same task is `current` (so the invoice file can be added in Record result before the result opens tuition; 09–11 lead's OK, 2026-12-07; every other locked step stays `STEP_NOT_OPEN`). Files: the sheet uploads first through 09.0 `staff-uploads.ts` (presigned PUT to the student's folder, then complete), shows progress, Retry and Remove; Save sends the completed `evidenceFileId`. A file removed or a sheet closed leaves an unattached staff file that 09.0 cleanup removes after 24 h.
 
 **Change (correction) rules (lead calls).** A change opens the same sheet prefilled from the latest row and writes a new row of the same kind (latest = max `recorded_at`, then id); nothing is overwritten or deleted. Allowed only until the next step has a record or attempt, else `RECORD_LOCKED`:
 - application sent: until `school-interview` has any record (`practice_done` or `school_interview`);
@@ -159,6 +161,8 @@ Errors: `UNAUTHORIZED`, `NOT_FOUND`, `STEP_NOT_OPEN`, `STALE`, `RECORD_LOCKED`, 
 | Writing decide | As 07.2 (`ALREADY_DECIDED`, `STALE_ATTEMPT`) | As 07.2 |
 | Request a new copy (writing) | Application sent already recorded | `RECORD_LOCKED` |
 | File upload | Upload succeeded, Save failed or sheet closed | File stays unattached; 09.0 cleanup deletes it after 24 h; a retry with the same file id works |
+
+**Build calls (lead, 2026-12-07).** Staff file limit 25 MB (the 09.0 staff-upload rule). The card sits above `StageTasksCard` (09–11 lead's OK to move the slot). `recordApplicationResult` takes `expectedInvoiceId` (the invoice the sheet prefilled from) so Accepted → Accepted can't undo a newer Change invoice (`STALE`); a replayed result never re-runs the invoice write. On `STALE` the sheet closes with the error and the page refetches (staff reopen it with fresh data). A failed Replace upload keeps the kept file and Save stays disabled until Retry or Remove. While tuition is locked or the latest result isn't Accepted, step 5 shows nothing. Accepted as is: a kept invoice or certificate file from an earlier same-program checklist copy gives `FILE_INVALID` (staff upload it again); the card's open practice is any open practice on the journey (as mobile, so it can be cancelled; Complete on an old-application practice only completes the booking). Also decided in the build: "Visa started" (locks Change certificate) means a visa record in the current run or a visa attempt that wasn't carried over, so a carried-over approved TB attempt (Q20) doesn't lock it; Change invoice refuses a pay-by date before the latest result's decided date (`INVALID`); Earlier applications groups a run of consecutive same-program checklists into one entry; records and attempts of a task copy read from its checklist in a fixed order (active, then the current same-program run, then newest `assigned_at`); the step list follows template order, each parent followed by its children.
 
 **Half-done work.** A sheet closed before Save writes nothing (an uploaded file becomes an orphan, cleaned up). Accepted with a file still uploading: Save disabled until the upload completes or is removed. A failed Save keeps the sheet and its values.
 

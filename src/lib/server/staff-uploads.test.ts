@@ -27,7 +27,7 @@ function fakes(over: { step?: Partial<StaffStep> | null; head?: ObjectHead | nul
     step: async () =>
       over.step === null
         ? null
-        : { id: STEP, taskId: "t1", taskKey: "university-application", stepKey: "acceptance-tuition", journeyId: "j1", status: "current", ...over.step },
+        : { id: STEP, taskId: "t1", taskKey: "university-application", stepKey: "acceptance-tuition", journeyId: "j1", status: "current", resultStatus: null, ...over.step },
     folder: async () => "42-aung-aung",
     pendingCount: async () => [...files.values()].filter((f) => !f.completedAt).length,
     insert: async (f) => void files.set(f.id, { ...f, completedAt: null }),
@@ -71,6 +71,24 @@ test("create: staff only, valid input, open acceptance-tuition step", async () =
     { ok: false, code: "STEP_NOT_OPEN" },
   );
   assert.equal(f.files.size, 0);
+});
+
+test("create: a locked acceptance-tuition opens for uploads only while application-result is current (invoice before Save)", async () => {
+  const ok = fakes({ step: { status: "locked", resultStatus: "current" } });
+  assert.equal((await mod.createStaffUpload(create, { getStaff: staffIn, ...ok })).ok, true);
+  for (const resultStatus of ["completed", "locked", null])
+    assert.deepEqual(
+      await mod.createStaffUpload(create, { getStaff: staffIn, ...fakes({ step: { status: "locked", resultStatus } }) }),
+      { ok: false, code: "STEP_NOT_OPEN" },
+      String(resultStatus),
+    );
+  assert.deepEqual(
+    await mod.createStaffUpload(create, {
+      getStaff: staffIn,
+      ...fakes({ step: { stepKey: "tuition-receipt", status: "locked", resultStatus: "current" } }),
+    }),
+    { ok: false, code: "NOT_FOUND" },
+  );
 });
 
 test("create: type, extension and 25 MB cap", async () => {

@@ -95,7 +95,11 @@ export function fileTypeIssue(name: string, mimeType: string): "UNSUPPORTED_TYPE
 
 export type { ObjectHead, R2Writer } from "./r2";
 
-export type StaffStep = { id: string; taskId: string; taskKey: string; stepKey: string; journeyId: string; status: string };
+export type StaffStep = {
+  id: string; taskId: string; taskKey: string; stepKey: string; journeyId: string; status: string;
+  /** Status of application-result on the same task (null: none). */
+  resultStatus: string | null;
+};
 export type StaffFile = {
   id: string;
   name: string;
@@ -130,7 +134,9 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
     async step(studentId, stepId) {
       const [row] = await run(sql`
         SELECT s.id::text, s.task_id::text AS "taskId", t.task_key AS "taskKey", s.step_key AS "stepKey",
-          t.journey_id AS "journeyId", s.status::text AS status
+          t.journey_id AS "journeyId", s.status::text AS status,
+          (SELECT r.status::text FROM task_steps r WHERE r.task_id = t.id AND r.step_key = 'application-result'
+            LIMIT 1) AS "resultStatus"
         FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
           JOIN student_checklist_tasks ct ON ct.checklist_id = j.active_checklist_id AND ct.journey_id = j.id
           JOIN tasks t ON t.id = ct.task_id
@@ -139,7 +145,7 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
       return row
         ? z.object({
             id: z.string(), taskId: z.string(), taskKey: z.string(), stepKey: z.string(),
-            journeyId: z.string(), status: z.string(),
+            journeyId: z.string(), status: z.string(), resultStatus: z.string().nullable(),
           }).parse(row)
         : null;
     },
@@ -212,7 +218,9 @@ export async function createStaffUpload(input: unknown, deps: Deps): Promise<Cre
   const store = deps.store ?? sqlStaffUploadStore(runDb);
   const step = await store.step(studentId, stepId);
   if (!step || !(STAFF_FILE_STEPS as readonly string[]).includes(step.stepKey)) return fail("NOT_FOUND");
-  if (step.status === "locked") return fail("STEP_NOT_OPEN");
+  // Record result uploads the invoice before Save, while tuition is still locked (10.2).
+  const invoiceBeforeResult = step.stepKey === "acceptance-tuition" && step.resultStatus === "current";
+  if (step.status === "locked" && !invoiceBeforeResult) return fail("STEP_NOT_OPEN");
   if (fileTypeIssue(name, mimeType)) return fail("UNSUPPORTED_TYPE");
   if (sizeBytes > STAFF_FILE_MAX_BYTES) return fail("FILE_TOO_LARGE");
   let r2: R2Writer;

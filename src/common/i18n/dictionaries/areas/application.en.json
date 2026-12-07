@@ -1,1 +1,184 @@
-{}
+{
+  "studentWorkspace": {
+    "application": {
+      "title": "University application",
+      "locked": "Opens when Passport, Photo, Legalized papers and TOPIK are approved",
+      "loadError": "Couldn't load the application",
+      "status": {
+        "toSend": "To send",
+        "checking": "Checking",
+        "fixNeeded": "Fix needed",
+        "approved": "Approved"
+      },
+      "writingLine": "{name} · {status} v{n}",
+      "writingLineNoVersion": "{name} · {status}",
+      "sent": "Sent {date} · No. {number}",
+      "sentNoNumber": "Sent {date}",
+      "toSend": "To send",
+      "interviewNotRecorded": "School interview not recorded",
+      "interviewDone": "Interview {date}",
+      "practice": {
+        "none": "Practice: not booked",
+        "booked": "Practice booked · {day} · {time} · {mode}",
+        "missed": "Practice missed {day}",
+        "done": "Practice done {date} · {name}",
+        "doneNoName": "Practice done {date}"
+      },
+      "waitingFor": "Waiting for {school}",
+      "waitingForSchool": "Waiting for the school",
+      "rejected": "Not accepted · decided {date}",
+      "accepted": "Accepted · decided {date}",
+      "invoice": "{amount} · pay by {date}",
+      "receiptWaiting": "Waiting for the receipt",
+      "receiptSent": "Receipt sent {date}",
+      "certificateReceived": "Received {date}",
+      "certificateWaiting": "Waiting for the tuition receipt",
+      "buttons": {
+        "openReview": "Open review",
+        "view": "View",
+        "recordSent": "Record application sent",
+        "recordInterview": "Record school interview",
+        "recordResult": "Record result",
+        "changeResult": "Change result",
+        "changeInvoice": "Change invoice",
+        "recordCertificate": "Record certificate",
+        "changeCertificate": "Change certificate",
+        "change": "Change",
+        "history": "History",
+        "viewInvoice": "View invoice",
+        "viewReceipt": "View receipt",
+        "viewCertificate": "View certificate"
+      },
+      "badge": {
+        "locked": "Locked",
+        "writing": "Writing",
+        "checking": "Checking",
+        "toSend": "To send",
+        "interview": "Interview",
+        "waitingResult": "Waiting for result",
+        "notAccepted": "Not accepted",
+        "tuition": "Tuition",
+        "certificateToRecord": "Certificate to record",
+        "done": "Done"
+      },
+      "earlier": {
+        "title": "Earlier applications",
+        "line": "{school} · {program} · {result} · {date}",
+        "accepted": "Accepted",
+        "rejected": "Not accepted"
+      },
+      "upload": {
+        "choose": "Upload a file",
+        "replace": "Replace",
+        "remove": "Remove",
+        "retry": "Retry",
+        "progress": "Uploading {percent}%"
+      },
+      "history": {
+        "title": "History",
+        "empty": "Nothing recorded yet.",
+        "close": "Close",
+        "staffNote": "Staff note",
+        "noNote": "No note.",
+        "file": "File",
+        "sentOn": "Sent on",
+        "number": "Application number",
+        "interviewOn": "Interview date",
+        "result": "Result",
+        "decidedOn": "Decided on",
+        "amount": "Tuition amount",
+        "payBy": "Pay by",
+        "receivedOn": "Received on",
+        "kinds": {
+          "application_sent": "Application sent",
+          "practice_done": "Interview practice done",
+          "school_interview": "School interview",
+          "application_result": "Result",
+          "tuition_invoice": "Tuition invoice",
+          "admission_certificate": "Certificate of Admission"
+        },
+        "fileUnavailable": "File unavailable"
+      },
+      "sheet": {
+        "title": {
+          "record": {
+            "sent": "Record application sent",
+            "interview": "Record school interview",
+            "result": "Record result",
+            "invoice": "Change invoice",
+            "certificate": "Record certificate"
+          },
+          "change": {
+            "sent": "Change application sent",
+            "interview": "Change school interview",
+            "result": "Change result",
+            "invoice": "Change invoice",
+            "certificate": "Change certificate"
+          }
+        },
+        "sentOn": "Sent on",
+        "applicationNumber": "Application number",
+        "interviewDate": "Interview date",
+        "result": "Result",
+        "accepted": "Accepted",
+        "notAccepted": "Not accepted",
+        "decidedOn": "Decided on",
+        "amount": "Tuition amount",
+        "currency": "Currency",
+        "payBy": "Pay by",
+        "invoiceFile": "Invoice file",
+        "certificateFile": "Certificate file",
+        "receivedOn": "Received on",
+        "staffNote": "Staff note (only staff see this)",
+        "optional": "(optional)",
+        "practiceOpen": "An interview practice is still booked on {day}. Mark it on the Consultations page.",
+        "rejectedNote": "The app shows: Not accepted, your counselor will contact you. Next, send a new plan for the backup school from the Plan page.",
+        "relockNote": "Changing to Not accepted locks tuition again.",
+        "pendingPlan": "A new plan for another school is waiting for the student. Accepting keeps this school. Withdraw the new plan?",
+        "withdrawPlan": "Withdraw new plan",
+        "saveAnyway": "Save anyway",
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel",
+        "toast": {
+          "sent": "Application sent recorded",
+          "interview": "School interview recorded",
+          "result": "Result recorded",
+          "invoice": "Invoice updated",
+          "certificate": "Certificate recorded",
+          "changed": "Changes saved",
+          "withdrawn": "New plan withdrawn"
+        }
+      },
+      "errors": {
+        "STALE": "This step changed. The page has been refreshed.",
+        "RECORD_LOCKED": "Can't change this: the next step has already started.",
+        "RECEIPT_MISSING": "Waiting for the tuition receipt.",
+        "FILE_REQUIRED": "Add the certificate file.",
+        "FILE_INVALID": "Upload failed. Try again.",
+        "STEP_NOT_OPEN": "This step isn't open yet.",
+        "PLAN_PENDING": "A new plan is waiting. Choose Withdraw new plan or Save anyway.",
+        "PRACTICE_NOT_RESCHEDULABLE": "An interview practice can't be moved. The student can cancel it and book again.",
+        "NOT_FOUND": "This application no longer exists.",
+        "UNAUTHORIZED": "You do not have access to do this.",
+        "INVALID": "That request was not valid.",
+        "failed": "Something went wrong. Please try again.",
+        "fields": {
+          "required": "This field is required.",
+          "dateInFuture": "The date can't be in the future.",
+          "payByBeforeDecided": "Pay by can't be before the decision date.",
+          "amountInvalid": "Enter a valid amount.",
+          "tooLong": "This is too long.",
+          "invalid": "That value isn't valid."
+        }
+      }
+    }
+  },
+  "consultations": {
+    "purpose": {
+      "interviewPractice": "Interview practice",
+      "completeTitle": "Mark the interview practice as done?",
+      "completeDescription": "This can't be undone."
+    }
+  }
+}

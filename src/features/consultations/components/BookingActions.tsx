@@ -66,7 +66,17 @@ export function BookingActions({
   const bookingId = booking.id;
   const hint = started ? undefined : `${bookingId}-hint`;
   const disabled = pending !== null;
-  const copy = kind === "complete" ? t.complete : t.noShow;
+  const practice = booking.purpose === "interview_practice";
+  const copy =
+    kind === "complete" && practice
+      ? {
+          action: t.complete.action,
+          title: t.purpose.completeTitle,
+          description: t.purpose.completeDescription,
+        }
+      : kind === "complete"
+        ? t.complete
+        : t.noShow;
   function ask(next: Kind, event: React.MouseEvent<HTMLElement>) {
     if (!started) return;
     opener.current = event.currentTarget;

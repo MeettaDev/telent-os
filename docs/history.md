@@ -632,3 +632,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - No mocks in these files. Myanmar dictionary holds English text until translated.
 - Validation: typecheck clean, full `npm test` green, `npm run build` before commit. Signed-in check on test students 1111 and 1112 (no Visa case, card hidden). Populated card, dialogs, saves and the review pages wait for the area UAT after 09.3 and 10.2 (no student has an open Visa case yet).
 - Next: chat events (13.3 `postChatEvent` in the review decision path) when 13.3 commits; area 11 UAT.
+
+## 2026-12-07 — 10.2 University application review (admin)
+
+- Student detail shows an Application card (above `StageTasksCard`) read from `GET /api/students/[id]/application`: the five application steps with their latest records, signed file links, the interview practice, and Earlier applications. Staff record Application sent, School interview, Result (Accepted writes the result and the tuition invoice in one transaction), Change invoice, and the Certificate of Admission through five Server Actions on 09.0's `recordInTx`, with replay by `requestId`, `STALE`/`RECORD_LOCKED`/`PLAN_PENDING` guards and `expectedInvoiceId`. A locked acceptance-tuition step takes a staff upload only while the result step is current. Booking cards mark interview practice and use its own Complete copy.
+- Mocks removed: none left for this card (it never read the zustand store).
+- Validation: typecheck, lint, 1121 tests pass (0 fail), rolled-back db tests on student 9 (row counts unchanged), build. Edge-cases: 1 blocking finding (step 5 showing while tuition was locked) fixed and re-verified; non-blocking findings fixed. Not yet seen on screen: no test student has an application task until UAT student 13.
+- Next: live loop and area 10 UAT on student 13, then the retro.
