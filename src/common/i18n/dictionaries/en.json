@@ -2517,6 +2517,7 @@
       "passport": {
         "attempt": "Attempt {n}",
         "statusChecking": "Checking",
+        "statusHandedIn": "Handed in",
         "statusFix": "Fix needed",
         "statusApproved": "Approved",
         "statusToSend": "To send",

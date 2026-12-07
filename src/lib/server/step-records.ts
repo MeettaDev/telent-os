@@ -197,6 +197,7 @@ export const recordCodes = [
   "FILE_INVALID",
   "LOCKED_AFTER_HAND_IN",
   "LOCKED_AFTER_ARRIVAL",
+  "PAPERS_WAITING",
 ] as const;
 export type RecordCode = (typeof recordCodes)[number];
 
@@ -349,6 +350,10 @@ export async function recordInTx(
     const known = new Set(await tx.visaPaperCodes(checklistId));
     const codes = z.object({ paperCodes: z.array(z.string()) }).parse(details).paperCodes;
     if (!codes.every((c) => known.has(c))) return fail("INVALID");
+    // A resent visa-papers attempt waits for review: decide it first, so a second request never
+    // leaves that attempt open forever (post-UAT fix, 09–11 lead).
+    const papers = before.steps.find((s) => s.taskId === step.taskId && s.key === "visa-papers");
+    if (papers?.status === "submitted") return fail("PAPERS_WAITING");
   }
 
   const record = await tx.insert({

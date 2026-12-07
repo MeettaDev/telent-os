@@ -50,7 +50,10 @@ export function PaperDecisionPanel({
   const target = paper.target;
   const open = attempt?.status === "submitted";
   const canReopen =
-    !open && paper.status === "approved" && step.status !== "completed";
+    !open &&
+    !paper.reusedFrom &&
+    paper.status === "approved" &&
+    step.status !== "completed";
   const last = latestReview(attempt, paper.code);
   const base = target && {
     studentId,

@@ -21,7 +21,7 @@ import {
 const sql = Prisma.sql;
 const TASK = "university-application";
 
-export type ApplicationRecordCode = Exclude<RecordCode, "REQUEST_REUSED" | "LOCKED_AFTER_HAND_IN" | "LOCKED_AFTER_ARRIVAL">
+export type ApplicationRecordCode = Exclude<RecordCode, "REQUEST_REUSED" | "LOCKED_AFTER_HAND_IN" | "LOCKED_AFTER_ARRIVAL" | "PAPERS_WAITING">
   | "RECORD_LOCKED"
   | "PLAN_PENDING";
 export type ApplicationRecordResult = { ok: true; recordId: string } | { ok: false; code: ApplicationRecordCode };
@@ -74,7 +74,8 @@ class Abort extends Error {
 }
 
 const shownCode = (code: RecordCode): ApplicationRecordCode =>
-  code === "REQUEST_REUSED" || code === "LOCKED_AFTER_HAND_IN" || code === "LOCKED_AFTER_ARRIVAL" ? "INVALID" : code;
+  code === "REQUEST_REUSED" || code === "LOCKED_AFTER_HAND_IN" || code === "LOCKED_AFTER_ARRIVAL" ||
+  code === "PAPERS_WAITING" ? "INVALID" : code;
 
 type Ctx = { tx: ApplicationTx; journeyId: string; checklistId: string; taskId: string };
 type Write = {

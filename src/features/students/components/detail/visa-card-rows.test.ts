@@ -183,4 +183,11 @@ test("resend note: More documents recorded, then the student sent papers after i
   assert.equal(resentSinceMoreDocuments(build("more_documents", null)), false);
   assert.equal(resentSinceMoreDocuments(build("issued", "2026-12-22T00:00:00Z")), false);
   assert.equal(resentSinceMoreDocuments(make()), false);
+  // Decided case: the student resent and staff approved (visa-papers completed); saving More
+  // documents again is allowed and asks again, so the warning shows.
+  const decided = build("more_documents", "2026-12-22T00:00:00Z");
+  const papers = decided.steps.visaPapers;
+  assert.ok(papers?.latestAttempt);
+  decided.steps.visaPapers = { ...papers, status: "completed", openAttempt: false, latestAttempt: { ...papers.latestAttempt, status: "approved" } };
+  assert.equal(resentSinceMoreDocuments(decided), true);
 });

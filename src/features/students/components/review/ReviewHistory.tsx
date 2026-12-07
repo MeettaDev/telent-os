@@ -81,9 +81,11 @@ function Decision({
 function AttemptBlock({
   attempt,
   step,
+  readOnly,
 }: {
   attempt: ReviewAttempt;
   step: ReviewStep;
+  readOnly: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const p = dictionary.studentWorkspace.review.passport;
@@ -140,7 +142,7 @@ function AttemptBlock({
         </ul>
       )}
       {decisions.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{p.awaiting}</p>
+        <p className="text-sm text-muted-foreground">{readOnly ? p.statusHandedIn : p.awaiting}</p>
       ) : (
         <ul className="space-y-2">
           {decisions
@@ -162,7 +164,13 @@ function AttemptBlock({
 }
 
 /** Every attempt, newest first, with its files and each decision. */
-export function ReviewHistory({ step }: { step: ReviewStep }) {
+export function ReviewHistory({
+  step,
+  readOnly = false,
+}: {
+  step: ReviewStep;
+  readOnly?: boolean;
+}) {
   const { dictionary } = useLocale();
   const p = dictionary.studentWorkspace.review.passport;
   return (
@@ -175,7 +183,12 @@ export function ReviewHistory({ step }: { step: ReviewStep }) {
           <p className="text-sm text-muted-foreground">{p.historyEmpty}</p>
         ) : (
           step.attempts.map((attempt) => (
-            <AttemptBlock key={attempt.id} attempt={attempt} step={step} />
+            <AttemptBlock
+              key={attempt.id}
+              attempt={attempt}
+              step={step}
+              readOnly={readOnly}
+            />
           ))
         )}
       </CardContent>

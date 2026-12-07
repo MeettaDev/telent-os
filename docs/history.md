@@ -699,3 +699,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Mocks removed: the 13.4 `mocks/composer-mocks.ts`, `MockDrawer.tsx` and the `inboxWorkspace.action.mock.*` keys.
 - Validation: typecheck, lint (one existing warning), 1237 tests pass, 0 fail, `chat-content.db.test.ts` 6/6 rolled back, build. Security: 2 minor fixed. Edge-cases: 2 blocking fixed and re-verified; accepted items in `meetta-v3/docs/features/13-chat.md` §13.5. ui: the 768 px clipping fixed.
 - Next: area 13 UAT, then the retro.
+
+## 2026-12-07 — 11 Visa area UAT fixes (admin)
+
+- `recordStepOutcome` refuses More documents with `PAPERS_WAITING` ("Review the student's new papers first.") while `visa-papers` is `submitted`: a correction used to reopen the step under an undecided resend, so the student's next send orphaned the open attempt (found in UAT step 7). Mobile also refuses a second attempt while one is `submitted` (meetta-v3 `c33ba83`). Area 10's `application-records.ts` maps the new code to `INVALID` (cleared with area 10).
+- B1: paper-scope chat events post only when the decision closes the attempt, one line per paper from its final review; a reopen after the close posts none (accepted).
+- Reused papers on the 08 rail show no Request a new copy; the read-only embassy receipt reads "Handed in" (badge and history).
+- Repair on UAT student 13 (user and 09–11 lead approved; dry run rolled back first; the decide transaction's own code; no chat event): `submission_reviews` 191168a7… (attempt 3 `90cee744…`, bank-statement, changes_requested, "Superseded by attempt 4."); submission `90cee744…` → changes_requested; visa-papers step `b7bfe7d9…` → completed; Visa task `0d135f50…` → completed; journey `1c5441ea…` current_stage → arrival.
+- Validation: typecheck, lint clean; 1243 tests pass, 0 fail (new: PAPERS_WAITING both ways, decided case still records, four B1 cases); `application-records.test.ts` 19/19. UAT steps 1–6, 8, 9 pass; step 7 rerun after this commit.

@@ -415,6 +415,7 @@ test("visa_result more_documents reopens visa-papers; away from it recomputes vi
   assert.equal((await result("refused", {})).ok, true);
   assert.equal(statusOf("visa-papers"), "submitted");
   visaStatus = "completed";
+  set("visa-papers", "completed");
   assert.equal((await result("more_documents", { paperCodes: ["form"], message: "Form" })).ok, true);
   assert.equal((await result("refused", {})).ok, true);
   assert.equal(statusOf("visa-papers"), "completed");
@@ -428,6 +429,35 @@ test("visa_result more_documents with a code not on the visa-papers step is INVA
   assert.equal(statusOf("visa-papers"), "completed");
   assert.equal((await result("more_documents", { paperCodes: ["bank", "passport"], message: "x" })).ok, true);
   assert.equal(inserted.length, 1);
+});
+
+test("visa_result more_documents while the student's resent visa papers wait for review → PAPERS_WAITING; nothing written", async () => {
+  visaOpen();
+  assert.equal((await result("more_documents", { paperCodes: ["bank"], message: "New bank certificate" })).ok, true);
+  // The student resends: visa-papers is submitted (attempt 2 waiting).
+  set("visa-papers", "submitted");
+  const rows = inserted.length;
+  const changes = applied.length;
+  // More documents → More documents (a correction) and Refused → More documents are both refused.
+  assert.deepEqual(await result("more_documents", { paperCodes: ["form"], message: "Form too" }), { ok: false, code: "PAPERS_WAITING" });
+  assert.equal(inserted.length, rows);
+  assert.equal(applied.length, changes);
+  assert.equal(statusOf("visa-papers"), "submitted");
+  visaStatus = "submitted";
+  assert.equal((await result("refused", {})).ok, true);
+  assert.deepEqual(await result("more_documents", { paperCodes: ["form"], message: "Form" }), { ok: false, code: "PAPERS_WAITING" });
+  assert.equal(statusOf("visa-papers"), "submitted");
+});
+
+test("visa_result more_documents after staff decided the resent papers records and reopens visa-papers", async () => {
+  visaOpen();
+  assert.equal((await result("more_documents", { paperCodes: ["bank"], message: "New bank certificate" })).ok, true);
+  // The student resent and staff approved: visa-papers completed again.
+  set("visa-papers", "completed");
+  const rows = inserted.length;
+  assert.equal((await result("more_documents", { paperCodes: ["form"], message: "Form" })).ok, true);
+  assert.equal(inserted.length, rows + 1);
+  assert.equal(statusOf("visa-papers"), "changes_requested");
 });
 
 test("visa_result is refused once Arrival has a record, attempt or completed step", async () => {

@@ -328,7 +328,21 @@ async function decidePaper(
       ...(await settleStep(tx, journey, checklistId, attempt.stepId, stepStatus)),
       issuedOn,
     });
-    await collect(sink, tx, { reviewId, attemptId: attempt.id, paperId: input.paperId, status: plan.review.status, actorId: reviewerId });
+    // Chat (B1): only the decision that closes the attempt posts, one line per paper of the
+    // attempt from its final review on it (this one for the decided paper). A decision on an open
+    // attempt and a reopen post nothing.
+    if (input.intent === "decide" && plan.attemptStatus !== null) {
+      const sent = state.attempts.find((a) => a.id === attempt.id);
+      const codes = sent ? historyOf(sent).papers : [];
+      for (const paper of state.papers.filter((p) => codes.includes(p.code))) {
+        const last =
+          paper.id === input.paperId
+            ? { id: reviewId, status: plan.review.status, reviewerId }
+            : (await tx.paperReviews(attempt.id, paper.id)).at(-1);
+        if (last)
+          await collect(sink, tx, { reviewId: last.id, attemptId: attempt.id, paperId: paper.id, status: last.status, actorId: last.reviewerId });
+      }
+    }
     return { ok: true, reviewId, sequence };
   });
 }
@@ -382,7 +396,8 @@ function visaClose(
 
 /**
  * decideSubmission for the "use server" file: staff session first; reviewer = session user. After
- * the transaction commits, the written review's chat event (13.3); a replay or refusal writes none.
+ * the transaction commits, the chat events (13.3; paper scope: only when the decision closes the
+ * attempt, one per paper); a replay or refusal posts none.
  */
 export async function decideSubmission(
   input: unknown,

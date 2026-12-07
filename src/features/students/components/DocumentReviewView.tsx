@@ -33,7 +33,8 @@ const gridClass =
 function statusBadge(
   attempt: ReviewAttempt | undefined,
   stepStatus: string | undefined,
-  p: { statusChecking: string; statusFix: string; statusApproved: string; statusToSend: string },
+  readOnly: boolean,
+  p: { statusChecking: string; statusHandedIn: string; statusFix: string; statusApproved: string; statusToSend: string },
 ) {
   // Completed with no attempt: carried over or recorded by staff.
   if (!attempt)
@@ -44,6 +45,9 @@ function statusBadge(
     return { label: p.statusApproved, variant: "success" as const };
   if (attempt.status === "changes_requested")
     return { label: p.statusFix, variant: "warning" as const };
+  // A read-only page (embassy receipt) is never checked: the student handed it in.
+  if (readOnly)
+    return { label: p.statusHandedIn, variant: "secondary" as const };
   return { label: p.statusChecking, variant: "purple" as const };
 }
 
@@ -77,7 +81,7 @@ export function DocumentReviewView({
   useEffect(() => {
     latestKey.current = attemptKey;
   });
-  const badge = statusBadge(attempt, step?.status, p);
+  const badge = statusBadge(attempt, step?.status, data?.decide === false, p);
   const shownNotice = notice?.key === attemptKey ? notice.message : "";
   // Signed links last 5 minutes: renew them first when the data is older than 4.
   const freshUrl = async (fileId: string, current: string) => {
@@ -217,7 +221,7 @@ export function DocumentReviewView({
           <ReviewSide side={data.side} />
         </div>
         <div className="min-w-0 xl:col-span-5 xl:col-start-4">
-          <ReviewHistory step={step} />
+          <ReviewHistory step={step} readOnly={!data.decide} />
         </div>
       </div>
     </main>

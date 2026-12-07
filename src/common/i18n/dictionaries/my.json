@@ -2517,6 +2517,7 @@
       "passport": {
         "attempt": "အကြိမ် {n}",
         "statusChecking": "စစ်ဆေးနေ",
+        "statusHandedIn": "Handed in",
         "statusFix": "ပြင်ရန်လို",
         "statusApproved": "အတည်ပြုပြီး",
         "statusToSend": "ပို့ရန်",

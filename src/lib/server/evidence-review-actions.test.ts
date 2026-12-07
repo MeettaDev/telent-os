@@ -685,3 +685,158 @@ test("chat: refusals (STALE_ATTEMPT, NOT_REVIEWABLE) and a rolled-back write pos
   await assert.rejects(mod.decideSubmission(approve(), { ...deps, store: failing }));
   assert.deepEqual(posted, []);
 });
+
+// --- chat events, paper scope (B1): only the decision that closes the attempt posts, one line per
+// paper from its final review, after the commit -------------------------------------------------
+
+const PA = "8a5c0f1e-1111-4111-8111-111111111111";
+const PP = {
+  a: "aaaaaaaa-0000-4000-8000-00000000000a",
+  b: "aaaaaaaa-0000-4000-8000-00000000000b",
+  c: "aaaaaaaa-0000-4000-8000-00000000000c",
+};
+const TITLES: Record<string, string> = { [PP.a]: "Paper A", [PP.b]: "Paper B", [PP.c]: "Paper C" };
+
+/** A stateful paper-scope store: each write lands in the attempt's reviews and the paper's own list. */
+function paperWorld(stepKey: string, codes: [string, string, string]) {
+  const papers = [
+    { id: PP.a, code: codes[0], requirement: "required" },
+    { id: PP.b, code: codes[1], requirement: "required" },
+    { id: PP.c, code: codes[2], requirement: "required" },
+  ];
+  const state: AttemptState = {
+    id: PA, taskId: "T-p", stepId: "S-p", stepKey, status: "submitted", stepStatus: "submitted",
+    latest: true, active: true, checkCount: 0, reviewCount: 0, reviewScope: "paper", reasonIds: ["check-1-1"],
+  };
+  const history: { paperCode: string; status: "approved" | "changes_requested" }[] = [];
+  const own = new Map<string, ReviewAt[]>();
+  const sent: [number, unknown][] = [];
+  const order: string[] = [];
+  const paperStore: DecideStore = {
+    async transact(fn) {
+      const result = await fn({
+        async lockJourney() {
+          return { journeyId: "J", activeChecklistId: "C2", currentStage: "documents" };
+        },
+        async attempt() {
+          return structuredClone(state);
+        },
+        async reviewAt() {
+          return null;
+        },
+        async paperStep() {
+          return {
+            papers,
+            attempts: [{
+              id: PA, attempt: 1, status: state.status, acknowledgments: [], submittedAt: "2026-12-02T05:00:00Z", submittedBy: 13,
+              files: codes.map((paperCode, i) => ({ evidenceFileId: `f-${i}`, sortOrder: i, paperCode, side: null })),
+              reviews: structuredClone(history),
+            }],
+          };
+        },
+        async paperReviews(_attemptId, paperId) {
+          return structuredClone(own.get(paperId) ?? []);
+        },
+        async checklist() {
+          return {
+            tasks: [{ id: "T-p", key: "p", stage: "documents", required: true, completion: "children", prerequisites: [], status: "submitted" }],
+            steps: [{ id: "S-p", taskId: "T-p", key: stepKey, parentId: null, required: true, completion: "review", prerequisites: [], status: state.stepStatus }],
+          };
+        },
+        ...extras,
+        async chatFacts(_attemptId, paperId) {
+          return { studentId: 77, version: 1, title: { en: paperId ? TITLES[paperId] : "?", mm: "" } };
+        },
+        async write(w) {
+          const id = `rev-${w.review.sequence}`;
+          const code = papers.find((p) => p.id === w.review.paperId)!.code;
+          history.push({ paperCode: code, status: w.review.status });
+          own.set(w.review.paperId!, [
+            ...(own.get(w.review.paperId!) ?? []),
+            { id, sequence: w.review.sequence, reviewerId: w.review.reviewerId, reviewerName: "Staff", status: w.review.status, reviewedAt: "2026-12-03T00:00:00.000Z" },
+          ]);
+          state.reviewCount += 1;
+          if (w.attemptStatus) state.status = w.attemptStatus;
+          if (w.stepStatus) state.stepStatus = w.stepStatus;
+          return id;
+        },
+      });
+      order.push("commit");
+      return result;
+    },
+  };
+  const run = (paperId: string, over: Record<string, unknown> = {}, userId = 42) =>
+    mod.decideSubmission(
+      {
+        studentId: 13, submissionId: PA, paperId, expectedPaperCount: own.get(paperId)?.length ?? 0,
+        intent: "decide", decision: "approved", reasons: [], ...over,
+      },
+      {
+        getStaff: async () => ({ userId }),
+        store: paperStore,
+        postEvent: async (studentId: number, event: unknown) => {
+          order.push("post");
+          sent.push([studentId, event]);
+          return "sent" as const;
+        },
+      },
+    );
+  const fixOf = { decision: "changes_requested", reasons: ["other"], feedback: "Blurry" };
+  return { run, sent, order, fixOf };
+}
+const line = (kind: string, reviewId: string, title: string, actorId = 42) => [
+  77,
+  { kind, reviewId, attemptId: PA, title: { en: title, mm: "" }, version: 1, actorId },
+];
+
+test("chat (paper scope): deciding paper 1 of 3 posts nothing; the closing decision posts each paper's line after the commit", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  assert.equal((await w.run(PP.a)).ok, true);
+  assert.deepEqual(w.sent, []);
+  assert.equal((await w.run(PP.b, w.fixOf, 43)).ok, true);
+  assert.deepEqual(w.sent, []);
+  assert.equal((await w.run(PP.c)).ok, true);
+  assert.deepEqual(w.sent, [
+    line("paper_approved", "rev-1", "Paper A"),
+    line("paper_fix_requested", "rev-2", "Paper B", 43),
+    line("paper_approved", "rev-3", "Paper C"),
+  ]);
+  assert.deepEqual(w.order.slice(-4), ["commit", "post", "post", "post"]);
+});
+
+test("chat (paper scope): a changed decision before the close posts nothing; the close posts the paper's final review", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  assert.equal((await w.run(PP.a)).ok, true);
+  assert.equal((await w.run(PP.a, w.fixOf)).ok, true);
+  assert.equal((await w.run(PP.b)).ok, true);
+  assert.deepEqual(w.sent, []);
+  assert.equal((await w.run(PP.c)).ok, true);
+  assert.deepEqual(w.sent, [
+    line("paper_fix_requested", "rev-2", "Paper A"),
+    line("paper_approved", "rev-3", "Paper B"),
+    line("paper_approved", "rev-4", "Paper C"),
+  ]);
+});
+
+test("chat (paper scope): a reopen after the close posts nothing", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a, w.fixOf);
+  await w.run(PP.b);
+  assert.equal((await w.run(PP.c)).ok, true);
+  assert.equal(w.sent.length, 3);
+  assert.equal((await w.run(PP.b, { ...w.fixOf, intent: "reopen" })).ok, true);
+  assert.equal(w.sent.length, 3);
+});
+
+test("chat (paper scope): a bank-balance close with the issue date posts each paper's line", async () => {
+  const w = paperWorld("bank-balance:upload", ["bank-certificate", "bank-statement", "bank-letter"]);
+  await w.run(PP.b);
+  await w.run(PP.c);
+  assert.deepEqual(w.sent, []);
+  assert.equal((await w.run(PP.a, { issuedOn: "2026-11-30" })).ok, true);
+  assert.deepEqual(w.sent, [
+    line("paper_approved", "rev-3", "Paper A"),
+    line("paper_approved", "rev-1", "Paper B"),
+    line("paper_approved", "rev-2", "Paper C"),
+  ]);
+});
