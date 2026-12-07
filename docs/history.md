@@ -720,3 +720,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-12-07 — 09 area review fix: card slip links
 
 - `useLongTermGoals` refetches every 4 minutes, so the card's 5-minute signed slip links never expire on screen (area 09 edge-case review, finding 1). The other review findings are non-blocking refactors, listed under "Area review follow-ups" in `docs/features/09-topik-bank-balance-review.md`. Validation: typecheck, lint, build.
+
+## 2026-12-07 — Area 09 retro (TOPIK and bank balance)
+
+- UAT accepted on new test student 1240 (permanent test data). Lessons: reserve one untouched test student per area until its own UAT (student 13 was spent on a handover); the top lead owns shared dev servers and a build-slot queue (the mobile server died 3 times mid-UAT); the grill checks that template content an area reads exists (missing step guidance left the fix dialog with only "Other" and an empty "How to prepare" card); every teammate, reviewers included, tests only on the named test records.
+- Open: hide the empty "How to prepare" card (after the shared-screen freeze); TOPIK and bank guidance lines (user's content list); deferred refactors in `telent-os/docs/features/09-topik-bank-balance-review.md` "Area review follow-ups".
