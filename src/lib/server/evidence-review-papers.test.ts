@@ -68,7 +68,7 @@ let visaFacts: VisaFacts | null;
 let outcomeKeys: Map<string, string>;
 /** N6: issue dates already set on a paper's files, by paper id. */
 let filesIssued = new Map<string, string[]>();
-const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn"> = {
+const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts"> = {
   async outcomes() {
     return (key) => outcomeKeys.get(key) ?? null;
   },
@@ -85,6 +85,9 @@ const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFa
   today: () => "2026-12-03",
   async filesIssuedOn(_attemptId, paperId) {
     return filesIssued.get(paperId) ?? [];
+  },
+  async chatFacts() {
+    return { studentId: 13, version: 1, title: { en: "Paper", mm: "" } };
   },
 };
 

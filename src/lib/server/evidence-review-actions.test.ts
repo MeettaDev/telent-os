@@ -54,7 +54,7 @@ let events: string[];
 /** 09.0 reads: `${stepKey}|${kind}` records present, attempts by step key. */
 let records: Set<string>;
 let attemptCounts: Map<string, number>;
-const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn"> = {
+const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts"> = {
   async outcomes() {
     return () => null;
   },
@@ -70,6 +70,11 @@ const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFa
   today: () => "2026-12-03",
   async filesIssuedOn() {
     return [];
+  },
+  // The student on the loaded journey (77), not the input's studentId (13).
+  async chatFacts(attemptId, paperId) {
+    events.push(`chat:${attemptId}:${paperId}`);
+    return { studentId: 77, version: 2, title: { en: "Passport copy", mm: "" } };
   },
 };
 
@@ -276,6 +281,7 @@ test("approve: review, attempt approved, step completed, task completed, current
     "lock:13",
     `attempt:J:${SUB}`,
     "checklist:C2",
+    `chat:${SUB}:null`,
     "commit",
   ]);
   const [w] = writes;
@@ -622,4 +628,60 @@ test("LATER_STEP_STARTED: Request a new copy of TB once visa papers has an attem
   // Approving a submitted TB attempt is not a reopen and is never guarded.
   attempt = { ...attempt!, status: "submitted", stepStatus: "submitted", reviewCount: 0 };
   assert.equal((await decide(approve())).ok, true);
+});
+
+// --- chat events (13.3 contract in chat-events.ts) ----------------------------------------------
+
+let posted: [number, unknown][];
+const chatDeps = () => {
+  posted = [];
+  return {
+    getStaff: async () => ({ userId: 42 }),
+    store,
+    postEvent: async (studentId: number, event: unknown) => {
+      events.push("post");
+      posted.push([studentId, event]);
+      return "sent" as const;
+    },
+  };
+};
+
+test("chat: an approval posts paper_approved after the commit, to the loaded journey's student", async () => {
+  const deps = chatDeps();
+  assert.deepEqual(await mod.decideSubmission(approve(), deps), { ok: true, reviewId: "review-new", sequence: 1 });
+  assert.deepEqual(posted, [
+    [77, { kind: "paper_approved", reviewId: "review-new", attemptId: SUB, title: { en: "Passport copy", mm: "" }, version: 2, actorId: 42 }],
+  ]);
+  assert.deepEqual(events.slice(-2), ["commit", "post"]);
+  assert.ok(events.includes(`chat:${SUB}:null`));
+});
+
+test("chat: a fix request posts paper_fix_requested", async () => {
+  const deps = chatDeps();
+  assert.equal((await mod.decideSubmission(fix(), deps)).ok, true);
+  assert.deepEqual(posted, [
+    [77, { kind: "paper_fix_requested", reviewId: "review-new", attemptId: SUB, title: { en: "Passport copy", mm: "" }, version: 2, actorId: 42 }],
+  ]);
+});
+
+test("chat: a replayed decision posts nothing", async () => {
+  attempt = { ...attempt!, status: "changes_requested", stepStatus: "changes_requested", reviewCount: 1 };
+  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "changes_requested", reviewedAt: "2026-12-02T04:00:00.000Z" });
+  const deps = chatDeps();
+  assert.deepEqual(await mod.decideSubmission(fix(), deps), { ok: true, reviewId: "r1", sequence: 1 });
+  assert.deepEqual(posted, []);
+});
+
+test("chat: refusals (STALE_ATTEMPT, NOT_REVIEWABLE) and a rolled-back write post nothing", async () => {
+  const deps = chatDeps();
+  attempt = { ...attempt!, active: false };
+  assert.deepEqual(await mod.decideSubmission(approve(), deps), { ok: false, code: "STALE_ATTEMPT" });
+  attempt = { ...attempt!, active: true, stepKey: "embassy-submit" };
+  assert.deepEqual(await mod.decideSubmission(approve(), deps), { ok: false, code: "NOT_REVIEWABLE" });
+  attempt = { ...attempt!, stepKey: "passport-copy:upload" };
+  const failing: DecideStore = {
+    transact: (fn) => store.transact((tx) => fn({ ...tx, write: async () => { throw new Error("boom"); } })),
+  };
+  await assert.rejects(mod.decideSubmission(approve(), { ...deps, store: failing }));
+  assert.deepEqual(posted, []);
 });

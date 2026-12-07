@@ -16,6 +16,7 @@ import {
   type PaperAttempt,
 } from "./plan-confirmation-papers";
 import { dbTransact, type RunSql } from "./sql";
+import { fillPlaceholders } from "./student-checklist";
 import { checklistTopikTarget, latestRecord, outcomesOf } from "./step-records";
 import { loadVisaFacts, type VisaAttempt, type VisaFacts } from "./visa-papers";
 
@@ -126,7 +127,27 @@ export type DecideTx = {
   filesIssuedOn(attemptId: string, paperId: string): Promise<string[]>;
   /** Inserts the review and applies the status changes; returns the review id. */
   write(w: DecideWrite): Promise<string>;
+  /**
+   * 13.3 chat event facts of a written review: the journey's student, the attempt number and the
+   * title (the paper's in paper scope, else the step's; placeholders filled), or null.
+   */
+  chatFacts(attemptId: string, paperId: string | null): Promise<ChatFacts | null>;
 };
+
+export type ChatFacts = { studentId: number; version: number; title: { en: string; mm: string } };
+
+const storedTitle = z.object({ en: z.string(), mm: z.string().nullish().transform((v) => v ?? "") });
+const chatFactsRow = z.object({
+  studentId: z.number().int(),
+  version: z.number().int(),
+  stepTitle: z.unknown(),
+  paperTitle: z.unknown(),
+  school: z.string().nullable(),
+  course: z.string().nullable(),
+  level: z.string().nullable(),
+  program_min_topik: z.number().nullable(),
+  route_min_topik: z.number().nullable(),
+});
 
 export type DecideStore = {
   transact<T>(fn: (tx: DecideTx) => Promise<T>): Promise<T>;
@@ -285,6 +306,29 @@ export function sqlDecideTx(run: RunSql): DecideTx {
         WHERE sf.submission_id = ${attemptId}::uuid AND fp.paper_id = ${paperId}::uuid
           AND e.issued_on IS NOT NULL`);
       return z.array(z.object({ d: z.string() })).parse(rows).map((r) => r.d);
+    },
+    async chatFacts(attemptId, paperId) {
+      const [row] = await run(sql`
+        SELECT j.student_id AS "studentId", a.attempt AS version, s.content->'title' AS "stepTitle",
+          p.config->'title' AS "paperTitle", c.plan_snapshot->>'university' AS school,
+          c.plan_snapshot->>'program' AS course, c.plan_snapshot->>'topik' AS level,
+          up.min_topik::float8 AS program_min_topik, ro.min_topik::float8 AS route_min_topik
+        FROM submission a
+          JOIN task_steps s ON s.id = a.task_step_id
+          JOIN tasks t ON t.id = a.task_id
+          JOIN student_journeys j ON j.id = t.journey_id
+          LEFT JOIN student_checklists c ON c.id = j.active_checklist_id
+          LEFT JOIN university_programs up ON up.id = c.university_program_id
+          LEFT JOIN routes ro ON ro.id = c.route_id
+          LEFT JOIN task_papers p ON p.id = ${paperId}::uuid AND p.task_step_id = s.id
+        WHERE a.id = ${attemptId}::uuid`);
+      if (!row) return null;
+      const r = chatFactsRow.parse(row);
+      const paper = storedTitle.safeParse(r.paperTitle);
+      const step = storedTitle.safeParse(r.stepTitle);
+      const title = paper.success && paper.data.en ? paper.data : step.success ? step.data : null;
+      if (!title) return null;
+      return { studentId: r.studentId, version: r.version, title: fillPlaceholders(r)(title) };
     },
     async write(w) {
       const r = w.review;

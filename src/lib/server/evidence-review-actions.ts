@@ -20,6 +20,8 @@ import {
   type OutcomeOf,
   type WorkflowStatus,
 } from "./checklist-status";
+import type { ChatEvent } from "@/features/inbox/lib/chat-events";
+import { postChatEvent } from "./chat-events";
 import type { GetStaff } from "./evidence-review";
 import {
   alreadyDecided,
@@ -43,6 +45,30 @@ import {
   type DecideWrite,
   type LockedJourney,
 } from "./evidence-review-tx";
+
+/** A review row written in the transaction, as its 13.3 chat event (posted after the commit). */
+type Written = { studentId: number; event: ChatEvent };
+
+/** Collects the chat event of the review just written (inside the transaction, after the write). */
+async function collect(
+  sink: Written[],
+  tx: DecideTx,
+  w: { reviewId: string; attemptId: string; paperId: string | null; status: string; actorId: number },
+) {
+  const facts = await tx.chatFacts(w.attemptId, w.paperId);
+  if (!facts) return;
+  sink.push({
+    studentId: facts.studentId,
+    event: {
+      kind: w.status === "approved" ? "paper_approved" : "paper_fix_requested",
+      reviewId: w.reviewId,
+      attemptId: w.attemptId,
+      title: facts.title,
+      version: facts.version,
+      actorId: w.actorId,
+    },
+  });
+}
 
 // decideSubmission: one transaction under the journey lock. Attempt scope (07.2): Approve, Request
 // fix, and Request a new copy (changes_requested on an approved attempt of a completed step).
@@ -149,9 +175,10 @@ export async function decide(
   raw: unknown,
   reviewerId: number,
   store: DecideStore,
+  sink: Written[] = [],
 ): Promise<DecideResult> {
   if (typeof raw === "object" && raw !== null && "paperId" in raw)
-    return decidePaper(raw, reviewerId, store);
+    return decidePaper(raw, reviewerId, store, sink);
   const parsed = reviewInputSchema.safeParse(raw);
   if (!parsed.success) return fail("INVALID");
   const input = parsed.data;
@@ -220,6 +247,7 @@ export async function decide(
       ...(await settleStep(tx, journey, checklistId, attempt.stepId, stepStatus)),
       issuedOn: null,
     });
+    await collect(sink, tx, { reviewId, attemptId: attempt.id, paperId: null, status: input.decision, actorId: reviewerId });
     return { ok: true, reviewId, sequence: next };
   });
 }
@@ -229,6 +257,7 @@ async function decidePaper(
   raw: unknown,
   reviewerId: number,
   store: DecideStore,
+  sink: Written[],
 ): Promise<DecideResult> {
   const parsed = paperReviewInputSchema.safeParse(raw);
   if (!parsed.success) return fail("INVALID");
@@ -299,6 +328,7 @@ async function decidePaper(
       ...(await settleStep(tx, journey, checklistId, attempt.stepId, stepStatus)),
       issuedOn,
     });
+    await collect(sink, tx, { reviewId, attemptId: attempt.id, paperId: input.paperId, status: plan.review.status, actorId: reviewerId });
     return { ok: true, reviewId, sequence };
   });
 }
@@ -350,15 +380,22 @@ function visaClose(
   return status === attempt.stepStatus ? null : status;
 }
 
-/** decideSubmission for the "use server" file: staff session first; reviewer = session user. */
+/**
+ * decideSubmission for the "use server" file: staff session first; reviewer = session user. After
+ * the transaction commits, the written review's chat event (13.3); a replay or refusal writes none.
+ */
 export async function decideSubmission(
   input: unknown,
   {
     getStaff,
     store = dbDecideStore,
-  }: { getStaff: GetStaff; store?: DecideStore },
+    postEvent = postChatEvent,
+  }: { getStaff: GetStaff; store?: DecideStore; postEvent?: typeof postChatEvent },
 ): Promise<DecideResult> {
   const staff = await getStaff();
   if (!staff) return fail("UNAUTHORIZED");
-  return decide(input, staff.userId, store);
+  const written: Written[] = [];
+  const result = await decide(input, staff.userId, store, written);
+  for (const w of written) await postEvent(w.studentId, w.event);
+  return result;
 }
