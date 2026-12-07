@@ -26,6 +26,7 @@ import { StageTasksCard } from "@/features/students/components/detail/StageTasks
 import { LongTermGoalsCard } from "@/features/students/components/detail/LongTermGoalsCard";
 import { ApplicationSteps } from "@/features/students/components/detail/ApplicationSteps";
 import { VisaCard } from "@/features/students/components/detail/VisaCard";
+import { ArrivalCard } from "@/features/students/components/detail/ArrivalCard";
 import { ContactHistoryCard } from "@/features/students/components/detail/ContactHistoryCard";
 import { PlanSummaryCard } from "@/features/students/components/detail/PlanSummaryCard";
 import { EditIntakeDialog } from "@/features/students/components/EditIntakeDialog";
@@ -333,6 +334,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                     {/* One slot per area card (09 / 10 / 11); each card decides when it shows. */}
                     <LongTermGoalsCard studentId={data.id} stage={stage} />
                     <VisaCard studentId={data.id} stage={stage} />
+                    <ArrivalCard studentId={data.id} stage={stage} />
                   </>
                 )}
                 {journey && stage === "consultation" && (

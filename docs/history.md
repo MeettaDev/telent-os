@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-07 — 12.1 Arrival card
+
+- Student page shows an Arrival card once the visa is Issued (rows: Flight ticket, Flight details, Before you fly, Arrived, Dorm + school, ARC), read from `GET /api/students/[id]/arrival` (`studentKeys.arrival`). View opens the ticket, contract and ARC read-only (registry `arrival-ticket`/`arrival-contract`/`arrival-arc`, `decide: false`). Staff add or change flight details through `recordStepOutcome` (`arrival_itinerary`, the only `GENERIC_SHARED` kind; `STALE`, `STEP_NOT_OPEN`; save sends `studentId`). ARC due from `src/shared/arrival/dates.ts`, parity-tested against meetta-v3.
+- Validation: typecheck, lint, tests; `arrival-case.db.test.ts` 2/2 rolled back on 1111 (staff note, `LOCKED_AFTER_ARRIVAL` after an itinerary row); signed-in check on student 13 (desktop + 375 px, light + dark, en + my). Next: 12.2 (mobile only).
+
 ## 2026-11-27 — Docs baseline
 
 - Created `docs/features/01`–`06` (proposed drafts), `docs/design-system.md`, and this log. No code changed.

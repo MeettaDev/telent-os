@@ -4,19 +4,19 @@ import { topikScoreDetailsSchema } from '../goals/targets';
 // step_records kinds (09.0): the writer split (same lists as the SQL step_records_writer trigger),
 // the step keys each kind may sit on, and the strict { outcome, details } schema per kind.
 // Specs: meetta-v3 docs/features/09-topik-bank-balance.md (09.0, 09.1, 09.2),
-// 10-university-application.md (Data), 11-visa.md (Records).
+// 10-university-application.md (Data), 11-visa.md (Records), 12-arrival-study-career.md (12.1).
 // Byte-identical in meetta-v3/shared/steps and telent-os/src/shared/steps.
 
 export const STUDENT_KINDS = [
   'topik_study', 'topik_certificate_held', 'topik_registration', 'topik_test', 'topik_score', 'topik_retake',
-  'step_confirmed', 'tb_hospital',
+  'step_confirmed', 'tb_hospital', 'arrival_itinerary',
 ] as const;
 export const STAFF_KINDS = [
   'practice_done', 'school_interview', 'application_sent', 'application_result', 'tuition_invoice',
   'admission_certificate', 'visa_appointment', 'visa_result',
 ] as const;
-/** Student kinds active staff may also write (09.4 Decisions 20); never in STAFF_KINDS. */
-export const SHARED_KINDS = ['topik_study', 'topik_registration', 'topik_test', 'topik_score'] as const satisfies readonly (typeof STUDENT_KINDS)[number][];
+/** Student kinds active staff may also write (09.4 Decisions 20, 12.1); never in STAFF_KINDS. */
+export const SHARED_KINDS = ['topik_study', 'topik_registration', 'topik_test', 'topik_score', 'arrival_itinerary'] as const satisfies readonly (typeof STUDENT_KINDS)[number][];
 export type StudentKind = (typeof STUDENT_KINDS)[number];
 export type StaffKind = (typeof STAFF_KINDS)[number];
 export type SharedKind = (typeof SHARED_KINDS)[number];
@@ -33,8 +33,9 @@ export const KIND_STEPS: Record<RecordKind, readonly string[]> = {
   topik_test: ['topik:test'],
   topik_score: ['topik:score'],
   topik_retake: ['topik:test', 'topik:score', 'topik:upload'],
-  step_confirmed: ['bank-balance:plan', 'bank-balance:hold', 'visa-papers'],
+  step_confirmed: ['bank-balance:plan', 'bank-balance:hold', 'visa-papers', 'before-flight', 'confirm-arrival'],
   tb_hospital: ['tb-test'],
+  arrival_itinerary: ['book-flight'],
   practice_done: ['school-interview'],
   school_interview: ['school-interview'],
   application_sent: ['application-submit'],
@@ -62,6 +63,13 @@ const trimmed = (max: number) => z.string().trim().min(1).max(max);
 const record = <O extends z.ZodType<string | null>, D extends z.ZodType>(outcome: O, details: D) =>
   z.strictObject({ outcome, details });
 const noOutcome = z.null();
+const time = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+
+/** 12.1 flight details: all optional, local times (Yangon leave, Korea land), no offset math. */
+export const arrivalItineraryDetailsSchema = z
+  .strictObject({ departOn: date.optional(), departTime: time.optional(), landOn: date.optional(), landTime: time.optional(), orientationOn: date.optional() })
+  .refine((d) => (d.departTime === undefined || d.departOn !== undefined) && (d.landTime === undefined || d.landOn !== undefined), 'a time needs its date')
+  .refine((d) => d.departOn === undefined || d.landOn === undefined || d.landOn >= d.departOn, 'landing before leaving');
 
 const visaResult = z.discriminatedUnion('outcome', [
   record(z.literal('issued'), z.strictObject({ issuedOn: date })),
@@ -89,6 +97,7 @@ export const recordSchemas = {
   topik_retake: record(noOutcome, empty),
   step_confirmed: record(noOutcome, empty),
   tb_hospital: record(noOutcome, z.strictObject({ hospitalId: trimmed(80) })),
+  arrival_itinerary: record(noOutcome, arrivalItineraryDetailsSchema),
   practice_done: record(noOutcome, z.strictObject({ bookingId: z.uuid() })),
   school_interview: record(noOutcome, z.strictObject({ interviewOn: date })),
   application_sent: record(noOutcome, z.strictObject({ sentOn: date, applicationNumber: trimmed(60).optional() })),

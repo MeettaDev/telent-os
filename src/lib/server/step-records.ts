@@ -278,8 +278,9 @@ export async function recordInTx(
   const { kind, outcome } = input;
   // practice_done is written only by completeBooking on a practice booking (10 Q9).
   if (kind === "practice_done" && !fromCompleteBooking) return fail("INVALID");
-  // The shared TOPIK kinds are written only by the 09.4 actions (topik-sessions.ts), never generically.
-  if (isSharedKind(kind) && !sharedKind) return fail("INVALID");
+  // The shared TOPIK kinds are written only by the 09.4 actions (topik-sessions.ts), never generically;
+  // GENERIC_SHARED kinds (12.1 flight details) go through recordStepOutcome.
+  if (isSharedKind(kind) && !sharedKind && !isGenericShared(kind)) return fail("INVALID");
 
   const journey = await tx.lockJourneyOfStep(input.stepId, input.studentId);
   if (!journey) return fail("NOT_FOUND");
@@ -441,6 +442,9 @@ async function effectOf(
       return complete();
     case "practice_done":
     case "tuition_invoice":
+      return null;
+    // 12.1: flight details only; a staff save never completes book-flight.
+    case "arrival_itinerary":
       return null;
     case "application_result": {
       if (e.outcome === "accepted") return complete();
@@ -675,8 +679,12 @@ export const dbStepRecordStore: StepRecordStore = {
   transact: (fn) => dbTransact((run) => fn(sqlStepRecordTx(run))),
 };
 
-/** The kinds recordStepOutcome (the generic Server Action) accepts: area 11's. Area 10 has its own actions. */
-export const actionKinds = ["visa_appointment", "visa_result"] as const;
+/** Shared kinds staff write through recordStepOutcome (12.1); the TOPIK shared kinds stay 09.4-only. */
+export const GENERIC_SHARED = ["arrival_itinerary"] as const satisfies readonly SharedKind[];
+const isGenericShared = (kind: string) => (GENERIC_SHARED as readonly string[]).includes(kind);
+
+/** The kinds recordStepOutcome (the generic Server Action) accepts: area 11's and 12.1's. Area 10 has its own actions. */
+export const actionKinds = ["visa_appointment", "visa_result", ...GENERIC_SHARED] as const;
 
 type GetStaff = () => Promise<{ userId: number } | null>;
 

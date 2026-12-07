@@ -2512,7 +2512,10 @@
         "studyPlan": "လေ့လာရေးအစီအစဉ်",
         "tbTest": "တီဘီ လက်မှတ်",
         "visaPapers": "ဗီဇာစာရွက်စာတမ်းများ",
-        "embassyReceipt": "သံရုံးလက်ခံလွှာ"
+        "embassyReceipt": "သံရုံးလက်ခံလွှာ",
+        "arrivalTicket": "Flight ticket",
+        "arrivalContract": "Dorm contract",
+        "arrivalArc": "ARC card"
       },
       "passport": {
         "attempt": "အကြိမ် {n}",

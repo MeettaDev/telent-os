@@ -91,6 +91,28 @@ export const reviewDocuments = {
     stepKeys: ["embassy-submit"],
     decide: false,
   },
+  // 12.1: arrival files complete on send; read-only pages opened from the Arrival card.
+  "arrival-ticket": {
+    taskKey: "arrival",
+    scope: "attempt",
+    nameKey: "arrivalTicket",
+    stepKeys: ["book-flight"],
+    decide: false,
+  },
+  "arrival-contract": {
+    taskKey: "arrival",
+    scope: "attempt",
+    nameKey: "arrivalContract",
+    stepKeys: ["school-check-in"],
+    decide: false,
+  },
+  "arrival-arc": {
+    taskKey: "arrival",
+    scope: "attempt",
+    nameKey: "arrivalArc",
+    stepKeys: ["alien-registration"],
+    decide: false,
+  },
 } as const satisfies Record<string, ReviewDocument>;
 
 export type ReviewDocumentId = keyof typeof reviewDocuments;

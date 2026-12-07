@@ -1,0 +1,74 @@
+{
+  "studentWorkspace": {
+    "arrival": {
+      "title": "Arrival",
+      "loadError": "Couldn't load the arrival steps.",
+      "retry": "Try again",
+      "rows": {
+        "ticket": "Flight ticket",
+        "flight": "Flight details",
+        "beforeFlight": "Before you fly",
+        "arrived": "Arrived",
+        "dorm": "Dorm + school",
+        "arc": "ARC"
+      },
+      "badge": {
+        "locked": "Locked",
+        "todo": "To do",
+        "checking": "Checking",
+        "fixNeeded": "Fix needed",
+        "done": "Done",
+        "saved": "Saved",
+        "waiting": "Waiting"
+      },
+      "detail": {
+        "notAdded": "Not added yet",
+        "notSent": "Not sent yet",
+        "sent": "Sent {date}",
+        "done": "Done {date}",
+        "waiting": "Waiting",
+        "due": "Due {date}",
+        "leaves": "Leaves {when}",
+        "lands": "Lands {when}",
+        "orientation": "Orientation {date}",
+        "arrived": "{date} · {time} (Korea)"
+      },
+      "actions": {
+        "viewTicket": "View ticket",
+        "view": "View",
+        "addFlight": "Add flight details",
+        "changeFlight": "Change"
+      },
+      "actionLabel": "{action}: {row}",
+      "saved": "Saved. The student sees it in the app.",
+      "saving": "Saving…",
+      "save": "Save",
+      "cancel": "Cancel",
+      "dialog": {
+        "title": "Flight details",
+        "description": "The student sees these in the app. Leave a field blank to hide it.",
+        "departOn": "Leaves Yangon (date)",
+        "departTime": "Time (Yangon)",
+        "landOn": "Lands in Korea (date)",
+        "landTime": "Time (Korea)",
+        "orientationOn": "Orientation day",
+        "staffNote": "Staff note (staff only)"
+      },
+      "fieldErrors": {
+        "timeNeedsDate": "Add the date for this time.",
+        "beforeLeaving": "Landing can't be before leaving.",
+        "tooLong": "This is too long.",
+        "invalid": "Check these dates and times."
+      },
+      "errors": {
+        "INVALID": "Landing can't be before leaving.",
+        "STEP_NOT_OPEN": "Arrival isn't open. We loaded the latest.",
+        "STALE": "Someone changed this. We loaded the latest.",
+        "NOT_FOUND": "This step no longer exists. We loaded the latest.",
+        "UNAUTHORIZED": "You do not have access to do this.",
+        "REQUEST_REUSED": "Something went wrong. Try saving again.",
+        "failed": "Could not save. Check your connection and try again."
+      }
+    }
+  }
+}

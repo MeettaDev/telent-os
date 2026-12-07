@@ -38,3 +38,13 @@ test("task rows: writing pieces are not on the application row; visa row has TB 
   assert.ok(!taskRowStepKeys.includes("study-plan"));
   assert.equal(reviewDocumentOfTask("passport-copy"), "passport");
 });
+
+test("12.1 arrival files: read-only attempt pages, never counted as waiting", () => {
+  const pages = { "book-flight": "arrival-ticket", "school-check-in": "arrival-contract", "alien-registration": "arrival-arc" } as const;
+  for (const [stepKey, id] of Object.entries(pages)) {
+    assert.equal(reviewDocumentOfStep(stepKey), id);
+    assert.equal(isDecidable(id), false);
+    assert.ok(readableStepKeys.includes(stepKey), stepKey);
+    assert.ok(!reviewStepKeys.includes(stepKey), stepKey);
+  }
+});

@@ -9,7 +9,7 @@ const bad = (kind: string, outcome: string | null, details: unknown) =>
 
 test('the writer split matches the SQL step_records_writer lists', () => {
   assert.deepEqual([...STUDENT_KINDS].sort(), [
-    'step_confirmed', 'tb_hospital', 'topik_certificate_held', 'topik_registration', 'topik_retake', 'topik_score', 'topik_study', 'topik_test',
+    'arrival_itinerary', 'step_confirmed', 'tb_hospital', 'topik_certificate_held', 'topik_registration', 'topik_retake', 'topik_score', 'topik_study', 'topik_test',
   ]);
   assert.deepEqual([...STAFF_KINDS].sort(), [
     'admission_certificate', 'application_result', 'application_sent', 'practice_done', 'school_interview', 'tuition_invoice', 'visa_appointment', 'visa_result',
@@ -22,7 +22,7 @@ test('the writer split matches the SQL step_records_writer lists', () => {
 });
 
 test('shared kinds (09.4): student kinds staff may also write, never staff kinds', () => {
-  assert.deepEqual([...SHARED_KINDS].sort(), ['topik_registration', 'topik_score', 'topik_study', 'topik_test']);
+  assert.deepEqual([...SHARED_KINDS].sort(), ['arrival_itinerary', 'topik_registration', 'topik_score', 'topik_study', 'topik_test']);
   for (const kind of SHARED_KINDS) {
     assert.equal(isStudentKind(kind), true, kind);
     assert.equal(isStaffKind(kind), false, kind);
@@ -43,7 +43,8 @@ test('a staff registration has no slip; details stay strict (no writer or name k
 
 test('each kind names the steps it may sit on', () => {
   assert.deepEqual(KIND_STEPS.topik_certificate_held, ['topik:study', 'topik:register', 'topik:test']);
-  assert.deepEqual(KIND_STEPS.step_confirmed, ['bank-balance:plan', 'bank-balance:hold', 'visa-papers']);
+  assert.deepEqual(KIND_STEPS.step_confirmed, ['bank-balance:plan', 'bank-balance:hold', 'visa-papers', 'before-flight', 'confirm-arrival']);
+  assert.deepEqual(KIND_STEPS.arrival_itinerary, ['book-flight']);
   assert.deepEqual(KIND_STEPS.admission_certificate, ['acceptance-tuition']);
 });
 
@@ -101,6 +102,25 @@ test('visa staff kinds (11)', () => {
   bad('visa_result', 'refused', { issuedOn: '2027-02-20' });
   bad('visa_result', 'issued', { paperCodes: ['bank'], message: 'x' });
   bad('visa_result', 'approved', {});
+});
+
+test('arrival_itinerary (12.1): all optional, a time needs its date, landing not before leaving', () => {
+  ok('arrival_itinerary', null, {});
+  ok('arrival_itinerary', null, { departOn: '2027-03-01', departTime: '23:35', landOn: '2027-03-02', landTime: '07:45', orientationOn: '2027-03-05' });
+  ok('arrival_itinerary', null, { departOn: '2027-03-01', landOn: '2027-03-01' });
+  ok('arrival_itinerary', null, { landOn: '2027-03-02', landTime: '00:00' });
+  ok('arrival_itinerary', null, { departOn: '2027-03-01', departTime: '23:59' });
+  ok('arrival_itinerary', null, { orientationOn: '2027-03-05' });
+  bad('arrival_itinerary', null, { departTime: '23:35' });
+  bad('arrival_itinerary', null, { landTime: '07:45', departOn: '2027-03-01' });
+  bad('arrival_itinerary', null, { departOn: '2027-03-02', landOn: '2027-03-01' });
+  for (const t of ['24:00', '23:60', '7:45', '07:45:00', '0745', ' 07:45', ''])
+    bad('arrival_itinerary', null, { departOn: '2027-03-01', departTime: t });
+  bad('arrival_itinerary', null, { departOn: '2027-02-30' });
+  bad('arrival_itinerary', null, { departOn: null });
+  bad('arrival_itinerary', null, { departOn: '2027-03-01', airport: 'ICN' });
+  bad('arrival_itinerary', null, { departOn: '2027-03-01', staffNote: 'x' });
+  bad('arrival_itinerary', 'booked', {});
 });
 
 test('unknown kinds are refused', () => {

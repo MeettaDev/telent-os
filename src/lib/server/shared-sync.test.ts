@@ -5,9 +5,9 @@ import { test } from "node:test";
 import { stageSchema } from "@/features/task-templates/schemas";
 import { JOURNEY_STAGES } from "@/shared/checklist/status";
 
-// 09.0: the four shared rule modules are byte copies of meetta-v3/shared (same rule as matching).
+// 09.0 (+12.1 arrival): the shared rule modules are byte copies of meetta-v3/shared (same rule as matching).
 // shortcut: only enforced in this workspace, move to a shared package if the repos split
-for (const dir of ["goals", "checklist", "steps", "visa"]) {
+for (const dir of ["goals", "checklist", "steps", "visa", "arrival"]) {
   const here = resolve(import.meta.dirname, "../../shared", dir);
   const mobile = resolve(import.meta.dirname, "../../../../meetta-v3/shared", dir);
   test(

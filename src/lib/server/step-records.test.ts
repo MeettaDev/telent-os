@@ -54,6 +54,7 @@ function journeyList(): Checklist {
       step("embassy-submit", "visa-application", { completion: "submission", prerequisites: needs("visa-papers") }),
       step("visa-result", "visa-application", { prerequisites: needs("embassy-submit") }),
       step("arrival:land", "arrival"),
+      step("book-flight", "arrival", { completion: "submission" }),
     ],
   };
 }
@@ -93,8 +94,9 @@ beforeEach(() => {
 });
 
 const tx: StepRecordTx = {
-  async lockJourneyOfStep(stepId) {
-    return list.steps.some((s) => s.id === stepId)
+  async lockJourneyOfStep(stepId, studentId) {
+    // The fake journey belongs to student 1111 (the SQL filters j.student_id the same way).
+    return list.steps.some((s) => s.id === stepId) && (studentId === undefined || studentId === 1111)
       ? { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage }
       : null;
   },
@@ -163,7 +165,7 @@ const realTx = { ...tx };
 const byUuid = (id: string) => [...ids.entries()].find(([, u]) => u === id)?.[0] ?? id;
 for (const key of journeyList().steps.map((s) => s.key)) ids.set(key, uuid(ids.size + 1));
 Object.assign(tx, {
-  lockJourneyOfStep: (id: string) => realTx.lockJourneyOfStep(byUuid(id)),
+  lockJourneyOfStep: (id: string, studentId?: number) => realTx.lockJourneyOfStep(byUuid(id), studentId),
   step: (j: string, id: string) => realTx.step(j, byUuid(id)),
   recordByRequest: (id: string, r: string) => realTx.recordByRequest(byUuid(id), r),
   staffFileCount: () => realTx.staffFileCount("", []),
@@ -486,4 +488,76 @@ test("practice_done is written only from completeBooking; it changes no status",
   const r = await recordInTx(tx, input, STAFF, { fromCompleteBooking: true });
   assert.equal(r.ok, true);
   assert.equal(applied.length, 0);
+});
+
+// 12.1: staff flight details (arrival_itinerary) through the generic action.
+const staffOnly = async () => ({ userId: STAFF });
+const itinerary = (over: Record<string, unknown> = {}) =>
+  recordStepOutcome(
+    {
+      stepId: sid("book-flight"), kind: "arrival_itinerary", outcome: null,
+      details: { departOn: "2027-03-01", departTime: "23:35", landOn: "2027-03-02" },
+      requestId: uuid(request++), expectedLatestId: latestId("book-flight", "arrival_itinerary"), ...over,
+    },
+    { getStaff: staffOnly, store },
+  );
+/** Visa Issued (the arrival task's prerequisite) and Arrival unlocked. */
+const arrivalOpen = () => {
+  set("visa-result", "completed");
+  records.push({
+    id: uuid(800), stepId: "visa-result", kind: "visa_result", outcome: "issued", details: { issuedOn: "2027-02-20" },
+    staffNote: null, recordedBy: STAFF, recordedAt: "2027-02-20T00:00:00.000Z", requestId: uuid(801),
+  });
+  set("arrival", "current");
+  set("book-flight", "current");
+};
+
+test("arrival_itinerary on book-flight: staff save ok, no status change; on another step → INVALID", async () => {
+  arrivalOpen();
+  const r = await itinerary({ staffNote: "Agent booked" });
+  assert.equal(r.ok, true);
+  assert.equal(inserted.at(-1)?.staffNote, "Agent booked");
+  assert.equal(applied.length, 0);
+  assert.equal(statusOf("book-flight"), "current");
+  set("book-flight", "completed");
+  assert.equal((await itinerary({ details: {} })).ok, true);
+  assert.equal(applied.length, 0);
+  set("arrival:land", "current");
+  assert.deepEqual(await itinerary({ stepId: sid("arrival:land"), expectedLatestId: null }), { ok: false, code: "INVALID" });
+});
+
+test("recordStepOutcome: topik_score (shared, 09.4 only) → INVALID; arrival_itinerary with no staff session → UNAUTHORIZED", async () => {
+  arrivalOpen();
+  const topik = await recordStepOutcome(
+    { stepId: sid("book-flight"), kind: "topik_score", outcome: "below_target", details: { level: 1 }, requestId: uuid(950), expectedLatestId: null },
+    { getStaff: staffOnly, store },
+  );
+  assert.deepEqual(topik, { ok: false, code: "INVALID" });
+  assert.deepEqual(
+    await recordStepOutcome(
+      { stepId: sid("book-flight"), kind: "arrival_itinerary", outcome: null, details: {}, requestId: uuid(951), expectedLatestId: null },
+      { getStaff: async () => null, store },
+    ),
+    { ok: false, code: "UNAUTHORIZED" },
+  );
+  assert.equal(inserted.length, 0);
+});
+
+test("arrival_itinerary: a stale expectedLatestId → STALE; Arrival locked → STEP_NOT_OPEN; bad details → INVALID", async () => {
+  arrivalOpen();
+  assert.equal((await itinerary()).ok, true);
+  assert.deepEqual(await itinerary({ expectedLatestId: null }), { ok: false, code: "STALE" });
+  assert.deepEqual(await itinerary({ details: { landOn: "2027-02-01", departOn: "2027-03-01" } }), { ok: false, code: "INVALID" });
+  assert.deepEqual(await itinerary({ details: { departTime: "23:35" } }), { ok: false, code: "INVALID" });
+  set("arrival", "locked");
+  set("book-flight", "locked");
+  assert.deepEqual(await itinerary(), { ok: false, code: "STEP_NOT_OPEN" });
+  assert.equal(inserted.length, 1);
+});
+
+test("arrival_itinerary with another student's id → NOT_FOUND; nothing written", async () => {
+  arrivalOpen();
+  assert.deepEqual(await itinerary({ studentId: 1112 }), { ok: false, code: "NOT_FOUND" });
+  assert.equal(inserted.length, 0);
+  assert.equal((await itinerary({ studentId: 1111 })).ok, true);
 });

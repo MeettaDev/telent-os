@@ -70,6 +70,8 @@ export const studentKeys = {
     [...studentKeys.all, "longTermGoals", id] as const,
   application: (id: number) => [...studentKeys.all, "application", id] as const,
   visa: (id: number) => [...studentKeys.all, "visa", id] as const,
+  // 12.1 Arrival card (GET /api/students/[id]/arrival).
+  arrival: (id: number) => [...studentKeys.all, "arrival", id] as const,
 };
 
 /** 401: the session ended, so clear the cache and sign in again (same as staff queries). */

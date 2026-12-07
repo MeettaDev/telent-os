@@ -18,7 +18,7 @@ The ordered step list lives in [12-arrival-study-career.md](../../../meetta-v3/d
 
 ### 12.1 Arrival card
 
-**Grilled 2026-12-07; docs approved by the user the same day.** Base commits recorded when 12.1 starts building. Design: lead decides (user, 2026-12-07); the card copies the Visa card's layout, rows and dialog style.
+**Grilled 2026-12-07; docs approved by the user the same day.** Base commits (building 2026-12-07): meetta-v3 `bccc378`, telent-os `ab8e943`. Design: lead decides (user, 2026-12-07); the card copies the Visa card's layout, rows and dialog style.
 
 **Scope.** All staff (`admin`, `super_admin`), on a student whose `arrival` task is unlocked (visa Issued):
 

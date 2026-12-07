@@ -2512,7 +2512,10 @@
         "studyPlan": "Study plan",
         "tbTest": "TB certificate",
         "visaPapers": "Visa papers",
-        "embassyReceipt": "Embassy receipt"
+        "embassyReceipt": "Embassy receipt",
+        "arrivalTicket": "Flight ticket",
+        "arrivalContract": "Dorm contract",
+        "arrivalArc": "ARC card"
       },
       "passport": {
         "attempt": "Attempt {n}",
