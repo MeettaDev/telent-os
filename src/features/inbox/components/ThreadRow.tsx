@@ -1,9 +1,10 @@
 import { cn } from "@/lib/utils";
+import { ThreadAvatar } from "./ThreadAvatar";
 
 export type ThreadRowProps = {
   name: string;
-  /** Avatar letter. */
-  initial: string;
+  studentId: number;
+  image?: string | null;
   /** Last message time, already formatted ("09:12", "Yesterday", "Sep 30"). */
   time: string;
   preview: string;
@@ -17,7 +18,8 @@ export type ThreadRowProps = {
 
 export function ThreadRow({
   name,
-  initial,
+  studentId,
+  image,
   time,
   preview,
   previewIcon,
@@ -35,12 +37,7 @@ export function ThreadRow({
         selected && "bg-primary-tint hover:bg-primary-tint",
       )}
     >
-      <span
-        aria-hidden="true"
-        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-base font-bold text-primary-foreground"
-      >
-        {initial}
-      </span>
+      <ThreadAvatar name={name} studentId={studentId} image={image} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 truncate text-sm font-bold">{name}</span>

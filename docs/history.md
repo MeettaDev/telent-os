@@ -707,3 +707,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Reused papers on the 08 rail show no Request a new copy; the read-only embassy receipt reads "Handed in" (badge and history).
 - Repair on UAT student 13 (user and 09–11 lead approved; dry run rolled back first; the decide transaction's own code; no chat event): `submission_reviews` 191168a7… (attempt 3 `90cee744…`, bank-statement, changes_requested, "Superseded by attempt 4."); submission `90cee744…` → changes_requested; visa-papers step `b7bfe7d9…` → completed; Visa task `0d135f50…` → completed; journey `1c5441ea…` current_stage → arrival.
 - Validation: typecheck, lint clean; 1243 tests pass, 0 fail (new: PAPERS_WAITING both ways, decided case still records, four B1 cases); `application-records.test.ts` 19/19. UAT steps 1–6, 8, 9 pass; step 7 rerun after this commit.
+
+## 2026-12-07 — Inbox loading and look polish (user request)
+
+- The Inbox frame (tabs, search, conversation header, composer, side panel) stays on screen while data loads. Only thread rows, messages and the side panel show matching skeletons, also when switching tab or chat.
+- Starting tab: Waiting when at least one thread waits, otherwise All. A tab in the URL wins, and clicking a tab always writes it.
+- Tabs use the dark pill of Guides & templates, with a Waiting count badge and hover and focus states.
+- Avatars: the student's Google photo (`users.image` through `googleImage()`, added to the inbox thread read; no schema change). Without one, the initial on one of 8 soft tones chosen by student id, in light and dark.
+- Phone: 44 px touch targets on the tabs and load-more.
+- Validation: typecheck, lint, 1243 tests pass, build. Checked in the browser at 375/768/1440 in English and Myanmar, light and dark, on test students only. Not seen yet: the Waiting badge (no waiting thread), the iPhone keyboard.

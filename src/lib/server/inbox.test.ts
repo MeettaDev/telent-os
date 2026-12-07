@@ -113,6 +113,7 @@ test("Waiting is the default: the newest non-deleted message is the student's; s
     studentId: 10,
     channelId: "student-10",
     name: "Nang Mya",
+    image: null,
     lastMessage: {
       text: "Can I join from my phone?",
       at: new Date(t0 + 5 * 60_000).toISOString(),
@@ -146,7 +147,7 @@ test("All: every student, newest message first, students without messages last",
   const { body } = await get("filter=all");
   assert.deepEqual(ids(body), [14, 10, 11, 12, 13]);
   const noChannel = body.threads.at(-1);
-  assert.deepEqual(noChannel, { studentId: 13, channelId: "student-13", name: "No Channel", lastMessage: null, waiting: false, ownerId: ME });
+  assert.deepEqual(noChannel, { studentId: 13, channelId: "student-13", name: "No Channel", image: null, lastMessage: null, waiting: false, ownerId: ME });
   assert.equal(body.threads[0].waiting, false); // the welcome alone never makes a thread Waiting
   assert.equal(body.waitingCount, 2);
 });
@@ -353,6 +354,7 @@ test("thread detail: ensures the channel first, then header, step, university an
     studentId: 10,
     channelId: "student-10",
     name: "Nang Mya",
+    image: null,
     ownerId: ME,
     stage: "documents",
     step: { task: text("legalized-papers"), step: text("notary-2"), status: "current" },

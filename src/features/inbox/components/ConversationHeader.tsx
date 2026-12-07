@@ -1,10 +1,15 @@
 import Link from "next/link";
 import { ArrowLeft, Info, UserRound } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { SkeletonBlock } from "@/common/components/RegionSkeleton";
+import { ThreadAvatar } from "./ThreadAvatar";
 
 type Props = {
   name: string;
-  initial: string;
+  studentId: number;
+  image?: string | null;
+  /** The step line is still loading: show a placeholder under the name. */
+  stepLoading?: boolean;
   /** e.g. "Documents · Legalized papers step 1 · app" */
   stepLine?: string;
   /** "active now" when the student is online. */
@@ -21,7 +26,9 @@ type Props = {
 
 export function ConversationHeader({
   name,
-  initial,
+  studentId,
+  image,
+  stepLoading,
   stepLine,
   activeNowLabel,
   openStudentHref,
@@ -44,14 +51,10 @@ export function ConversationHeader({
       >
         <ArrowLeft aria-hidden="true" />
       </Button>
-      <span
-        aria-hidden="true"
-        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-base font-bold text-primary-foreground"
-      >
-        {initial}
-      </span>
+      {name ? <ThreadAvatar name={name} studentId={studentId} image={image} /> : <SkeletonBlock className="size-9 shrink-0 rounded-full" />}
       <div className="min-w-0 flex-1">
-        <h2 className="truncate text-base font-semibold">{name}</h2>
+        {name ? <h2 className="truncate text-base font-semibold">{name}</h2> : <SkeletonBlock className="h-5 w-40 max-w-full" />}
+        {stepLoading && !subtitle && <SkeletonBlock className="mt-1 h-3.5 w-48 max-w-full" />}
         {subtitle && (
           <p className="line-clamp-2 text-xs leading-5 text-muted-foreground wrap-anywhere">
             {subtitle}

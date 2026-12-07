@@ -15,14 +15,14 @@ import { dbDetailStore, rawDetail } from "./student-detail";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
-import { like } from "./students";
+import { googleImage, like } from "./students";
 
 // Inbox thread list (13.1): every student from Neon, left-joined with their Stream channel, then
 // filtered (Waiting, Mine, search) and paged on the server. Any active staff member sees every thread.
 
 type GetStaff = () => Promise<{ userId: number } | null>;
 type LogError = (line: string, error: unknown) => void;
-export type InboxStudent = { id: number; name: string; ownerId: number | null };
+export type InboxStudent = { id: number; name: string; ownerId: number | null; image?: string | null };
 
 export const PAGE_SIZE = 30;
 
@@ -69,6 +69,7 @@ function threadOf(student: InboxStudent, channel: ChannelThread | undefined): In
     studentId: student.id,
     channelId: channelIdOf(student.id),
     name: student.name,
+    image: googleImage(student.image ?? null),
     lastMessage: last && {
       // An action card shows what it carries (paper or guide), not the staff message.
       text: last.actionPreview ?? last.text,
@@ -152,14 +153,14 @@ export const sqlInboxStudents =
   (client: Pick<typeof db, "$queryRaw">) =>
   (q: string): Promise<InboxStudent[]> =>
     client.$queryRaw<InboxStudent[]>`
-      SELECT u.id, u.name::text, j.owner_id AS "ownerId"
+      SELECT u.id, u.name::text, u.image, j.owner_id AS "ownerId"
       FROM users u
         LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
       WHERE u.role = 'student' ${q ? Prisma.sql`AND u.name ILIKE ${like(q)}` : Prisma.empty}`;
 
 // Conversation header and side panel (13.1), from the student pages' existing reads.
 
-type DetailSlice = Pick<StudentDetail, "id" | "name" | "journey" | "plan" | "savedUniversities">;
+type DetailSlice = Pick<StudentDetail, "id" | "name" | "journey" | "plan" | "savedUniversities"> & { image?: string | null };
 const checklistStore = sqlChecklistStore(db);
 const OPEN = new Set<ChecklistStep["status"]>(["current", "submitted", "changes_requested"]);
 
@@ -192,6 +193,7 @@ export function threadDetailOf(detail: DetailSlice, page: StudentChecklistPage):
     studentId: detail.id,
     channelId: channelIdOf(detail.id),
     name: detail.name,
+    image: detail.image ?? null,
     ownerId: journey?.owner?.id ?? null,
     stage: journey?.stage ?? null,
     step: task && {

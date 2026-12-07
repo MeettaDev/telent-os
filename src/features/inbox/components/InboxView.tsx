@@ -28,16 +28,17 @@ function useInboxParams() {
   const pathname = usePathname();
   const router = useRouter();
   const rawFilter = params.get("filter");
-  const filter: InboxFilter = inboxFilters.find((f) => f === rawFilter) ?? "waiting";
+  const urlFilter = inboxFilters.find((f) => f === rawFilter) ?? null;
+  const filter: InboxFilter = urlFilter ?? "waiting";
   const q = (params.get("q") ?? "").trim();
   const rawStudent = Number(params.get("student"));
   const studentId = Number.isInteger(rawStudent) && rawStudent > 0 ? rawStudent : null;
-  // Defaults stay out of the URL; replace, so Back leaves the Inbox.
+  // Replace, so Back leaves the Inbox. The tab is always written: with none in the URL, the first
+  // open picks Waiting or All (see InboxView).
   function update(next: { filter?: InboxFilter; student?: number | null }) {
     const search = new URLSearchParams(window.location.search);
     if (next.filter !== undefined) {
-      if (next.filter === "waiting") search.delete("filter");
-      else search.set("filter", next.filter);
+      search.set("filter", next.filter);
     }
     if (next.student !== undefined) {
       if (next.student === null) search.delete("student");
@@ -46,7 +47,7 @@ function useInboxParams() {
     const query = search.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
-  return { filter, q, studentId, update };
+  return { filter, urlFilter, q, studentId, update };
 }
 
 export function InboxView() {
@@ -55,12 +56,19 @@ export function InboxView() {
   const t = dictionary.inboxWorkspace;
   const s = dictionary.studentWorkspace;
   const queryClient = useQueryClient();
-  const { filter, q, studentId, update } = useInboxParams();
+  const { filter, urlFilter, q, studentId, update } = useInboxParams();
   const list = useInboxThreads({ filter, q });
   const detail = useInboxThread(studentId);
   const [infoOpen, setInfoOpen] = useState(false);
   const threads = list.data?.threads ?? [];
   const waitingCount = list.data?.waitingCount ?? 0;
+
+  // First open with no tab in the URL: Waiting when someone is waiting, otherwise All.
+  const noWaiting = list.data !== undefined && waitingCount === 0;
+  useEffect(() => {
+    if (urlFilter === null && !q && noWaiting) update({ filter: "all" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- update only reads the live URL
+  }, [urlFilter, q, noWaiting]);
 
   // Mine follows the owner, which changes outside the Inbox: refresh it when the tab regains focus.
   useEffect(() => {
@@ -91,84 +99,73 @@ export function InboxView() {
       <WorkspacePageHeader
         title={dictionary.sidebar.inbox}
         description={
-          list.data ? t.description.replace("{count}", String(waitingCount)) : <SkeletonBlock className="h-4 w-64 max-w-full" />
+          list.data ? t.description.replace("{count}", String(waitingCount)) : <SkeletonBlock className="h-5 w-64 max-w-full" />
         }
       />
       <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 px-4 pb-4 md:grid-cols-5 md:px-6 xl:grid-cols-12 xl:px-8">
         <Card className={cn("min-h-0 min-w-0 overflow-hidden p-2 md:col-span-2 md:flex xl:col-span-3", open && "max-md:hidden")}>
-          {list.isPending && (
-            <div aria-busy="true" className="min-h-0 flex-1 space-y-1">
-              <LoadingStatus />
-              {Array.from({ length: 5 }, (_, index) => (
-                <div key={index} className="flex items-start gap-3 px-3 py-3">
-                  <SkeletonBlock className="size-9 shrink-0 rounded-full" />
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <SkeletonBlock className="h-4 w-1/2" />
-                    <SkeletonBlock className="h-4 w-4/5" />
-                  </div>
+          <ThreadList
+            loading={list.isPending}
+            error={
+              list.isError ? (
+                <div className="space-y-2 p-3">
+                  <p role="alert" className="text-sm text-destructive">
+                    {t.loadError}
+                  </p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void list.refetch()}>
+                    {t.retryLoad}
+                  </Button>
                 </div>
-              ))}
-            </div>
-          )}
-          {list.isError && (
-            <div className="space-y-2 p-3">
-              <p role="alert" className="text-sm text-destructive">
-                {t.loadError}
-              </p>
-              <Button type="button" size="sm" variant="outline" onClick={() => void list.refetch()}>
-                {t.retryLoad}
-              </Button>
-            </div>
-          )}
-          {list.data && (
-            <ThreadList
-              filters={inboxFilters.map((id) => ({
-                id,
-                label: id === "waiting" ? `${t.filters.waiting} ${waitingCount}` : t.filters[id],
-              }))}
-              activeFilter={filter}
-              onFilter={(id) => update({ filter: id as InboxFilter, student: null })}
-              filterLabel={t.filterLabel}
-              search={
-                <ParamSearchInput
-                  initialValue={q}
-                  debounceMs={SEARCH_DEBOUNCE_MS}
-                  placeholder={t.searchPlaceholder}
-                  loadingLabel={t.searching}
-                />
-              }
-              threads={threads.map((thread) => ({
-                id: String(thread.studentId),
-                name: thread.name,
-                initial: thread.name.charAt(0).toUpperCase(),
-                time: rowTime(thread.lastMessage?.at, locale, t.yesterday),
-                preview:
-                  thread.lastMessage?.text ||
-                  (thread.lastMessage ? attachmentLabel(t, thread.lastMessage.attachments) : ""),
-                waiting: thread.waiting,
-                selected: thread.studentId === studentId,
-                onSelect: () => select(thread.studentId),
-              }))}
-              listLabel={t.threadList}
-              emptyLabel={t.emptyFilter}
-              footer={
-                list.hasNextPage && (
-                  <div className="shrink-0 p-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="w-full"
-                      disabled={list.isFetchingNextPage}
-                      onClick={() => void list.fetchNextPage()}
-                    >
-                      {list.isFetchingNextPage ? t.loadMore : t.loadMoreAction}
-                    </Button>
-                  </div>
-                )
-              }
-            />
-          )}
+              ) : undefined
+            }
+            filters={inboxFilters.map((id) => ({
+              id,
+              label: t.filters[id],
+              count: id === "waiting" && list.data ? waitingCount : undefined,
+            }))}
+            activeFilter={filter}
+            onFilter={(id) => update({ filter: id as InboxFilter, student: null })}
+            filterLabel={t.filterLabel}
+            search={
+              <ParamSearchInput
+                initialValue={q}
+                debounceMs={SEARCH_DEBOUNCE_MS}
+                placeholder={t.searchPlaceholder}
+                loadingLabel={t.searching}
+              />
+            }
+            threads={threads.map((thread) => ({
+              id: String(thread.studentId),
+              name: thread.name,
+              studentId: thread.studentId,
+              image: thread.image,
+              time: rowTime(thread.lastMessage?.at, locale, t.yesterday),
+              preview:
+                thread.lastMessage?.text ||
+                (thread.lastMessage ? attachmentLabel(t, thread.lastMessage.attachments) : ""),
+              waiting: thread.waiting,
+              selected: thread.studentId === studentId,
+              onSelect: () => select(thread.studentId),
+            }))}
+            listLabel={t.threadList}
+            emptyLabel={t.emptyFilter}
+            footer={
+              list.hasNextPage && (
+                <div className="shrink-0 p-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="w-full pointer-coarse:min-h-11"
+                    disabled={list.isFetchingNextPage}
+                    onClick={() => void list.fetchNextPage()}
+                  >
+                    {list.isFetchingNextPage ? t.loadMore : t.loadMoreAction}
+                  </Button>
+                </div>
+              )
+            }
+          />
         </Card>
 
         {open ? (
@@ -177,6 +174,8 @@ export function InboxView() {
             studentId={studentId}
             channelId={`student-${studentId}`}
             name={name}
+            image={detail.data?.image ?? row?.image}
+            stepLoading={detail.isPending}
             stepLine={stepLine(detail.data, s.stages, locale)}
             canBook={detail.data ? detail.data.stage !== null : true}
             onBack={() => update({ student: null })}
@@ -188,11 +187,9 @@ export function InboxView() {
           </Card>
         )}
 
-        {open && detail.data && (
+        {open && (
           <aside className="hidden min-w-0 self-start xl:col-span-3 xl:block">
-            <Card className="p-1">
-              <Panel detail={detail.data} locale={locale} />
-            </Card>
+            <Card className="p-1">{detail.data ? <Panel detail={detail.data} locale={locale} /> : <PanelSkeleton />}</Card>
           </aside>
         )}
       </div>
@@ -207,7 +204,7 @@ export function InboxView() {
               </Button>
             </SheetClose>
           </div>
-          {detail.data && <Panel detail={detail.data} locale={locale} />}
+          {detail.data ? <Panel detail={detail.data} locale={locale} /> : <PanelSkeleton />}
         </SheetContent>
       </Sheet>
     </main>
@@ -249,5 +246,19 @@ function Panel({ detail, locale }: { detail: InboxThreadDetail; locale: "en" | "
           : undefined
       }
     />
+  );
+}
+
+/** Side panel placeholder: same blocks as SidePanel (name, open-student button, program, next action). */
+function PanelSkeleton() {
+  return (
+    <div aria-busy="true" className="flex flex-col gap-3 p-4">
+      <LoadingStatus />
+      <div className="space-y-2">
+        <SkeletonBlock className="h-5 w-2/3" />
+        <SkeletonBlock className="h-4 w-4/5" />
+      </div>
+      <SkeletonBlock className="h-24 w-full rounded-xl" />
+    </div>
   );
 }

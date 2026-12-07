@@ -21,9 +21,11 @@ export function ConversationStatus({ loading, unavailable, denied, canRetry, onR
       {loading && (
         <div className="flex flex-col gap-3">
           <LoadingStatus />
-          <SkeletonBlock className="h-12 w-2/3" />
-          <SkeletonBlock className="ml-auto h-12 w-1/2" />
-          <SkeletonBlock className="h-12 w-3/5" />
+          <SkeletonBlock className="mx-auto h-5 w-16 rounded-full" />
+          <SkeletonBlock className="h-14 w-2/3 max-w-sm rounded-2xl" />
+          <SkeletonBlock className="ml-auto h-10 w-1/2 max-w-xs rounded-2xl" />
+          <SkeletonBlock className="h-10 w-3/5 max-w-sm rounded-2xl" />
+          <SkeletonBlock className="ml-auto h-16 w-2/3 max-w-sm rounded-2xl" />
         </div>
       )}
       {unavailable && (

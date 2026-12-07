@@ -16,6 +16,8 @@ export const inboxThreadSchema = z.object({
   channelId: z.string(),
   /** From Neon (users.name), never from Stream. */
   name: z.string(),
+  /** Google profile photo (https, googleusercontent only) or null: the avatar falls back to initials. */
+  image: z.string().nullable(),
   /** The newest non-deleted message; null when the student has none yet. `at` is ISO. */
   lastMessage: z
     .object({
@@ -45,6 +47,7 @@ export const inboxThreadDetailSchema = z.object({
   studentId: z.number().int(),
   channelId: z.string(),
   name: z.string(),
+  image: z.string().nullable(),
   ownerId: z.number().int().nullable(),
   /** The active journey's stage; null without an active journey. */
   stage: z.enum(journeyStages).nullable(),

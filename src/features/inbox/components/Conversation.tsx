@@ -31,6 +31,8 @@ type Props = {
   studentId: number;
   channelId: string;
   name: string;
+  image?: string | null;
+  stepLoading?: boolean;
   detail?: InboxThreadDetail;
   stepLine?: string;
   /** The student has an active journey (Book a call is allowed); unknown while loading counts as yes. */
@@ -40,7 +42,7 @@ type Props = {
 };
 
 /** One open thread: header, messages and composer. Remount it (key) when the thread changes. */
-export function Conversation({ studentId, channelId, name, stepLine, canBook = true, onBack, onInfo }: Props) {
+export function Conversation({ studentId, channelId, name, image, stepLoading, stepLine, canBook = true, onBack, onInfo }: Props) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
   const session = useStaffSession();
@@ -148,7 +150,9 @@ export function Conversation({ studentId, channelId, name, stepLine, canBook = t
     <Card className="relative min-h-0 min-w-0 overflow-hidden md:col-span-3 md:flex xl:col-span-6" {...picker.dropZone}>
       <ConversationHeader
         name={name}
-        initial={name.charAt(0).toUpperCase()}
+        studentId={studentId}
+        image={image}
+        stepLoading={stepLoading}
         stepLine={stepLine}
         activeNowLabel={thread.studentOnline ? t.activeNow : undefined}
         openStudentHref={`/students/${studentId}`}
