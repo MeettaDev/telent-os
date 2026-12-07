@@ -10,7 +10,7 @@ export function ComposerBadge({ active, className, ...props }: Props) {
       type="button"
       aria-pressed={active}
       className={cn(
-        "min-h-11 shrink-0 whitespace-nowrap rounded-full border border-transparent bg-muted px-4 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+        "min-h-9 shrink-0 whitespace-nowrap rounded-full border border-transparent bg-muted px-3.5 text-sm pointer-coarse:min-h-11 sm:min-h-11 sm:px-4 font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
         active && "border-primary bg-primary-tint text-primary-hover",
         className,
       )}

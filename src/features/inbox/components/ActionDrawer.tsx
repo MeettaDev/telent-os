@@ -31,7 +31,7 @@ export function ActionDrawer({ open, onOpenChange, title, description, children 
 }
 
 export function DrawerBody({ children }: { children: ReactNode }) {
-  return <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-3 sm:px-6">{children}</div>;
+  return <div className="inbox-scroll min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-3 sm:px-6">{children}</div>;
 }
 
 /** Cancel and the primary button, pinned under the scrolling body. */

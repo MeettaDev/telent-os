@@ -22,16 +22,16 @@ type Props = {
 
 /** Student avatar for the Inbox list and conversation header. */
 export function ThreadAvatar({ name, studentId, image, className }: Props) {
-  const base = cn("size-9 shrink-0 rounded-full", className);
+  const base = "size-9 shrink-0 rounded-full";
   if (image)
     return (
       // eslint-disable-next-line @next/next/no-img-element -- remote Google photo, no loader configured
-      <img src={image} alt="" referrerPolicy="no-referrer" className={cn(base, "object-cover")} />
+      <img src={image} alt="" referrerPolicy="no-referrer" className={cn(base, "object-cover", className)} />
     );
   return (
     <span
       aria-hidden="true"
-      className={cn(base, "flex items-center justify-center text-base font-bold", TONES[Math.abs(studentId) % TONES.length])}
+      className={cn(base, "flex items-center justify-center text-base font-bold", TONES[Math.abs(studentId) % TONES.length], className)}
     >
       {(Array.from(name.trim())[0] ?? "?").toUpperCase()}
     </span>

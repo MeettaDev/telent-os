@@ -174,7 +174,7 @@ export function Conversation({ studentId, channelId, name, image, stepLoading, s
         aria-busy={loading}
         tabIndex={0}
         onScroll={onScroll}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain border-y bg-muted/45 p-4 focus-visible:-outline-offset-2 focus-visible:outline-ring lg:p-5"
+        className="inbox-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain border-y bg-muted/45 p-3 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:gap-3 sm:p-4 lg:p-5"
       >
         <ConversationStatus
           loading={loading}
@@ -187,7 +187,7 @@ export function Conversation({ studentId, channelId, name, image, stepLoading, s
         {thread.ready && items.length === 0 && <p className="text-sm text-muted-foreground">{t.emptyThread}</p>}
         {items.map((item) =>
           item.kind === "date" ? (
-            <p key={item.key} className="self-center rounded-full bg-muted px-3 py-0.5 text-xs text-muted-foreground">
+            <p key={item.key} className="self-center rounded-full bg-muted/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground/80">
               {dayLabel(item.at, locale)}
             </p>
           ) : (

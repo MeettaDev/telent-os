@@ -23,7 +23,7 @@ export function ComposerActions({ studentId, studentName, canBook, onInsert }: P
   const [open, setOpen] = useState<"file" | "call" | "guide" | "templates" | null>(null);
   return (
     <>
-      <div role="group" aria-label={t.badges} className="flex gap-2 overflow-x-auto">
+      <div role="group" aria-label={t.badges} className="inbox-scroll-hidden -mx-1 flex flex-nowrap gap-2 overflow-x-auto px-1">
         <ComposerBadge active={open === "file"} onClick={() => setOpen("file")}>
           {t.askFile}
         </ComposerBadge>

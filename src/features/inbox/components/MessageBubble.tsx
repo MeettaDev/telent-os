@@ -45,7 +45,7 @@ export function MessageBubble({
   return (
     <div
       className={cn(
-        "group flex max-w-11/12 flex-col gap-1",
+        "group flex max-w-[85%] flex-col gap-1 md:max-w-4/5",
         staff ? "items-end self-end" : "items-start self-start",
       )}
     >
@@ -54,7 +54,7 @@ export function MessageBubble({
         {staff && actions}
         <div
           className={cn(
-            "w-fit min-w-0 max-w-full rounded-2xl border px-4 py-3 text-sm leading-5",
+            "w-fit min-w-0 max-w-full rounded-2xl border px-3.5 py-2.5 text-sm leading-5 sm:px-4 sm:py-3",
             staff
               ? "border-primary/30 bg-primary-tint"
               : "border-transparent bg-muted",

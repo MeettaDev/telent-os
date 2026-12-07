@@ -12,18 +12,19 @@ type Props = {
   stepLoading?: boolean;
   /** e.g. "Documents · Legalized papers step 1 · app" */
   stepLine?: string;
-  /** "active now" when the student is online. */
+  /** "Active now" when the student is online. */
   activeNowLabel?: string;
   openStudentHref: string;
   openStudentLabel: string;
   /** Phone: back to the thread list. */
   onBack: () => void;
   backLabel: string;
-  /** Phone: opens the side panel sheet. */
+  /** Below xl: opens the side panel sheet. */
   onInfo: () => void;
   infoLabel: string;
 };
 
+/** One compact row: back, avatar, name with a one-line status under it, icon actions. */
 export function ConversationHeader({
   name,
   studentId,
@@ -38,27 +39,33 @@ export function ConversationHeader({
   onInfo,
   infoLabel,
 }: Props) {
-  const subtitle = [stepLine, activeNowLabel].filter(Boolean).join(" · ");
+  const icon = "size-9 pointer-coarse:size-11";
   return (
-    <div className="flex shrink-0 items-center gap-2 p-3 sm:gap-3 sm:p-4">
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="md:hidden pointer-coarse:size-11"
-        aria-label={backLabel}
-        onClick={onBack}
-      >
+    <div className="flex shrink-0 items-center gap-2 px-2.5 py-2 sm:gap-3 sm:px-4 sm:py-3">
+      <Button type="button" size="icon" variant="ghost" className={`${icon} -ms-1 md:hidden`} aria-label={backLabel} onClick={onBack}>
         <ArrowLeft aria-hidden="true" />
       </Button>
-      {name ? <ThreadAvatar name={name} studentId={studentId} image={image} /> : <SkeletonBlock className="size-9 shrink-0 rounded-full" />}
+      {name ? (
+        <ThreadAvatar name={name} studentId={studentId} image={image} className="size-8 text-sm sm:size-9 sm:text-base" />
+      ) : (
+        <SkeletonBlock className="size-8 shrink-0 rounded-full sm:size-9" />
+      )}
       <div className="min-w-0 flex-1">
-        {name ? <h2 className="truncate text-base font-semibold">{name}</h2> : <SkeletonBlock className="h-5 w-40 max-w-full" />}
-        {stepLoading && !subtitle && <SkeletonBlock className="mt-1 h-3.5 w-48 max-w-full" />}
-        {subtitle && (
-          <p className="line-clamp-2 text-xs leading-5 text-muted-foreground wrap-anywhere">
-            {subtitle}
-          </p>
+        {name ? <h2 className="truncate text-[15px] font-semibold leading-5 sm:text-base">{name}</h2> : <SkeletonBlock className="h-5 w-40 max-w-full" />}
+        {stepLoading && !stepLine && !activeNowLabel ? (
+          <SkeletonBlock className="mt-1 h-3.5 w-48 max-w-full" />
+        ) : (
+          (stepLine || activeNowLabel) && (
+            <p className="flex items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+              {activeNowLabel && (
+                <span className="inline-flex shrink-0 items-center gap-1 font-medium text-emerald-700 dark:text-emerald-300">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
+                  {activeNowLabel}
+                </span>
+              )}
+              {stepLine && <span className="min-w-0 truncate">{stepLine}</span>}
+            </p>
+          )
         )}
       </div>
       <Link
@@ -66,7 +73,7 @@ export function ConversationHeader({
         className={buttonVariants({
           variant: "outline",
           size: "sm",
-          className: "text-sm max-sm:hidden pointer-coarse:min-h-11 max-xl:size-10 max-xl:px-0 pointer-coarse:max-xl:size-11",
+          className: "text-sm max-xl:size-9 max-xl:px-0 pointer-coarse:max-xl:size-11 pointer-coarse:min-h-11",
         })}
         aria-label={openStudentLabel}
         title={openStudentLabel}
@@ -74,14 +81,7 @@ export function ConversationHeader({
         <UserRound aria-hidden="true" className="xl:hidden" />
         <span className="max-xl:hidden">{openStudentLabel}</span>
       </Link>
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="xl:hidden pointer-coarse:size-11"
-        aria-label={infoLabel}
-        onClick={onInfo}
-      >
+      <Button type="button" size="icon" variant="ghost" className={`${icon} xl:hidden`} aria-label={infoLabel} onClick={onInfo}>
         <Info aria-hidden="true" />
       </Button>
     </div>

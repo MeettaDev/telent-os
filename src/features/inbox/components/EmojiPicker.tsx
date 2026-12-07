@@ -19,7 +19,7 @@ export function EmojiPicker({ label, pickerLabel, onPick, disabled }: Props) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" size="icon" variant="ghost" className="pointer-coarse:size-11" aria-label={label} disabled={disabled}>
+        <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 max-sm:hidden sm:size-10 pointer-coarse:size-10" aria-label={label} disabled={disabled}>
           <Smile aria-hidden="true" />
         </Button>
       </PopoverTrigger>

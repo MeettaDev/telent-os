@@ -96,7 +96,7 @@ export function ThreadList({
         </div>
       ) : (
         error ?? (
-          <ul aria-label={listLabel} className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
+          <ul aria-label={listLabel} className="inbox-scroll min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
             {threads.map(({ id, ...row }) => (
               <li key={id}>
                 <ThreadRow {...row} />

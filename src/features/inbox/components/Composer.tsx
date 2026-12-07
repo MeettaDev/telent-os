@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   type FormEvent,
   type KeyboardEvent,
@@ -57,11 +58,24 @@ export function Composer({
   accept,
   attachLabel,
 }: Props) {
-  const { dictionary } = useLocale();
+  const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const empty = !(canSend ?? Boolean(value.trim()));
+
+  // One line to start, grows with the text (or a long placeholder) up to ~5 lines, then scrolls.
+  const resize = () => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  };
+  useLayoutEffect(resize, [value, locale]);
+  // Web fonts (Myanmar) change the line height after first paint.
+  useEffect(() => {
+    void document.fonts?.ready.then(resize);
+  }, [locale]);
 
   useEffect(() => {
     if (focusKey) input.current?.focus();
@@ -97,13 +111,13 @@ export function Composer({
   }
 
   return (
-    <div className="shrink-0 space-y-2 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="shrink-0 space-y-2 p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:p-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
       {actions}
       {banner}
       {attachments}
       <form
         onSubmit={submit}
-        className="flex flex-wrap items-end justify-end gap-2 rounded-xl border p-2 focus-within:ring-2 focus-within:ring-primary/20"
+        className="flex items-end gap-0.5 rounded-xl border p-1 focus-within:ring-2 focus-within:ring-primary/20 sm:gap-2 sm:p-2"
       >
         {onAttach && (
           <>
@@ -123,7 +137,7 @@ export function Composer({
               type="button"
               size="icon"
               variant="ghost"
-              className="size-11 sm:size-10 pointer-coarse:size-11"
+              className="size-9 shrink-0 sm:size-10 pointer-coarse:size-10"
               aria-label={attachLabel}
               onClick={() => picker.current?.click()}
             >
@@ -137,14 +151,14 @@ export function Composer({
           value={value}
           maxLength={MAX_LENGTH}
           placeholder={t.compose}
-          rows={2}
-          className="h-14 min-h-0 min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-base focus:ring-0 sm:h-16 sm:text-sm pointer-coarse:text-base"
+          rows={1}
+          className="inbox-scroll h-10 min-h-10 max-h-30 min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2.5 text-base leading-5 placeholder:text-sm focus:ring-0 sm:px-2 sm:text-sm pointer-coarse:min-h-11 pointer-coarse:text-base"
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
         />
         {value.length >= MAX_LENGTH - 100 && (
           <span
-            className="self-center text-xs text-muted-foreground"
+            className="shrink-0 self-center text-xs text-muted-foreground"
             aria-live="polite"
           >
             {t.charCount
@@ -160,7 +174,7 @@ export function Composer({
         <Button
           type="submit"
           size="sm"
-          className="text-sm pointer-coarse:min-h-11"
+          className="shrink-0 px-2.5 text-sm pointer-coarse:min-h-10 sm:px-3"
           disabled={empty || busy}
         >
           {busy ? t.sending : editing ? t.save : t.send}
