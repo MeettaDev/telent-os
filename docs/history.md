@@ -683,3 +683,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - The retake rule (`currentRegistrations`) moved to `src/lib/server/topik-current-registrations.ts` and now also feeds the student checklist session.
 - Validation: typecheck, lint clean; 1216 tests pass, 0 fail; db test 2/2 on UAT student 13 (read-only, counts unchanged); build run before commit. Security: no blocking finding. Edge-cases: B1 (Opens badge) fixed and re-verified. ui: one Myanmar badge wrap at 375 px fixed.
 - Open: unseen card states (Opens, No change, Show all, Retired, Certificate held, error) go to the area 09 UAT. Next: area 09 edge-case review, UAT, retro.
+
+## 2026-12-07 — Area 10 UAT (live loop on UAT student 13) and fixes
+
+- UAT on student 13, both apps: steps 1–11 pass (writing review with one Fix needed and attempt 2, application sent, practice booked and shown on Consultations with the purple badge, school interview, Not accepted then Accepted with invoice, receipt completes without review, certificate opens Visa, History names and times, no staff note on mobile). Practice Complete not testable (time-gated: unlocks when the call starts); the practice was cancelled. Look checks: en/my, light/dark, desktop and 375 px.
+- Environment: R2 bucket CORS now allows `http://localhost:3000` (owner, 2026-12-07); before that every admin staff upload failed.
+- Fixes `d59a70d`: `StageTasksCard` shows step progress for a current task with no student papers (new `stage-task-subtitle.ts`); review copy uses the real checks count; a failed staff upload disables only Save (it used to lock the whole Record sheet). The db test moved to student 13 in `32a748d`.
+- Open: the Fix-chip carry into the fix dialog (to try on area 09's student 1240); the turn pill still reads Student on staff-recorded tasks; Myanmar admin shows some English dates.
