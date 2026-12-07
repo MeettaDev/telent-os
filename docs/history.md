@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-07 — 12 Arrival, study & career retro
+
+- Keep: a rolled-back dry run before every SQL apply; the agent UAT before the user's check, on a reset test student; commits that stage only the area's own hunks in shared files (history, locales).
+- Slowed us: another area's freeze forced a rollback and re-apply of ux's mobile work; the arrival upload steps had no `formats`/`maxFileBytes`, so 12.1b SQL and an unplanned template-editor fix were needed (rev 8 still waits). Change: `docs/grill-checklist.md` (Template content) now checks each step's live config on the master and the checklist copies.
+- iOS walkthrough skipped: the simulator was signed in to another account. Change: `/build-feature` phase 5 has the lead screenshot the simulator and name the account to switch to before handing over.
+- Team shape kept (backend per repo, ux, ui, security, edge-cases, uat).
+
 ## 2026-12-07 — 12 Arrival card: UAT passed
 
 - Agent UAT on student 13 (admin + Expo web): 10/10 pass. Staff and student flight details both ways, STALE on a save from an older view, View ticket/contract/ARC read-only, ARC due date matches mobile, en/my, light/dark.
