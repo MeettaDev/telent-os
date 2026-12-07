@@ -725,3 +725,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - UAT accepted on new test student 1240 (permanent test data). Lessons: reserve one untouched test student per area until its own UAT (student 13 was spent on a handover); the top lead owns shared dev servers and a build-slot queue (the mobile server died 3 times mid-UAT); the grill checks that template content an area reads exists (missing step guidance left the fix dialog with only "Other" and an empty "How to prepare" card); every teammate, reviewers included, tests only on the named test records.
 - Open: hide the empty "How to prepare" card (after the shared-screen freeze); TOPIK and bank guidance lines (user's content list); deferred refactors in `telent-os/docs/features/09-topik-bank-balance-review.md` "Area review follow-ups".
+
+## 2026-12-07 — 11 Visa retro
+
+- Keep: one-off data repairs run as a dry run first through the app's own code and need the user's yes; the agent UAT runs before the user's checks.
+- Changed: the grill checklist asks for a design of every screen state (locked included) and for how each staff correction behaves while the student's send waits. edge-cases gets a staff × student state cross-check (the line was handed to the user, since this session couldn't edit `.claude/agents`). The user will add web test logins for students 1111/1112/1240 (ROADMAP reminders).
+- Slowest: the permission-check outages, slow Neon and build pauses; no agent login for a locked-stage student.
+- Leftovers (N1, N3–N9, the warning beside PAPERS_WAITING, the receipt header count, legacy visa files) run in their own session.
