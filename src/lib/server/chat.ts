@@ -1,6 +1,7 @@
 import "server-only";
 import { nsToMs, StreamClient, type MessageResponse } from "@stream-io/node-sdk";
 import { attachmentSummary, type AttachmentSummary } from "@/features/inbox/lib/attachment-summary";
+import { chatActionOf } from "@/features/inbox/lib/chat-actions";
 import { chatEventField, isMeettaEvent, type ChatEvent } from "@/features/inbox/lib/chat-events";
 import { db } from "./db";
 import { prop } from "./pg-errors";
@@ -28,6 +29,8 @@ export type ChatMessage = {
   attachments: AttachmentSummary;
   /** A 13.3 event or card: from `meetta` with the chatEventField present. Never the preview, never Waiting. */
   event: boolean;
+  /** 13.4: a staff action card's paper title (chatActionOf); the preview shows "📎 <title>". */
+  actionTitle?: string;
 };
 /** A student channel with its newest messages, newest first. */
 export type ChannelThread = { channelId: string; messages: ChatMessage[] };
@@ -249,7 +252,7 @@ function required(env: Record<string, string | undefined>, name: string) {
 
 /** The node-sdk message fields the Inbox reads. */
 type StreamMessage = Pick<MessageResponse, "id" | "text" | "type" | "attachments" | "custom"> & {
-  user: { id: string };
+  user: { id: string; role?: string };
   /** Wire timestamps (epoch ns). */
   created_at: number;
   deleted_at?: number;
@@ -257,6 +260,7 @@ type StreamMessage = Pick<MessageResponse, "id" | "text" | "type" | "attachments
 
 /** A node-sdk message as the Inbox needs it. */
 export function chatMessageOf(m: StreamMessage): ChatMessage {
+  const action = chatActionOf(m);
   return {
     id: m.id,
     userId: m.user.id,
@@ -267,6 +271,7 @@ export function chatMessageOf(m: StreamMessage): ChatMessage {
     attachments: attachmentSummary(m.attachments),
     // The shared rule (author `meetta` + field present, parsed or not; never `silent`).
     event: isMeettaEvent(m),
+    ...(action ? { actionTitle: action.title.en } : {}),
   };
 }
 

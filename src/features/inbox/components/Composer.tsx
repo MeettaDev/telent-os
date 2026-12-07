@@ -29,6 +29,8 @@ type Props = {
   focusKey?: string;
   /** AttachmentStrip above the input. */
   attachments?: ReactNode;
+  /** The badge row (Ask for a file, Book a call) above everything else. */
+  actions?: ReactNode;
   /** Send is allowed (text or picked files, nothing uploading). Defaults to "has text". */
   canSend?: boolean;
   /** Files chosen in the browser picker; the paperclip hides when absent. */
@@ -49,6 +51,7 @@ export function Composer({
   error,
   focusKey,
   attachments,
+  actions,
   canSend,
   onAttach,
   accept,
@@ -95,6 +98,7 @@ export function Composer({
 
   return (
     <div className="shrink-0 space-y-2 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+      {actions}
       {banner}
       {attachments}
       <form

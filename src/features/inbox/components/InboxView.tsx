@@ -178,6 +178,7 @@ export function InboxView() {
             channelId={`student-${studentId}`}
             name={name}
             stepLine={stepLine(detail.data, s.stages, locale)}
+            canBook={detail.data ? detail.data.stage !== null : true}
             onBack={() => update({ student: null })}
             onInfo={() => setInfoOpen(true)}
           />

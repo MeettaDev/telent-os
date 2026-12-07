@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { testEnv } from "./auth-test-utils";
 import type { ChatDirectory, ChatGateway, ChatUser } from "./chat";
+import { staffFileRequestMessage } from "@/features/inbox/lib/chat-actions.fixtures";
 
 // The Stream rules of 13.1 (members, staff membership, tokens) over a fake Stream and a fake Neon
 // directory. The node-sdk adapter itself is checked against the dev Stream app during UAT.
@@ -296,4 +297,12 @@ test("chatMessageOf (13.3): only a `meetta` message with meetta_event present is
     attachments: { images: 0, files: 0, firstFileName: null },
     event: false,
   });
+});
+
+test("chatMessageOf (13.4): a staff author's valid meetta_action carries its title; any other author does not", () => {
+  const base = { id: "m2", text: "Please add the back side too", created_at: 1_700_000_000_000 * 1_000_000, type: "regular", attachments: [] };
+  const custom = { meetta_action: staffFileRequestMessage.custom.meetta_action };
+  assert.equal(mod.chatMessageOf({ ...base, user: { id: "12", role: "staff" }, custom }).actionTitle, "Father's NRC");
+  assert.equal(mod.chatMessageOf({ ...base, user: { id: "7", role: "user" }, custom }).actionTitle, undefined);
+  assert.equal(mod.chatMessageOf({ ...base, user: { id: "12", role: "staff" }, custom: { meetta_action: { kind: "x" } } }).actionTitle, undefined);
 });

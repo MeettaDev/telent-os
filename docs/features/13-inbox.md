@@ -104,7 +104,31 @@ Rules, events and ids: [mobile 13.3](../../../meetta-v3/docs/features/13-chat.md
 
 ### 13.4 Ask for a file and Book a call
 
-_Details at this step's grill: Ask for a file creates the real task request (07–11) and its card opens the exact page on mobile; Book a call creates the real 03 booking._
+Rules, status table, action card and acceptance checks: [mobile 13.4](../../../meetta-v3/docs/features/13-chat.md#134-ask-for-a-file-and-book-a-call). Design: `meetta/OS _ SCREEN-008…011 … Redesign.png`.
+
+**Badge row** above the composer, as in SCREEN-008: **Ask for a file**, **Book a call** (13.4); **Share a guide**, **Templates ▾** shown as mocks until 13.5 (user's call, 2026-12-07: sample entries from `src/features/inbox/mocks/composer-mocks.ts`, and they can send: Templates puts the sample text into the composer for a normal send; Share a guide posts a plain staff text message ("📘 <title>" plus its summary, no card or link) with a "Sample guides, coming in 13.5" note; nothing new is stored; 13.5 replaces them and deletes the mock file). The active badge shows the selected style while its drawer is open. It wraps or scrolls sideways inside the composer at phone width, with no page scroll.
+
+**Ask for a file drawer** (SCREEN-009; replaces `InboxFileSheet.tsx`)
+
+- FILE: the student's checklist papers in unlocked upload steps, from the existing checklist read (route `GET /api/inbox/students/[id]/requestable-files`). Row: paper title, "<task> · paper N of M" or "Not sent · due <date>", and a status badge (Needs a fix, To send, Checking, Approved). Order: Needs a fix, To send, then the rest in checklist order. Checking and Approved are disabled. The top list shows current-stage papers that are Needs a fix or To send. **Other file…** opens a search (by paper or task name) over every other paper in the student's journey, grouped by stage, with the same badges. Locked ones are disabled with "Opens after <step>". There is no free-typed name.
+- CHECKLIST (three fixed ticks), DUE DATE chips, MESSAGE, STUDENT SEES preview (the mobile card), **Cancel** / **Send to <first name>**.
+- Send → Server Action `askForFile({ studentId, taskStepId, paperCode, dueDate, message, checks, requestId })` → the card in the thread → toast "Sent to <name> · task due <date> · Undo · 10s" → `undoFileRequest({ requestId })`.
+- Admin card (SCREEN-010): "ACTION · ASK FOR A FILE", title, "Due <date> · “<message start>…”", Delivered / Seen <time> from Stream read state, and **Task in Documents › <task> ›** to the student page.
+
+**Book a call drawer** (SCREEN-011; replaces `InboxCallSheet.tsx`)
+
+- HOW (Online · in the app / At the Yangon office), DAY (the 5 slot days), TIME (open slots, with blocks and taken slots removed), STUDENT SEES ("Consultation booked · <day, date> · <time> · <Online|Office> · 45 min"), **Cancel** / **Send booking**.
+- Slots come from a mirror of `meetta-v3/shared/consultation/slots.ts` (shared test vectors, like the chat-events mirror) through `GET /api/inbox/students/[id]/booking-slots`. Send → Server Action `bookCallForStudent({ studentId, mode, date, time, requestId })`: inserts the booking under the live partial unique indexes, then the 13.3 `consultation_booked` event with `actorId` (introduction included), and invalidates the Consultations keys.
+- A student with an open booking: the drawer shows it with **Open in Consultations** instead of the picker. A student with no journey: the badge is disabled, with the reason on hover or tap.
+
+**Phone width:** both drawers open full screen under 768 px, with Cancel and Send pinned above the keyboard and the safe area. 768 px and up: a right drawer, as in the design. Dark mode on both.
+
+**Delete:** `InboxFileSheet.tsx`, `InboxCallSheet.tsx`, `InboxActionDialog.tsx` and their mock dictionary keys once the new drawers land.
+
+**Files (`telent-os`)**
+
+- `src/lib/server/inbox-file-request.ts` (+test), `inbox-book-call.ts` (+test), `consultation-slots.ts` mirror (+test), `chat-actions.ts` mirror (+test), the two GET routes.
+- `src/features/inbox/`: `ComposerActions.tsx`, `AskForFileDrawer.tsx`, `BookCallDrawer.tsx`, `ActionCard.tsx`, `queries.ts` keys, `Composer.tsx` and `ConversationMessage.tsx` hooks; dictionary `inboxWorkspace.action.*` (en, my).
 
 ### 13.5 Guides and templates
 
@@ -133,6 +157,8 @@ Sending, editing, deleting, reactions and read state go from the browser to Stre
 - 2026-12-03 · Group chat: every staff member is in every student's chat; the student sees "Meetta"; the admin shows each staff sender's name. Four steps: 13.1 group text chat, 13.2 images/video/stickers, 13.3 custom cards, 13.4 guides and templates. (User's call.)
 - 2026-12-03 · Edit own messages (both sides, "Edited"); delete only in the admin, own messages only. (User's call.)
 - 2026-12-03 · Deactivate revokes Stream tokens and removes chat membership; `stream-chat` added; docs approved. (User's call.)
+- 2026-12-07 · 13.4: Ask for a file covers the student's journey papers; **Other file…** searches the rest of the journey and stores uploads on the journey and in R2 through the existing paper pages (no free-typed name, no schema change); Book a call shows no host name (no schema change). (User's calls.)
+- 2026-12-07 · 13.4 lead's calls: badge row → right drawers (full screen under 768 px); due date sets the step's `due_at`; checklist ticks go into the message; Undo 10 s for file requests only; staff-authored action card in `custom.meetta_action`; 45-minute calls per the 03 constant.
 - 2026-12-03 · Lead's calls: thread list read on the server and filtered there; search by name; Stream client on every workspace page; sidebar count waits for area 20; 13.3/13.4 sheets stay unmounted until their step.
 
 ## Links

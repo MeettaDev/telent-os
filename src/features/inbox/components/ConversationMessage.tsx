@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { toast } from "sonner";
 import { useLocale } from "@/providers/locale-provider";
+import { pickText, yangonDayText } from "../lib/ask-file";
 import { attachmentLabel } from "../lib/attachment-label";
 import { timeLabel } from "../lib/format";
 import type { ThreadMessage } from "../lib/messages";
 import type { useThread } from "../hooks/useThread";
+import { ActionCard } from "./ActionCard";
 import { ThreadEvent } from "./ThreadEvent";
 import { eventText } from "../lib/event-text";
 import { MessageActions } from "./MessageActions";
@@ -18,6 +21,7 @@ type Props = {
   message: ThreadMessage;
   thread: ReturnType<typeof useThread>;
   nameOf: (senderId: string) => string;
+  studentId: number;
   /** Show "Seen" under this staff message. */
   seen: boolean;
   onOpenImage: (index: number) => void;
@@ -28,7 +32,7 @@ type Props = {
 };
 
 /** One message: bubble, attachments, quote, reactions and its hover menu. */
-export function ConversationMessage({ message: m, thread, nameOf, seen, onOpenImage, onOpenQuote, onReply, onEdit, onDelete }: Props) {
+export function ConversationMessage({ message: m, thread, nameOf, studentId, seen, onOpenImage, onOpenQuote, onReply, onEdit, onDelete }: Props) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
   if (m.event)
@@ -40,6 +44,24 @@ export function ConversationMessage({ message: m, thread, nameOf, seen, onOpenIm
           }} />
       </div>
     );
+  if (m.action) {
+    const c = t.action.card;
+    const due = yangonDayText(m.action.dueAt, locale);
+    return (
+      <div id={`msg-${m.id}`} className="flex flex-col">
+        <ActionCard
+          label={c.label}
+          title={pickText(m.action.title, locale)}
+          // The student sees the whole message, checklist lines included.
+          detail={`${c.detail.replace("{date}", due)}\n${m.text}`}
+          className="[&_p]:whitespace-pre-line"
+          statusLine={m.state === "sent" ? (m.seen ? c.seen : c.delivered) : undefined}
+          link={<Link href={`/students/${studentId}`}>{c.link}</Link>}
+        />
+        <p className="mt-1 self-end text-xs text-muted-foreground">{`${nameOf(m.senderId)} · ${timeLabel(m.at, locale)}`}</p>
+      </div>
+    );
+  }
   const canAct = m.state === "sent" && !m.deleted;
   return (
     <div id={`msg-${m.id}`} className="flex flex-col">

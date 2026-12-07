@@ -1,4 +1,5 @@
 // Mirror of meetta-v3/src/features/chat/utils/messages.ts for stampMs, isAlreadyExists, isUploadRefused and sendVerdict: keep identical.
+import { chatActionOf, type ChatAction } from "./chat-actions";
 import { chatEventOf, type ChatEvent } from "./chat-events";
 import { reactionOptions } from "./reactions";
 import { uploadOf, type AttachmentKind } from "./attachment-rules";
@@ -21,14 +22,14 @@ export type StreamMessageLike = {
   created_at?: Stamp;
   deleted_at?: Stamp;
   message_text_updated_at?: Stamp;
-  user?: { id?: string } | null;
+  user?: { id?: string; role?: string } | null;
   quoted_message_id?: string;
   quoted_message?: StreamMessageLike | null;
   reaction_groups?: Record<string, { count: number }> | null;
   own_reactions?: { type: string }[] | null;
   attachments?: StreamAttachment[] | null;
   /** stream-chat v10 keeps custom fields here; the event is read only through `chatEventOf` / `isMeettaEvent`. */
-  custom?: { meetta_event?: unknown } | null;
+  custom?: { meetta_event?: unknown; meetta_action?: unknown } | null;
 };
 
 /** The fields of a Stream attachment the Inbox reads. */
@@ -118,6 +119,8 @@ export type ThreadMessage = {
   quote?: { id: string; senderId: string; text: string; deleted: boolean; images: number; files: number; event?: ChatEvent };
   /** A system card or line from Meetta (13.3): no actions, no reactions. */
   event?: ChatEvent;
+  /** A staff file-request card (13.4); shown as a card, with no edit or delete. */
+  action?: ChatAction;
   reactions: { emoji: string; count: number; mine: boolean }[];
   images: ThreadImage[];
   files: ThreadFile[];
@@ -191,6 +194,7 @@ export function buildThreadMessages(
         files,
         uploads: [],
         event: chatEventOf(message) ?? undefined,
+        action: deleted ? undefined : (chatActionOf(message) ?? undefined),
       },
     ];
   });

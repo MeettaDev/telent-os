@@ -660,3 +660,17 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Mocks removed: none (new feature).
 - Validation: typecheck, lint (0 errors), tests pass in area 09 files (failures only in other sessions' in-progress files at the time), rolled-back db tests 11/11 (including held-lock and FOR SHARE concurrency), build. Security: no blocking finding; edge-cases: 1 blocking (mobile old slip), fixed. Live on UAT student 13 (permanent): staff registration on "UAT 09.1 A", Level 1 then Level 2, certificate and bank papers approved; "UAT 09.1 A" dates shifted and restored.
 - Next: 09.3 Long-term goals card, then the area 09 UAT.
+
+## 2026-12-07 — Admin primary color
+
+- Set the shared admin primary to `#0686EF` in both themes. Matched the chart, hover, and tint colors to the new blue and used dark text on primary fills for contrast.
+- Typecheck and lint completed (one unrelated lint warning). Tests: 1,150 passed and 81 skipped. The primary fill and text have a 5.44:1 contrast ratio. An in-progress Inbox change caused a local build error during the browser check.
+
+## 2026-12-07 — 13.4 Ask for a file and Book a call (admin)
+
+- Inbox composer gets a badge row. **Ask for a file** opens a drawer: the student's current papers to send or fix on top, **Other file…** searches the rest of the journey (paperless uploads count as one file), disabled rows say why, due chips from the server's Yangon today, three checklist ticks, a message, and a Student sees preview. Send writes the step's `due_at` under the journey lock, then posts a staff-authored card (`custom.meetta_action`, HMAC id). Undo for 10 s (author only, compare-and-set restore).
+- **Book a call** books a real consultation from the 03 slot rules (mirror `consultation-slots.ts`), refuses open/completed bookings and deactivated students, and posts the 13.3 booked line with the staff actor.
+- **Share a guide** and **Templates** use sample content (`src/features/inbox/mocks/composer-mocks.ts`, user's call): a template fills the composer, a guide posts plain staff text. 13.5 makes them real.
+- Thread preview shows "📎 <title>" for a card; cards never make Waiting. `InboxFileSheet` / `InboxActionDialog` and their keys deleted.
+- Validation: typecheck, lint clean; 1211 tests pass, 0 fail; build run before commit. Security: no blocking finding (3 small ones fixed). Edge-cases: blocking items fixed. Live on UAT student 13, cleaned up.
+- Open: follow-ups in `meetta-v3/docs/features/13-chat.md` §13.4. Next: 13.5.

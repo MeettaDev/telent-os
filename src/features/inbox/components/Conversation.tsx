@@ -10,6 +10,7 @@ import { useStaffList } from "@/features/staff/queries";
 import { useAttachmentPicker } from "../hooks/useAttachmentPicker";
 import { useActive } from "../hooks/useActive";
 import { useKeepBottom } from "../hooks/useKeepBottom";
+import { MAX_LENGTH } from "../hooks/useThreadActions";
 import { useThread } from "../hooks/useThread";
 import { acceptedExtensions } from "../lib/attachment-accept";
 import { attachmentLabel } from "../lib/attachment-label";
@@ -18,6 +19,7 @@ import { dayLabel } from "../lib/format";
 import type { InboxThreadDetail } from "../types";
 import { AttachmentStrip, DropOverlay } from "./AttachmentStrip";
 import { Composer } from "./Composer";
+import { ComposerActions } from "./ComposerActions";
 import { ConversationHeader } from "./ConversationHeader";
 import { ConversationDelete } from "./ConversationDelete";
 import { ConversationMessage } from "./ConversationMessage";
@@ -31,12 +33,14 @@ type Props = {
   name: string;
   detail?: InboxThreadDetail;
   stepLine?: string;
+  /** The student has an active journey (Book a call is allowed); unknown while loading counts as yes. */
+  canBook?: boolean;
   onBack: () => void;
   onInfo: () => void;
 };
 
 /** One open thread: header, messages and composer. Remount it (key) when the thread changes. */
-export function Conversation({ studentId, channelId, name, stepLine, onBack, onInfo }: Props) {
+export function Conversation({ studentId, channelId, name, stepLine, canBook = true, onBack, onInfo }: Props) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
   const session = useStaffSession();
@@ -188,6 +192,7 @@ export function Conversation({ studentId, channelId, name, stepLine, onBack, onI
               message={item.message}
               thread={thread}
               nameOf={nameOf}
+              studentId={studentId}
               seen={item.message.id === seenId}
               onOpenImage={(index) => setPreview({ id: item.message.id, index })}
               onOpenQuote={(id) => void openQuote(id)}
@@ -214,6 +219,16 @@ export function Conversation({ studentId, channelId, name, stepLine, onBack, onI
         }}
         onSubmit={() => void submit()}
         busy={sending || saving}
+        actions={!editing && <ComposerActions
+            studentId={studentId}
+            studentName={name}
+            canBook={canBook}
+            onSend={(text) => {
+              stick.current = true;
+              return thread.send(text);
+            }}
+            onInsert={(text) => setDraft((d) => (d.trim() ? `${d}\n${text}` : text).slice(0, MAX_LENGTH))}
+          />}
         banner={banner}
         editing={Boolean(editing)}
         error={error || picker.error}
