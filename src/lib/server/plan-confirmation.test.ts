@@ -1660,14 +1660,26 @@ test("09.0 same program, target met (paper scope): the paper attempts and saved 
 // ---------- 09.0 edge-case review: B1 and N3 ----------
 
 test("09.0 B1: a Score locked after a retake doesn't copy as completed even when the latest level meets the target", () => {
-  const previous = allPrevious().map((p) =>
-    p.stepKey === "topik:score" ? { ...p, status: "locked" as const, completedAt: null }
-    : p.stepKey === "topik:upload" ? { ...p, status: "locked" as const, completedAt: null }
-    : p,
-  );
+  // What a retake leaves (TOPIK_RETAKE_LOCKS): Register current; Test, Score, Upload locked. Upload
+  // keeps its Fix-needed certificate attempt in history (Q22), which must not be copied.
+  const fixNeeded = approved();
+  assert.ok(fixNeeded);
+  const previous = allPrevious().map((p) => {
+    if (p.stepKey === "topik:register") return { ...p, status: "current" as const, completedAt: null };
+    if (p.stepKey === "topik:upload")
+      return { ...p, status: "locked" as const, completedAt: null, attempt: { ...fixNeeded, status: "changes_requested" as const } };
+    if (p.stepKey === "topik:test" || p.stepKey === "topik:score")
+      return { ...p, status: "locked" as const, completedAt: null };
+    return p;
+  });
   const rows = mod.copyRows(journeyTree(), previous, ctx({ scoreMet: true }));
-  assert.notEqual(statusOf(rows, "topik:score"), "completed");
-  assert.notEqual(statusOf(rows, "topik:upload"), "current");
+  assert.equal(statusOf(rows, "topik:register"), "current");
+  assert.equal(statusOf(rows, "topik:test"), "locked");
+  assert.equal(statusOf(rows, "topik:score"), "locked");
+  assert.equal(statusOf(rows, "topik:upload"), "locked");
+  const upload = rows.steps.find((s) => s.stepKey === "topik:upload");
+  assert.ok(upload);
+  assert.equal(rows.submissions.filter((x) => x.taskStepId === upload.id).length, 0);
 });
 
 test("09.0 B1: a Save locked behind Plan doesn't copy as completed even when the report meets the target", () => {

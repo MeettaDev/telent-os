@@ -1,1 +1,77 @@
-{}
+{
+  "sidebar": {
+    "topikCalendar": "TOPIK calendar"
+  },
+  "topikCalendar": {
+    "title": "TOPIK calendar",
+    "description": "Test dates students pick when they register. A session's dates lock once a student picks it.",
+    "tableLabel": "TOPIK sessions",
+    "add": "Add session",
+    "edit": "Edit",
+    "retire": "Retire",
+    "restore": "Restore",
+    "showRetired": "Show retired",
+    "rowActions": "Actions for {name}",
+    "defaultName": "TOPIK",
+    "columns": {
+      "session": "Session",
+      "registerBy": "Register by",
+      "test": "Test",
+      "score": "Score",
+      "pickedBy": "Picked by",
+      "status": "Status",
+      "actions": "Row actions"
+    },
+    "status": {
+      "upcoming": "Upcoming",
+      "past": "Past",
+      "retired": "Retired",
+      "datesLocked": "Dates locked"
+    },
+    "noDate": "—",
+    "empty": "No TOPIK sessions yet. Add the next test dates.",
+    "loadFailed": "Could not load the TOPIK sessions. Reload the page and try again.",
+    "dialog": {
+      "addTitle": "Add TOPIK session",
+      "editTitle": "Edit TOPIK session",
+      "name": "Name (optional)",
+      "namePlaceholder": "TOPIK 104",
+      "registrationCloses": "Registration closes (optional)",
+      "testDate": "Test date",
+      "scoreRelease": "Score release",
+      "pickDate": "Pick a date",
+      "clearDate": "Clear date",
+      "save": "Save",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "close": "Close",
+      "reload": "Reload"
+    },
+    "errors": {
+      "testDateRequired": "Pick the test date.",
+      "testDatePast": "The test date can't be in the past.",
+      "scoreReleaseRequired": "Pick the score release date.",
+      "scoreReleaseAfterTest": "Score release must be after the test date.",
+      "registrationAfterTest": "Registration must close on or before the test date.",
+      "labelTooLong": "Name must be 80 characters or fewer.",
+      "duplicateTestDate": "Another session already uses this test date.",
+      "staleVersion": "Someone changed this session. Reload and try again.",
+      "datesLocked": "A student picked this session, so its dates are locked. Retire it and add a new one.",
+      "invalid": "Check the fields and try again.",
+      "failed": "Could not save. Try again."
+    },
+    "retireConfirm": {
+      "title": "Retire {name}?",
+      "description": "Students who picked it keep their dates. New students can't pick it.",
+      "confirm": "Retire",
+      "pending": "Retiring…"
+    },
+    "toasts": {
+      "added": "Session added",
+      "saved": "Session saved",
+      "retired": "Session retired",
+      "restored": "Session restored",
+      "failed": "Could not update the session. Try again."
+    }
+  }
+}

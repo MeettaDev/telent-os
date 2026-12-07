@@ -615,3 +615,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Mocks removed: the `topik`, `bank` and `tb` fixtures, the `longTerm` status, and the temporary copy file.
 - Validation: typecheck 0, lint 0 errors (3 warnings in seed stubs), `npm test` 994 pass, 0 fail, 66 skipped (the db tests), `npm run build` passes. Every blocking security and edge-case finding is fixed. Security has not yet re-checked the last carry fix (a locked Score or Save). No test rows left.
 - Next: 09, 10 and 11 in parallel sessions. 13.3 adds its `postChatEvent` calls through those sessions.
+
+## 2026-12-07 — 09.1 TOPIK calendar page
+
+- New page `/topik-calendar` (sidebar item after Routes): staff add, edit, retire and restore TOPIK sessions (`topik_sessions`). Table with Session, Register by, Test, Score, Picked by and Status; phone width uses stacked cards with a row menu. Edit shows only on upcoming sessions no student has picked; past rows can only be retired, retired rows restored.
+- Server: `src/lib/server/topik-sessions.ts`, `GET /api/topik-sessions` (`?retired=1`), Server Actions in `src/features/topik-calendar/actions.ts`, zod rules in `schema.ts`. Every route and action calls `requireStaff()`; writer ids come from the session. Update locks the row first, then checks "ever chosen" in a separate statement (security: one statement read a stale snapshot), then the version; a lock timeout maps to `STALE_VERSION`. "Picked by" counts only a current registration (a later retake drops it).
+- 09.0 follow-up: the retake carry test in `plan-confirmation.test.ts` now asserts the exact locked steps.
+- Validation: typecheck 0, lint 0 errors, `npm test` 1113 pass, 0 fail, 73 skipped, `npm run build` passes; DB tests rolled back. Security: 1 blocking (update snapshot) fixed. Edge-cases: none blocking; dialog refetch and stale close fixed. Row-lock live test: an update waits behind the student send's `FOR SHARE` (rolled back).
+- Test sessions on Neon: "UAT 09.1 A" (re-dated for a test, restored to test 2026-12-07, score 2026-12-08) and "UAT 09.1 B" (version 2) stay active for area 09 testing and get retired after the area UAT; "UAT 09.1 dup edited" and "UAT 09.1 past" are retired.
+- Myanmar text is on the review list. Next: 09.2 bank balance (mobile).

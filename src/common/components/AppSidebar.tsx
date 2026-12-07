@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import {
   CalendarCheck,
+  CalendarRange,
   CalendarDays,
   Landmark,
   ListChecks,
@@ -47,6 +48,7 @@ const items = [
     icon: Landmark,
   },
   { key: "routes", href: "/routes", icon: Route },
+  { key: "topikCalendar", href: "/topik-calendar", icon: CalendarRange },
   {
     key: "taskTemplates",
     href: "/task-templates",

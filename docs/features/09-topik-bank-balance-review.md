@@ -23,6 +23,10 @@ The ordered step list and **09.0 (shared foundation, built first; owns every fil
 
 ### 09.1 TOPIK calendar page
 
+Base commits (building started 2026-12-07): meetta-v3 `a9ec810`, telent-os `50376c2`.
+
+Build notes (lead calls, 2026-12-07): "Picked by" counts only a current registration (a retake newer than the journey's latest registration drops it, same current-cycle rule as mobile `GET /api/topik`); "Dates locked" stays "ever chosen". Extra copy: "Pick the score release date." (score release missing), "Check the fields and try again." (`INVALID`).
+
 **Scope.** A page where staff add, edit, retire and restore TOPIK sessions (`topik_sessions`, 09.0). Students pick from it when they register (mobile 09.1).
 
 **Route and place (lead calls).** `/topik-calendar` (`src/app/(workspace)/topik-calendar/page.tsx`, `layout.tsx` wrapping `StudentWorkspace` like `routes/`). Sidebar item `topikCalendar` ("TOPIK calendar", lucide `CalendarRange`) right after Routes. **Access:** every staff member (`admin`, `super_admin`) views and edits, as area 17 catalog pages; the route handler and every Server Action call `requireStaff()`; every write records `created_by`/`updated_by`/`retired_by` from the session.
