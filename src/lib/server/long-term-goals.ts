@@ -1,0 +1,363 @@
+import "server-only";
+import { z } from "zod";
+import type {
+  LongTermEnteredBy,
+  LongTermGoals,
+  LongTermSession,
+} from "@/features/students/types/long-term-goals";
+import {
+  opensOnForRead,
+  topikScoreOutcome,
+  yangonToday,
+  type WorkflowStatus,
+} from "@/shared/checklist/status";
+import { bankTarget, type BankTarget, type TopikTarget } from "@/shared/goals/targets";
+import { Prisma } from "./generated/prisma/client";
+import { defaultR2, viewLink, type R2Reader } from "./r2";
+import { runDb, type RunSql } from "./sql";
+import { checklistTopikTarget } from "./step-records";
+import { currentRegistrations } from "./topik-current-registrations";
+
+// Long-term goals card (09.3, feature doc 09 "09.3 Long-term goals card"): TOPIK and bank for one
+// student, staff only, from the active checklist plus the journey's records across its checklists.
+
+const headers = { "Cache-Control": "no-store" };
+
+type LogError = (line: string, error: unknown) => void;
+const defaultLogError: LogError = (line, error) => console.error(line, error);
+
+export type SlipFileFact = { id: string; name: string; mimeType: string; storageKey: string };
+
+/** What the reader loads for one student (everything scoped to that student's active journey). */
+export type LongTermFacts = {
+  topik: null | {
+    target: TopikTarget | null;
+    steps: { key: string; status: WorkflowStatus; opensAt: string | null }[];
+    currentRegistrationId: string | null;
+    heldInCycle: boolean;
+    cycleScoreLevel: number | null;
+    registrations: {
+      id: string;
+      sentAt: string;
+      session: LongTermSession | null;
+      slip: { attempt: number; files: SlipFileFact[] } | null;
+      retakeFollowed: boolean;
+      enteredBy: LongTermEnteredBy;
+    }[];
+    scores: { id: string; level: number; totalScore: number | null; recordedAt: string; enteredBy: LongTermEnteredBy }[];
+    certificateStatus: WorkflowStatus | null;
+  };
+  bank: null | {
+    target: BankTarget | null;
+    /** Newest first. */
+    reports: { id: string; amountMmk: number; owner: "father" | "mother" | "mine" | "joint"; reportedAt: string }[];
+    saveCompletedAt: string | null;
+    /** completed_at of bank-balance:hold on the active checklist; null while Hold is not completed. */
+    holdCompletedAt: string | null;
+    papers: { status: WorkflowStatus; issuedOn: string | null } | null;
+  };
+};
+
+export type LongTermReader = {
+  /** null: no such student. A student with no active checklist: both sections null. */
+  facts(studentId: number): Promise<LongTermFacts | null>;
+};
+
+export type LongTermDeps = {
+  getStaff: () => Promise<{ userId: number } | null>;
+  reader: LongTermReader;
+  r2?: () => R2Reader;
+  logError?: LogError;
+  today?: () => string;
+};
+
+const studentIdParam = z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.number().max(2147483647));
+
+export async function getLongTermGoals(studentId: number, deps: LongTermDeps): Promise<LongTermGoals | null> {
+  const facts = await deps.reader.facts(studentId);
+  if (!facts) return null;
+  const today = (deps.today ?? yangonToday)();
+  const sign = (file: SlipFileFact) =>
+    viewLink(file.id, file.storageKey, file.mimeType, deps.r2 ?? defaultR2, deps.logError ?? defaultLogError);
+  return {
+    topik: facts.topik && (await buildTopik(facts.topik, today, sign)),
+    bank: facts.bank && buildBank(facts.bank),
+  };
+}
+
+/** Under a known MMK goal (no goal, no target or no rate: never "below"). */
+const belowTarget = (amountMmk: number, target: BankTarget | null) =>
+  target !== null && target.source !== "none" && target.mmk !== null && amountMmk < target.mmk;
+
+function buildBank(b: BankFacts): NonNullable<LongTermGoals["bank"]> {
+  // Mobile rule (meetta-v3 server/bank buildBankBalance): lower than the previous report, both made
+  // after Save completed; reports from before Save never raise it.
+  const afterSave = (reportedAt: string) => b.saveCompletedAt !== null && reportedAt >= b.saveCompletedAt;
+  const reports = b.reports.map((r, i) => {
+    const previous = b.reports[i + 1];
+    return {
+      ...r,
+      change: previous ? r.amountMmk - previous.amountMmk : null,
+      lowerThanLast:
+        previous !== undefined && afterSave(previous.reportedAt) && afterSave(r.reportedAt) && r.amountMmk < previous.amountMmk,
+    };
+  });
+  const [latest] = b.reports;
+  const latestBelow = latest !== undefined && belowTarget(latest.amountMmk, b.target);
+  // Judged when Hold was confirmed: the latest report made at or before that moment (later ones don't count).
+  const holdAt = b.holdCompletedAt;
+  const atHold = holdAt === null ? undefined : b.reports.find((r) => r.reportedAt <= holdAt);
+  return {
+    target: b.target,
+    latest: latest ? { ...latest, belowTarget: latestBelow } : null,
+    reports,
+    holdBelowTarget: atHold !== undefined && belowTarget(atHold.amountMmk, b.target),
+    papers: b.papers,
+  };
+}
+
+type TopikFacts = NonNullable<LongTermFacts["topik"]>;
+type BankFacts = NonNullable<LongTermFacts["bank"]>;
+type Sign = (file: SlipFileFact) => Promise<{ url: string | null; expiresAt: string | null }>;
+
+async function buildTopik(t: TopikFacts, today: string, sign: Sign): Promise<NonNullable<LongTermGoals["topik"]>> {
+  const session = t.registrations.find((r) => r.id === t.currentRegistrationId)?.session ?? null;
+  const dates = session && { testDate: session.testDate, scoreReleaseOn: session.scoreReleaseOn };
+  const step = t.steps.find((s) => s.status !== "completed") ?? t.steps.at(-1);
+  return {
+    target: t.target,
+    step: step ? { key: step.key, status: step.status, opensOn: opensOnForRead(step.opensAt, dates, today) } : null,
+    session,
+    held: t.heldInCycle ? { level: t.cycleScoreLevel } : null,
+    registrations: await Promise.all(
+      t.registrations.map(async (r) => ({
+        ...r,
+        slip: r.slip && {
+          attempt: r.slip.attempt,
+          files: await Promise.all(
+            r.slip.files.map(async (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, ...(await sign(f)) })),
+          ),
+        },
+      })),
+    ),
+    // Q19: derived against the current target, never the stored outcome.
+    scores: t.scores.map((s) => ({ ...s, outcome: topikScoreOutcome(s.level, t.target) })),
+    certificate: t.certificateStatus && { status: t.certificateStatus },
+  };
+}
+
+// --- SQL reader ------------------------------------------------------------------------------------
+
+const sql = Prisma.sql;
+const iso = z.union([z.string(), z.date()]).transform((d) => new Date(d).toISOString());
+const num = z.union([z.number(), z.string(), z.bigint()]).transform(Number);
+const status = z.enum(["locked", "current", "submitted", "changes_requested", "completed"]);
+const date = (column: string) => sql`to_char(${Prisma.raw(column)}, 'YYYY-MM-DD')`;
+/** The writer: role and, for staff only, the name. */
+const writer = sql`w.role AS "writerRole", w.name::text AS "writerName"`;
+const enteredBy = (r: { writerRole: string; writerName: string | null }): LongTermEnteredBy =>
+  r.writerRole === "student" ? { role: "student", name: null } : { role: "staff", name: r.writerName };
+/** step_records `r` newer than the journey's latest topik_retake (the current cycle, 09.1 rule). */
+const inCycle = sql`r.recorded_at > COALESCE((SELECT max(x.recorded_at) FROM step_records x
+  WHERE x.journey_id = r.journey_id AND x.kind = 'topik_retake'), '-infinity'::timestamptz)`;
+
+const journeySchema = z.object({ journeyId: z.string().nullable(), checklistId: z.string().nullable() });
+const stepSchema = z.object({
+  id: z.string(),
+  taskKey: z.enum(["topik", "bank-balance"]),
+  key: z.string(),
+  status,
+  opensAt: z.string().nullable(),
+  completedAt: iso.nullable(),
+});
+const writerSchema = { writerRole: z.string(), writerName: z.string().nullable() };
+const registrationSchema = z.object({
+  id: z.string(),
+  sentAt: iso,
+  ...writerSchema,
+  sessionId: z.string().nullable(),
+  label: z.string().nullable(),
+  testDate: z.string().nullable(),
+  scoreReleaseOn: z.string().nullable(),
+  retired: z.boolean().nullable(),
+  attempt: z.number().int().nullable(),
+  files: z.array(z.object({ id: z.string(), name: z.string(), mimeType: z.string(), storageKey: z.string() })),
+  retakeFollowed: z.boolean(),
+  current: z.boolean(),
+});
+const scoreSchema = z.object({
+  id: z.string(),
+  details: z.object({ level: z.number().int(), totalScore: z.number().int().optional() }),
+  recordedAt: iso,
+  ...writerSchema,
+  inCycle: z.boolean(),
+});
+const owner = z.enum(["father", "mother", "mine", "joint"]);
+
+/** Every read is scoped to the student's active journey (and its active checklist for steps). */
+export function sqlLongTermReader(run: RunSql): LongTermReader {
+  return {
+    async facts(studentId) {
+      const [row] = await run(sql`
+        SELECT j.id AS "journeyId", j.active_checklist_id::text AS "checklistId"
+        FROM users u LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
+        WHERE u.id = ${studentId}::int AND u.role = 'student'`);
+      if (!row) return null;
+      const { journeyId, checklistId } = journeySchema.parse(row);
+      if (!journeyId || !checklistId) return { topik: null, bank: null };
+      const steps = z.array(stepSchema).parse(
+        await run(sql`
+          SELECT s.id::text, t.task_key AS "taskKey", s.step_key AS key, s.status::text AS status,
+            s.config->>'opensAt' AS "opensAt", s.completed_at AS "completedAt"
+          FROM student_checklist_tasks ct
+            JOIN tasks t ON t.id = ct.task_id AND t.journey_id = ct.journey_id AND t.task_key IN ('topik', 'bank-balance')
+            JOIN task_steps s ON s.task_id = t.id AND s.parent_step_id IS NULL
+          WHERE ct.checklist_id = ${checklistId}::uuid AND ct.journey_id = ${journeyId}
+          ORDER BY s.sort_order, s.step_key`),
+      );
+      const topikSteps = steps.filter((s) => s.taskKey === "topik");
+      const bankSteps = steps.filter((s) => s.taskKey === "bank-balance");
+      return {
+        topik: topikSteps.length ? await topikFacts(run, journeyId, checklistId, topikSteps) : null,
+        bank: bankSteps.length ? await bankFacts(run, journeyId, checklistId, bankSteps) : null,
+      };
+    },
+  };
+}
+
+type StepRow = z.infer<typeof stepSchema>;
+
+async function topikFacts(run: RunSql, journeyId: string, checklistId: string, steps: StepRow[]): Promise<TopikFacts> {
+  // Registrations across the journey's checklists by step key. The slip is the submission named by the
+  // record on that same register step, and its files are this journey's only.
+  const registrations = z.array(registrationSchema).parse(
+    await run(sql`
+      WITH ${currentRegistrations}
+      SELECT r.id::text, r.recorded_at AS "sentAt", ${writer},
+        ts.id::text AS "sessionId", ts.label, ${date("ts.test_date")} AS "testDate",
+        ${date("ts.score_release_on")} AS "scoreReleaseOn", ts.retired_at IS NOT NULL AS retired,
+        sub.attempt,
+        COALESCE((SELECT json_agg(json_build_object('id', e.id, 'name', e.name, 'mimeType', e.mime_type,
+            'storageKey', e.storage_key) ORDER BY f.sort_order)
+          FROM submission_file f JOIN evidence_files e ON e.id = f.evidence_file_id AND e.journey_id = f.journey_id
+          WHERE f.submission_id = sub.id AND f.journey_id = r.journey_id), '[]'::json) AS files,
+        EXISTS (SELECT 1 FROM step_records x WHERE x.journey_id = r.journey_id AND x.kind = 'topik_retake'
+          AND x.recorded_at > r.recorded_at) AS "retakeFollowed",
+        EXISTS (SELECT 1 FROM current_registration c WHERE c.journey_id = r.journey_id AND c.id = r.id) AS current
+      FROM step_records r
+        JOIN task_steps s ON s.id = r.task_step_id AND s.task_id = r.task_id AND s.step_key = 'topik:register'
+        JOIN users w ON w.id = r.recorded_by
+        LEFT JOIN topik_sessions ts ON ts.id::text = r.details->>'sessionId'
+        LEFT JOIN submission sub ON sub.id::text = r.details->>'submissionId'
+          AND sub.task_step_id = r.task_step_id AND sub.task_id = r.task_id
+      WHERE r.journey_id = ${journeyId} AND r.kind = 'topik_registration'
+      ORDER BY r.recorded_at DESC, r.id DESC`),
+  );
+  const scores = z.array(scoreSchema).parse(
+    await run(sql`
+      SELECT r.id::text, r.details, r.recorded_at AS "recordedAt", ${writer}, ${inCycle} AS "inCycle"
+      FROM step_records r
+        JOIN task_steps s ON s.id = r.task_step_id AND s.task_id = r.task_id AND s.step_key = 'topik:score'
+        JOIN users w ON w.id = r.recorded_by
+      WHERE r.journey_id = ${journeyId} AND r.kind = 'topik_score'
+      ORDER BY r.recorded_at DESC, r.id DESC`),
+  );
+  const [held] = await run(sql`
+    SELECT EXISTS (SELECT 1 FROM step_records r WHERE r.journey_id = ${journeyId}
+      AND r.kind = 'topik_certificate_held' AND ${inCycle}) AS held`);
+  return {
+    target: await checklistTopikTarget(run, checklistId),
+    steps: steps.map((s) => ({ key: s.key, status: s.status, opensAt: s.opensAt })),
+    currentRegistrationId: registrations.find((r) => r.current)?.id ?? null,
+    heldInCycle: z.object({ held: z.boolean() }).parse(held).held,
+    cycleScoreLevel: scores.find((s) => s.inCycle)?.details.level ?? null,
+    registrations: registrations.map((r) => ({
+      id: r.id,
+      sentAt: r.sentAt,
+      session:
+        r.sessionId && r.testDate && r.scoreReleaseOn
+          ? { id: r.sessionId, label: r.label, testDate: r.testDate, scoreReleaseOn: r.scoreReleaseOn, retired: r.retired === true }
+          : null,
+      slip: r.attempt === null ? null : { attempt: r.attempt, files: r.files },
+      retakeFollowed: r.retakeFollowed,
+      enteredBy: enteredBy(r),
+    })),
+    scores: scores.map((s) => ({
+      id: s.id,
+      level: s.details.level,
+      totalScore: s.details.totalScore ?? null,
+      recordedAt: s.recordedAt,
+      enteredBy: enteredBy(s),
+    })),
+    certificateStatus: steps.find((s) => s.key === "topik:upload")?.status ?? null,
+  };
+}
+
+async function bankFacts(run: RunSql, journeyId: string, checklistId: string, steps: StepRow[]): Promise<BankFacts> {
+  const [t] = await run(sql`
+    SELECT up.bank_proof_krw AS "programKrw", ro.bank_proof_capital_krw AS "capitalKrw",
+      ro.bank_proof_regional_krw AS "regionalKrw", un.region,
+      (SELECT cr.per_krw::float8 FROM currency_rates cr WHERE cr.currency = 'MMK') AS rate
+    FROM student_checklists c
+      LEFT JOIN university_programs up ON up.id = c.university_program_id
+      LEFT JOIN universities un ON un.id = up.university_id
+      LEFT JOIN routes ro ON ro.id = c.route_id
+    WHERE c.id = ${checklistId}::uuid AND c.journey_id = ${journeyId}`);
+  const inputs = z
+    .object({
+      programKrw: num.nullable(),
+      capitalKrw: num.nullable(),
+      regionalKrw: num.nullable(),
+      region: z.string().nullable(),
+      rate: z.number().nullable(),
+    })
+    .parse(t);
+  const reports = z.array(z.object({ id: z.string(), amountMmk: num, owner, reportedAt: iso })).parse(
+    await run(sql`
+      SELECT b.id::text, b.amount_mmk AS "amountMmk", b.owner, b.reported_at AS "reportedAt"
+      FROM bank_balance_reports b WHERE b.journey_id = ${journeyId}
+      ORDER BY b.reported_at DESC, b.id DESC`),
+  );
+  const step = (key: string) => steps.find((s) => s.key === key);
+  const save = step("bank-balance:save");
+  const upload = step("bank-balance:upload");
+  const hold = step("bank-balance:hold");
+  let papers: BankFacts["papers"] = null;
+  if (upload) {
+    // issued_on is written on the bank certificate's files only (09.0 review).
+    const [issued] = await run(sql`
+      SELECT ${date("max(e.issued_on)")} AS "issuedOn" FROM evidence_files e
+      WHERE e.task_step_id = ${upload.id}::uuid AND e.journey_id = ${journeyId}`);
+    papers = { status: upload.status, issuedOn: z.object({ issuedOn: z.string().nullable() }).parse(issued).issuedOn };
+  }
+  return {
+    target: bankTarget({
+      programKrw: inputs.programKrw,
+      routeCapitalKrw: inputs.capitalKrw,
+      routeRegionalKrw: inputs.regionalKrw,
+      region: inputs.region,
+      mmkPerKrw: inputs.rate,
+    }),
+    reports,
+    saveCompletedAt: save?.status === "completed" ? save.completedAt : null,
+    holdCompletedAt: hold?.status === "completed" ? hold.completedAt : null,
+    papers,
+  };
+}
+
+export const dbLongTermReader = sqlLongTermReader(runDb);
+
+/** GET /api/students/[id]/long-term-goals: 401 without staff, 404 bad id or not a student, no-store. */
+export async function longTermGoalsResponse(id: string, deps: LongTermDeps): Promise<Response> {
+  if (!(await deps.getStaff())) return Response.json({ error: "unauthorized" }, { status: 401, headers });
+  const studentId = studentIdParam.safeParse(id);
+  if (!studentId.success) return Response.json({ error: "not_found" }, { status: 404, headers });
+  try {
+    const body = await getLongTermGoals(studentId.data, deps);
+    if (!body) return Response.json({ error: "not_found" }, { status: 404, headers });
+    return Response.json(body, { headers });
+  } catch (error) {
+    (deps.logError ?? defaultLogError)(`long_term_goals.read_failed student=${studentId.data}`, error);
+    return Response.json({ error: "failed" }, { status: 500, headers });
+  }
+}

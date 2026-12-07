@@ -16,6 +16,7 @@ import { topikTarget } from "@/shared/goals/targets";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
+import { currentRegistrations } from "./topik-current-registrations";
 
 // Checklist process view (feature doc 06.3), read-only, any staff member. Mirrors the mobile
 // GET /api/checklist (meetta-v3 server/checklist): four reads, every child read scoped through
@@ -84,7 +85,7 @@ type AttemptRow = {
   decided_at: Date | null;
 };
 
-/** 09.0: the session of the journey's latest topik_registration (dates YYYY-MM-DD), or null. */
+/** The session of the journey's current-cycle topik_registration (dates YYYY-MM-DD), or null. */
 export type SessionRow = { test_date: string; score_release_on: string } | null;
 
 export type TreeRows = {
@@ -171,12 +172,13 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
           AND s.step_key IN (${Prisma.join([...taskRowStepKeys])})
           AND a.attempt = (SELECT max(b.attempt) FROM submission b WHERE b.task_step_id = s.id)
         ORDER BY s.task_id, (a.status = 'submitted') DESC, a.submitted_at DESC, a.attempt DESC`,
-      // 09.0: the session of the latest topik_registration on any of the journey's checklists.
+      // 09.3: the current cycle's session (retake rule, currentRegistrations): none after a retake
+      // until she registers again.
       client.$queryRaw<{ test_date: string; score_release_on: string }[]>`
+        WITH ${currentRegistrations}
         SELECT ts.test_date::text AS test_date, ts.score_release_on::text AS score_release_on
-        FROM step_records r JOIN topik_sessions ts ON ts.id::text = r.details->>'sessionId'
-        WHERE r.journey_id = ${journeyId} AND r.kind = 'topik_registration'
-        ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1`,
+        FROM current_registration x JOIN topik_sessions ts ON ts.id::text = x.session_id
+        WHERE x.journey_id = ${journeyId}`,
       client.$queryRaw<{ today: string }[]>`
         SELECT (now() AT TIME ZONE 'Asia/Yangon')::date::text AS today`,
     ]);

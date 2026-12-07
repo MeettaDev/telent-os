@@ -674,3 +674,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Thread preview shows "📎 <title>" for a card; cards never make Waiting. `InboxFileSheet` / `InboxActionDialog` and their keys deleted.
 - Validation: typecheck, lint clean; 1211 tests pass, 0 fail; build run before commit. Security: no blocking finding (3 small ones fixed). Edge-cases: blocking items fixed. Live on UAT student 13, cleaned up.
 - Open: follow-ups in `meetta-v3/docs/features/13-chat.md` §13.4. Next: 13.5.
+
+## 2026-12-07 — 09.3 Long-term goals card (admin)
+
+- Student page gets a **Long-term goals** card (shown when the active checklist has `topik` or `bank-balance`), read from `GET /api/students/[id]/long-term-goals` → `getLongTermGoals` (`src/lib/server/long-term-goals.ts`, staff session, 5-minute signed slip links).
+- TOPIK: target and its source, current step badge ("Opens <date>" for a gated locked or current step), current session (Retired badge), "Certificate held", registrations (slip vN or "Added by staff", Retake), scores (Passed / Below target), certificate review link.
+- Bank: target in KRW and about MMK ("MMK rate not set" when missing), latest report with Below target, report trend (change, "No change", "Lower than last report", first 5 then Show all), "Hold confirmed below target" judged by the report that stood at confirm, papers review link.
+- The retake rule (`currentRegistrations`) moved to `src/lib/server/topik-current-registrations.ts` and now also feeds the student checklist session.
+- Validation: typecheck, lint clean; 1216 tests pass, 0 fail; db test 2/2 on UAT student 13 (read-only, counts unchanged); build run before commit. Security: no blocking finding. Edge-cases: B1 (Opens badge) fixed and re-verified. ui: one Myanmar badge wrap at 375 px fixed.
+- Open: unseen card states (Opens, No change, Show all, Retired, Certificate held, error) go to the area 09 UAT. Next: area 09 edge-case review, UAT, retro.

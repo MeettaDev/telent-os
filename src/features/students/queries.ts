@@ -6,6 +6,7 @@ import { studentDetailSchema } from "./types/detail";
 import { studentsListSchema, studentsSummarySchema } from "./types/list";
 import { clearPlanDrafts } from "./lib/plan-form";
 import { planPageSchema } from "./types/plan";
+import { longTermGoalsSchema } from "./types/long-term-goals";
 import {
   documentReviewSchema,
   paperDocumentReviewSchema,
@@ -237,6 +238,31 @@ export function useStudentPlan(id: number | null) {
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return planPageSchema.parse(await response.json());
+    },
+  });
+}
+
+/**
+ * The Long-term goals card from GET /api/students/[id]/long-term-goals (09.3). Stale after 4 minutes
+ * (signed slip links last 5) or when a write invalidates `studentKeys.all`. `id` null never fetches.
+ */
+export function useLongTermGoals(id: number | null) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: studentKeys.longTermGoals(id ?? 0),
+    enabled: id !== null,
+    staleTime: 4 * 60_000, // slip links expire after 5 minutes: refetch before they go stale
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: noRetry4xx,
+    queryFn: async () => {
+      const response = await fetch(`/api/students/${id}/long-term-goals`, {
+        cache: "no-store",
+      });
+      if (response.status === 401) signInAgain(queryClient);
+      if (!response.ok) throw new ResponseError(response.status);
+      return longTermGoalsSchema.parse(await response.json());
     },
   });
 }

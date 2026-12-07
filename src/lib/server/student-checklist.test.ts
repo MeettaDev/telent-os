@@ -335,3 +335,34 @@ test("09.0: opensOn on a gated step only while today is before the session date"
   tree = { ...sampleTree, steps: [gated("testDate")], session: null, today: "2027-04-11" };
   assert.equal((await body(await get())).checklist?.tasks[1]?.steps[0]?.opensOn, null);
 });
+
+// --- 09.3: the TOPIK session follows the retake rule (currentRegistrations) -------------------------
+
+/**
+ * A fake client for sqlChecklistStore.tree. The journey's newest topik_registration names `latest`;
+ * `current` is what the current cycle holds (the retake rule): what a "latest registration" read and a
+ * current_registration read each see.
+ */
+async function treeSession(latest: string, current: string | null) {
+  const { Prisma } = await import("./generated/prisma/client");
+  const dates = (id: string) => ({ test_date: `${id}-04-12`, score_release_on: `${id}-05-21` });
+  const client = {
+    $queryRaw: async (first: TemplateStringsArray, ...values: unknown[]) => {
+      const query = Prisma.sql(first, ...(values as Parameters<typeof Prisma.sql>[1][]));
+      if (query.sql.includes("AS today")) return [{ today: "2027-01-01" }];
+      if (!query.sql.includes("topik_sessions")) return [];
+      if (!query.sql.includes("current_registration")) return [dates(latest)];
+      assert.ok(query.values.includes("j-13"), "scoped to the journey");
+      return current ? [dates(current)] : [];
+    },
+  } as unknown as Parameters<typeof mod.sqlChecklistStore>[0];
+  return (await mod.sqlChecklistStore(client).tree("c-1", "j-13")).session;
+}
+
+test("09.3: a retake with no new registration shows no session", async () => {
+  assert.equal(await treeSession("2026", null), null);
+});
+
+test("09.3: a retake followed by a new registration shows the new session", async () => {
+  assert.deepEqual(await treeSession("2026", "2027"), { test_date: "2027-04-12", score_release_on: "2027-05-21" });
+});

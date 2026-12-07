@@ -30,6 +30,7 @@ import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
 import { staffJson } from "./staff-json";
 import { recordInTx, sqlStepRecordTx, type RecordCode, type RecordRow, type StepRecordTx } from "./step-records";
 import { like } from "./students";
+import { currentRegistrations } from "./topik-current-registrations";
 
 // TOPIK calendar (09.1, feature doc 09 "09.1 TOPIK calendar page"): staff add, edit, retire and
 // restore topik_sessions. Every staff member edits (area 17 rule). No delete exists (09.0 trigger).
@@ -66,28 +67,7 @@ const date = (column: string) => sql`to_char(${Prisma.raw(column)}, 'YYYY-MM-DD'
 const everChosen = sql`EXISTS (SELECT 1 FROM step_records r
   WHERE r.kind = 'topik_registration' AND r.details->>'sessionId' = s.id::text)`;
 
-/**
- * Current-cycle registrations (09.4): one SQL piece for the Students table and Picked by, so they
- * always agree. Per active journey whose active checklist has the TOPIK task: its latest
- * topik_registration when no topik_retake is newer (the current cycle, as mobile GET /api/topik).
- * CTE `current_registration` (journey_id, id, session_id, recorded_at, recorded_by). Use after WITH.
- */
-export const currentRegistrations = sql`
-  latest_registration AS (
-    SELECT DISTINCT ON (r.journey_id) r.journey_id, r.id, r.details->>'sessionId' AS session_id,
-      r.recorded_at, r.recorded_by
-    FROM step_records r JOIN student_journeys j ON j.id = r.journey_id AND j.status = 'active'
-    WHERE r.kind = 'topik_registration' AND EXISTS (
-      SELECT 1 FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id
-      WHERE ct.checklist_id = j.active_checklist_id AND t.task_key = 'topik')
-    ORDER BY r.journey_id, r.recorded_at DESC, r.id DESC
-  ),
-  current_registration AS (
-    SELECT l.* FROM latest_registration l
-    WHERE NOT EXISTS (
-      SELECT 1 FROM step_records x
-      WHERE x.journey_id = l.journey_id AND x.kind = 'topik_retake' AND x.recorded_at > l.recorded_at)
-  )`;
+export { currentRegistrations };
 
 /**
  * The list: picked-by counts the current-cycle registrations naming the session
