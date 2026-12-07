@@ -690,3 +690,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Environment: R2 bucket CORS now allows `http://localhost:3000` (owner, 2026-12-07); before that every admin staff upload failed.
 - Fixes `d59a70d`: `StageTasksCard` shows step progress for a current task with no student papers (new `stage-task-subtitle.ts`); review copy uses the real checks count; a failed staff upload disables only Save (it used to lock the whole Record sheet). The db test moved to student 13 in `32a748d`.
 - Open: the Fix-chip carry into the fix dialog (to try on area 09's student 1240); the turn pill still reads Student on staff-recorded tasks; Myanmar admin shows some English dates.
+
+## 2026-12-07 — 13.5 Guides and templates (admin)
+
+- `/settings/guides` (linked from My account as "Guides & templates"), any active staff: Guides and Templates tabs, Active/Archived filter, search, 30 per page, all in the URL; table at 1024 px and up, cards below. New/Edit dialog with English required and Myanmar optional; a stale version shows "Someone else changed this; reload"; Archive (with confirm) and Restore, no delete. Save is locked while saving.
+- Server: `src/lib/server/chat-content.ts` (one engine for both tables), `chat-guides.ts`, `chat-templates.ts`, GET `/api/guides` and `/api/reply-templates`, Server Actions in `src/features/chat-content/actions.ts`.
+- Inbox: Share a guide drawer (`shareGuide`, HMAC id `action-guide-<requestId>`, retry-safe, `STUDENT_DEACTIVATED`/`ARCHIVED`/`NOT_FOUND`/`CHAT_FAILED`), guide card in the thread, Templates ▾ fills the composer.
+- Mocks removed: the 13.4 `mocks/composer-mocks.ts`, `MockDrawer.tsx` and the `inboxWorkspace.action.mock.*` keys.
+- Validation: typecheck, lint (one existing warning), 1237 tests pass, 0 fail, `chat-content.db.test.ts` 6/6 rolled back, build. Security: 2 minor fixed. Edge-cases: 2 blocking fixed and re-verified; accepted items in `meetta-v3/docs/features/13-chat.md` §13.5. ui: the 768 px clipping fixed.
+- Next: area 13 UAT, then the retro.
