@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-07 — 10 University application retro
+
+- User iOS walkthrough of student 13 passed (view-only; student 13 belongs to area 12), so area 10 is accepted.
+- Keep: one backend per repo; the live loop on the UAT student doubles as the UAT (it caught the failed-upload lock, the "Not sent yet" subtitle and the check-count copy).
+- Changed: the grill checklist asks how UAT tests each time-gated action and what a failed upload blocks in each form. Team size unchanged.
+- Slowest: real students read during testing (fixed by naming allowed ids in every brief), R2 CORS and the 8081 Metro going away, the time-gated practice Complete (untested live), student 13 passing between areas mid-test.
+- Open small fixes: the turn pill reads "Student" on staff-recorded tasks; some dates show in English in the Myanmar admin. Handed over: fix-chip carry into the fix dialog (area 09, student 1240); three info child steps left `current` under the completed application task (area 11).
+
 ## 2026-12-07 — 12.1 Arrival card
 
 - Student page shows an Arrival card once the visa is Issued (rows: Flight ticket, Flight details, Before you fly, Arrived, Dorm + school, ARC), read from `GET /api/students/[id]/arrival` (`studentKeys.arrival`). View opens the ticket, contract and ARC read-only (registry `arrival-ticket`/`arrival-contract`/`arrival-arc`, `decide: false`). Staff add or change flight details through `recordStepOutcome` (`arrival_itinerary`, the only `GENERIC_SHARED` kind; `STALE`, `STEP_NOT_OPEN`; save sends `studentId`). ARC due from `src/shared/arrival/dates.ts`, parity-tested against meetta-v3.
