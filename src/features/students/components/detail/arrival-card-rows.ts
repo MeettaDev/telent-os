@@ -91,7 +91,7 @@ export function arrivalRows({ c, studentId, t, locale, openFlight }: ArrivalRowO
       detail:
         [leave && fill(t.detail.leaves, { when: leave }), land && fill(t.detail.lands, { when: land })].filter(Boolean).join(" · ") ||
         t.detail.notAdded,
-      badge: badge(c.itinerary ? "saved" : "waiting"),
+      badge: badge(it && Object.keys(it).length > 0 ? "saved" : "waiting"),
       action: { label: action, ariaLabel: label(action, title), onClick: openFlight },
     });
   }

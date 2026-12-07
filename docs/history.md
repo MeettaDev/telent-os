@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-07 — 12 Arrival card: UAT passed
+
+- Agent UAT on student 13 (admin + Expo web): 10/10 pass. Staff and student flight details both ways, STALE on a save from an older view, View ticket/contract/ARC read-only, ARC due date matches mobile, en/my, light/dark.
+- UAT fixes: the Flight details badge says "Saved" only when the latest itinerary has a field (a blank `{}` row keeps the waiting badge); `arrival-case.ts` shows a step's latest attempt only when the step is submitted or completed, so a reset step shows no old file. Tests added for both.
+- Not checked by hand: the admin card in English dark mode on desktop (the user skipped the manual walkthrough). Next: area 12 retro.
+
 ## 2026-12-07 — 10 University application retro
 
 - User iOS walkthrough of student 13 passed (view-only; student 13 belongs to area 12), so area 10 is accepted.

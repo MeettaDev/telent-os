@@ -53,3 +53,12 @@ test("arrival in Korea time shows the ARC due day and the review link", () => {
   assert.equal(row(c, "flight")?.action?.label, "Change");
   assert.equal(row(c, "ticket")?.action?.href, "/students/7/review/arrival-ticket");
 });
+
+test("a blank latest itinerary still reads as waiting, not saved", () => {
+  const c: ArrivalCase = { ...base, itinerary: { id: "i", details: {}, recordedAt: "x", staffNote: null } };
+  const flight = row(c, "flight");
+  assert.equal(flight?.badge.label, t.badge.waiting);
+  assert.equal(flight?.detail, t.detail.notAdded);
+  const filled: ArrivalCase = { ...base, itinerary: { id: "i", details: { departOn: "2026-03-01" }, recordedAt: "x", staffNote: null } };
+  assert.equal(row(filled, "flight")?.badge.label, t.badge.saved);
+});

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { testEnv } from "./auth-test-utils";
+import type { WorkflowStatus } from "@/shared/checklist/status";
 import type { ArrivalCaseFacts, ArrivalCaseReader } from "./arrival-case";
 
 let mod: typeof import("./arrival-case");
@@ -134,4 +135,18 @@ test("a cleared itinerary ({}) shows empty details; a stored row that breaks the
   const res = await mod.arrivalCaseResponse("1111", { ...deps(), logError: (line) => lines.push(line) });
   assert.equal(res.status, 500);
   assert.deepEqual(lines, ["arrival.read_failed student=1111 row=arrival_itinerary"]);
+});
+
+test("latestAttempt only while its step is submitted or completed (a reopened or re-locked step shows no old file)", async () => {
+  const at = (status: WorkflowStatus) => {
+    const f = facts();
+    f.steps = f.steps.map((s) => (s.key === "book-flight" ? { ...s, status } : s));
+    return f;
+  };
+  for (const [status, shown] of [["completed", true], ["submitted", true], ["current", false], ["locked", false], ["changes_requested", false]] as const) {
+    loaded = { student: true, facts: at(status) };
+    const r = await mod.getArrivalCase(1111, deps());
+    assert.ok(r.ok && r.case);
+    assert.deepEqual(r.case.steps.bookFlight?.latestAttempt, shown ? attempt : null, status);
+  }
 });

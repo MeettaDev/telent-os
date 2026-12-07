@@ -76,7 +76,10 @@ export function buildArrivalCase(f: ArrivalCaseFacts): ArrivalCase | null {
   };
   const upload = <D extends string>(key: UploadKey, documentId: D): Upload<D> | null => {
     const s = step(key);
-    return s && { ...s, documentId, latestAttempt: f.attempts[key] };
+    if (!s) return null;
+    // Only a sent step shows its file: a step that reopened or re-locked never shows an old "Sent".
+    const sent = s.status === "submitted" || s.status === "completed";
+    return { ...s, documentId, latestAttempt: sent ? f.attempts[key] : null };
   };
   let itinerary: ArrivalCase["itinerary"] = null;
   if (f.itinerary) {
