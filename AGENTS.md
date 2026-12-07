@@ -27,6 +27,7 @@ Read the doc that matches the feature you touch. Each doc lists its area's order
 | TOPIK and bank balance review | [09-topik-bank-balance-review](docs/features/09-topik-bank-balance-review.md) |
 | University application review | [10-university-application-review](docs/features/10-university-application-review.md) |
 | Visa review | [11-visa-review](docs/features/11-visa-review.md) |
+| Arrival card | [12-arrival](docs/features/12-arrival.md) |
 | Inbox | [13-inbox](docs/features/13-inbox.md) |
 | Notifications (staff bell) | [19-notifications](docs/features/19-notifications.md) |
 | Dashboard metrics and sidebar counts | [20-dashboard-metrics](docs/features/20-dashboard-metrics.md) |
