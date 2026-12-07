@@ -29,8 +29,8 @@ export type ChatMessage = {
   attachments: AttachmentSummary;
   /** A 13.3 event or card: from `meetta` with the chatEventField present. Never the preview, never Waiting. */
   event: boolean;
-  /** 13.4: a staff action card's paper title (chatActionOf); the preview shows "📎 <title>". */
-  actionTitle?: string;
+  /** A staff action card's thread preview (chatActionOf): "📎 <paper>" (13.4) or "📘 <guide>" (13.5), English titles. */
+  actionPreview?: string;
 };
 /** A student channel with its newest messages, newest first. */
 export type ChannelThread = { channelId: string; messages: ChatMessage[] };
@@ -271,7 +271,7 @@ export function chatMessageOf(m: StreamMessage): ChatMessage {
     attachments: attachmentSummary(m.attachments),
     // The shared rule (author `meetta` + field present, parsed or not; never `silent`).
     event: isMeettaEvent(m),
-    ...(action ? { actionTitle: action.title.en } : {}),
+    ...(action ? { actionPreview: `${action.kind === "guide" ? "📘" : "📎"} ${action.title.en}` } : {}),
   };
 }
 

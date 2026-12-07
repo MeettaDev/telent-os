@@ -223,10 +223,6 @@ export function Conversation({ studentId, channelId, name, stepLine, canBook = t
             studentId={studentId}
             studentName={name}
             canBook={canBook}
-            onSend={(text) => {
-              stick.current = true;
-              return thread.send(text);
-            }}
             onInsert={(text) => setDraft((d) => (d.trim() ? `${d}\n${text}` : text).slice(0, MAX_LENGTH))}
           />}
         banner={banner}

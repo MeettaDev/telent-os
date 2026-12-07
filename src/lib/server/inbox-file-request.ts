@@ -303,6 +303,7 @@ export function createAskForFile(deps: Deps) {
       const action = chatActionSchema.safeParse(existing.action);
       const same =
         action.success &&
+        action.data.kind === "file_request" &&
         existing.userId === author &&
         existing.cid === `student_chat:${channelIdOf(input.studentId)}` &&
         action.data.taskStepId === input.taskStepId &&
@@ -376,7 +377,8 @@ export function createUndoFileRequest(deps: Deps) {
       const card = await stream.getCard(messageId);
       const studentId = Number(card?.cid.match(STUDENT_CID)?.[1]);
       const action = chatActionSchema.safeParse(card?.action);
-      if (!card || card.userId !== String(staff.userId) || !studentId || !action.success) return { ok: false, code: "NOT_FOUND" };
+      if (!card || card.userId !== String(staff.userId) || !studentId || !action.success || action.data.kind !== "file_request")
+        return { ok: false, code: "NOT_FOUND" };
       // A repeat after a lost response skips the window and the delete; the restore is compare-and-set.
       if (!card.deleted) {
         if (deps.now() - card.createdAt > UNDO_WINDOW_MS) return { ok: false, code: "TOO_LATE" };

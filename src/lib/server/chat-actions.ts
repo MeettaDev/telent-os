@@ -9,9 +9,9 @@ import { prop } from "./pg-errors";
 // Action cards (13.4), server side: the fixed message id, the card text and the Stream calls. The
 // card is the staff member's own message (never Waiting) with the payload under custom.meetta_action.
 
-/** `action-file-<requestId>-<first 32 hex of HMAC-SHA256(base, STREAM_API_SECRET)>`, like chatEventMessageId. */
-export const chatActionMessageId = (requestId: string, secret: string) => {
-  const base = `action-file-${requestId}`;
+/** `action-<file|guide>-<requestId>-<first 32 hex of HMAC-SHA256(base, STREAM_API_SECRET)>`, like chatEventMessageId. */
+export const chatActionMessageId = (requestId: string, secret: string, kind: "file" | "guide" = "file") => {
+  const base = `action-${kind}-${requestId}`;
   return `${base}-${createHmac("sha256", secret).update(base).digest("hex").slice(0, 32)}`;
 };
 

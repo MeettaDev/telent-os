@@ -67,3 +67,32 @@ export const staffPaperlessFileRequestMessage = {
     meetta_action: paperlessFileRequestAction
   }
 };
+
+// Guide cards (13.5): a shared guide's id, title and summary as they were when it was shared;
+// Read › opens the live guide (GET /api/guides/:id).
+export const guideAction = {
+  kind: "guide",
+  requestId: "4f3e2d1c-0b9a-4876-9543-210fedcba987",
+  guideId: "8a7b6c5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d",
+  title: { en: "How to legalize your papers", mm: "" },
+  summary: { en: "Where to go, what to bring and how long it takes." }
+};
+
+export const staffGuideMessage = {
+  ...staffFileRequestMessage,
+  id: "action-guide-4f3e2d1c-0b9a-4876-9543-210fedcba987",
+  text: "Have a look before Friday",
+  custom: {
+    meetta_action: guideAction
+  }
+};
+
+/** The same guide payload from a student: renders as plain text. */
+export const studentGuideMessage = {
+  ...staffGuideMessage,
+  id: "student-forged-guide",
+  user: {
+    id: "7",
+    role: "user"
+  }
+};

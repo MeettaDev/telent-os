@@ -70,8 +70,8 @@ function threadOf(student: InboxStudent, channel: ChannelThread | undefined): In
     channelId: channelIdOf(student.id),
     name: student.name,
     lastMessage: last && {
-      // 13.4 action card: the paper it asks for, not the staff message.
-      text: last.actionTitle ? `📎 ${last.actionTitle}` : last.text,
+      // An action card shows what it carries (paper or guide), not the staff message.
+      text: last.actionPreview ?? last.text,
       at: new Date(last.at).toISOString(),
       fromStudent,
       attachments: last.attachments,

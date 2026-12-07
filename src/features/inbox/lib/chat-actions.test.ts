@@ -4,10 +4,13 @@ import { test } from 'node:test';
 import { chatActionOf, type ChatAction } from './chat-actions';
 import {
   fileRequestAction,
+  guideAction,
   paperlessFileRequestAction,
   staffFileRequestMessage,
   staffPaperlessFileRequestMessage,
+  staffGuideMessage,
   studentFileRequestMessage,
+  studentGuideMessage,
   systemFileRequestMessage,
 } from './chat-actions.fixtures';
 
@@ -64,6 +67,7 @@ test('an unknown kind or a broken payload renders plain text', () => {
     null,
     'x',
     { ...action, kind: 'guide' },
+    { ...action, kind: 'link' },
     { ...action, requestId: 'not a uuid' },
     { ...action, paperId: undefined },
     { ...action, paperId: 'fathers-nrc' },
@@ -76,4 +80,42 @@ test('an unknown kind or a broken payload renders plain text', () => {
   ];
   for (const meetta_action of bad) assert.equal(chatActionOf({ user: staff, custom: { meetta_action } }), null);
   assert.equal(chatActionOf({ user: staff }), null);
+});
+
+// Guide cards (13.5): same staff-role rule, new union branch.
+
+const guide: ChatAction = {
+  kind: 'guide',
+  requestId: '4f3e2d1c-0b9a-4876-9543-210fedcba987',
+  guideId: '8a7b6c5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d',
+  title: { en: 'How to legalize your papers', mm: '' },
+  summary: { en: 'Where to go, what to bring and how long it takes.' },
+};
+
+test('the guide fixtures: staff parses, a student is plain text', () => {
+  assert.deepEqual(chatActionOf(staffGuideMessage), guideAction);
+  assert.equal(chatActionOf(studentGuideMessage), null);
+  assert.equal(chatActionOf({ ...staffGuideMessage, user: { id: 'meetta', role: 'staff' } }), null);
+});
+
+test("a staff author's valid guide parses, at the length limits too", () => {
+  assert.deepEqual(chatActionOf({ user: staff, custom: { meetta_action: guide } }), guide);
+  const full = { ...guide, title: { en: 'x'.repeat(120), mm: 'y'.repeat(120) }, summary: { en: 'x'.repeat(240), mm: 'y'.repeat(240) } };
+  assert.deepEqual(chatActionOf({ user: staff, custom: { meetta_action: full } }), full);
+});
+
+test('a broken guide payload renders plain text', () => {
+  const bad: unknown[] = [
+    { ...guide, guideId: 'not a uuid' },
+    { ...guide, guideId: undefined },
+    { ...guide, requestId: undefined },
+    { ...guide, title: { en: '' } },
+    { ...guide, title: { en: 'x'.repeat(121) } },
+    { ...guide, title: { en: 'x', mm: 'y'.repeat(121) } },
+    { ...guide, summary: undefined },
+    { ...guide, summary: { en: '' } },
+    { ...guide, summary: { en: 'x'.repeat(241) } },
+    { ...guide, summary: { en: 'x', mm: 'y'.repeat(241) } },
+  ];
+  for (const meetta_action of bad) assert.equal(chatActionOf({ user: staff, custom: { meetta_action } }), null);
 });

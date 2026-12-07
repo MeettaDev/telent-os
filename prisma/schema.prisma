@@ -550,6 +550,12 @@ model users {
   accounts                                                            accounts[]
   bank_balance_reports                                                bank_balance_reports[]
   booking                                                             booking[]
+  chat_guides_chat_guides_archived_byTousers                          chat_guides[]             @relation("chat_guides_archived_byTousers")
+  chat_guides_chat_guides_created_byTousers                           chat_guides[]             @relation("chat_guides_created_byTousers")
+  chat_guides_chat_guides_updated_byTousers                           chat_guides[]             @relation("chat_guides_updated_byTousers")
+  chat_reply_templates_chat_reply_templates_archived_byTousers        chat_reply_templates[]    @relation("chat_reply_templates_archived_byTousers")
+  chat_reply_templates_chat_reply_templates_created_byTousers         chat_reply_templates[]    @relation("chat_reply_templates_created_byTousers")
+  chat_reply_templates_chat_reply_templates_updated_byTousers         chat_reply_templates[]    @relation("chat_reply_templates_updated_byTousers")
   consultation_blocks_consultation_blocks_created_byTousers           consultation_blocks[]     @relation("consultation_blocks_created_byTousers")
   consultation_blocks_consultation_blocks_removed_byTousers           consultation_blocks[]     @relation("consultation_blocks_removed_byTousers")
   consultation_outcomes                                               consultation_outcomes[]
@@ -969,6 +975,45 @@ model plan_withdrawals {
   users             users            @relation(fields: [withdrawn_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([journey_id, withdrawn_at(sort: Desc), id], map: "plan_withdrawals_journey")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model chat_guides {
+  id                                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title                                Json
+  summary                              Json
+  body                                 Json
+  version                              Int       @default(1)
+  created_by                           Int
+  created_at                           DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by                           Int?
+  updated_at                           DateTime? @db.Timestamptz(6)
+  archived_by                          Int?
+  archived_at                          DateTime? @db.Timestamptz(6)
+  users_chat_guides_archived_byTousers users?    @relation("chat_guides_archived_byTousers", fields: [archived_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_chat_guides_created_byTousers  users     @relation("chat_guides_created_byTousers", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_chat_guides_updated_byTousers  users?    @relation("chat_guides_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([created_at(sort: Desc), id], map: "chat_guides_active", where: raw("(archived_at IS NULL)"))
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model chat_reply_templates {
+  id                                            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  label                                         Json
+  body                                          Json
+  version                                       Int       @default(1)
+  created_by                                    Int
+  created_at                                    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by                                    Int?
+  updated_at                                    DateTime? @db.Timestamptz(6)
+  archived_by                                   Int?
+  archived_at                                   DateTime? @db.Timestamptz(6)
+  users_chat_reply_templates_archived_byTousers users?    @relation("chat_reply_templates_archived_byTousers", fields: [archived_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_chat_reply_templates_created_byTousers  users     @relation("chat_reply_templates_created_byTousers", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_chat_reply_templates_updated_byTousers  users?    @relation("chat_reply_templates_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([created_at(sort: Desc), id], map: "chat_reply_templates_active", where: raw("(archived_at IS NULL)"))
 }
 
 enum account_role {

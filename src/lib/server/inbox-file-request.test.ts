@@ -348,8 +348,10 @@ test("askForFile sets the step due date to 23:59:59 Yangon, then posts the staff
 test("askForFile on an upload step without paper rows posts paperId null", async () => {
   const result = await mod.createAskForFile(deps())(ask({ taskStepId: S_PHOTO, paperCode: "photo-x2:upload", paperId: null, message: "", checks: [] }));
   assert.equal(result.ok, true);
-  assert.equal(sent[0].card.action.paperId, null);
-  assert.equal(sent[0].card.action.paperCode, "photo-x2:upload");
+  const action = sent[0].card.action;
+  assert.ok(action.kind === "file_request");
+  assert.equal(action.paperId, null);
+  assert.equal(action.paperCode, "photo-x2:upload");
   assert.equal(sent[0].card.text, "Please add step photo-x2:upload by Thu, Dec 10.");
   assert.deepEqual(dueWrites, [{ studentId: 7, stepId: S_PHOTO, dueAt: "2026-12-10T17:29:59.000Z" }]);
 });

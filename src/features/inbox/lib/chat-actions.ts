@@ -1,5 +1,5 @@
 // Mirrored in meetta-v3 src/features/chat/ and telent-os src/features/inbox/lib/: keep both copies identical.
-// Action cards (13.4): a staff member's own message carrying one typed payload under
+// Action cards (13.4 file requests, 13.5 guides): a staff member's own message carrying one typed payload under
 // `custom.meetta_action` (posted by the admin server). `text` is the staff message as typed.
 // The same payload from any non-staff author renders as plain text.
 import { z } from 'zod';
@@ -11,6 +11,8 @@ const systemUserId = 'meetta';
 
 const uuid = z.uuid();
 const iso = z.iso.datetime({ offset: true });
+/** Bilingual text as stored by staff; empty or missing `mm` shows the English. */
+const bilingual = (max: number) => z.object({ en: z.string().min(1).max(max), mm: z.string().max(max).optional() });
 
 export const chatActionSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -29,10 +31,20 @@ export const chatActionSchema = z.discriminatedUnion('kind', [
     /** The step's due_at before this request; Undo puts it back. */
     previousDueAt: iso.nullable().optional(),
   }),
+  z.object({
+    kind: z.literal('guide'),
+    requestId: uuid,
+    /** chat_guides.id; Read › opens the live guide (GET /api/guides/:id). */
+    guideId: uuid,
+    /** Title and summary as they were when shared (chat_guides limits). */
+    title: bilingual(120),
+    summary: bilingual(240),
+  }),
 ]);
 
 export type ChatAction = z.infer<typeof chatActionSchema>;
 export type FileRequestAction = Extract<ChatAction, { kind: 'file_request' }>;
+export type GuideAction = Extract<ChatAction, { kind: 'guide' }>;
 
 /** A Stream message as stream-chat v10 or the node-sdk returns it: custom fields sit under `custom`. */
 export type ChatActionMessageLike = {

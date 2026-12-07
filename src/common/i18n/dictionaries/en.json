@@ -1484,15 +1484,6 @@
         "completed": "Consultation already completed.",
         "booked": "Call booked for {name} · {when}"
       },
-      "mock": {
-        "shareGuide": "Share a guide",
-        "templates": "Templates",
-        "guideNote": "Sample guides, coming in 13.5.",
-        "templatesNote": "Sample templates, coming in 13.5. Pick one to put it in the message box.",
-        "noteLabel": "Note (optional)",
-        "send": "Send",
-        "sendFailed": "Couldn't send. Try again."
-      },
       "card": {
         "label": "ACTION · ASK FOR A FILE",
         "detail": "Due {date}",
@@ -1500,6 +1491,40 @@
         "seen": "Delivered · Seen",
         "link": "Task updated in Documents ›",
         "preview": "📎 {title}"
+      },
+      "guide": {
+        "badge": "Share a guide",
+        "title": "Share a guide",
+        "search": "Search guides",
+        "guidesSection": "Guide",
+        "noteSection": "Note (optional)",
+        "noteLabel": "Note shown above the guide",
+        "previewSection": "What the student sees",
+        "previewPlaceholder": "Pick a guide to see the card.",
+        "share": "Share with {name}",
+        "sending": "Sharing",
+        "retry": "Try again",
+        "shared": "Guide shared with {name}.",
+        "empty": "No guides yet.",
+        "emptyLink": "Add one in Guides & templates",
+        "noResults": "No guide matches your search.",
+        "loadError": "Couldn't load the guides.",
+        "count": "{count}/{max}",
+        "errors": {
+          "gone": "This guide isn't available any more. Pick another.",
+          "deactivated": "This student's account is deactivated.",
+          "chatFailed": "Couldn't reach the chat. Try again.",
+          "invalid": "Check the note and try again.",
+          "failed": "Couldn't share the guide. Try again."
+        }
+      },
+      "template": {
+        "badge": "Templates",
+        "title": "Templates",
+        "hint": "Pick one to put it in the message box.",
+        "empty": "No templates yet.",
+        "emptyLink": "Add one in Guides & templates",
+        "loadError": "Couldn't load the templates."
       }
     },
     "description": "{count} students waiting for a reply · students always see “Meetta”",
@@ -3319,6 +3344,97 @@
       "completed": "Completed",
       "no_show": "No-show",
       "moved": "Moved"
+    }
+  },
+  "chatContent": {
+    "title": "Guides & templates",
+    "description": "Guides you share with students in chat, and reply templates for the Inbox.",
+    "link": "Guides & templates",
+    "linkDescription": "Write the guides and reply templates staff use in the Inbox.",
+    "tabsLabel": "Content type",
+    "tabs": {
+      "guides": "Guides",
+      "templates": "Templates"
+    },
+    "filterLabel": "Status filter",
+    "filters": {
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "search": {
+      "guides": "Search guides by title",
+      "templates": "Search templates by label"
+    },
+    "clearSearch": "Clear search",
+    "searching": "Searching",
+    "columns": {
+      "title": "Title",
+      "label": "Label",
+      "edited": "Last edited",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "status": {
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "neverEdited": "Not edited yet",
+    "new": {
+      "guides": "New guide",
+      "templates": "New template"
+    },
+    "edit": "Edit",
+    "archive": "Archive",
+    "restore": "Restore",
+    "close": "Close",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving",
+    "retry": "Try again",
+    "reload": "Reload",
+    "loadError": "Couldn't load this list.",
+    "empty": {
+      "guides": "No guides yet. Add the first one.",
+      "templates": "No templates yet. Add the first one.",
+      "archivedGuides": "No archived guides.",
+      "archivedTemplates": "No archived templates.",
+      "search": "Nothing matches your search."
+    },
+    "dialog": {
+      "guideNew": "New guide",
+      "guideEdit": "Edit guide",
+      "templateNew": "New template",
+      "templateEdit": "Edit template",
+      "description": "English is required. Myanmar is optional; students and staff without it see the English text.",
+      "enLabel": "English",
+      "mmLabel": "Myanmar",
+      "optional": "Optional",
+      "title": "Title",
+      "summary": "Summary",
+      "body": "Guide text",
+      "label": "Label",
+      "templateBody": "Message text",
+      "required": "English is required.",
+      "bodyHint": "Plain text. A blank line starts a new paragraph."
+    },
+    "archiveConfirm": {
+      "guideTitle": "Archive this guide?",
+      "guideDescription": "Students can no longer open it and staff can't share it. Cards already sent show \"no longer available\". You can restore it later.",
+      "templateTitle": "Archive this template?",
+      "templateDescription": "Staff won't see it in Templates any more. You can restore it later.",
+      "confirm": "Archive",
+      "pending": "Archiving"
+    },
+    "success": {
+      "saved": "Saved.",
+      "archived": "Archived.",
+      "restored": "Restored."
+    },
+    "errors": {
+      "stale": "Someone else changed this; reload",
+      "invalid": "Check the fields and try again.",
+      "notFound": "This item no longer exists.",
+      "failed": "Couldn't save. Try again."
     }
   }
 }

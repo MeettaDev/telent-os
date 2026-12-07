@@ -9,6 +9,7 @@ import { timeLabel } from "../lib/format";
 import type { ThreadMessage } from "../lib/messages";
 import type { useThread } from "../hooks/useThread";
 import { ActionCard } from "./ActionCard";
+import { GuideCard } from "./GuideCard";
 import { ThreadEvent } from "./ThreadEvent";
 import { eventText } from "../lib/event-text";
 import { MessageActions } from "./MessageActions";
@@ -44,7 +45,23 @@ export function ConversationMessage({ message: m, thread, nameOf, studentId, see
           }} />
       </div>
     );
-  if (m.action) {
+  if (m.action?.kind === "guide") {
+    const c = t.action.card;
+    return (
+      <div id={`msg-${m.id}`} className="flex flex-col">
+        <GuideCard
+          title={pickText(m.action.title, locale)}
+          summary={pickText(m.action.summary, locale)}
+          // The server's plain-text fallback ("📘 <title>") is not a staff note.
+          note={m.text.trim() === `📘 ${m.action.title.en}` ? undefined : m.text.trim() || undefined}
+          className="[&_p]:whitespace-pre-line"
+          statusLine={m.state === "sent" ? (m.seen ? c.seen : c.delivered) : undefined}
+        />
+        <p className="mt-1 self-end text-xs text-muted-foreground">{`${nameOf(m.senderId)} · ${timeLabel(m.at, locale)}`}</p>
+      </div>
+    );
+  }
+  if (m.action?.kind === "file_request") {
     const c = t.action.card;
     const due = yangonDayText(m.action.dueAt, locale);
     return (

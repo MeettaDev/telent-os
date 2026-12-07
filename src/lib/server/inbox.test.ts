@@ -133,7 +133,7 @@ test("Waiting is the default: the newest non-deleted message is the student's; s
 });
 
 test("a staff action card (13.4) previews as 📎 <title> and never makes Waiting", async () => {
-  const card: ChatMessage = { ...msg("2", 9, "Please add the back side too"), actionTitle: "Father's NRC" };
+  const card: ChatMessage = { ...msg("2", 9, "Please add the back side too"), actionPreview: "📎 Father's NRC" };
   channels = [channel(10, msg("10", 5, "Can I join from my phone?"), card)];
   const res = await mod.inboxThreadsResponse(new URLSearchParams("filter=all"), deps());
   const row = (await res.json()).threads.find((r: { studentId: number }) => r.studentId === 10);

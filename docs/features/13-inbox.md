@@ -132,7 +132,24 @@ Rules, status table, action card and acceptance checks: [mobile 13.4](../../../m
 
 ### 13.5 Guides and templates
 
-_Details at this step's grill._
+Rules, schema and mobile side: [mobile 13.5](../../../meetta-v3/docs/features/13-chat.md#135-guides-and-templates). Designs: lead decides (user, 2026-12-07).
+
+**Guides & templates page** (`/settings/guides`, linked from Settings as "Guides & templates")
+
+- Tabs **Guides** and **Templates**, each a table like Task templates: title or label, last edited (name, date), status (Active / Archived). Active first; Archived filter; search by title. 30 per page.
+- **New** and row **Edit** open a dialog: English fields required, Myanmar optional (side by side ≥768 px, stacked on phones). Guide: title (≤120), summary (≤240), body (≤20000, plain text). Template: label (≤80), body (≤1000). Save is refused with "Someone else changed this; reload" on a stale `version`.
+- **Archive** / **Restore** on each row (confirm on archive). No delete.
+- Any active staff member. Phone width: the table becomes cards, the dialog full screen.
+
+**Inbox**
+
+- **Share a guide** drawer: search active guides, a preview of the card, optional note, **Share**. Server Action `shareGuide({ studentId, guideId, note, requestId })` posts the guide card (HMAC id). Empty state: "No guides yet" with a link to the page.
+- **Templates ▾**: the active templates in the staff's admin language (Myanmar falls back to English); picking one inserts its text into the composer. Empty state links to the page.
+- Deletes the 13.4 sample mocks (`mocks/composer-mocks.ts`, `MockDrawer.tsx`, `inboxWorkspace.action.mock.*`).
+
+**Files (`telent-os`)**
+
+- `src/lib/server/chat-guides.ts`, `chat-templates.ts` (+tests), routes under `src/app/api/guides` and `src/app/api/reply-templates`, Server Actions, `src/app/(workspace)/settings/guides/page.tsx`, `src/features/chat-content/` (table, dialog, queries), Inbox drawer changes, `chat-actions.ts` mirror (guide branch), dictionaries `chatContent.*` and `inboxWorkspace.action.*`.
 
 ## API contract
 

@@ -3,8 +3,18 @@
 import type { AttachmentGateway, DeleteAttachmentResult } from "@/lib/server/chat-attachments";
 import type { BookCallInput, BookCallResult } from "@/lib/server/inbox-book-call";
 import type { AskForFileInput, AskForFileResult, UndoFileRequestResult } from "@/lib/server/inbox-file-request";
+import type { ShareGuideInput, ShareGuideResult } from "@/lib/server/inbox-share-guide";
 
-export type { AskForFileInput, AskForFileResult, BookCallInput, BookCallResult, DeleteAttachmentResult, UndoFileRequestResult };
+export type {
+  AskForFileInput,
+  AskForFileResult,
+  BookCallInput,
+  BookCallResult,
+  DeleteAttachmentResult,
+  ShareGuideInput,
+  ShareGuideResult,
+  UndoFileRequestResult,
+};
 
 // Server modules load on first call: queries.ts imports these actions, and the auth, chat and
 // database clients must not load with it (node tests import queries.ts without server env).
@@ -54,4 +64,14 @@ export async function undoFileRequest(input: { requestId: string }): Promise<Und
 export async function bookCallForStudent(input: BookCallInput): Promise<BookCallResult> {
   const { bookCallDeps, createBookCallForStudent } = await import("@/lib/server/inbox-book-call");
   return createBookCallForStudent(bookCallDeps(getStaff))(input);
+}
+
+/**
+ * Active staff only. Posts the guide card (13.5) as the signed-in staff member: text = the note, or
+ * "📘 <title>" when blank. ARCHIVED / NOT_FOUND: reload the picker. A retry with the same requestId
+ * posts nothing twice. On ok, invalidate `inboxKeys` (thread previews).
+ */
+export async function shareGuide(input: ShareGuideInput): Promise<ShareGuideResult> {
+  const { createShareGuide, shareGuideDeps } = await import("@/lib/server/inbox-share-guide");
+  return createShareGuide(shareGuideDeps(getStaff))(input);
 }
