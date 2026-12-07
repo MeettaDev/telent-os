@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
+import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { testEnv } from "./auth-test-utils";
 import type {
   LockedBooking,
@@ -33,6 +34,8 @@ let outcomes: OutcomeRow[];
 let nextActions: unknown[];
 let journeyActive: boolean;
 let logged: string[];
+let posted: [number, ChatEvent][];
+let postResult: "sent" | "failed";
 
 const store: OutcomeStore = {
   async transact(fn) {
@@ -90,6 +93,7 @@ beforeEach(() => {
     planSent: false,
     latest: null,
     purpose: "consultation",
+    mode: "online",
   };
   journey = { journeyId: "j-1", planSent: false };
   walkIn = { future: false, open: false, recorded: null, done: false };
@@ -101,6 +105,8 @@ beforeEach(() => {
   nextActions = [];
   journeyActive = true;
   logged = [];
+  posted = [];
+  postResult = "sent";
 });
 
 const actions = () =>
@@ -109,6 +115,12 @@ const actions = () =>
     store,
     log: (line) => logged.push(line),
     now: () => NOW,
+    postEvent: async (studentId, event) => {
+      // Never inside the transaction: the fake store has already logged "commit".
+      assert.equal(events.at(-1), "commit");
+      posted.push([studentId, event]);
+      return postResult;
+    },
   });
 
 const completed = (over: Record<string, unknown> = {}) => ({
@@ -618,4 +630,55 @@ test("09.0 practice booking: no outcome (NOT_FOUND) and no reschedule (PRACTICE_
   assert.deepEqual(await actions().rescheduleBooking(move()), { ok: false, code: "PRACTICE_NOT_RESCHEDULABLE" });
   assert.deepEqual(outcomes, []);
   assert.ok(!events.some((e) => e.startsWith("setBooking")));
+});
+
+// --- 13.3 chat events ---
+
+test("13.3 Completed posts consultation_completed once, after commit, with the staff id", async () => {
+  await actions().recordOutcome(completed());
+  assert.deepEqual(posted, [[21, { kind: "consultation_completed", bookingId: BOOKING, startsAt: STARTS, mode: "online", actorId: STAFF }]]);
+});
+
+test("13.3 No-show posts consultation_no_show; a correction posts the new kind", async () => {
+  await actions().recordOutcome(noShow());
+  booking = { ...booking!, status: "completed" };
+  await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now", routeId: null, notes: null });
+  assert.deepEqual(posted.map(([id, e]) => [id, e.kind]), [[21, "consultation_no_show"], [21, "consultation_completed"]]);
+  assert.equal(posted[0][1].kind === "consultation_no_show" && posted[0][1].actorId, STAFF);
+});
+
+test("13.3 reschedule posts consultation_rescheduled with the new and previous start", async () => {
+  await actions().rescheduleBooking(move());
+  assert.deepEqual(posted, [
+    [21, { kind: "consultation_rescheduled", bookingId: BOOKING, startsAt: NEW, previousStartsAt: STARTS, mode: "online", actorId: STAFF }],
+  ]);
+});
+
+test("13.3 walk-in posts consultation_completed for the new booking", async () => {
+  await actions().recordWalkIn(walk());
+  assert.deepEqual(posted, [[21, { kind: "consultation_completed", bookingId: "b-new", startsAt: STARTS, mode: "office", actorId: STAFF }]]);
+});
+
+test("13.3 a chat failure never changes the result", async () => {
+  postResult = "failed";
+  const result = await actions().recordOutcome(completed());
+  assert.equal(result.ok, true);
+  assert.equal(posted.length, 1);
+});
+
+test("13.3 refused, retried, rolled-back or forbidden saves post nothing", async () => {
+  booking = { ...booking!, started: false };
+  await actions().recordOutcome(completed()); // NOT_STARTED
+  booking = { ...booking!, started: true, latest: fresh() };
+  await actions().recordOutcome(completed()); // a double tap: no write
+  booking = { ...booking!, latest: null, startsAt: NEW };
+  await actions().rescheduleBooking(move()); // already moved: no write
+  booking = { ...booking!, startsAt: STARTS };
+  slot = { taken: true, blocked: false };
+  await actions().rescheduleBooking(move()); // SLOT_TAKEN
+  journeyActive = false;
+  await actions().recordOutcome(noShow()); // rolled back
+  staff = null;
+  await actions().recordOutcome(completed()); // FORBIDDEN
+  assert.deepEqual(posted, []);
 });

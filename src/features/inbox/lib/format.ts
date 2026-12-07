@@ -20,3 +20,7 @@ export function rowTime(iso: string | undefined, locale: "en" | "my", yesterday:
   if (dayKey(at) === dayKey(new Date(now.getTime() - 86_400_000))) return yesterday;
   return dayLabel(at, locale);
 }
+
+/** "Wed, Aug 12 · 09:30" in Yangon time. */
+export const whenLabel = (iso: string, locale: "en" | "my") =>
+  `${new Intl.DateTimeFormat(tag(locale), { weekday: "short", month: "short", day: "numeric", timeZone: zone }).format(new Date(iso))} · ${timeLabel(new Date(iso), locale)}`;

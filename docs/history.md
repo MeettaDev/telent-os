@@ -639,3 +639,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Mocks removed: none left for this card (it never read the zustand store).
 - Validation: typecheck, lint, 1121 tests pass (0 fail), rolled-back db tests on student 9 (row counts unchanged), build. Edge-cases: 1 blocking finding (step 5 showing while tuition was locked) fixed and re-verified; non-blocking findings fixed. Not yet seen on screen: no test student has an application task until UAT student 13.
 - Next: live loop and area 10 UAT on student 13, then the retro.
+
+## 2026-12-07 — 13.3 Chat cards (admin)
+
+- `src/lib/server/chat-events.ts` (`postChatEvent`, same contract and ids as meetta-v3) with calls in `student-plan.ts` (plan sent, staff confirm for the student) and the consultation actions (completed, no-show, rescheduled; walk-ins post completed; interview practice posts nothing). Review decisions go in with 11.2 (09–11 handoff).
+- Inbox: event pills with the staff name from Neon (`ThreadEvent`, `EventPill`, `event-text.ts`), a read-only booking card with Open in Consultations (`GET /api/inbox/bookings/[id]`, staff only, https links only), events never become the preview, make Waiting or move a thread in the sort (`chatMessageOf` uses `isMeettaEvent`). Image grid no longer overflows at 375 px.
+- Validation: typecheck, lint, tests (1121 pass) and build clean. Security and edge-cases: no open blocking finding; live checks on the UAT student, all test data removed.
+- Next: 13.4 Ask for a file and Book a call.
+

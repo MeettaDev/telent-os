@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { planPageSchema, whyLines } from "@/features/students/types/plan";
 import { testEnv } from "./auth-test-utils";
+import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import type { ConfirmInput, ConfirmResult } from "./plan-confirmation";
 import type { DeclineOutcome, DeclineRow, PlanStore, SendOutcome, SendRow, WithdrawOutcome } from "./student-plan";
 
@@ -90,11 +91,18 @@ const input = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const actions = () => mod.createPlanActions({ getStaff: async () => staff, store, log: (l) => logged.push(l) });
+// Chat events the actions posted (13.3), as [studentId, event].
+let events: [number, ChatEvent][] = [];
+const postEvent = async (studentId: number, event: ChatEvent) => {
+  events.push([studentId, event]);
+  return "sent" as const;
+};
+const actions = () => mod.createPlanActions({ getStaff: async () => staff, store, log: (l) => logged.push(l), postEvent });
 const page = (id = "21") => mod.planPageResponse(id, { getStaff: async () => staff, store });
 
 beforeEach(() => {
   staff = { userId: 3 };
+  events = [];
   found = null;
   options = rawOptions;
   outcome = { ...passing, version: 1 };
@@ -353,6 +361,26 @@ test("sendPlan: first send writes v1 with trimmed text, '' optional text, staff 
   assert.deepEqual(logged, ["plan.sent student=21 journey=j-1 version=1 by=3"]);
 });
 
+test("sendPlan (13.3): a written send posts one plan_sent event after the statement, with the staff id", async () => {
+  outcome = { ...passing, version: 3, planStatus: "sent", planVersion: 2 };
+  await actions().sendPlan(input({ expectedPlanVersion: 2 }));
+  assert.deepEqual(events, [[21, { kind: "plan_sent", journeyId: "j-1", version: 3, actorId: 3 }]]);
+});
+
+test("sendPlan (13.3): a refused, stale or failed send posts nothing; a chat failure never fails the send", async () => {
+  outcome = { ...passing, version: null, planStatus: "sent", planVersion: 3 };
+  assert.deepEqual(await actions().sendPlan(input({ expectedPlanVersion: 2 })), { ok: false, code: "STALE_PLAN" });
+  const failing: PlanStore = { ...store, async send() { throw new Error("db down"); } };
+  await mod.createPlanActions({ getStaff: async () => staff, store: failing, logError: () => {}, postEvent }).sendPlan(input());
+  assert.deepEqual(events, []);
+  logged = [];
+  outcome = { ...passing, version: 1 };
+  const result = await mod
+    .createPlanActions({ getStaff: async () => staff, store, log: (l) => logged.push(l), postEvent: async () => "failed" as const })
+    .sendPlan(input());
+  assert.deepEqual(result, { ok: true, version: 1 });
+});
+
 test("sendPlan: why is stored as normalised lines", async () => {
   await actions().sendPlan(input({ why: "• Seoul \n\n - Language first " }));
   assert.equal(sent[0].why, "Seoul\nLanguage first");
@@ -483,6 +511,7 @@ const confirmActions = () =>
       confirmCalls.push(i);
       return confirmAnswer();
     },
+    postEvent,
   });
 const confirmInput = (over: Record<string, unknown> = {}) => ({
   studentId: 21, journeyId: "j-1", expectedPlanVersion: 2, agreedInPerson: true, ...over,
@@ -541,6 +570,26 @@ test("confirmForStudent: refusals pass through, a failure is FAILED", async () =
   confirmAnswer = () => Promise.reject(new Error("connection reset"));
   assert.deepEqual(await confirmActions().confirmForStudent(confirmInput()), { ok: false, code: "FAILED" });
   assert.deepEqual(logged, []);
+});
+
+test("confirmForStudent (13.3): created and replayed confirmations post plan_confirmed with the staff id", async () => {
+  await confirmActions().confirmForStudent(confirmInput());
+  confirmAnswer = async () => ({ ok: true, created: false, checklistId: "c-1", planVersion: 2, templateRevision: 6 });
+  await confirmActions().confirmForStudent(confirmInput());
+  const event: ChatEvent = { kind: "plan_confirmed", journeyId: "j-1", version: 2, actorId: 3 };
+  assert.deepEqual(events, [[21, event], [21, event]]);
+});
+
+test("confirmForStudent (13.3): refused, stale, failed or forbidden posts nothing", async () => {
+  for (const code of ["NOT_FOUND", "CHANGE_PENDING", "STALE_PLAN"] as const) {
+    confirmAnswer = async () => ({ ok: false, code });
+    await confirmActions().confirmForStudent(confirmInput());
+  }
+  confirmAnswer = () => Promise.reject(new Error("connection reset"));
+  await confirmActions().confirmForStudent(confirmInput());
+  staff = null;
+  await confirmActions().confirmForStudent(confirmInput());
+  assert.deepEqual(events, []);
 });
 
 // declineChangeRequest (05.4)

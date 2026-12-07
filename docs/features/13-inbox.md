@@ -15,7 +15,7 @@ A real staff Inbox over every student's group chat. Every student has a chat fro
 
 ## Steps
 
-The ordered step list lives in [13-chat.md](../../../meetta-v3/docs/features/13-chat.md#steps) (13.1 group text chat, 13.2 images and files, 13.3 custom cards, 13.4 guides and templates). This doc details the admin side.
+The ordered step list lives in [13-chat.md](../../../meetta-v3/docs/features/13-chat.md#steps) (13.1 group text chat, 13.2 images and files, 13.3 chat cards, 13.4 Ask for a file and Book a call, 13.5 guides and templates). This doc details the admin side.
 
 ### 13.1 Group text chat
 
@@ -98,11 +98,15 @@ Decisions, rules and states: [mobile 13.2](../../../meetta-v3/docs/features/13-c
 - Image preview: swipe between images and pinch to zoom; Download saves on desktop and Android, and on iPhone/iPad Safari opens the image so staff can share or save it.
 - No sideways scroll at any width; long names and Myanmar text wrap.
 
-### 13.3 Custom cards
+### 13.3 Chat cards
+
+Rules, events and ids: [mobile 13.3](../../../meetta-v3/docs/features/13-chat.md#133-chat-cards). Admin parts: event pills in the conversation (with the staff name where a staff action caused them), a read-only booking card with **Open in Consultations**, and `src/lib/server/chat-events.ts` posting events after staff booking actions, plan send and review decisions commit. Cards and events never become the thread preview or make Waiting. Works at 375 px and tablet.
+
+### 13.4 Ask for a file and Book a call
 
 _Details at this step's grill: Ask for a file creates the real task request (07–11) and its card opens the exact page on mobile; Book a call creates the real 03 booking._
 
-### 13.4 Guides and templates
+### 13.5 Guides and templates
 
 _Details at this step's grill._
 

@@ -1,4 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+import { bookingModeSchema, bookingStatusSchema } from "@/features/consultations/types";
 import {
   inboxThreadDetailSchema,
   inboxThreadsPageSchema,
@@ -15,7 +17,19 @@ export const inboxKeys = {
   threads: () => [...inboxKeys.all, "threads"] as const,
   threadList: (params: ThreadsParams) => [...inboxKeys.threads(), params] as const,
   thread: (studentId: number) => [...inboxKeys.all, "thread", studentId] as const,
+  booking: (bookingId: string) => [...inboxKeys.all, "booking", bookingId] as const,
 };
+
+/** GET /api/inbox/bookings/[bookingId] (13.3): the booking card's current state. `startsAt` is ISO. */
+export const inboxBookingSchema = z.object({
+  id: z.string(),
+  status: bookingStatusSchema,
+  startsAt: z.iso.datetime(),
+  mode: bookingModeSchema,
+  /** https only; null for office bookings or before a link is set. */
+  meetingLink: z.string().nullable(),
+});
+export type InboxBooking = z.infer<typeof inboxBookingSchema>;
 
 const noRefetch = {
   // Fetch only with no data, after an invalidation, or on a full reload (repo rule).
@@ -77,5 +91,21 @@ export function useInboxThread(studentId: number | null) {
     ...noRefetch,
     queryFn: async () =>
       inboxThreadDetailSchema.parse(await getJson(`/api/inbox/threads/${studentId}`, queryClient)),
+  });
+}
+
+/**
+ * A booking card's current state (GET /api/inbox/bookings/[bookingId]). Read when the card first
+ * shows; a later event line for the same booking should invalidate `inboxKeys.booking(id)`.
+ */
+export function useInboxBooking(bookingId: string) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: inboxKeys.booking(bookingId),
+    ...noRefetch,
+    // A booking that is gone (404) should not retry four times.
+    retry: 1,
+    queryFn: async () =>
+      inboxBookingSchema.parse(await getJson(`/api/inbox/bookings/${encodeURIComponent(bookingId)}`, queryClient)),
   });
 }

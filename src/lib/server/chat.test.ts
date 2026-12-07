@@ -78,6 +78,10 @@ function fakeGateway(): ChatGateway {
       step("channelThreads");
       return [];
     },
+    async sendSystemMessage(channelId, message) {
+      step(`sendSystemMessage ${channelId} ${message.id}`);
+      return "sent";
+    },
     mintToken(userId, exp, iat) {
       return `token:${userId}:${iat}:${exp}`;
     },
@@ -268,4 +272,28 @@ test("mintStaffToken upserts the staff user and returns a 1-hour token with iat"
     expiresAt: new Date((iat + 3600) * 1000).toISOString(),
   });
   assert.deepEqual(fake.users.get("1"), { id: "1", name: "Hsu Wai", role: "staff" });
+});
+
+test("chatMessageOf (13.3): only a `meetta` message with meetta_event present is an event, parsed or not; `silent` never decides", () => {
+  const base = { id: "m1", text: "hi", created_at: 1_700_000_000_000 * 1_000_000, type: "regular", attachments: [], custom: {} };
+  const of = (userId: string, custom: Record<string, unknown>, extra: { silent?: boolean } = {}) =>
+    mod.chatMessageOf({ ...base, ...extra, user: { id: userId }, custom });
+  // A student's silent message carrying event data is still a plain student message.
+  assert.equal(of("7", { meetta_event: { kind: "plan_sent" } }, { silent: true }).event, false);
+  assert.equal(of("1", { meetta_event: { kind: "plan_sent" } }).event, false);
+  // meetta with the field: an event, even with a kind this build can't parse.
+  assert.equal(of("meetta", { meetta_event: { kind: "consultation_booked", bookingId: "b" } }).event, true);
+  assert.equal(of("meetta", { meetta_event: { kind: "from_the_future" } }).event, true);
+  // The 13.1 welcome (meetta, no field) is not an event.
+  const welcome = of("meetta", {});
+  assert.equal(welcome.event, false);
+  assert.deepEqual(welcome, {
+    id: "m1",
+    userId: "meetta",
+    text: "hi",
+    at: 1_700_000_000_000,
+    deleted: false,
+    attachments: { images: 0, files: 0, firstFileName: null },
+    event: false,
+  });
 });

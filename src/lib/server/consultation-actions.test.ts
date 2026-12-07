@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { consultationTodaySchema } from "@/features/consultations/types";
 import { createTestAuth, insertUser, signIn } from "./auth-test-utils";
+import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import type { BookingAction, BookingStore } from "./consultation-actions";
 
 let t: Awaited<ReturnType<typeof createTestAuth>>;
@@ -28,6 +29,8 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   completedByName: null,
   ...overrides,
 });
+// A written row as the store returns it, with starts_at (13.3 chat event).
+const written = (overrides: Record<string, unknown> = {}) => ({ ...row(overrides), startsAt: new Date("2026-10-05T03:30:00.000Z") });
 
 const store: BookingStore = {
   async update(action, bookingId, userId, link) {
@@ -48,6 +51,8 @@ const store: BookingStore = {
   },
 };
 let practiceDone: unknown = null;
+let posted: [number, ChatEvent][] = [];
+let postResult: "sent" | "failed" = "sent";
 
 beforeEach(async () => {
   t = await createTestAuth();
@@ -57,6 +62,8 @@ beforeEach(async () => {
   current = null;
   todayCount = 0;
   practiceDone = null;
+  posted = [];
+  postResult = "sent";
   mod = await import("./consultation-actions");
   const { createStaffGuards } = await import("./staff");
   ({ getStaff } = createStaffGuards(() =>
@@ -81,7 +88,15 @@ async function signInAsStudent() {
   user.role = "student";
 }
 
-const actions = () => mod.createBookingActions({ getStaff, store });
+const actions = () =>
+  mod.createBookingActions({
+    getStaff,
+    store,
+    postEvent: async (studentId, event) => {
+      posted.push([studentId, event]);
+      return postResult;
+    },
+  });
 
 const byAction: Array<
   [
@@ -322,4 +337,48 @@ test("practiceCounts: current step, no practice yet, booked within the current a
   assert.equal(mod.practiceCounts({ ...ok, hasPractice: true }), false);
   assert.equal(mod.practiceCounts({ ...ok, bookedAt: "2026-11-30T00:00:00.000Z" }), false);
   assert.equal(mod.practiceCounts({ ...ok, applicationStartedAt: null }), false);
+});
+
+// --- 13.3 chat events ---
+
+test("13.3 Complete and No-show post their line once, with the journey's student and the staff id", async () => {
+  await signInAs("admin@meetta.test");
+  const user = t.store.user.find((r) => r.email === "admin@meetta.test");
+  updated = written({ status: "completed" });
+  await actions().completeBooking({ bookingId: ID });
+  updated = written({ status: "no_show" });
+  await actions().markNoShow({ bookingId: ID });
+  const base = { bookingId: ID, startsAt: "2026-10-05T03:30:00.000Z", mode: "online" as const, actorId: Number(user?.id) };
+  assert.deepEqual(posted, [
+    [13, { kind: "consultation_completed", ...base }],
+    [13, { kind: "consultation_no_show", ...base }],
+  ]);
+});
+
+test("13.3 Delayed, the meeting link, a practice and a refused or already-done action post nothing", async () => {
+  await signInAs("admin@meetta.test");
+  updated = written({ status: "delayed" });
+  await actions().markDelayed({ bookingId: ID });
+  updated = written({ meetingLink: "https://meet.example.com/x" });
+  await actions().setMeetingLink({ bookingId: ID, link: "https://meet.example.com/x" });
+  updated = written({ purpose: "interview_practice", status: "no_show" });
+  await actions().markNoShow({ bookingId: ID });
+  updated = null;
+  current = { ...row({ status: "completed" }), started: true };
+  await actions().completeBooking({ bookingId: ID }); // already done: no write
+  current = { ...row(), started: false };
+  await actions().markNoShow({ bookingId: ID }); // NOT_STARTED
+  current = { ...row({ purpose: "interview_practice" }), started: true };
+  practiceDone = written({ purpose: "interview_practice", status: "completed" });
+  await actions().completeBooking({ bookingId: ID }); // practice completes, no line
+  assert.deepEqual(posted, []);
+});
+
+test("13.3 a chat failure never changes the result", async () => {
+  await signInAs("admin@meetta.test");
+  updated = written({ status: "completed" });
+  postResult = "failed";
+  const result = await actions().completeBooking({ bookingId: ID });
+  assert.equal((result as { ok: boolean }).ok, true);
+  assert.equal(posted.length, 1);
 });

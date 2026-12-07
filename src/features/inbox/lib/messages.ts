@@ -1,4 +1,5 @@
 // Mirror of meetta-v3/src/features/chat/utils/messages.ts for stampMs, isAlreadyExists, isUploadRefused and sendVerdict: keep identical.
+import { chatEventOf, type ChatEvent } from "./chat-events";
 import { reactionOptions } from "./reactions";
 import { uploadOf, type AttachmentKind } from "./attachment-rules";
 import type { ChatAttachment } from "./stream-upload";
@@ -26,6 +27,8 @@ export type StreamMessageLike = {
   reaction_groups?: Record<string, { count: number }> | null;
   own_reactions?: { type: string }[] | null;
   attachments?: StreamAttachment[] | null;
+  /** stream-chat v10 keeps custom fields here; the event is read only through `chatEventOf` / `isMeettaEvent`. */
+  custom?: { meetta_event?: unknown } | null;
 };
 
 /** The fields of a Stream attachment the Inbox reads. */
@@ -112,7 +115,9 @@ export type ThreadMessage = {
   state: "sent" | "sending" | "failed";
   /** The student read it (staff messages). */
   seen: boolean;
-  quote?: { id: string; senderId: string; text: string; deleted: boolean; images: number; files: number };
+  quote?: { id: string; senderId: string; text: string; deleted: boolean; images: number; files: number; event?: ChatEvent };
+  /** A system card or line from Meetta (13.3): no actions, no reactions. */
+  event?: ChatEvent;
   reactions: { emoji: string; count: number; mine: boolean }[];
   images: ThreadImage[];
   files: ThreadFile[];
@@ -139,6 +144,7 @@ function quoteOf(message: StreamMessageLike, byId: Map<string, StreamMessageLike
   if (!original) return { id, senderId: "", text: "", deleted: false, images: 0, files: 0 };
   const deleted = isDeleted(original);
   const { images, files } = deleted ? { images: [], files: [] } : attachmentsOf(original);
+  const event = chatEventOf(original);
   return {
     id,
     senderId: original.user?.id ?? "",
@@ -146,6 +152,7 @@ function quoteOf(message: StreamMessageLike, byId: Map<string, StreamMessageLike
     deleted,
     images: images.length,
     files: files.length,
+    ...(event ? { event } : {}),
   };
 }
 
@@ -183,6 +190,7 @@ export function buildThreadMessages(
         images,
         files,
         uploads: [],
+        event: chatEventOf(message) ?? undefined,
       },
     ];
   });

@@ -27,7 +27,7 @@ export function ImageGrid({ images, onOpen, onImageError, getLabel }: Props) {
   const rows = ROWS[shown.length];
   if (!rows) return null;
   return (
-    <div className="flex w-64 max-w-[65vw] flex-col gap-1 overflow-hidden rounded-xl sm:w-72">
+    <div className="flex w-64 max-w-full flex-col gap-1 overflow-hidden rounded-xl sm:w-72">
       {rows.map((count, rowIndex) => {
         const start = rows.slice(0, rowIndex).reduce((a, b) => a + b, 0);
         return (

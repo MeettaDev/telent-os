@@ -1,6 +1,7 @@
 import "server-only";
-import { nsToMs, StreamClient } from "@stream-io/node-sdk";
+import { nsToMs, StreamClient, type MessageResponse } from "@stream-io/node-sdk";
 import { attachmentSummary, type AttachmentSummary } from "@/features/inbox/lib/attachment-summary";
+import { chatEventField, isMeettaEvent, type ChatEvent } from "@/features/inbox/lib/chat-events";
 import { db } from "./db";
 import { prop } from "./pg-errors";
 
@@ -25,9 +26,13 @@ export type ChatMessage = {
   deleted: boolean;
   /** Its uploaded images and files (13.2). */
   attachments: AttachmentSummary;
+  /** A 13.3 event or card: from `meetta` with the chatEventField present. Never the preview, never Waiting. */
+  event: boolean;
 };
 /** A student channel with its newest messages, newest first. */
 export type ChannelThread = { channelId: string; messages: ChatMessage[] };
+/** A 13.3 event message from `meetta`: fixed id, English fallback text, the payload under custom.meetta_event (same shape as meetta-v3). */
+export type SystemMessage = { id: string; text: string; silent: boolean; custom: { [chatEventField]: ChatEvent } };
 export type MintedToken = { apiKey: string; userId: string; token: string; expiresAt: string };
 
 /** The Stream calls 13.1 makes; the node-sdk adapter below, a fake in tests. */
@@ -47,6 +52,8 @@ export type ChatGateway = {
   listChannelIds(memberId?: string): Promise<string[]>;
   /** These channels (the ones that exist) with their newest messages, read as `viewerId`. */
   channelThreads(channelIds: string[], viewerId: string): Promise<ChannelThread[]>;
+  /** Sends as `meetta`; 'duplicate' when the message id already exists. */
+  sendSystemMessage(channelId: string, message: SystemMessage): Promise<"sent" | "duplicate">;
   mintToken(userId: string, exp: number, iat: number): string;
   /** Tokens issued before now stop working. */
   revokeTokens(userId: string): Promise<void>;
@@ -220,6 +227,8 @@ export function createChat({
       };
     },
 
+    sendSystemMessage: (channelId: string, message: SystemMessage) => gateway().sendSystemMessage(channelId, message),
+
     channelThreads: (channelIds: string[], viewerId: number) =>
       channelIds.length === 0 ? Promise.resolve([]) : gateway().channelThreads(channelIds, String(viewerId)),
   };
@@ -236,6 +245,29 @@ function required(env: Record<string, string | undefined>, name: string) {
   const value = env[name];
   if (!value) throw new Error(`${name} is required`);
   return value;
+}
+
+/** The node-sdk message fields the Inbox reads. */
+type StreamMessage = Pick<MessageResponse, "id" | "text" | "type" | "attachments" | "custom"> & {
+  user: { id: string };
+  /** Wire timestamps (epoch ns). */
+  created_at: number;
+  deleted_at?: number;
+};
+
+/** A node-sdk message as the Inbox needs it. */
+export function chatMessageOf(m: StreamMessage): ChatMessage {
+  return {
+    id: m.id,
+    userId: m.user.id,
+    text: m.text,
+    at: nsToMs(m.created_at),
+    // Only regular messages count; a deleted one comes back as type `deleted`.
+    deleted: m.type !== "regular" || m.deleted_at != null,
+    attachments: attachmentSummary(m.attachments),
+    // The shared rule (author `meetta` + field present, parsed or not; never `silent`).
+    event: isMeettaEvent(m),
+  };
 }
 
 /** The node-sdk adapter. */
@@ -311,21 +343,24 @@ export function streamGateway(env: Record<string, string | undefined> = process.
           threads.push({
             channelId: entry.channel.id,
             // Stream sends them oldest first.
-            messages: entry.messages
-              .map((m) => ({
-                id: m.id,
-                userId: m.user.id,
-                text: m.text,
-                at: nsToMs(m.created_at),
-                // Only regular messages count; a deleted one comes back as type `deleted`.
-                deleted: m.type !== "regular" || m.deleted_at != null,
-                attachments: attachmentSummary(m.attachments),
-              }))
-              .reverse(),
+            messages: entry.messages.map(chatMessageOf).reverse(),
           });
         }
       }
       return threads;
+    },
+    async sendSystemMessage(channelId, { id, text, silent, custom }) {
+      try {
+        await channel(channelId).sendMessage({
+          message: { id, text, silent, user_id: SYSTEM_USER_ID, custom },
+          skip_push: true,
+        });
+        return "sent";
+      } catch (error) {
+        // Stream: code 4 "message with id ... already exists".
+        if (prop(error, "code") === 4 && /already exists/i.test(String(prop(error, "message")))) return "duplicate";
+        throw error;
+      }
     },
     mintToken(userId, exp, iat) {
       return client.generateUserToken({ user_id: userId, exp, iat });

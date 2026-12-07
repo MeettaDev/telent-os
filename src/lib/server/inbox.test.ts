@@ -36,6 +36,7 @@ const msg = (
   at: t0 + minutes * 60_000,
   deleted,
   attachments,
+  event: false,
 });
 // Newest first, as the gateway returns them.
 const channel = (studentId: number, ...messages: ChatMessage[]): ChannelThread => ({
@@ -218,6 +219,32 @@ test("attachments (13.2): an attachment-only student message makes the thread Wa
   assert.equal(body.waitingCount, 1);
   // The page parses against the client schema.
   assert.ok(threadsPageSchema.safeParse(body).success);
+});
+
+test("events (13.3): a meetta event never becomes the preview nor changes Waiting; the welcome still does", async () => {
+  const event = (minutes: number, text: string): ChatMessage => ({ ...msg("meetta", minutes, text), event: true });
+  channels = [
+    // Student wrote, then an event: still Waiting, preview is the student's message.
+    channel(10, msg("10", 1, "Question"), event(2, "Consultation booked")),
+    // Staff replied, then an event: not Waiting, preview is the staff reply.
+    channel(11, msg("11", 1, "Hi"), msg("2", 2, "Reply"), event(3, "Plan sent")),
+    // Only events: no message at all.
+    channel(12, event(1, "Consultation booked")),
+    // The 13.1 welcome (meetta, no event) stays the preview.
+    channel(14, msg("meetta", 4, "Welcome"), event(5, "Consultation booked")),
+  ];
+  const { body } = await get("filter=all");
+  const row = (id: number) => body.threads.find((r: { studentId: number }) => r.studentId === id);
+  assert.equal(row(10).lastMessage.text, "Question");
+  assert.equal(row(10).waiting, true);
+  assert.equal(row(11).lastMessage.text, "Reply");
+  assert.equal(row(11).waiting, false);
+  assert.equal(row(12).lastMessage, null);
+  assert.equal(row(14).lastMessage.text, "Welcome");
+  assert.equal(row(14).waiting, false);
+  assert.equal(body.waitingCount, 1);
+  // Sorting follows the preview, not the event time.
+  assert.deepEqual(ids(body), [14, 11, 10, 13, 12]);
 });
 
 test("Stream failure: 503 JSON", async () => {

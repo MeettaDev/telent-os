@@ -15,6 +15,7 @@ import {
   type SendPlanResult,
   type WithdrawPlanReplacementResult,
 } from "@/features/students/types/plan";
+import { postChatEvent } from "./chat-events";
 import { db } from "./db";
 import {
   confirmPlan,
@@ -396,12 +397,14 @@ export function createPlanActions({
   log = (line) => console.info(line),
   logError = defaultLogError,
   confirm = confirmPlan,
+  postEvent = postChatEvent,
 }: {
   getStaff: GetStaff;
   store?: PlanStore;
   log?: (line: string) => void;
   logError?: LogError;
   confirm?: (input: ConfirmInput) => Promise<ConfirmResult>;
+  postEvent?: typeof postChatEvent;
 }) {
   async function sendPlan(input: unknown): Promise<SendPlanResult> {
     const staff = await getStaff();
@@ -418,6 +421,9 @@ export function createPlanActions({
     }
     if (seen.version !== null) {
       log(`plan.sent student=${row.studentId} journey=${row.journeyId} version=${seen.version} by=${row.staffId}`);
+      // 13.3: after the one-statement write committed. The write only lands on this student's
+      // active journey, so the student id is the loaded record's, not just the form's. Never throws.
+      await postEvent(row.studentId, { kind: "plan_sent", journeyId: row.journeyId, version: seen.version, actorId: staff.userId });
       return { ok: true, version: seen.version };
     }
     if (!seen.journey) return { ok: false, code: "INVALID" };
@@ -451,6 +457,9 @@ export function createPlanActions({
           `plan.confirmed student=${studentId} journey=${journeyId} version=${result.planVersion} checklist=${result.checklistId} by=${staff.userId} method=admin_confirmation`,
         );
       const { checklistId, planVersion, templateRevision } = result;
+      // 13.3: after the confirm transaction resolved; confirmPlan checked the journey is this
+      // student's. A replay posts too: the fixed id makes it a no-op or heals an earlier failed post.
+      await postEvent(studentId, { kind: "plan_confirmed", journeyId, version: planVersion, actorId: staff.userId });
       return { ok: true, checklistId, planVersion, templateRevision };
     } catch (error) {
       logError(

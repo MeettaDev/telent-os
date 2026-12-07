@@ -57,9 +57,12 @@ function compare(a: Key, b: Key) {
   return b.id - a.id;
 }
 
-/** The newest non-deleted message decides the row; system and staff authors are never the student. */
+/**
+ * The newest non-deleted message decides the row; system and staff authors are never the student.
+ * 13.3 events and cards are skipped, so they never become the preview or change Waiting.
+ */
 function threadOf(student: InboxStudent, channel: ChannelThread | undefined): InboxThread {
-  const last = channel?.messages.find((m) => !m.deleted) ?? null;
+  const last = channel?.messages.find((m) => !m.deleted && !m.event) ?? null;
   // Decided by user id: the student's Stream id is their users.id; `meetta` and staff ids never match it.
   const fromStudent = last !== null && last.userId === String(student.id) && last.userId !== SYSTEM_USER_ID;
   return {

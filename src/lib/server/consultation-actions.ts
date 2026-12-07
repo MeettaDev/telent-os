@@ -6,6 +6,7 @@ import {
   type BookingActionError,
   type BookingActionResult,
 } from "@/features/consultations/types";
+import { postChatEvent } from "./chat-events";
 import { bookingRow, bookingSelect, gridHours } from "./consultations";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
@@ -40,7 +41,8 @@ export type BookingStore = {
 
 const YANGON = "Asia/Yangon";
 const sql = Prisma.sql;
-const STARTED = sql`b.starts_at <= now() AS started`;
+// startsAt rides along for the 13.3 chat event.
+const STARTED = sql`b.starts_at <= now() AS started, b.starts_at AS "startsAt"`;
 const OPEN = sql`b.status IN ('scheduled', 'delayed')`;
 const ANY_PURPOSE = sql`b.purpose IN ('consultation', 'interview_practice')`;
 
@@ -202,13 +204,39 @@ function explain(
   return { ok: false, code };
 }
 
+// The booking a write returned, as the chat event needs it.
+const eventRow = bookingRow.pick({ id: true, studentId: true, mode: true, purpose: true }).extend({
+  startsAt: z.coerce.date().transform((at) => at.toISOString()),
+});
+
 export function createBookingActions({
   getStaff,
   store = dbStore,
+  postEvent = postChatEvent,
 }: {
   getStaff: GetStaff;
   store?: BookingStore;
+  postEvent?: typeof postChatEvent;
 }) {
+  /**
+   * 13.3: after a Complete or No-show write resolved, on consultations only (a practice posts no
+   * line). The student is the booking's journey owner. Never throws.
+   */
+  async function postOutcome(action: BookingAction | "link", written: unknown, staffId: number) {
+    if (action !== "complete" && action !== "no_show") return;
+    // safeParse: the write already committed, so a bad row must never turn it into an error.
+    const parsed = eventRow.safeParse(written);
+    if (!parsed.success || parsed.data.purpose !== "consultation") return;
+    const b = parsed.data;
+    await postEvent(b.studentId, {
+      kind: action === "complete" ? "consultation_completed" : "consultation_no_show",
+      bookingId: b.id,
+      startsAt: b.startsAt,
+      mode: b.mode,
+      actorId: staffId,
+    });
+  }
+
   async function run(
     action: BookingAction | "link",
     input: unknown,
@@ -235,7 +263,9 @@ export function createBookingActions({
       }
       return explain(action, found);
     }
-    return { ok: true, booking: bookingRow.parse(updated) };
+    const booking = bookingRow.parse(updated);
+    await postOutcome(action, updated, staff.userId);
+    return { ok: true, booking };
   }
   return {
     completeBooking: (input: unknown) => run("complete", input),

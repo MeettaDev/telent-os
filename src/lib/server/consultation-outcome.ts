@@ -16,6 +16,8 @@ import {
   type ConsultationResult,
   type OutcomeResult,
 } from "@/features/students/lib/consultation-outcome";
+import type { ChatEvent } from "@/features/inbox/lib/chat-events";
+import { postChatEvent } from "./chat-events";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
@@ -50,6 +52,7 @@ export type LockedBooking = {
   latest: LatestOutcome | null;
   /** 09.0: a practice booking takes no outcome and is never rescheduled here. */
   purpose: "consultation" | "interview_practice";
+  mode: "online" | "office";
 };
 
 export type LockedJourney = { journeyId: string; planSent: boolean };
@@ -114,6 +117,7 @@ const lockedRow = z.object({
   planSent: z.boolean(),
   latest: latestSchema,
   purpose: z.enum(["consultation", "interview_practice"]),
+  mode: z.enum(["online", "office"]),
 });
 // Booking `b`'s latest outcome row matching `where` (as LatestOutcome JSON), or NULL.
 const latestOutcome = (where: Prisma.Sql) => sql`(SELECT json_build_object('result', o.result,
@@ -146,7 +150,7 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
         SELECT b.id::text AS "bookingId", b.journey_id AS "journeyId", b.status::text,
           b.starts_at AS "startsAt", b.starts_at <= now() AS started,
           ${PLAN_SENT(sql`b.journey_id`)} AS "planSent",
-          ${latestOutcome(sql`TRUE`)} AS latest, b.purpose
+          ${latestOutcome(sql`TRUE`)} AS latest, b.purpose, b.mode
         FROM booking b WHERE b.id = ${bookingId}::uuid AND ${ANY_PURPOSE}`);
       return lockedRow.parse(row);
     },
@@ -254,8 +258,8 @@ type Saved = { result: "completed" | "no_show"; notes: string | null } & Partial
 /** The journey closed under the save: thrown to roll the whole transaction back. */
 class JourneyChanged extends Error {}
 
-/** What a transaction decided, and the log line when it wrote something. */
-type Done = { result: OutcomeResult; logLine?: string };
+/** What a transaction decided, the log line when it wrote something, and its chat event (13.3). */
+type Done = { result: OutcomeResult; logLine?: string; chat?: { studentId: number; event: ChatEvent } };
 const fail = (code: Exclude<OutcomeResult, { ok: true }>["code"]): Done => ({ result: { ok: false, code } });
 
 export function createOutcomeActions({
@@ -263,13 +267,18 @@ export function createOutcomeActions({
   store = dbOutcomeStore,
   log = (line) => console.info(line),
   now = () => Date.now(),
+  postEvent = postChatEvent,
 }: {
   getStaff: GetStaff;
   store?: OutcomeStore;
   log?: (line: string) => void;
   now?: () => number;
+  postEvent?: typeof postChatEvent;
 }) {
-  /** One transaction; logs its line after commit. A journey that closed meanwhile rolls back as BOOKING_CHANGED. */
+  /**
+   * One transaction; logs its line and posts its chat event after commit (postEvent never throws).
+   * A journey that closed meanwhile rolls back as BOOKING_CHANGED.
+   */
   async function transact(fn: (tx: OutcomeTx) => Promise<Done>): Promise<OutcomeResult> {
     let done: Done;
     try {
@@ -279,6 +288,7 @@ export function createOutcomeActions({
       throw error;
     }
     if (done.logLine) log(done.logLine);
+    if (done.chat) await postEvent(done.chat.studentId, done.chat.event);
     return done.result;
   }
 
@@ -367,6 +377,17 @@ export function createOutcomeActions({
       return {
         result: await save(tx, b, saved, staffId),
         logLine: `consultation.outcome_recorded student=${studentId} booking=${bookingId} result=${saved.result} by=${staffId}`,
+        // lockBooking matched only this student's active journey. A correction posts the new kind.
+        chat: {
+          studentId,
+          event: {
+            kind: saved.result === "completed" ? "consultation_completed" : "consultation_no_show",
+            bookingId,
+            startsAt: b.startsAt,
+            mode: b.mode,
+            actorId: staffId,
+          },
+        },
       };
     });
   }
@@ -399,7 +420,21 @@ export function createOutcomeActions({
           newStartsAt,
           recordedBy: staffId,
         });
-        return { result: kept, logLine: `consultation.rescheduled student=${studentId} booking=${bookingId} by=${staffId}` };
+        return {
+          result: kept,
+          logLine: `consultation.rescheduled student=${studentId} booking=${bookingId} by=${staffId}`,
+          chat: {
+            studentId,
+            event: {
+              kind: "consultation_rescheduled",
+              bookingId,
+              startsAt: newStartsAt,
+              previousStartsAt: b.startsAt,
+              mode: b.mode,
+              actorId: staffId,
+            },
+          },
+        };
       });
     } catch (error) {
       // The only unique index the move can hit is one open booking per time (the Neon adapter drops
@@ -427,6 +462,10 @@ export function createOutcomeActions({
       return {
         result: await save(tx, { bookingId, journeyId: j.journeyId, planSent: j.planSent }, saved, staffId),
         logLine: `consultation.outcome_recorded student=${input.studentId} booking=${bookingId} result=completed by=${staffId} walk_in=1`,
+        chat: {
+          studentId: input.studentId,
+          event: { kind: "consultation_completed", bookingId, startsAt, mode: input.mode, actorId: staffId },
+        },
       };
     });
   }

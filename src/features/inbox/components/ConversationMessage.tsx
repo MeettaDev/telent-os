@@ -6,6 +6,8 @@ import { attachmentLabel } from "../lib/attachment-label";
 import { timeLabel } from "../lib/format";
 import type { ThreadMessage } from "../lib/messages";
 import type { useThread } from "../hooks/useThread";
+import { ThreadEvent } from "./ThreadEvent";
+import { eventText } from "../lib/event-text";
 import { MessageActions } from "./MessageActions";
 import { MessageAttachments } from "./MessageAttachments";
 import { MessageBubble } from "./MessageBubble";
@@ -29,6 +31,15 @@ type Props = {
 export function ConversationMessage({ message: m, thread, nameOf, seen, onOpenImage, onOpenQuote, onReply, onEdit, onDelete }: Props) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
+  if (m.event)
+    return (
+      <div id={`msg-${m.id}`}>
+        <ThreadEvent event={m.event} at={m.at} nameOf={(id) => {
+            const name = nameOf(String(id));
+            return name === t.staffFallback ? undefined : name;
+          }} />
+      </div>
+    );
   const canAct = m.state === "sent" && !m.deleted;
   return (
     <div id={`msg-${m.id}`} className="flex flex-col">
@@ -71,7 +82,9 @@ export function ConversationMessage({ message: m, thread, nameOf, seen, onOpenIm
               text={
                 m.quote.deleted
                   ? t.messageDeleted
-                  : m.quote.text || attachmentLabel(t, { images: m.quote.images, files: m.quote.files })
+                  : m.quote.event
+                    ? eventText(m.quote.event, t, locale)
+                    : m.quote.text || attachmentLabel(t, { images: m.quote.images, files: m.quote.files })
               }
               onOpen={() => onOpenQuote(m.quote!.id)}
             />
