@@ -8,6 +8,7 @@ import {
 } from "@/app/(workspace)/students/staff-upload-actions";
 import { Button } from "@/components/ui/button";
 import { fieldLabel } from "@/features/students/components/NextActionFields";
+import type { FileFieldValue } from "./application-form";
 import { staffUploadFailure } from "@/features/students/lib/staff-upload-failure";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -75,7 +76,7 @@ export function StaffFileField({
   stepId: string;
   existing?: { id: string; name: string } | null;
   error?: string;
-  onChange: (value: { fileId: string | null; busy: boolean }) => void;
+  onChange: (value: FileFieldValue) => void;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.application.upload;
@@ -90,8 +91,8 @@ export function StaffFileField({
 
   useEffect(() => () => xhr.current?.abort(), []);
 
-  const report = (fileId: string | null, busy: boolean) =>
-    onChange({ fileId, busy });
+  const report = (fileId: string | null, busy: boolean, blocked = false) =>
+    onChange({ fileId, busy, blocked });
 
   async function start(
     file: File,
@@ -114,7 +115,7 @@ export function StaffFileField({
         resume:
           failure.action === "retry" ? { file, fileId, upload } : null,
       });
-      if (alive()) report(good.current, true);
+      if (alive()) report(good.current, false, true);
     };
     set({ phase: "working", name: file.name, percent: 0 });
     report(good.current, true);
@@ -147,7 +148,7 @@ export function StaffFileField({
           message: failures.failed,
           resume: { file, fileId, upload },
         });
-        report(good.current, true);
+        report(good.current, false, true);
         return;
       }
       completing = true;
@@ -167,7 +168,7 @@ export function StaffFileField({
         message: failures.failed,
         resume: { file, fileId, upload },
       });
-      report(good.current, true);
+      report(good.current, false, true);
     }
   }
 
@@ -180,7 +181,7 @@ export function StaffFileField({
         message: failures.tooLarge,
         resume: null,
       });
-      report(good.current, true);
+      report(good.current, false, true);
       return;
     }
     void start(file);

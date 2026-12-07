@@ -5,6 +5,7 @@ import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { stageSubtitle } from "@/features/students/components/detail/stage-task-subtitle";
 import { stageKey } from "@/features/students/lib/detail-labels";
 import {
   groupStageTasks,
@@ -129,7 +130,6 @@ function TaskRow({
   const due = row.dueAt ? date(row.dueAt) : "—";
   const attempt = task?.latestAttempt ?? null;
   // The server feeds latestAttempt only from registry review steps, and names the page to open.
-  const reviewable = attempt !== null;
   const reviewHref = `/students/${studentId}/review/${attempt?.documentId ?? ""}`;
   const action = actionFor(group, attempt);
   const opensOn = task?.steps.find((step) => step.opensOn)?.opensOn;
@@ -145,20 +145,26 @@ function TaskRow({
         .replace("{total}", String(row.stepsTotal))
     : null;
   // The pill and the line under the title follow the registry step's latest attempt, not the task's status.
+  const kind = stageSubtitle({
+    attempt,
+    group,
+    status: row.status,
+    steps: task?.steps ?? [],
+  });
   const subtitle =
-    reviewable && attempt && attempt.status === "submitted"
+    kind === "sent" && attempt
       ? d.sentAt
           .replace("{date}", date(attempt.submittedAt))
           .replace("{n}", String(attempt.attempt))
-      : reviewable && attempt && attempt.status === "changes_requested"
+      : kind === "sentBack" && attempt
         ? d.sentBackAt
             .replace("{date}", date(attempt.submittedAt))
             .replace("{n}", String(attempt.attempt))
-        : reviewable && attempt && attempt.status === "approved" && group === "done"
+        : kind === "approved" && attempt
           ? (attempt.decidedBy ? d.approvedBy : d.approvedNoName)
               .replace("{n}", String(attempt.attempt))
               .replace("{name}", attempt.decidedBy ?? "")
-          : group === "todo" && row.status === "current"
+          : kind === "notSent"
             ? d.notSentYet
             : [stepsText, opensText, row.status === "changes_requested" ? d.needsChanges : null]
                 .filter(Boolean)

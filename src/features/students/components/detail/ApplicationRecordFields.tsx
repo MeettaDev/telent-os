@@ -16,6 +16,7 @@ import { Choices } from "./OutcomeChoices";
 import { Field } from "./OutcomeField";
 import { StaffFileField } from "./StaffFileField";
 import {
+  type FileFieldValue,
   type FormValues,
   type SheetKind,
 } from "./application-form";
@@ -42,7 +43,7 @@ export function ApplicationRecordFields({
   openPractice: { startsAt: string } | null;
   /** Change result from Accepted: Not accepted would lock tuition again. */
   relocks: boolean;
-  onFile: (value: { fileId: string | null; busy: boolean }) => void;
+  onFile: (value: FileFieldValue) => void;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.application.sheet;

@@ -55,7 +55,7 @@ export function ReviewDecisionPanel({
   const [dialog, setDialog] = useState<"fix" | "newCopy" | null>(null);
   const [error, setError] = useState("");
   const docName = reviewDocName(locale, docKey);
-  const { decide, pending } = useDecision(onNotice, docName);
+  const { decide, pending } = useDecision(onNotice, docName, step.checks.length);
   const ids = step.checks.map((check) => check.id);
   const open = attempt.status === "submitted";
   const approved = attempt.status === "approved";
@@ -194,7 +194,7 @@ export function ReviewDecisionPanel({
                 {p.askFix}
               </Button>
               {!canApprove && !noChecks && (
-                <p className="text-xs text-muted-foreground">{p.needAllOk}</p>
+                <p className="text-xs text-muted-foreground">{p.needAllOk.replace("{count}", String(step.checks.length))}</p>
               )}
             </>
           )}

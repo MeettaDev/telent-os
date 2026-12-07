@@ -17,6 +17,7 @@ type Kind = "approved" | "fix" | "newCopy";
 export function useDecision(
   onNotice: (message: string) => void,
   docName: string,
+  checkCount: number,
 ) {
   const { dictionary } = useLocale();
   const p = dictionary.studentWorkspace.review.passport;
@@ -60,7 +61,7 @@ export function useDecision(
         );
         return null;
       }
-      if (code === "CHECKS_INCOMPLETE") return p.errors.checksIncomplete;
+      if (code === "CHECKS_INCOMPLETE") return p.errors.checksIncomplete.replace("{count}", String(checkCount));
       if (code === "REASON_REQUIRED") return p.errors.reasonRequired;
       if (code === "FEEDBACK_REQUIRED") return p.errors.feedbackRequired;
       if (code === "UNAUTHORIZED" || code === "NOT_FOUND")

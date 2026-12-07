@@ -101,3 +101,12 @@ export const saveSignature = (values: FormValues, acknowledge: boolean) => JSON.
 /** The server replays a repeated requestId and ignores the new input, so the id is kept only for the exact values that were lost. */
 export const requestIdFor = (lost: { id: string; signature: string } | null, signature: string, fresh: () => string) =>
   lost && lost.signature === signature ? lost.id : fresh();
+
+/** What a file field tells the sheet: `busy` while an upload runs, `blocked` after a failed one (Retry or Remove first). */
+export type FileFieldValue = { fileId: string | null; busy: boolean; blocked: boolean };
+
+/** A running upload locks the sheet; a failed one only disables Save, so Retry, Remove and Cancel stay usable. */
+export const fileGate = (file: { busy: boolean; blocked: boolean }) => ({
+  sheetBusy: file.busy,
+  saveDisabled: file.busy || file.blocked,
+});

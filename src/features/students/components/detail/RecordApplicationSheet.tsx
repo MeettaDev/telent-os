@@ -25,6 +25,7 @@ import { ApplicationRecordFields } from "./ApplicationRecordFields";
 import {
   defaultValues,
   existingFileOf,
+  fileGate,
   requestIdFor,
   saveSignature,
   formResolver,
@@ -123,7 +124,7 @@ function RecordForm({
     defaultValues: defaultValues(change || kind === "invoice" ? latest : null, change ? invoice : null, kind),
   });
   const existingFile = change || kind === "invoice" ? existingFileOf(kind, latest, invoice) : null;
-  const [uploading, setUploading] = useState(false);
+  const [file, setFile] = useState({ busy: false, blocked: false });
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [planPending, setPlanPending] = useState(false);
@@ -134,7 +135,7 @@ function RecordForm({
   const relocks = change && kind === "result" && latest?.outcome === "accepted";
 
   async function send(values: FormValues, acknowledge: boolean) {
-    if (pending) return;
+    if (pending || fileGate(file).saveDisabled) return;
     const signature = saveSignature(values, acknowledge);
     const requestId = requestIdFor(lost, signature, () => crypto.randomUUID());
     setPending(true);
@@ -209,7 +210,8 @@ function RecordForm({
     } else setFormError(message("STALE"));
   }
 
-  const busyAny = pending || uploading || withdrawing;
+  const gate = fileGate(file);
+  const busyAny = pending || gate.sheetBusy || withdrawing;
   const formId = prefix + "form";
   const title = t.title[change ? "change" : "record"][kind];
 
@@ -239,9 +241,9 @@ function RecordForm({
             existingFile={existingFile}
             openPractice={openPractice}
             relocks={relocks}
-            onFile={({ fileId, busy }) => {
+            onFile={({ fileId, busy, blocked }) => {
               form.setValue("fileId", fileId, { shouldValidate: form.formState.isSubmitted });
-              setUploading(busy);
+              setFile({ busy, blocked });
             }}
           />
         </fieldset>
@@ -265,7 +267,7 @@ function RecordForm({
                 type="button"
                 size="sm"
                 className="max-sm:w-full"
-                disabled={busyAny}
+                disabled={busyAny || gate.saveDisabled}
                 onClick={form.handleSubmit((values) => send(values, true))}
               >
                 {t.saveAnyway}
@@ -292,7 +294,7 @@ function RecordForm({
             type="submit"
             form={formId}
             className="h-11 rounded-full px-8"
-            disabled={busyAny || planPending}
+            disabled={busyAny || gate.saveDisabled || planPending}
           >
             {pending ? t.saving : t.save}
           </Button>
