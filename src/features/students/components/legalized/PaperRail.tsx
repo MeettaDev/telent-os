@@ -6,12 +6,16 @@ import { localized } from "@/features/task-templates/labels";
 import type { PaperStep } from "@/features/students/types/review";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
+import { reviewDate } from "../review/format";
 import { isOk, railKind, type RailKind } from "./paperState";
 
 const dot: Record<RailKind, string> = {
   ok: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
   approvedEarlier:
     "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+  reused:
+    "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+  tooOld: "bg-muted text-muted-foreground",
   fix: "bg-orange-100 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300",
   new: "bg-primary text-primary-foreground",
   notSent: "bg-muted text-muted-foreground",
@@ -29,10 +33,26 @@ export function PaperRail({
 }) {
   const { dictionary, locale } = useLocale();
   const p = dictionary.studentWorkspace.review.legalized;
+  const reuse = dictionary.studentWorkspace.review.reuse;
+  const sources = dictionary.studentWorkspace.review.reuseSource;
   const rows = step.papers.map((paper) => {
     const kind = railKind(step, paper);
     const label =
-      kind === "ok"
+      paper.reusedFrom
+        ? reuse.approvedFrom.replace(
+            "{source}",
+            sources[paper.reusedFrom.source],
+          )
+        : paper.tooOld
+          ? reuse.tooOld
+              .replace(
+                "{date}",
+                paper.tooOld.issuedOn
+                  ? reviewDate(paper.tooOld.issuedOn, locale)
+                  : "—",
+              )
+              .replace("{embassy}", reviewDate(paper.tooOld.anchorDate, locale))
+          : kind === "ok"
         ? p.paperOk
         : kind === "fix"
           ? p.paperFix

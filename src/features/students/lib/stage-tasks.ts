@@ -37,15 +37,10 @@ export type StageTaskRow = {
 
 export type StageTaskGroup = { group: TaskGroup; rows: StageTaskRow[] };
 
-const longTermKinds: ReadonlySet<ChecklistStep["kind"]> = new Set([
-  "goal_check_in",
-  "external_milestone",
-]);
-
-/** Any step, at any depth, that is a goal check-in or an external milestone. */
+/** Any step, at any depth, that is a goal check-in (09.0: external milestones are not long-term). */
 export function hasLongTermStep(steps: ChecklistStep[]): boolean {
   return steps.some(
-    (step) => longTermKinds.has(step.kind) || hasLongTermStep(step.steps),
+    (step) => step.kind === "goal_check_in" || hasLongTermStep(step.steps),
   );
 }
 
@@ -56,7 +51,8 @@ const isLongTermKey = (taskKey: string) =>
 
 /**
  * completed: Done. locked: Later. Otherwise Long-term when the task is TOPIK or Bank balance or any
- * step is a goal check-in or external milestone (Long-term wins over Checking and To do), else
+ * step is a goal check-in (Long-term wins over Checking and To do; Application and Visa are not
+ * Long-term, 09.0), else
  * submitted: Checking, current or changes_requested: To do.
  */
 export function taskGroup(task: ChecklistTask): TaskGroup {

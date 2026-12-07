@@ -5,7 +5,6 @@ import my from "../../../common/i18n/dictionaries/my.json" with { type: "json" }
 import {
   createWorkspace,
   students,
-  documentRows,
   journeyStages,
 } from "./students-data.ts";
 import {
@@ -21,10 +20,9 @@ test("Eight reference students have complete plans, documents, and valid stored 
     workspaceSchema.safeParse(JSON.parse(JSON.stringify(data))).success,
     true,
   );
-  for (const student of students) {
-    for (const { id } of documentRows)
-      assert.ok(data.reviews[student.id + ":" + id]?.length);
-  }
+  // 09.0: no document review is on mock data any more.
+  assert.deepEqual(data.reviews, {});
+  assert.deepEqual(data.documents, {});
   assert.equal(
     workspaceSchema.safeParse({ ...data, students: [{ name: "broken" }] })
       .success,
@@ -39,7 +37,6 @@ test("Every reference label exists in English and Myanmar; fixed date stays dete
       assert.ok(t.contacts[student.contact]);
       assert.ok(t.now[student.now].title);
     }
-    for (const { id } of documentRows) assert.ok(t.documents[id].title);
     for (const key of journeyStages) assert.ok(t.stages[key]);
   }
   assert.equal(dateLabel("2026-10-01", "en", "Today", "No date"), "Today");

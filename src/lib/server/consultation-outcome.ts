@@ -48,6 +48,8 @@ export type LockedBooking = {
   /** The journey's plan was sent (sent or confirmed). */
   planSent: boolean;
   latest: LatestOutcome | null;
+  /** 09.0: a practice booking takes no outcome and is never rescheduled here. */
+  purpose: "consultation" | "interview_practice";
 };
 
 export type LockedJourney = { journeyId: string; planSent: boolean };
@@ -111,6 +113,7 @@ const lockedRow = z.object({
   started: z.boolean(),
   planSent: z.boolean(),
   latest: latestSchema,
+  purpose: z.enum(["consultation", "interview_practice"]),
 });
 // Booking `b`'s latest outcome row matching `where` (as LatestOutcome JSON), or NULL.
 const latestOutcome = (where: Prisma.Sql) => sql`(SELECT json_build_object('result', o.result,
@@ -121,6 +124,8 @@ const latestOutcome = (where: Prisma.Sql) => sql`(SELECT json_build_object('resu
 const PLAN_SENT = (journeyId: Prisma.Sql) =>
   sql`EXISTS (SELECT 1 FROM student_plans sp WHERE sp.journey_id = ${journeyId} AND sp.status <> 'draft')`;
 const OPEN = sql`b.status IN ('scheduled', 'delayed')`;
+// One open booking per journey and per slot holds whatever the purpose (09.0).
+const ANY_PURPOSE = sql`b.purpose IN ('consultation', 'interview_practice')`;
 // A lock we can't get in 5 s fails the transaction instead of hanging.
 const lockTimeout = sql`SELECT set_config('lock_timeout', '5s', true) AS lock_timeout`;
 
@@ -134,15 +139,15 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
           JOIN student_journeys j ON j.id = b.journey_id AND j.status = 'active'
             AND j.student_id = ${studentId}::int
           JOIN users u ON u.id = j.student_id AND u.role = 'student'
-        WHERE b.id = ${bookingId}::uuid FOR UPDATE OF b`);
+        WHERE b.id = ${bookingId}::uuid AND ${ANY_PURPOSE} FOR UPDATE OF b`);
       if (locked.length === 0) return null;
       // Its own statement after the lock, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT b.id::text AS "bookingId", b.journey_id AS "journeyId", b.status::text,
           b.starts_at AS "startsAt", b.starts_at <= now() AS started,
           ${PLAN_SENT(sql`b.journey_id`)} AS "planSent",
-          ${latestOutcome(sql`TRUE`)} AS latest
-        FROM booking b WHERE b.id = ${bookingId}::uuid`);
+          ${latestOutcome(sql`TRUE`)} AS latest, b.purpose
+        FROM booking b WHERE b.id = ${bookingId}::uuid AND ${ANY_PURPOSE}`);
       return lockedRow.parse(row);
     },
     async lockJourney(studentId) {
@@ -158,11 +163,14 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
       const at = sql`${startsAt}::timestamptz`;
       const [row] = await run(sql`
         SELECT ${at} > now() AS future,
-          EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = ${journeyId} AND ${OPEN}) AS open,
+          EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = ${journeyId} AND ${OPEN}
+            AND ${ANY_PURPOSE}) AS open,
           (SELECT ${latestOutcome(sql`o.result = 'completed'`)} FROM booking b
             WHERE b.journey_id = ${journeyId} AND b.status = 'completed' AND b.starts_at = ${at}
+              AND b.purpose = 'consultation'
             LIMIT 1) AS recorded,
-          EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = ${journeyId} AND b.status = 'completed') AS done`);
+          EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = ${journeyId} AND b.status = 'completed'
+            AND b.purpose = 'consultation') AS done`);
       return z.object({ future: z.boolean(), open: z.boolean(), recorded: latestSchema, done: z.boolean() }).parse(row);
     },
     async routeActive(routeId) {
@@ -173,7 +181,7 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
       const at = sql`${startsAt}::timestamptz`;
       const [row] = await run(sql`
         SELECT EXISTS (SELECT 1 FROM booking b WHERE ${OPEN} AND b.starts_at = ${at}
-            AND b.id <> ${bookingId}::uuid) AS taken,
+            AND b.id <> ${bookingId}::uuid AND ${ANY_PURPOSE}) AS taken,
           EXISTS (SELECT 1 FROM consultation_blocks cb WHERE cb.removed_at IS NULL
             AND cb.starts_at <= ${at} AND cb.ends_at > ${at}) AS blocked`);
       return z.object({ taken: z.boolean(), blocked: z.boolean() }).parse(row);
@@ -186,7 +194,8 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
           : change.status === "completed"
             ? sql`status = 'completed', completed_at = now(), completed_by = ${change.staffId}::int`
             : sql`status = 'no_show'`;
-      await run(sql`UPDATE booking SET ${set} WHERE id = ${bookingId}::uuid`);
+      // Outcomes and moves are for consultations only (a practice is refused before this).
+      await run(sql`UPDATE booking SET ${set} WHERE id = ${bookingId}::uuid AND purpose = 'consultation'`);
     },
     async insertWalkIn(r) {
       // created_at stays NULL: a walk-in was never booked (no "booked" line in Activity).
@@ -340,7 +349,8 @@ export function createOutcomeActions({
   ): Promise<OutcomeResult> {
     return transact(async (tx): Promise<Done> => {
       const b = await tx.lockBooking(studentId, bookingId);
-      if (!b) return fail("NOT_FOUND");
+      // A practice completes on the Consultations page; it never takes a consultation outcome.
+      if (!b || b.purpose !== "consultation") return fail("NOT_FOUND");
       if (isRetry(b.latest, saved, staffId)) return { result: success(saved, b.planSent) };
       const open = isOpen(b.status);
       if (open && (expectedStartsAt === null || !sameInstant(b.startsAt, expectedStartsAt)))
@@ -370,6 +380,7 @@ export function createOutcomeActions({
       return await transact(async (tx): Promise<Done> => {
         const b = await tx.lockBooking(studentId, bookingId);
         if (!b) return fail("NOT_FOUND");
+        if (b.purpose !== "consultation") return fail("PRACTICE_NOT_RESCHEDULABLE");
         if (!isOpen(b.status)) return fail("BOOKING_CHANGED");
         if (sameInstant(b.startsAt, newStartsAt)) return { result: kept }; // a retry that already landed
         if (!sameInstant(b.startsAt, expectedStartsAt)) return fail("BOOKING_CHANGED");

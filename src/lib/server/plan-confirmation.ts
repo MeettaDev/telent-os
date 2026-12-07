@@ -6,14 +6,21 @@ import {
   type ConfirmationMethod,
   type ConfirmCode,
 } from "@/features/students/types/plan";
-import { stageSchema } from "@/features/task-templates/schemas";
+import {
+  requirementSchema,
+  stageSchema,
+} from "@/features/task-templates/schemas";
 import { selectForPlan } from "@/features/task-templates/select";
 import {
   templateTreeSchema,
   type TemplateTree,
 } from "@/features/task-templates/tree-schema";
 import { Prisma } from "./generated/prisma/client";
-import { currentStageOf, prerequisitesMet } from "./checklist-status";
+import {
+  currentStageOf,
+  prerequisitesMet,
+  type OutcomeOf,
+} from "./checklist-status";
 import {
   carryPaperAttempt,
   PAPER_ATTEMPTS,
@@ -24,6 +31,15 @@ import {
   type CarriedStatus,
 } from "./plan-confirmation-papers";
 import { dbTransact, type RunSql } from "./sql";
+import { topikScoreOutcome } from "@/shared/checklist/status";
+import {
+  bankTarget,
+  bankTargetMet,
+  levelReached,
+  topikTarget,
+} from "@/shared/goals/targets";
+import { OUTCOME_KINDS, PROGRAM_SCOPED_TASKS } from "@/shared/steps/record-kinds";
+import { inRun, sameApplicationRun } from "./step-records";
 
 /**
  * A change request is pending on the current plan version of journey `j` (alias required). It blocks
@@ -129,6 +145,16 @@ const carriedStepSchema = z.object({
     .nullable(),
   /** Empty unless the previous step is paper scope. */
   attempts: z.array(paperAttemptSchema),
+  /** 09.0 (Security B4): the previous step's task_papers as last saved (absent reads as none). */
+  papers: z
+    .array(
+      z.object({
+        code: z.string(),
+        requirement: requirementSchema,
+        reason: z.string().nullable(),
+      }),
+    )
+    .optional(),
 });
 export type CarriedStep = z.infer<typeof carriedStepSchema>;
 type Attempt = NonNullable<CarriedStep["attempt"]>;
@@ -185,6 +211,8 @@ type PaperRow = {
   taskStepId: string;
   paperCode: string;
   requirement: Paper["requirement"];
+  /** Kept from the previous copy with its requirement (savedRequirement); else null. */
+  requirementReason: string | null;
   config: Paper["config"];
 };
 
@@ -219,6 +247,12 @@ export type ConfirmTx = {
   published(): Promise<{ revision: number; tree: unknown }>;
   /** Every step of checklist `checklistId`, with its latest attempt and that attempt's files. */
   carried(journeyId: string, checklistId: string): Promise<CarriedStep[]>;
+  /** 09.0: what the carry rules read, for a replacement onto `plan` from `previousChecklistId`. */
+  carryFacts(
+    journeyId: string,
+    previousChecklistId: string,
+    plan: { universityProgramId: string; routeId: string },
+  ): Promise<CarryFacts>;
   /** Inserts the checklist and its rows, confirms the plan, moves the journey pointers. */
   write(rows: CopyRows): Promise<void>;
 };
@@ -226,6 +260,82 @@ export type ConfirmTx = {
 export type ConfirmStore = {
   /** Runs `fn` in one transaction; a throw rolls it back. */
   transact<T>(fn: (tx: ConfirmTx) => Promise<T>): Promise<T>;
+};
+
+/**
+ * 09.0 carry rules' inputs (feature doc 09 "Carry-over on plan confirm"), computed by the caller
+ * against the new checklist under the journey lock.
+ */
+export type CarryContext = {
+  /** Rule 1: the new checklist's university_program_id differs from the previous one's. */
+  newProgram: boolean;
+  /** Rule 2: the latest topik_score level reaches the new target (false with no score). */
+  scoreMet: boolean;
+  /**
+   * Rule 2: the latest bank report meets the new MMK target, or the target is source none. Null
+   * when the target is unknown (no MMK rate): Save and the later bank steps carry as they were.
+   */
+  saveMet: boolean | null;
+  /** Outcomes for prerequisites, as on the new checklist (TOPIK derived against the new target). */
+  outcomeOf: OutcomeOf;
+};
+
+/** The rows the carry rules read (09.0). */
+export type CarryFacts = {
+  previousProgramId: string | null;
+  /** The new targets' inputs: the plan's TOPIK text, the new program, route and region, the rate. */
+  planTopik: string | null;
+  programMinTopik: number | null;
+  routeMinTopik: number | null;
+  programKrw: number | null;
+  routeCapitalKrw: number | null;
+  routeRegionalKrw: number | null;
+  region: string | null;
+  mmkPerKrw: number | null;
+  /** Latest topik_score level, latest bank report (journey-wide). */
+  scoreLevel: number | null;
+  reportMmk: number | null;
+  /**
+   * Latest stored outcome per OUTCOME_KINDS step key, application and visa ones only from
+   * checklists of the new program.
+   */
+  outcomes: Record<string, string | null>;
+};
+
+/** The carry rules' context from the facts (targets of the new checklist, Q19). */
+export function carryContextOf(facts: CarryFacts, newProgramId: string): CarryContext {
+  const topik = topikTarget({
+    planTopik: facts.planTopik,
+    programMinTopik: facts.programMinTopik,
+    routeMinTopik: facts.routeMinTopik,
+  });
+  const bank = bankTarget({
+    programKrw: facts.programKrw,
+    routeCapitalKrw: facts.routeCapitalKrw,
+    routeRegionalKrw: facts.routeRegionalKrw,
+    region: facts.region,
+    mmkPerKrw: facts.mmkPerKrw,
+  });
+  return {
+    newProgram: facts.previousProgramId !== newProgramId,
+    scoreMet: facts.scoreLevel !== null && levelReached(facts.scoreLevel, topik),
+    saveMet:
+      bank !== null && bank.source !== "none" && bank.mmk === null
+        ? null
+        : facts.reportMmk !== null && bankTargetMet(facts.reportMmk, bank),
+    outcomeOf: (key) =>
+      key === "topik:score"
+        ? facts.scoreLevel === null
+          ? null
+          : topikScoreOutcome(facts.scoreLevel, topik)
+        : (facts.outcomes[key] ?? null),
+  };
+}
+
+/** Rule 2's re-checked steps, by task. */
+const RECHECKED: Record<string, { step: string; met: keyof Pick<CarryContext, "scoreMet" | "saveMet"> }> = {
+  topik: { step: "topik:score", met: "scoreMet" },
+  "bank-balance": { step: "bank-balance:save", met: "saveMet" },
 };
 
 /**
@@ -250,6 +360,7 @@ export type ConfirmStore = {
 export function copyRows(
   selected: TemplateTree,
   previous: CarriedStep[] = [],
+  context?: CarryContext,
 ): Pick<CopyRows, "tasks" | "steps" | "papers" | "submissions"> {
   const copied = new Set(
     selected.tasks.flatMap((t) => [t.key, ...t.steps.map((s) => s.key)]),
@@ -258,13 +369,72 @@ export function copyRows(
     previous.map((p) => [`${p.taskKey}\0${p.stepKey}`, p]),
   );
   const isPaper = (s: Step) => s.config.reviewScope === "paper";
+  /**
+   * Security B4 on the copy: a paper decided per send (config.requiredWhenAccountOwner) keeps the
+   * requirement and reason the previous copy saved, since that decision belongs to the attempt
+   * that was sent; the template value stays only when the previous step lacks the paper.
+   */
+  const savedPapers = (t: Task, s: Step): Step["papers"] =>
+    s.papers.map((p) => {
+      const saved = p.config.requiredWhenAccountOwner
+        ? previousStep(t, s)?.papers?.find((x) => x.code === p.code)
+        : undefined;
+      return saved ? { ...p, requirement: saved.requirement } : p;
+    });
+  const savedReason = (t: Task, s: Step, code: string) =>
+    s.papers.find((p) => p.code === code)?.config.requiredWhenAccountOwner
+      ? (previousStep(t, s)?.papers?.find((x) => x.code === code)?.reason ?? null)
+      : null;
   const previousStep = (t: Task, s: Step) =>
     previousOf.get(`${t.key}\0${s.key}`);
+  /** Rules 1 and 4's exception: an approved, completed TB carries under any program. */
+  const approvedTb = (t: Task, s: Step) => {
+    const p = previousStep(t, s);
+    return (
+      t.key === "visa-application" &&
+      s.key === "tb-test" &&
+      p?.status === "completed" &&
+      p.attempt?.status === "approved"
+    );
+  };
+  /** Rule 4: tasks whose task prerequisites are unmet on the new checklist carry nothing. */
+  const unmetTasks = new Set<string>();
+  /** 09.0 rules 1–4: whether anything of step `s` may carry. */
+  const mayCarry = (t: Task, s: Step): boolean => {
+    if (!context) return true;
+    if (approvedTb(t, s)) return true;
+    if (context.newProgram && (PROGRAM_SCOPED_TASKS as readonly string[]).includes(t.key)) return false;
+    if (unmetTasks.has(t.key)) return false;
+    // Rule 3: after a re-checked step that doesn't complete, nothing later in its task carries.
+    const rechecked = RECHECKED[t.key];
+    const gate = rechecked && t.steps.find((x) => x.key === rechecked.step);
+    if (gate && s.sortOrder > gate.sortOrder && rechecks(t) && !recheckedDone(t, gate)) return false;
+    return true;
+  };
+  /** Rule 2 applies to task `t` (a re-checked task whose target is known on the new checklist). */
+  const rechecks = (t: Task) =>
+    !!context && !!RECHECKED[t.key] && context[RECHECKED[t.key].met] !== null;
+  /**
+   * Rule 2: Score / Save complete on the copy only when the latest record meets the new target,
+   * and only when the step was reached on the previous checklist (completed or current; a locked
+   * one, not reached yet or reset by a retake, starts by the 05.1 rule).
+   */
+  const recheckedDone = (t: Task, s: Step) => {
+    const status = previousStep(t, s)?.status;
+    return (
+      !!context &&
+      (status === "completed" || status === "current") &&
+      context[RECHECKED[t.key].met] === true
+    );
+  };
   /** The status a step carries, or undefined when it starts by the 05.1 rule. */
   const carriedStatusOf = (t: Task, s: Step): CarriedStatus | undefined => {
     const p = previousStep(t, s);
-    if (!p) return undefined;
-    if (isPaper(s) && p.attempts.length > 0) return paperStatus(s, p.attempts);
+    if (!p || !mayCarry(t, s)) return undefined;
+    if (rechecks(t) && RECHECKED[t.key].step === s.key)
+      return recheckedDone(t, s) ? "completed" : undefined;
+    if (isPaper(s) && p.attempts.length > 0)
+      return paperStatus({ ...s, papers: savedPapers(t, s) }, p.attempts);
     // A paper step without paper attempts: only a staff-recorded completion carries.
     if (isPaper(s)) return p.status === "completed" ? "completed" : undefined;
     // A submitted step with no attempt has nothing to review: it starts fresh.
@@ -277,41 +447,56 @@ export function copyRows(
   const completed = new Set<string>();
   // Tasks whose required steps are all completed or submitted, at least one submitted.
   const submitted = new Set<string>();
-  for (const t of selected.tasks) {
-    if (t.stage === "consultation") {
-      [t.key, ...t.steps.map((s) => s.key)].forEach((k) => completed.add(k));
-      continue;
-    }
-    const allDone = (children: Step[]) => {
-      const required = children.filter((c) => c.required);
-      return required.length > 0 && required.every(done);
-    };
-    const done = (s: Step): boolean =>
-      carriedStatusOf(t, s) === "completed" ||
-      (s.completion === "children" &&
-        allDone(t.steps.filter((c) => c.parentKey === s.key)));
-    for (const s of t.steps) if (done(s)) completed.add(s.key);
-    if (
-      t.completion === "children" &&
-      allDone(t.steps.filter((s) => s.parentKey === null))
-    )
-      completed.add(t.key);
-    else {
-      const required = t.steps.filter(
-        (s) => s.parentKey === null && s.required,
-      );
-      const sent = (s: Step) => carriedStatusOf(t, s) === "submitted";
+  const outcomeOf = context?.outcomeOf;
+  const met = (prerequisites: Task["prerequisites"]) =>
+    prerequisitesMet(prerequisites, completed, copied, outcomeOf);
+  const settleCarry = () => {
+    completed.clear();
+    submitted.clear();
+    for (const t of selected.tasks) {
+      if (t.stage === "consultation") {
+        [t.key, ...t.steps.map((s) => s.key)].forEach((k) => completed.add(k));
+        continue;
+      }
+      const allDone = (children: Step[]) => {
+        const required = children.filter((c) => c.required);
+        return required.length > 0 && required.every(done);
+      };
+      const done = (s: Step): boolean =>
+        carriedStatusOf(t, s) === "completed" ||
+        (s.completion === "children" &&
+          allDone(t.steps.filter((c) => c.parentKey === s.key)));
+      for (const s of t.steps) if (done(s)) completed.add(s.key);
       if (
         t.completion === "children" &&
-        required.some(sent) &&
-        required.every((s) => sent(s) || completed.has(s.key))
+        allDone(t.steps.filter((s) => s.parentKey === null))
       )
-        submitted.add(t.key);
+        completed.add(t.key);
+      else {
+        const required = t.steps.filter(
+          (s) => s.parentKey === null && s.required,
+        );
+        const sent = (s: Step) => carriedStatusOf(t, s) === "submitted";
+        if (
+          t.completion === "children" &&
+          required.some(sent) &&
+          required.every((s) => sent(s) || completed.has(s.key))
+        )
+          submitted.add(t.key);
+      }
     }
+  };
+  settleCarry();
+  // Rule 4 to a fixed point: dropping a task's carry can leave another task's prerequisites unmet.
+  for (let changed = !!context; changed; ) {
+    changed = false;
+    for (const t of selected.tasks)
+      if (t.stage !== "consultation" && !unmetTasks.has(t.key) && !met(t.prerequisites)) {
+        unmetTasks.add(t.key);
+        changed = true;
+      }
+    if (changed) settleCarry();
   }
-
-  const met = (prerequisites: Task["prerequisites"]) =>
-    prerequisitesMet(prerequisites, completed, copied);
   const statusOf = (
     key: string,
     parent: InitialStatus,
@@ -360,8 +545,11 @@ export function copyRows(
       const id = randomUUID();
       const carried = carriedStatusOf(t, s);
       // Dates and attempts come along whenever the step carries anything.
+      // Paper attempts carry only where the 09.0 rules let the step carry (mayCarry keeps the
+      // approved-TB exception); a step starting fresh gets neither attempts nor saved papers.
       const prev =
-        carried || (isPaper(s) && previousStep(t, s)?.attempts.length)
+        carried ||
+        (isPaper(s) && mayCarry(t, s) && previousStep(t, s)?.attempts.length)
           ? previousStep(t, s)
           : undefined;
       const status =
@@ -389,13 +577,15 @@ export function copyRows(
         recordedBy: prev?.recordedBy ?? null,
       });
       const paperIds = new Map(s.papers.map((p) => [p.code, randomUUID()]));
-      for (const p of s.papers)
+      // The saved decision travels only with the attempts it was made for.
+      for (const p of prev ? savedPapers(t, s) : s.papers)
         papers.push({
           id: paperIds.get(p.code) ?? randomUUID(),
           taskId,
           taskStepId: id,
           paperCode: p.code,
           requirement: p.requirement,
+          requirementReason: prev ? savedReason(t, s, p.code) : null,
           config: p.config,
         });
       if (prev && isPaper(s))
@@ -476,7 +666,17 @@ export async function confirmPlan(
     const previous = journey.activeChecklistId
       ? await tx.carried(journeyId, journey.activeChecklistId)
       : [];
-    const rows = copyRows(selected, previous);
+    // 09.0 carry rules apply to a replacement (a first confirm has nothing to carry).
+    const context = journey.activeChecklistId
+      ? carryContextOf(
+          await tx.carryFacts(journeyId, journey.activeChecklistId, {
+            universityProgramId,
+            routeId,
+          }),
+          universityProgramId,
+        )
+      : undefined;
+    const rows = copyRows(selected, previous, context);
     await tx.write({
       journeyId,
       checklist: {
@@ -541,7 +741,7 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
           (SELECT json_build_object('version', sp.version, 'status', sp.status,
               'bookingId', sp.booking_id,
               'bookingCompleted', EXISTS (SELECT 1 FROM booking b WHERE b.id = sp.booking_id
-                AND b.journey_id = j.id AND b.status = 'completed'),
+                AND b.journey_id = j.id AND b.status = 'completed' AND b.purpose = 'consultation'),
               'routeId', sp.route_id, 'visaId', sp.visa_id,
               'universityProgramId', sp.university_program_id,
               'universityId', (SELECT up.university_id::text FROM university_programs up
@@ -568,6 +768,66 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
         .object({ revision: z.number().int(), tree: z.unknown() })
         .parse(row);
     },
+    async carryFacts(journeyId, previousChecklistId, plan) {
+      const num = z.union([z.number(), z.string(), z.bigint()]).transform(Number).nullable();
+      const [row] = await run(sql`
+        SELECT (SELECT c.university_program_id FROM student_checklists c
+            WHERE c.id = ${previousChecklistId}::uuid AND c.journey_id = ${journeyId})
+            AS "previousProgramId",
+          (SELECT sp.topik FROM student_plans sp WHERE sp.journey_id = ${journeyId}) AS "planTopik",
+          up.min_topik::float8 AS "programMinTopik", ro.min_topik::float8 AS "routeMinTopik",
+          up.bank_proof_krw AS "programKrw", ro.bank_proof_capital_krw AS "routeCapitalKrw",
+          ro.bank_proof_regional_krw AS "routeRegionalKrw", un.region,
+          (SELECT cr.per_krw::float8 FROM currency_rates cr WHERE cr.currency = 'MMK') AS "mmkPerKrw",
+          (SELECT (r.details->>'level')::int FROM step_records r
+            WHERE r.journey_id = ${journeyId} AND r.kind = 'topik_score'
+            ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1) AS "scoreLevel",
+          (SELECT b.amount_mmk FROM bank_balance_reports b WHERE b.journey_id = ${journeyId}
+            ORDER BY b.reported_at DESC, b.id DESC LIMIT 1) AS "reportMmk"
+        FROM routes ro
+          LEFT JOIN university_programs up ON up.id = ${plan.universityProgramId}::text
+          LEFT JOIN universities un ON un.id = up.university_id
+        WHERE ro.id = ${plan.routeId}::text`);
+      // Latest outcome per step key. Application and visa records only from the run the new checklist
+      // joins: the previous checklist's same-application run when the program stays, else none.
+      const kinds = Object.entries(OUTCOME_KINDS).filter(([key]) => key !== "topik:score");
+      const outcomes = await run(sql`
+        WITH ${sameApplicationRun(journeyId)}
+        SELECT DISTINCT ON (s.step_key) s.step_key AS key, r.outcome
+        FROM step_records r
+          JOIN task_steps s ON s.id = r.task_step_id AND s.task_id = r.task_id
+          JOIN tasks t ON t.id = r.task_id AND t.journey_id = r.journey_id
+        WHERE r.journey_id = ${journeyId}
+          AND (s.step_key, r.kind) IN (${Prisma.join(kinds.map(([k, kind]) => sql`(${k}::text, ${kind}::text)`))})
+          AND (t.task_key <> ALL(${[...PROGRAM_SCOPED_TASKS]}::text[]) OR (
+            (SELECT a.university_program_id FROM active a) IS NOT DISTINCT FROM ${plan.universityProgramId}::text
+            AND ${inRun}))
+        ORDER BY s.step_key, r.recorded_at DESC, r.id DESC`);
+      const facts = z
+        .object({
+          previousProgramId: z.string().nullable(),
+          planTopik: z.string().nullable(),
+          programMinTopik: z.number().nullable(),
+          routeMinTopik: z.number().nullable(),
+          programKrw: num,
+          routeCapitalKrw: num,
+          routeRegionalKrw: num,
+          region: z.string().nullable(),
+          mmkPerKrw: z.number().nullable(),
+          scoreLevel: z.number().int().nullable(),
+          reportMmk: num,
+        })
+        .parse(row);
+      return {
+        ...facts,
+        outcomes: Object.fromEntries(
+          z
+            .array(z.object({ key: z.string(), outcome: z.string().nullable() }))
+            .parse(outcomes)
+            .map((o) => [o.key, o.outcome]),
+        ),
+      };
+    },
     async carried(journeyId, checklistId) {
       // One json value per row, so timestamps come back as ISO strings.
       const rows = await run(sql`
@@ -580,7 +840,10 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
                   'sortOrder', f.sort_order) ORDER BY f.sort_order)
                 FROM submission_file f WHERE f.submission_id = a.id), '[]'::json))
             FROM submission a WHERE a.task_step_id = s.id ORDER BY a.attempt DESC LIMIT 1),
-          'attempts', ${PAPER_ATTEMPTS}) AS step
+          'attempts', ${PAPER_ATTEMPTS},
+          'papers', COALESCE((SELECT json_agg(json_build_object('code', tp.paper_code,
+              'requirement', tp.requirement, 'reason', tp.requirement_reason))
+            FROM task_papers tp WHERE tp.task_step_id = s.id), '[]'::json)) AS step
         FROM student_checklist_tasks ct
           JOIN tasks t ON t.id = ct.task_id
           JOIN task_steps s ON s.task_id = t.id
@@ -630,11 +893,12 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
           "submittedAt" timestamptz, "completedAt" timestamptz, "recordedBy" int)`);
       if (papers.length > 0)
         await run(sql`
-          INSERT INTO task_papers (id, task_id, task_step_id, paper_code, requirement, config)
+          INSERT INTO task_papers (id, task_id, task_step_id, paper_code, requirement,
+            requirement_reason, config)
           SELECT x.id, x."taskId", x."taskStepId", x."paperCode", x.requirement::paper_requirement,
-            x.config
+            x."requirementReason", x.config
           FROM jsonb_to_recordset(${json(papers)}) AS x(id uuid, "taskId" uuid, "taskStepId" uuid,
-            "paperCode" text, requirement text, config jsonb)`);
+            "paperCode" text, requirement text, "requirementReason" text, config jsonb)`);
       // Carried attempts (attempt 1, or every attempt of a paper step), files pointing at the same
       // evidence_files.
       if (submissions.length > 0) {

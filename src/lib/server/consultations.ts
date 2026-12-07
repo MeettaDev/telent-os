@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   blockKindSchema,
   bookingModeSchema,
+  bookingPurposeSchema,
   bookingStatusSchema,
   consultationTimes,
   dayQuerySchema,
@@ -15,7 +16,8 @@ import {
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 
-// Consultations page reads (feature doc 03.4). Yangon day and month boundaries are computed in SQL
+// Consultations page reads (feature doc 03.4). Both booking purposes show (09.0: each booking says
+// which; a practice session is labelled on the sheet). Yangon day and month boundaries are computed in SQL
 // (the database runs in GMT); every read is for any staff member, checked first by the responses.
 
 type GetStaff = () => Promise<{ userId: number } | null>;
@@ -47,7 +49,8 @@ export const bookingSelect = (
   from: Prisma.Sql,
   extra: Prisma.Sql,
 ) => Prisma.sql`
-  SELECT b.id::text, j.student_id AS "studentId", s.name::text AS "studentName", b.mode, b.status::text,
+  SELECT b.id::text, j.student_id AS "studentId", s.name::text AS "studentName", b.mode, b.purpose,
+    b.status::text,
     b.meeting_link AS "meetingLink", b.completed_at AS "completedAt", c.name::text AS "completedByName", ${extra}
   FROM ${from}
     JOIN student_journeys j ON j.id = b.journey_id
@@ -58,7 +61,8 @@ const dbReader: ConsultationReader = {
   monthBookings: ({ month, cancelled }) => db.$queryRaw<unknown[]>`
     SELECT to_char(b.starts_at AT TIME ZONE ${YANGON}, 'YYYY-MM-DD') AS date, count(*)::int AS count
     FROM booking b
-    WHERE b.starts_at >= ((${month} || '-01')::date)::timestamp AT TIME ZONE ${YANGON}
+    WHERE b.purpose IN ('consultation', 'interview_practice')
+      AND b.starts_at >= ((${month} || '-01')::date)::timestamp AT TIME ZONE ${YANGON}
       AND b.starts_at < (((${month} || '-01')::date) + interval '1 month') AT TIME ZONE ${YANGON}
       AND (${cancelled} OR b.status <> 'cancelled')
       -- Grid hours only, so the count matches the day sheet's slots.
@@ -77,7 +81,8 @@ const dbReader: ConsultationReader = {
     GROUP BY 1`,
   dayBookings: ({ date, cancelled }) => db.$queryRaw<unknown[]>`
     ${bookingSelect(Prisma.sql`booking b`, Prisma.sql`to_char(b.starts_at AT TIME ZONE ${YANGON}, 'HH24:00') AS time`)}
-    WHERE b.starts_at >= (${date}::date)::timestamp AT TIME ZONE ${YANGON}
+    WHERE b.purpose IN ('consultation', 'interview_practice')
+      AND b.starts_at >= (${date}::date)::timestamp AT TIME ZONE ${YANGON}
       AND b.starts_at < (${date}::date + 1)::timestamp AT TIME ZONE ${YANGON}
       AND (${cancelled} OR b.status <> 'cancelled')
     ORDER BY b.starts_at, b.id`,
@@ -108,6 +113,7 @@ export const bookingRow = z.object({
   studentId: z.number().int(),
   studentName: z.string(),
   mode: bookingModeSchema,
+  purpose: bookingPurposeSchema,
   status: bookingStatusSchema,
   // Only https links reach the page, so a stored javascript: or http: link is never rendered.
   meetingLink: z

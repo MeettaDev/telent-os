@@ -17,6 +17,8 @@ export const bookingStatusSchema = z.enum([
   "no_show",
 ]);
 export const bookingModeSchema = z.enum(["online", "office"]);
+/** 09.0 (10 Q9): a consultation, or a school-interview practice session. */
+export const bookingPurposeSchema = z.enum(["consultation", "interview_practice"]);
 export const blockKindSchema = z.enum(["slot", "day", "range"]);
 /** none: no grid hour blocked; part: some; full: all 12. */
 export const dayBlockedSchema = z.enum(["none", "part", "full"]);
@@ -61,6 +63,7 @@ export const consultationBookingSchema = z.object({
   studentId: z.number().int(),
   studentName: z.string(),
   mode: bookingModeSchema,
+  purpose: bookingPurposeSchema,
   status: bookingStatusSchema,
   meetingLink: z.string().nullable(),
   completedAt: z.iso.datetime().nullable(),

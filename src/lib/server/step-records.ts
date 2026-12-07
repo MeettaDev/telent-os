@@ -1,0 +1,641 @@
+import "server-only";
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
+import { stageSchema } from "@/features/task-templates/schemas";
+import {
+  currentStageOf,
+  laterStage,
+  prerequisitesMet,
+  relock,
+  settle,
+  type Checklist,
+  type OutcomeOf,
+  type Stage,
+  type WorkflowStatus,
+} from "./checklist-status";
+import { topikTarget, type TopikTarget } from "@/shared/goals/targets";
+import { topikScoreOutcome } from "@/shared/checklist/status";
+import {
+  KIND_STEPS,
+  OUTCOME_KINDS,
+  parseRecord,
+  PROGRAM_SCOPED_TASKS,
+  STAFF_KINDS,
+  type StaffKind,
+} from "@/shared/steps/record-kinds";
+import { Prisma } from "./generated/prisma/client";
+import { dbTransact, type RunSql } from "./sql";
+import { visaPapersStatus } from "./visa-papers";
+
+// Staff step records (09.0, feature doc 09 "Staff records"): the transaction-level core every staff
+// record goes through (area 10 actions, area 11 recordStepOutcome, completeBooking's practice_done),
+// latestRecord (one SQL, same rule as mobile server/steps/records.ts), and every per-kind effect.
+// One owner: areas call recordInTx; they never write step_records themselves.
+
+export type { StaffKind } from "@/shared/steps/record-kinds";
+
+// --- latestRecord -------------------------------------------------------------------------------
+
+const sql = Prisma.sql;
+
+/**
+ * The "same application" run (09 Decisions 18, mirrors meetta-v3 server/steps/records.ts
+ * latestRecordsSql): CTEs `active`, `run_break`, `run`. `run` holds the consecutive checklists (by
+ * assigned_at, then id) that end at the journey's active checklist and share its
+ * university_program_id (A -> B -> A: the first A is not in it). Use after WITH.
+ */
+export const sameApplicationRun = (journeyId: string) => sql`
+  active AS (
+    SELECT c.id, c.university_program_id, c.assigned_at FROM student_journeys j
+    JOIN student_checklists c ON c.id = j.active_checklist_id AND c.journey_id = j.id
+    WHERE j.id = ${journeyId}
+  ),
+  run_break AS (
+    SELECT c.id, c.assigned_at FROM student_checklists c, active a
+    WHERE c.journey_id = ${journeyId} AND (c.assigned_at, c.id) < (a.assigned_at, a.id)
+      AND c.university_program_id IS DISTINCT FROM a.university_program_id
+    ORDER BY c.assigned_at DESC, c.id DESC LIMIT 1
+  ),
+  run AS (
+    SELECT c.id FROM student_checklists c, active a
+    WHERE c.journey_id = ${journeyId} AND (c.assigned_at, c.id) <= (a.assigned_at, a.id)
+      AND NOT EXISTS (SELECT 1 FROM run_break b WHERE (c.assigned_at, c.id) <= (b.assigned_at, b.id))
+  )`;
+
+/** Program-scoped tasks (PROGRAM_SCOPED_TASKS) read only checklists of the `run` CTE; others the journey. */
+export const inRun = sql`(t.task_key <> ALL(${[...PROGRAM_SCOPED_TASKS]}::text[]) OR EXISTS (
+      SELECT 1 FROM student_checklist_tasks ct
+      WHERE ct.task_id = t.id AND ct.journey_id = t.journey_id AND ct.checklist_id IN (SELECT id FROM run)))`;
+
+const RECORD_COLUMNS = sql`r.id::text, r.task_step_id::text AS "stepId", r.kind, r.outcome,
+  r.details, r.staff_note AS "staffNote", r.recorded_by AS "recordedBy", r.recorded_at AS "recordedAt",
+  r.request_id::text AS "requestId"`;
+
+/**
+ * The SQL of latestRecord(journeyId, stepKey, kind): the newest step_records row (max recorded_at,
+ * then id) of that kind on any copy of that step key in scope: TOPIK and bank (and any other task)
+ * across the journey; application and visa only in the same-application run. Selects step_records
+ * columns (staff_note included: staff reads only).
+ */
+export const latestRecordSql = (journeyId: string, stepKey: string, kind: string) => sql`
+  WITH ${sameApplicationRun(journeyId)}
+  SELECT ${RECORD_COLUMNS}
+  FROM step_records r
+  JOIN task_steps s ON s.id = r.task_step_id AND s.task_id = r.task_id
+  JOIN tasks t ON t.id = r.task_id AND t.journey_id = r.journey_id
+  WHERE r.journey_id = ${journeyId} AND s.step_key = ${stepKey} AND r.kind = ${kind}
+    AND ${inRun}
+  ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1`;
+
+/** The oldest checklist's assigned_at of the same-application run (null: no active checklist). */
+export const applicationStartSql = (journeyId: string) => sql`
+  WITH ${sameApplicationRun(journeyId)}
+  SELECT min(c.assigned_at) AS "startedAt" FROM student_checklists c WHERE c.id IN (SELECT id FROM run)`;
+
+export const recordRowSchema = z.object({
+  id: z.string(),
+  stepId: z.string(),
+  kind: z.string(),
+  outcome: z.string().nullable(),
+  details: z.record(z.string(), z.unknown()),
+  staffNote: z.string().nullable(),
+  recordedBy: z.number().int(),
+  recordedAt: z.union([z.string(), z.date()]).transform((d) => new Date(d).toISOString()),
+  requestId: z.string(),
+});
+export type RecordRow = z.infer<typeof recordRowSchema>;
+
+/** latestRecord on a transaction or the pool. */
+export async function latestRecord(
+  run: RunSql,
+  journeyId: string,
+  stepKey: string,
+  kind: string,
+): Promise<RecordRow | null> {
+  const [row] = await run(latestRecordSql(journeyId, stepKey, kind));
+  return row ? recordRowSchema.parse(row) : null;
+}
+
+// --- the transaction seam -----------------------------------------------------------------------
+
+export type StepOnJourney = {
+  id: string;
+  key: string;
+  taskId: string;
+  taskKey: string;
+  status: WorkflowStatus;
+  /** On the journey's active checklist. */
+  active: boolean;
+};
+
+export type LockedJourney = {
+  journeyId: string;
+  activeChecklistId: string | null;
+  currentStage: Stage;
+};
+
+export type StepRecordTx = {
+  /** Locks the active journey holding step `stepId` (FOR UPDATE); null when none. */
+  lockJourneyOfStep(stepId: string, studentId?: number): Promise<LockedJourney | null>;
+  step(journeyId: string, stepId: string): Promise<StepOnJourney | null>;
+  recordByRequest(stepId: string, requestId: string): Promise<RecordRow | null>;
+  latestRecord(journeyId: string, stepKey: string, kind: string): Promise<RecordRow | null>;
+  checklist(checklistId: string): Promise<Checklist>;
+  /** Attempts on the active checklist's copy of `stepKey`. */
+  attemptCount(checklistId: string, stepKey: string): Promise<number>;
+  /** Any step_record, attempt or completed step on these tasks. */
+  taskActivity(taskIds: readonly string[]): Promise<boolean>;
+  /** Files of `fileIds` that are completed staff uploads on step `stepId`. */
+  staffFileCount(stepId: string, fileIds: readonly string[]): Promise<number>;
+  /** The TOPIK target of a checklist (plan text, program, route; shared/goals/targets.ts). */
+  topikTarget(checklistId: string): Promise<TopikTarget | null>;
+  /** The visa-papers status recomputed from its papers (reuse included), or null when no step. */
+  visaPapersStatus(checklistId: string, journeyId: string): Promise<WorkflowStatus | null>;
+  insert(row: NewRecord): Promise<RecordRow>;
+  apply(change: StatusChange): Promise<void>;
+};
+
+export type NewRecord = {
+  journeyId: string;
+  stepId: string;
+  taskId: string;
+  kind: StaffKind;
+  outcome: string | null;
+  details: Record<string, unknown>;
+  staffNote: string | null;
+  recordedBy: number;
+  requestId: string;
+  fileIds: readonly string[];
+};
+
+export type StatusChange = {
+  journeyId: string;
+  tasks: { id: string; status: WorkflowStatus }[];
+  steps: { id: string; status: WorkflowStatus }[];
+  currentStage: Stage | null;
+};
+
+export type StepRecordStore = { transact<T>(fn: (tx: StepRecordTx) => Promise<T>): Promise<T> };
+
+// --- the core -----------------------------------------------------------------------------------
+
+export const recordCodes = [
+  "UNAUTHORIZED",
+  "INVALID",
+  "NOT_FOUND",
+  "STALE",
+  "STEP_NOT_OPEN",
+  "REQUEST_REUSED",
+  "RECEIPT_MISSING",
+  "FILE_REQUIRED",
+  "FILE_INVALID",
+  "LOCKED_AFTER_HAND_IN",
+  "LOCKED_AFTER_ARRIVAL",
+] as const;
+export type RecordCode = (typeof recordCodes)[number];
+
+/** What the admin gets back: never the request id. */
+export type RecordedRow = Omit<RecordRow, "requestId">;
+export type RecordResult =
+  | { ok: true; record: RecordedRow; replayed: boolean }
+  | { ok: false; code: RecordCode };
+
+export const recordInputSchema = z.strictObject({
+  stepId: z.uuid(),
+  kind: z.enum(STAFF_KINDS),
+  outcome: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).nullable().default(null),
+  details: z.record(z.string(), z.unknown()),
+  staffNote: z.string().trim().max(2000).optional().transform((s) => s || null),
+  requestId: z.uuid(),
+  expectedLatestId: z.uuid().nullable(),
+  fileIds: z.array(z.uuid()).max(5).default([]),
+  /** Optional: the step must belong to this student (the page's student). */
+  studentId: z.number().int().positive().max(2147483647).optional(),
+});
+export type RecordInput = z.input<typeof recordInputSchema>;
+
+const fail = (code: RecordCode): RecordResult => ({ ok: false, code });
+const shown = (row: RecordRow): RecordedRow => {
+  const { id, stepId, kind, outcome, details, staffNote, recordedBy, recordedAt } = row;
+  return { id, stepId, kind, outcome, details, staffNote, recordedBy, recordedAt };
+};
+
+/** Only the rows whose status changed. */
+function diff(before: Checklist, after: Checklist): Omit<StatusChange, "journeyId" | "currentStage"> {
+  const pick = <R extends { id: string; status: WorkflowStatus }>(a: R[], b: R[]) =>
+    b.filter((r, i) => r.status !== a[i].status).map(({ id, status }) => ({ id, status }));
+  return { tasks: pick(before.tasks, after.tasks), steps: pick(before.steps, after.steps) };
+}
+
+/**
+ * outcomeOf for settle: the latest outcome of each outcome-bearing key on this journey; the TOPIK
+ * score's is derived against the active checklist's target now (Q19), not the stored one.
+ */
+export async function outcomesOf(
+  tx: Pick<StepRecordTx, "latestRecord" | "topikTarget">,
+  journeyId: string,
+  checklistId: string | null,
+): Promise<OutcomeOf> {
+  const entries = await Promise.all(
+    Object.entries(OUTCOME_KINDS).map(async ([key, kind]) => {
+      const row = await tx.latestRecord(journeyId, key, kind);
+      if (!row) return [key, null] as const;
+      if (kind !== "topik_score") return [key, row.outcome] as const;
+      const level = z.object({ level: z.number().int() }).safeParse(row.details);
+      if (!level.success) return [key, null] as const;
+      const target = checklistId ? await tx.topikTarget(checklistId) : null;
+      return [key, topikScoreOutcome(level.data.level, target)] as const;
+    }),
+  );
+  const map = new Map(entries);
+  return (key) => map.get(key) ?? null;
+}
+
+/**
+ * One staff record inside the caller's transaction: lock, replay, stale and open checks, the row
+ * (+ files), the kind's effect, settle and current_stage. Area actions call it once or twice in
+ * one store.transact (result + invoice).
+ */
+export async function recordInTx(
+  tx: StepRecordTx,
+  raw: unknown,
+  staffId: number,
+  { fromCompleteBooking = false }: { fromCompleteBooking?: boolean } = {},
+): Promise<RecordResult> {
+  const parsed = recordInputSchema.safeParse(raw);
+  if (!parsed.success) return fail("INVALID");
+  const input = parsed.data;
+  const { kind, outcome } = input;
+  // practice_done is written only by completeBooking on a practice booking (10 Q9).
+  if (kind === "practice_done" && !fromCompleteBooking) return fail("INVALID");
+
+  const journey = await tx.lockJourneyOfStep(input.stepId, input.studentId);
+  if (!journey) return fail("NOT_FOUND");
+  const step = await tx.step(journey.journeyId, input.stepId);
+  if (!step) return fail("NOT_FOUND");
+
+  // Shape: its strict { outcome, details } (shared/steps/record-kinds.ts), parsed here so a replay
+  // compares the stored row with the same normalized values.
+  const shape = parseRecord(kind, { outcome, details: input.details });
+
+  // A repeated requestId replays before any other check, only for the same writer, kind, outcome
+  // and details; anything else is another request reusing the id.
+  const replay = await tx.recordByRequest(step.id, input.requestId);
+  if (replay)
+    return replay.kind === kind &&
+      replay.recordedBy === staffId &&
+      shape.success &&
+      replay.outcome === (shape.data.outcome ?? null) &&
+      isDeepStrictEqual(replay.details, shape.data.details)
+      ? { ok: true, record: shown(replay), replayed: true }
+      : fail("REQUEST_REUSED");
+
+  // The kind's step.
+  if (!KIND_STEPS[kind].includes(step.key)) return fail("INVALID");
+  if (!shape.success) return fail("INVALID");
+  const { details } = shape.data;
+
+  const checklistId = journey.activeChecklistId;
+  if (!step.active || !checklistId) return fail("STALE");
+  const latest = await tx.latestRecord(journey.journeyId, step.key, kind);
+  if ((latest?.id ?? null) !== input.expectedLatestId) return fail("STALE");
+
+  const before = await tx.checklist(checklistId);
+  const outcomeOf = await outcomesOf(tx, journey.journeyId, checklistId);
+  const task = before.tasks.find((t) => t.id === step.taskId);
+  const row = before.steps.find((s) => s.id === step.id);
+  if (!task || !row) return fail("STALE");
+  const present = new Set([...before.tasks, ...before.steps].map((r) => r.key));
+  const completedKeys = new Set(
+    [...before.tasks, ...before.steps].filter((r) => r.status === "completed").map((r) => r.key),
+  );
+  const open =
+    task.status !== "locked" &&
+    row.status !== "locked" &&
+    prerequisitesMet(task.prerequisites, completedKeys, present, outcomeOf) &&
+    prerequisitesMet(row.prerequisites, completedKeys, present, outcomeOf);
+  if (!open) return fail("STEP_NOT_OPEN");
+
+  // Per-kind guards.
+  const fileIds = input.fileIds;
+  if (fileIds.length > 0 && (await tx.staffFileCount(step.id, fileIds)) !== fileIds.length)
+    return fail("FILE_INVALID");
+  if (kind === "admission_certificate") {
+    const receipt = before.steps.find((s) => s.key === "tuition-receipt" && s.taskId === step.taskId);
+    if (receipt && receipt.status !== "completed") return fail("RECEIPT_MISSING");
+    if (fileIds.length === 0) return fail("FILE_REQUIRED");
+  }
+  if (kind === "visa_appointment" && (await tx.attemptCount(checklistId, "embassy-submit")) > 0)
+    return fail("LOCKED_AFTER_HAND_IN");
+  const arrivalTasks = before.tasks.filter((t) => t.prerequisites.some((p) => p.key === "visa-result"));
+  if (kind === "visa_result" && (await tx.taskActivity(arrivalTasks.map((t) => t.id))))
+    return fail("LOCKED_AFTER_ARRIVAL");
+
+  const record = await tx.insert({
+    journeyId: journey.journeyId,
+    stepId: step.id,
+    taskId: step.taskId,
+    kind,
+    outcome,
+    details,
+    staffNote: input.staffNote,
+    recordedBy: staffId,
+    requestId: input.requestId,
+    fileIds,
+  });
+
+  // The effect, on the checklist as read under the lock.
+  const nextOutcomeOf: OutcomeOf = (key) =>
+    OUTCOME_KINDS[key] === kind && key === step.key ? outcome : outcomeOf(key);
+  const effect = await effectOf(tx, {
+    list: before,
+    journey,
+    checklistId,
+    step,
+    kind,
+    outcome,
+    previous: latest?.outcome ?? null,
+    arrivalTaskIds: arrivalTasks.map((t) => t.id),
+    outcomeOf: nextOutcomeOf,
+  });
+  if (effect) {
+    const { list, stage } = effect;
+    const change = diff(before, list);
+    if (change.tasks.length > 0 || change.steps.length > 0 || stage !== journey.currentStage)
+      await tx.apply({
+        journeyId: journey.journeyId,
+        ...change,
+        currentStage: stage === journey.currentStage ? null : stage,
+      });
+  }
+  return { ok: true, record: shown(record), replayed: false };
+}
+
+type EffectInput = {
+  list: Checklist;
+  journey: LockedJourney;
+  checklistId: string;
+  step: StepOnJourney;
+  kind: StaffKind;
+  outcome: string | null;
+  previous: string | null;
+  arrivalTaskIds: string[];
+  outcomeOf: OutcomeOf;
+};
+
+const withStatus = (list: Checklist, stepId: string, status: WorkflowStatus): Checklist => ({
+  ...list,
+  steps: list.steps.map((s) => (s.id === stepId ? { ...s, status } : s)),
+});
+
+/** Steps of the same task by key (ids). */
+const stepIds = (list: Checklist, taskId: string, keys: readonly string[]) =>
+  list.steps.filter((s) => s.taskId === taskId && keys.includes(s.key)).map((s) => s.id);
+
+/** The kind's status effect; null when nothing changes. */
+async function effectOf(
+  tx: StepRecordTx,
+  e: EffectInput,
+): Promise<{ list: Checklist; stage: Stage } | null> {
+  const { list, step, journey, outcomeOf } = e;
+  const forward = (next: Checklist) => {
+    const after = settle(next, step.id, { unlock: true, outcomeOf });
+    return { list: after, stage: laterStage(journey.currentStage, currentStageOf(after.tasks)) };
+  };
+  const complete = () =>
+    step.status === "completed" ? null : forward(withStatus(list, step.id, "completed"));
+
+  switch (e.kind) {
+    case "application_sent":
+    case "school_interview":
+    case "admission_certificate":
+      return complete();
+    case "visa_appointment":
+      return complete();
+    case "practice_done":
+    case "tuition_invoice":
+      return null;
+    case "application_result": {
+      if (e.outcome === "accepted") return complete();
+      if (step.status !== "completed") return null;
+      // Accepted → Not accepted: the step reopens and tuition re-locks; current_stage unchanged.
+      const reopened = withStatus(list, step.id, "current");
+      const locked = relock(reopened, {
+        steps: stepIds(list, step.taskId, ["acceptance-tuition", "tuition-receipt", "tuition-invoice"]),
+      });
+      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), stage: journey.currentStage };
+    }
+    case "visa_result":
+      return visaResultEffect(tx, e);
+  }
+}
+
+async function visaResultEffect(
+  tx: StepRecordTx,
+  e: EffectInput,
+): Promise<{ list: Checklist; stage: Stage } | null> {
+  const { step, journey, outcomeOf } = e;
+  let list = e.list;
+  const papers = list.steps.find((s) => s.taskId === step.taskId && s.key === "visa-papers");
+
+  // Away from Issued: visa-result reopens, Arrival re-locks, current_stage recomputed (may go back).
+  if (e.previous === "issued" && e.outcome !== "issued") {
+    list = withStatus(list, step.id, "current");
+    list = relock(list, { tasks: e.arrivalTaskIds });
+  }
+  // To More documents: visa-papers changes_requested (completed_at cleared by apply), task current.
+  if (e.outcome === "more_documents" && papers)
+    list = withStatus(list, papers.id, "changes_requested");
+  // Away from More documents: flags drop, visa-papers recomputed (a submitted attempt stays).
+  if (e.previous === "more_documents" && e.outcome !== "more_documents" && papers) {
+    const status = await tx.visaPapersStatus(e.checklistId, journey.journeyId);
+    if (status) list = withStatus(list, papers.id, status);
+  }
+  if (e.outcome === "issued") list = withStatus(list, step.id, "completed");
+
+  if (papers) list = settle(list, papers.id, { unlock: false, outcomeOf });
+  const after = settle(list, step.id, { unlock: true, outcomeOf });
+  const movedBack = e.previous === "issued" && e.outcome !== "issued";
+  const derived = currentStageOf(after.tasks);
+  return {
+    list: after,
+    stage: movedBack ? derived : laterStage(journey.currentStage, derived),
+  };
+}
+
+// --- SQL ----------------------------------------------------------------------------------------
+
+const json = (value: unknown) => sql`${JSON.stringify(value)}::jsonb`;
+const completedAt = sql`CASE WHEN x.status = 'completed' THEN COALESCE(r.completed_at, now()) END`;
+const statusRow = z.object({
+  id: z.string(),
+  key: z.string(),
+  required: z.boolean(),
+  completion: z.string(),
+  prerequisites: z.array(z.object({ key: z.string(), outcome: z.string().optional() }).loose()),
+  status: z.enum(["locked", "current", "submitted", "changes_requested", "completed"]),
+});
+
+/** The checklist rows as settle reads them (shared with the review decide). */
+export async function readChecklist(run: RunSql, checklistId: string): Promise<Checklist> {
+  const tasks = await run(sql`
+    SELECT t.id::text, t.task_key AS key, t.stage::text AS stage, t.required,
+      t.completion::text AS completion, t.prerequisites, t.status::text AS status
+    FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id
+    WHERE ct.checklist_id = ${checklistId}::uuid ORDER BY t.id`);
+  const steps = await run(sql`
+    SELECT s.id::text, s.task_id::text AS "taskId", s.parent_step_id::text AS "parentId",
+      s.step_key AS key, s.required, s.completion::text AS completion, s.prerequisites,
+      s.status::text AS status
+    FROM student_checklist_tasks ct JOIN task_steps s ON s.task_id = ct.task_id
+    WHERE ct.checklist_id = ${checklistId}::uuid ORDER BY s.id`);
+  return {
+    tasks: z.array(statusRow.extend({ stage: stageSchema })).parse(tasks),
+    steps: z.array(statusRow.extend({ taskId: z.string(), parentId: z.string().nullable() })).parse(steps),
+  };
+}
+
+/** Writes status changes: completed sets completed_at (kept when already set), others clear it. */
+export async function applyStatusChange(run: RunSql, c: StatusChange): Promise<void> {
+  if (c.steps.length > 0)
+    await run(sql`
+      UPDATE task_steps r SET status = x.status::workflow_status, completed_at = ${completedAt}
+      FROM jsonb_to_recordset(${json(c.steps)}) AS x(id uuid, status text) WHERE r.id = x.id`);
+  if (c.tasks.length > 0)
+    await run(sql`
+      UPDATE tasks r SET status = x.status::workflow_status, completed_at = ${completedAt}
+      FROM jsonb_to_recordset(${json(c.tasks)}) AS x(id uuid, status text) WHERE r.id = x.id`);
+  if (c.currentStage)
+    await run(sql`
+      UPDATE student_journeys SET current_stage = ${c.currentStage}::journey_stage
+      WHERE id = ${c.journeyId}`);
+}
+
+/** A checklist's TOPIK target from its frozen plan text, program and route. */
+export async function checklistTopikTarget(run: RunSql, checklistId: string): Promise<TopikTarget | null> {
+  const [row] = await run(sql`
+    SELECT c.plan_snapshot->>'topik' AS plan, up.min_topik::float8 AS program, ro.min_topik::float8 AS route
+    FROM student_checklists c
+      LEFT JOIN university_programs up ON up.id = c.university_program_id
+      LEFT JOIN routes ro ON ro.id = c.route_id
+    WHERE c.id = ${checklistId}::uuid`);
+  if (!row) return null;
+  const r = z.object({ plan: z.string().nullable(), program: z.number().nullable(), route: z.number().nullable() }).parse(row);
+  return topikTarget({ planTopik: r.plan, programMinTopik: r.program, routeMinTopik: r.route });
+}
+
+export function sqlStepRecordTx(run: RunSql): StepRecordTx {
+  return {
+    async lockJourneyOfStep(stepId, studentId) {
+      await run(sql`SELECT set_config('lock_timeout', '5s', true) AS lock_timeout`);
+      const locked = await run(sql`
+        SELECT j.id FROM task_steps s JOIN tasks t ON t.id = s.task_id
+          JOIN student_journeys j ON j.id = t.journey_id AND j.status = 'active'
+          JOIN users u ON u.id = j.student_id AND u.role = 'student'
+        WHERE s.id = ${stepId}::uuid
+          ${studentId === undefined ? sql`` : sql`AND j.student_id = ${studentId}::int`}
+        FOR UPDATE OF j`);
+      if (locked.length === 0) return null;
+      const { id } = z.object({ id: z.string() }).parse(locked[0]);
+      // Its own statement after the lock, so it sees what a transaction we waited on committed.
+      const [row] = await run(sql`
+        SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId",
+          current_stage::text AS "currentStage" FROM student_journeys WHERE id = ${id}`);
+      return z.object({
+        journeyId: z.string(),
+        activeChecklistId: z.string().nullable(),
+        currentStage: stageSchema,
+      }).parse(row);
+    },
+    async step(journeyId, stepId) {
+      const [row] = await run(sql`
+        SELECT s.id::text, s.step_key AS key, s.task_id::text AS "taskId", t.task_key AS "taskKey",
+          s.status::text AS status,
+          EXISTS (SELECT 1 FROM student_checklist_tasks ct JOIN student_journeys j
+            ON j.id = ct.journey_id AND j.active_checklist_id = ct.checklist_id
+            WHERE ct.task_id = t.id) AS active
+        FROM task_steps s JOIN tasks t ON t.id = s.task_id
+        WHERE s.id = ${stepId}::uuid AND t.journey_id = ${journeyId}`);
+      return row
+        ? z.object({
+            id: z.string(), key: z.string(), taskId: z.string(), taskKey: z.string(),
+            status: statusRow.shape.status, active: z.boolean(),
+          }).parse(row)
+        : null;
+    },
+    async recordByRequest(stepId, requestId) {
+      const [row] = await run(sql`
+        SELECT ${RECORD_COLUMNS} FROM step_records r
+        WHERE r.task_step_id = ${stepId}::uuid AND r.request_id = ${requestId}::uuid`);
+      return row ? recordRowSchema.parse(row) : null;
+    },
+    latestRecord: (journeyId, stepKey, kind) => latestRecord(run, journeyId, stepKey, kind),
+    checklist: (checklistId) => readChecklist(run, checklistId),
+    async attemptCount(checklistId, stepKey) {
+      const [row] = await run(sql`
+        SELECT count(a.id)::int AS n FROM student_checklist_tasks ct
+          JOIN task_steps s ON s.task_id = ct.task_id AND s.step_key = ${stepKey}
+          JOIN submission a ON a.task_step_id = s.id
+        WHERE ct.checklist_id = ${checklistId}::uuid`);
+      return z.object({ n: z.number().int() }).parse(row).n;
+    },
+    async taskActivity(taskIds) {
+      if (taskIds.length === 0) return false;
+      const ids = Prisma.join(taskIds.map((id) => sql`${id}::uuid`));
+      const [row] = await run(sql`
+        SELECT EXISTS (SELECT 1 FROM step_records r WHERE r.task_id IN (${ids}))
+          OR EXISTS (SELECT 1 FROM submission a WHERE a.task_id IN (${ids}))
+          OR EXISTS (SELECT 1 FROM task_steps s WHERE s.task_id IN (${ids}) AND s.status = 'completed')
+          AS busy`);
+      return z.object({ busy: z.boolean() }).parse(row).busy;
+    },
+    async staffFileCount(stepId, fileIds) {
+      const ids = Prisma.join(fileIds.map((id) => sql`${id}::uuid`));
+      const [row] = await run(sql`
+        SELECT count(*)::int AS n FROM evidence_files e JOIN users u ON u.id = e.uploaded_by
+        WHERE e.id IN (${ids}) AND e.task_step_id = ${stepId}::uuid AND e.completed_at IS NOT NULL
+          AND u.role IN ('admin', 'super_admin')`);
+      return z.object({ n: z.number().int() }).parse(row).n;
+    },
+    topikTarget: (checklistId) => checklistTopikTarget(run, checklistId),
+    visaPapersStatus: (checklistId, journeyId) => visaPapersStatus(run, journeyId, checklistId),
+    async insert(r) {
+      const [row] = await run(sql`
+        INSERT INTO step_records (task_step_id, task_id, journey_id, kind, outcome, details,
+          staff_note, recorded_by, request_id)
+        VALUES (${r.stepId}::uuid, ${r.taskId}::uuid, ${r.journeyId}, ${r.kind}, ${r.outcome},
+          ${json(r.details)}, ${r.staffNote}, ${r.recordedBy}::int, ${r.requestId}::uuid)
+        RETURNING ${RECORD_COLUMNS}`);
+      const record = recordRowSchema.parse(row);
+      if (r.fileIds.length > 0)
+        await run(sql`
+          INSERT INTO step_record_files (step_record_id, evidence_file_id, task_step_id, sort_order)
+          SELECT ${record.id}::uuid, f.id, ${r.stepId}::uuid, (f.n - 1)::int
+          FROM unnest(${[...r.fileIds]}::uuid[]) WITH ORDINALITY AS f(id, n)`);
+      return record;
+    },
+    apply: (change) => applyStatusChange(run, change),
+  };
+}
+
+export const dbStepRecordStore: StepRecordStore = {
+  transact: (fn) => dbTransact((run) => fn(sqlStepRecordTx(run))),
+};
+
+/** The kinds recordStepOutcome (the generic Server Action) accepts: area 11's. Area 10 has its own actions. */
+export const actionKinds = ["visa_appointment", "visa_result"] as const;
+
+type GetStaff = () => Promise<{ userId: number } | null>;
+
+/** recordStepOutcome for the "use server" file: staff session first; recorder = session user. */
+export async function recordStepOutcome(
+  input: unknown,
+  { getStaff, store = dbStepRecordStore }: { getStaff: GetStaff; store?: StepRecordStore },
+): Promise<RecordResult> {
+  const staff = await getStaff();
+  if (!staff) return fail("UNAUTHORIZED");
+  const kind = z.object({ kind: z.enum(actionKinds) }).safeParse(input);
+  if (!kind.success) return fail("INVALID");
+  return store.transact((tx) => recordInTx(tx, input, staff.userId));
+}
+

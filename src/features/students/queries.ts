@@ -19,6 +19,9 @@ export type AttemptDocumentId = {
     : never;
 }[ReviewDocumentId];
 
+/** The paper-scope review pages (Legalized papers, Bank papers, Visa papers). */
+export type PaperDocumentId = Exclude<ReviewDocumentId, AttemptDocumentId>;
+
 /** `q` is the trimmed search ("" = none); `turn` undefined = everyone; `attention` = the No next action list. */
 type StudentsListParams = {
   page: number;
@@ -61,6 +64,11 @@ export const studentKeys = {
     [...studentKeys.all, "review", id, document, stage ?? ""] as const,
   checklist: (id: number, view: ChecklistView) =>
     [...studentKeys.all, "checklist", id, view] as const,
+  // 09.0: the area cards' reads (09.3, 10.2, 11.2); each area owns its route and hook.
+  longTermGoals: (id: number) =>
+    [...studentKeys.all, "longTermGoals", id] as const,
+  application: (id: number) => [...studentKeys.all, "application", id] as const,
+  visa: (id: number) => [...studentKeys.all, "visa", id] as const,
 };
 
 /** 401: the session ended, so clear the cache and sign in again (same as staff queries). */
@@ -299,9 +307,13 @@ export function useDocumentReview(
   });
 }
 
-/** The Legalized papers review: all stages, and the chosen stage's papers and attempts (`stage` null = the default). */
+/**
+ * A paper-scope review (Legalized papers, Bank papers, Visa papers): all stages (one for bank and
+ * visa), and the chosen stage's papers and attempts (`stage` null = the default).
+ */
 export function useLegalizedReview(
   id: number | null,
+  document: PaperDocumentId,
   stage: string | null,
   /** The stage to request; the page pins it after the first load while the cache key stays `stage`. */
   fetchStage: string | null = stage,
@@ -309,12 +321,12 @@ export function useLegalizedReview(
   const { fetchJson, ...options } = reviewQueryOptions(useQueryClient());
   return useQuery({
     ...options,
-    queryKey: studentKeys.review(id ?? 0, "legalized-papers", stage ?? ""),
+    queryKey: studentKeys.review(id ?? 0, document, stage ?? ""),
     enabled: id !== null,
     queryFn: async () =>
       paperDocumentReviewSchema.parse(
         await fetchJson(
-          `/api/students/${id}/review/legalized-papers` +
+          `/api/students/${id}/review/${document}` +
             (fetchStage ? `?stage=${encodeURIComponent(fetchStage)}` : ""),
         ),
       ),

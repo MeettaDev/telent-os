@@ -5,6 +5,7 @@ import {
   paperDocumentReviewSchema,
 } from "@/features/students/types/review";
 import { testEnv } from "./auth-test-utils";
+import type { VisaFacts } from "./visa-papers";
 import type { ReviewReader } from "./evidence-review";
 import type { R2Reader } from "./r2";
 
@@ -54,7 +55,17 @@ let stageSteps: unknown[];
 let stageAttempts: Record<string, unknown[]>;
 let papers: unknown[];
 
+/** 09.0: the side box and the visa derivation facts the fake returns. */
+let side: unknown;
+let visaFacts: VisaFacts | null;
 const reader: ReviewReader = {
+  async side() {
+    return side;
+  },
+  async visaFacts() {
+    return visaFacts;
+  },
+  today: () => "2026-12-03",
   async student(id) {
     calls.push(`student:${id}`);
     return student;
@@ -87,6 +98,8 @@ const r2: R2Reader = {
 };
 
 beforeEach(() => {
+  side = null;
+  visaFacts = null;
   calls = [];
   missing = new Set();
   logs = [];
@@ -189,6 +202,8 @@ test("read: no Passport step on the active checklist gives step null", async () 
     student: { id: 13, name: "Aye Aye" },
     scope: "attempt",
     step: null,
+    decide: true,
+    side: null,
   });
   assert.deepEqual(calls, [
     "student:13",
@@ -534,6 +549,7 @@ test("read: no Legalized steps on the checklist gives stages [] and step null", 
     scope: "paper",
     stages: [],
     step: null,
+    side: null,
   });
 });
 
@@ -554,4 +570,76 @@ test("read: a task with every stage locked shows Originals; every stage complete
   stageSteps = stageSteps.map((s) => ({ ...(s as object), status: "completed" }));
   body = paperDocumentReviewSchema.parse(await (await legalized()).json());
   assert.equal(body.step?.key, "legalized-papers:stage-notary");
+});
+
+// ---------- 09.0 ----------
+
+test("read: embassy receipt is a read-only attempt page (decide false); the side box passes through", async () => {
+  step = { ...(step as object), key: "embassy-submit" };
+  side = { kind: "tb", hospital: { id: "nine-star", name: null } };
+  const body = documentReviewSchema.parse(await (await get("13", "embassy-receipt")).json());
+  assert.equal(body.decide, false);
+  assert.deepEqual(body.side, side);
+  side = { kind: "topik", target: { level: 3, source: "plan" }, score: null, certificateHeld: true };
+  const topik = documentReviewSchema.parse(await (await get("13", "topik")).json());
+  assert.equal(topik.decide, true);
+  assert.deepEqual(topik.side, side);
+});
+
+const paperRows = (...codes: string[]) =>
+  codes.map((code, i) => ({ id: `p-${code}`, code, requirement: "required", config: { order: i } }));
+const paperAttemptRow = (codes: string[], over: Record<string, unknown> = {}) => ({
+  ...(attempts[0] as object),
+  id: "a1",
+  attempt: 1,
+  status: "submitted",
+  papers: codes,
+  files: [],
+  reviews: [],
+  ...over,
+});
+
+test("read: bank balance is one paper stage; Approve on the certificate needs a date in the last year", async () => {
+  step = { ...(step as object), key: "bank-balance:upload", config: { reviewScope: "paper" } };
+  papers = paperRows("bank-certificate", "bank-statement");
+  attempts = [paperAttemptRow(["bank-certificate", "bank-statement"])];
+  const body = paperDocumentReviewSchema.parse(await (await get("13", "bank-balance")).json());
+  assert.equal(body.stages.length, 1);
+  assert.deepEqual(
+    body.step?.papers.map((p) => [p.code, p.issueDate]),
+    [
+      ["bank-certificate", { min: "2025-12-03", max: "2026-12-03", anchor: null }],
+      ["bank-statement", null],
+    ],
+  );
+});
+
+test("read: visa papers show reuse, a stale bank as To do with the renewal line, and the fresh window", async () => {
+  step = { ...(step as object), key: "visa-papers", status: "submitted", config: { reviewScope: "paper" } };
+  papers = paperRows("form", "passport", "bank");
+  attempts = [
+    paperAttemptRow(["form"]),
+    paperAttemptRow(["bank"], {
+      id: "a0",
+      attempt: 0,
+      status: "approved",
+      reviews: [review({ status: "approved", paperCode: "bank", feedback: null })],
+    }),
+  ];
+  visaFacts = {
+    today: "2026-12-03",
+    anchor: { embassyDate: "2026-12-20" },
+    moreDocuments: null,
+    config: { form: { reuse: false, fresh: false }, passport: { reuse: true, fresh: false }, bank: { reuse: true, fresh: true } },
+    sources: { passport: { approved: true, ref: { attemptId: "pp-1" }, issuedOn: null }, bank: null },
+    issuedOn: { "a0:bank": "2026-10-01" },
+  };
+  const body = paperDocumentReviewSchema.parse(await (await get("13", "visa-papers")).json());
+  const byCode = new Map(body.step?.papers.map((p) => [p.code, p]));
+  assert.equal(byCode.get("form")?.status, "checking");
+  assert.equal(byCode.get("passport")?.status, "approved");
+  assert.deepEqual(byCode.get("passport")?.reusedFrom, { source: "passport", documentId: "passport" });
+  assert.equal(byCode.get("bank")?.status, "to_do");
+  assert.deepEqual(byCode.get("bank")?.tooOld, { issuedOn: "2026-10-01", freshFrom: "2026-11-20", anchorDate: "2026-12-20" });
+  assert.deepEqual(byCode.get("bank")?.issueDate, { min: "2026-11-20", max: "2026-12-03", anchor: { kind: "embassy", date: "2026-12-20" } });
 });

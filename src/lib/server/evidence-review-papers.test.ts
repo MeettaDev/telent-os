@@ -8,12 +8,14 @@ import type { Checklist } from "./checklist-status";
 import type {
   AttemptState,
   DecideStore,
+  DecideTx,
   DecideWrite,
   LockedJourney,
   PaperStepState,
   ReviewAt,
 } from "./evidence-review-actions";
 import type { PaperAttempt } from "./plan-confirmation-papers";
+import type { VisaFacts } from "./visa-papers";
 
 let actions: typeof import("./evidence-review-actions");
 let papers: typeof import("./evidence-review-papers");
@@ -61,6 +63,30 @@ let paperStep: PaperStepState;
 let own: ReviewAt[];
 let checklist: Checklist;
 let writes: DecideWrite[];
+/** 09.0: the visa derivation's facts (visa-papers only) and Yangon today. */
+let visaFacts: VisaFacts | null;
+let outcomeKeys: Map<string, string>;
+/** N6: issue dates already set on a paper's files, by paper id. */
+let filesIssued = new Map<string, string[]>();
+const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn"> = {
+  async outcomes() {
+    return (key) => outcomeKeys.get(key) ?? null;
+  },
+  async hasRecord() {
+    return false;
+  },
+  async attemptCount() {
+    return 0;
+  },
+  async visaFacts() {
+    if (!visaFacts) throw new Error("visa-papers only");
+    return structuredClone(visaFacts);
+  },
+  today: () => "2026-12-03",
+  async filesIssuedOn(_attemptId, paperId) {
+    return filesIssued.get(paperId) ?? [];
+  },
+};
 
 const store: DecideStore = {
   async transact(fn) {
@@ -83,6 +109,7 @@ const store: DecideStore = {
       async checklist() {
         return structuredClone(checklist);
       },
+      ...extras,
       async write(w) {
         writes.push(w);
         return "review-new";
@@ -108,6 +135,8 @@ const step = (
 });
 
 beforeEach(() => {
+  visaFacts = null;
+  outcomeKeys = new Map();
   journey = {
     journeyId: "J",
     activeChecklistId: "C2",
@@ -564,4 +593,199 @@ test("two reopens of one paper on a closed attempt by different staff: the secon
   // A's own retry succeeds with the same review.
   assert.deepEqual(await decide(reopenInput()), { ok: true, reviewId: "r-reopen", sequence: 3 });
   assert.equal(writes.length, 1);
+});
+
+// ---------- 09.0: issue date, bank certificate step, visa reuse close ----------
+
+const BANK = {
+  cert: "bbbbbbbb-0000-4000-8000-000000000001",
+  statement: "bbbbbbbb-0000-4000-8000-000000000002",
+};
+function bankBalance() {
+  attempt = { ...attempt!, taskId: "T-bank", stepId: "S-up", stepKey: "bank-balance:upload", reasonIds: ["check-1-1"] };
+  paperStep = {
+    papers: [
+      { id: BANK.cert, code: "bank-certificate", requirement: "required" },
+      { id: BANK.statement, code: "bank-statement", requirement: "required" },
+    ],
+    attempts: [paperAttempt(A1, 1, "submitted", ["bank-certificate", "bank-statement"])],
+  };
+  const bankStep = (id: string, key: string, status: Checklist["steps"][number]["status"], prerequisites: { key: string }[] = []) => ({
+    ...step(id, key, status, prerequisites),
+    taskId: "T-bank",
+  });
+  checklist = {
+    tasks: [{ id: "T-bank", key: "bank-balance", stage: "documents", required: true, completion: "children", prerequisites: [], status: "submitted" }],
+    steps: [
+      bankStep("S-up", "bank-balance:upload", "submitted"),
+      bankStep("S-cert", "bank-balance:certificate", "current"),
+    ],
+  };
+}
+const bankInput = (over: Record<string, unknown> = {}) => input({ paperId: BANK.cert, ...over });
+
+test("issuedOn: approving the bank certificate needs a date in the last year, not in the future", async () => {
+  bankBalance();
+  assert.deepEqual(await decide(bankInput()), { ok: false, code: "ISSUE_DATE_REQUIRED" });
+  assert.deepEqual(await decide(bankInput({ issuedOn: "2026-12-04" })), { ok: false, code: "ISSUE_DATE_INVALID" });
+  assert.deepEqual(await decide(bankInput({ issuedOn: "2025-12-02" })), { ok: false, code: "ISSUE_DATE_INVALID" });
+  assert.deepEqual(await decide(bankInput({ issuedOn: "26-12-01" })), { ok: false, code: "INVALID" });
+  assert.equal(writes.length, 0);
+  // Fix needs no date; the boundary a year back is allowed and written for that paper only.
+  assert.equal((await decide(fixInput({ paperId: BANK.cert, reasons: ["check-1-1"] }))).ok, true);
+  assert.equal(writes[0].issuedOn, null);
+  writes = [];
+  assert.equal((await decide(bankInput({ issuedOn: "2025-12-03" }))).ok, true);
+  assert.deepEqual(writes[0].issuedOn, { paperId: BANK.cert, date: "2025-12-03" });
+});
+
+test("N6: files already dated refuse a different typed date (ISSUE_DATE_INVALID); the same date is ok", async () => {
+  bankBalance();
+  filesIssued = new Map([[BANK.cert, ["2026-11-20"]]]);
+  try {
+    assert.deepEqual(await decide(bankInput({ issuedOn: "2026-11-21" })), { ok: false, code: "ISSUE_DATE_INVALID" });
+    assert.equal(writes.length, 0);
+    assert.equal((await decide(bankInput({ issuedOn: "2026-11-20" }))).ok, true);
+  } finally {
+    filesIssued = new Map();
+  }
+});
+
+test("approvalCompletesStep: the bank upload's approval also completes bank-balance:certificate", async () => {
+  bankBalance();
+  decided(A1, "bank-statement", "approved");
+  assert.equal((await decide(bankInput({ issuedOn: "2026-11-30" }))).ok, true);
+  const [w] = writes;
+  assert.equal(w.stepStatus, "completed");
+  assert.deepEqual(w.steps, [{ id: "S-cert", status: "completed" }]);
+  assert.deepEqual(w.tasks, [{ id: "T-bank", status: "completed" }]);
+});
+
+const VISA = {
+  bank: "cccccccc-0000-4000-8000-000000000001",
+  form: "cccccccc-0000-4000-8000-000000000002",
+  passport: "cccccccc-0000-4000-8000-000000000003",
+};
+function visaPapers(passportSource: VisaFacts["sources"][string]) {
+  attempt = { ...attempt!, taskId: "T-visa", stepId: "S-papers", stepKey: "visa-papers", reasonIds: ["check-1-1"] };
+  paperStep = {
+    papers: [
+      { id: VISA.bank, code: "bank", requirement: "required" },
+      { id: VISA.form, code: "form", requirement: "required" },
+      { id: VISA.passport, code: "passport", requirement: "required" },
+    ],
+    attempts: [paperAttempt(A1, 1, "submitted", ["bank", "form"])],
+  };
+  visaFacts = {
+    today: "2026-12-03",
+    anchor: { embassyDate: "2026-12-20" },
+    moreDocuments: null,
+    config: { bank: { reuse: true, fresh: true }, form: { reuse: false, fresh: false }, passport: { reuse: true, fresh: false } },
+    sources: { bank: null, passport: passportSource },
+    issuedOn: {},
+  };
+  const visaStep = (id: string, key: string, status: Checklist["steps"][number]["status"], prerequisites: { key: string }[] = []) => ({
+    ...step(id, key, status, prerequisites),
+    taskId: "T-visa",
+  });
+  checklist = {
+    tasks: [{ id: "T-visa", key: "visa-application", stage: "visa", required: true, completion: "children", prerequisites: [], status: "submitted" }],
+    steps: [
+      visaStep("S-papers", "visa-papers", "submitted"),
+      visaStep("S-embassy", "embassy-submit", "locked", [{ key: "visa-papers" }]),
+    ],
+  };
+}
+const visaInput = (over: Record<string, unknown> = {}) => input({ paperId: VISA.bank, ...over });
+
+test("visa bank: the date must be fresh for the embassy date (EVIDENCE_TOO_OLD)", async () => {
+  visaPapers({ approved: true, ref: { attemptId: "passport-attempt" }, issuedOn: null });
+  // Embassy 2026-12-20 → fresh from 2026-11-20.
+  assert.deepEqual(await decide(visaInput({ issuedOn: "2026-11-19" })), { ok: false, code: "EVIDENCE_TOO_OLD" });
+  assert.equal((await decide(visaInput({ issuedOn: "2026-11-20" }))).ok, true);
+  assert.deepEqual(writes[0].issuedOn, { paperId: VISA.bank, date: "2026-11-20" });
+});
+
+test("visa close: reused passport counts as Approved, so closing all own papers completes the step", async () => {
+  visaPapers({ approved: true, ref: { attemptId: "passport-attempt" }, issuedOn: null });
+  decided(A1, "form", "approved");
+  assert.equal((await decide(visaInput({ issuedOn: "2026-12-01" }))).ok, true);
+  const [w] = writes;
+  assert.equal(w.attemptStatus, "approved");
+  assert.equal(w.stepStatus, "completed");
+  assert.deepEqual(w.steps, [{ id: "S-embassy", status: "current" }]);
+});
+
+test("visa close: all decided Approved but a required paper still To do (source not approved) → current", async () => {
+  visaPapers({ approved: false, ref: { attemptId: "" }, issuedOn: null });
+  decided(A1, "form", "approved");
+  assert.equal((await decide(visaInput({ issuedOn: "2026-12-01" }))).ok, true);
+  const [w] = writes;
+  assert.equal(w.attemptStatus, "approved");
+  assert.equal(w.stepStatus, "current");
+  assert.deepEqual(w.steps, []);
+});
+
+test("settle reads outcomes: a task gated on an outcome unlocks only when the latest record has it", async () => {
+  checklist.tasks.push({
+    id: "T-next", key: "next", stage: "documents", required: true, completion: "children",
+    prerequisites: [{ key: "legalized-papers:stage-originals", outcome: "accepted" }], status: "locked",
+  });
+  checklist.steps.push({ ...step("S-next", "next:one", "locked"), taskId: "T-next" });
+  decided(A1, "fathers-nrc", "approved");
+  decided(A1, "employment-letter", "approved");
+  await decide(input());
+  assert.ok(!writes[0].tasks.some((t) => t.id === "T-next"));
+  writes = [];
+  outcomeKeys.set("legalized-papers:stage-originals", "accepted");
+  paperStep.attempts[0].reviews.length = 0;
+  decided(A1, "fathers-nrc", "approved");
+  decided(A1, "employment-letter", "approved");
+  await decide(input());
+  assert.ok(writes[0].tasks.some((t) => t.id === "T-next" && t.status === "current"));
+});
+
+// ---------- 09.0 B4: parent support as the send saved it ----------
+
+const PARENT = "bbbbbbbb-0000-4000-8000-000000000003";
+const OWNER_RULE = { requiredWhenAccountOwner: ["father", "mother"] };
+function bankWithParent(requirement: "required" | "not_required" | "pending_decision", codes: string[]) {
+  bankBalance();
+  paperStep.papers.push({ id: PARENT, code: "parent-support", requirement, config: OWNER_RULE });
+  paperStep.attempts = [paperAttempt(A1, 1, "submitted", codes)];
+}
+
+test("B4 father: parent support required and Fix needed keeps the step changes_requested; certificate step unchanged", async () => {
+  bankWithParent("required", ["bank-certificate", "bank-statement", "parent-support"]);
+  decided(A1, "bank-statement", "approved");
+  decided(A1, "parent-support", "changes_requested");
+  assert.equal((await decide(bankInput({ issuedOn: "2026-11-30" }))).ok, true);
+  const [w] = writes;
+  assert.equal(w.attemptStatus, "changes_requested");
+  assert.equal(w.stepStatus, "changes_requested");
+  assert.ok(!w.steps.some((s) => s.id === "S-cert"));
+});
+
+test("B4 father: all three Approved completes the step", async () => {
+  bankWithParent("required", ["bank-certificate", "bank-statement", "parent-support"]);
+  decided(A1, "bank-statement", "approved");
+  decided(A1, "parent-support", "approved");
+  await decide(bankInput({ issuedOn: "2026-11-30" }));
+  assert.equal(writes[0].stepStatus, "completed");
+  assert.deepEqual(writes[0].steps, [{ id: "S-cert", status: "completed" }]);
+});
+
+test("B4 mine: parent support not_required, two Approved completes the step", async () => {
+  bankWithParent("not_required", ["bank-certificate", "bank-statement"]);
+  decided(A1, "bank-statement", "approved");
+  await decide(bankInput({ issuedOn: "2026-11-30" }));
+  assert.equal(writes[0].stepStatus, "completed");
+});
+
+test("B4 (T1): a pending_decision owner-rule paper is not part of the stage, keyed on config; without the rule it stays optional", () => {
+  assert.equal(papers.stageRequirement("pending_decision", OWNER_RULE), null);
+  assert.equal(papers.stageRequirement("pending_decision", { title: { en: "Parent support" } }), "optional");
+  assert.equal(papers.stageRequirement("pending_decision", null), "optional");
+  assert.equal(papers.stageRequirement("required", OWNER_RULE), "required");
+  assert.equal(papers.stageRequirement("not_required", OWNER_RULE), null);
 });

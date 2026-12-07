@@ -21,6 +21,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   studentId: 13,
   studentName: "Aung",
   mode: "online",
+  purpose: "consultation",
   status: "scheduled",
   meetingLink: null,
   completedAt: null,
@@ -41,7 +42,12 @@ const store: BookingStore = {
     calls.push(["todayOpen"]);
     return todayCount;
   },
+  async completePractice(bookingId, userId) {
+    calls.push(["completePractice", bookingId, userId]);
+    return practiceDone;
+  },
 };
+let practiceDone: unknown = null;
 
 beforeEach(async () => {
   t = await createTestAuth();
@@ -50,6 +56,7 @@ beforeEach(async () => {
   updated = null;
   current = null;
   todayCount = 0;
+  practiceDone = null;
   mod = await import("./consultation-actions");
   const { createStaffGuards } = await import("./staff");
   ({ getStaff } = createStaffGuards(() =>
@@ -283,4 +290,36 @@ test("today: 401 for non-staff before any read; staff get { count }, no-store", 
   assert.deepEqual(consultationTodaySchema.parse(await response.json()), {
     count: 3,
   });
+});
+
+// ---------- 09.0 interview practice ----------
+
+test("complete on a practice: the consultation update misses, completePractice completes it", async () => {
+  await signInAs("admin@meetta.test");
+  const user = t.store.user.find((r) => r.email === "admin@meetta.test");
+  current = { ...row({ purpose: "interview_practice" }), started: true };
+  practiceDone = row({ purpose: "interview_practice", status: "completed", completedAt: new Date("2026-12-03T03:00:00Z"), completedByName: "Admin" });
+  const result = await actions().completeBooking({ bookingId: ID });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls.map((c) => c[0]), ["update", "find", "completePractice"]);
+  assert.deepEqual(calls[2], ["completePractice", ID, Number(user?.id)]);
+  // Not started yet (or closed): completePractice matches nothing, the state picks the code.
+  calls = [];
+  practiceDone = null;
+  current = { ...row({ purpose: "interview_practice" }), started: false };
+  assert.deepEqual(await actions().completeBooking({ bookingId: ID }), { ok: false, code: "NOT_STARTED" });
+  // no_show on a practice is the plain update (no practice branch).
+  calls = [];
+  await actions().markNoShow({ bookingId: ID });
+  assert.ok(!calls.some((c) => c[0] === "completePractice"));
+});
+
+test("practiceCounts: current step, no practice yet, booked within the current application", () => {
+  const ok = { stepStatus: "current", hasPractice: false, bookedAt: "2026-12-02T00:00:00.000Z", applicationStartedAt: "2026-12-01T00:00:00.000Z" };
+  assert.equal(mod.practiceCounts(ok), true);
+  assert.equal(mod.practiceCounts({ ...ok, stepStatus: "completed" }), false);
+  assert.equal(mod.practiceCounts({ ...ok, stepStatus: "locked" }), false);
+  assert.equal(mod.practiceCounts({ ...ok, hasPractice: true }), false);
+  assert.equal(mod.practiceCounts({ ...ok, bookedAt: "2026-11-30T00:00:00.000Z" }), false);
+  assert.equal(mod.practiceCounts({ ...ok, applicationStartedAt: null }), false);
 });

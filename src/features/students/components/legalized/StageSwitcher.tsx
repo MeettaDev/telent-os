@@ -26,6 +26,8 @@ export function StageSwitcher({
 }) {
   const { dictionary, locale } = useLocale();
   const p = dictionary.studentWorkspace.review.legalized;
+  // A document with one step (bank papers, visa papers) has nothing to switch.
+  if (stages.length < 2) return null;
   return (
     <nav
       aria-label={p.stagesLabel}

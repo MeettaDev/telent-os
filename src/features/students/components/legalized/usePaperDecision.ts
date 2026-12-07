@@ -6,6 +6,7 @@ import { decideSubmission } from "@/app/(workspace)/students/[studentId]/review/
 import { studentKeys } from "@/features/students/queries";
 import type { PaperReviewInput } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
+import { decideErrorText } from "../review/format";
 
 type Kind = "approved" | "fix" | "reopen";
 
@@ -71,7 +72,7 @@ export function usePaperDecision(
         return p.errors.notInAttempt;
       if (code === "UNAUTHORIZED" || code === "NOT_FOUND")
         return p.errors.notAllowed;
-      return p.errors.generic;
+      return decideErrorText(t, code) ?? p.errors.generic;
     } catch {
       return p.errors.generic;
     } finally {

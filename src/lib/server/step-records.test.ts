@@ -1,0 +1,404 @@
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import { testEnv } from "./auth-test-utils";
+import type { Checklist, ChecklistStep, ChecklistTask, WorkflowStatus } from "./checklist-status";
+import type {
+  NewRecord,
+  RecordRow,
+  StatusChange,
+  StepRecordStore,
+  StepRecordTx,
+} from "./step-records";
+
+let mod: typeof import("./step-records");
+before(async () => {
+  Object.assign(process.env, testEnv);
+  mod = await import("./step-records");
+});
+const recordInTx: typeof import("./step-records").recordInTx = (...a) => mod.recordInTx(...a);
+const recordStepOutcome: typeof import("./step-records").recordStepOutcome = (...a) => mod.recordStepOutcome(...a);
+const latestRecordSql: typeof import("./step-records").latestRecordSql = (...a) => mod.latestRecordSql(...a);
+
+// 09.0 staff record core: replay, stale, open checks, guards and every per-kind effect, on an
+// in-memory transaction. The SQL (latestRecord scope) is checked by its text.
+
+const STAFF = 7;
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const needs = (key: string, outcome?: string) => [{ key, state: "completed", ...(outcome ? { outcome } : {}) }];
+
+const task = (key: string, over: Partial<ChecklistTask> = {}): ChecklistTask => ({
+  id: key, key, stage: "application", required: true, completion: "children", prerequisites: [], status: "current", ...over,
+});
+const step = (key: string, taskId: string, over: Partial<ChecklistStep> = {}): ChecklistStep => ({
+  id: key, key, taskId, parentId: null, required: true, completion: "manual", prerequisites: [], status: "locked", ...over,
+});
+
+/** University application + Visa + Arrival, in the shape revision 7 copies. */
+function journeyList(): Checklist {
+  return {
+    tasks: [
+      task("university-application"),
+      task("visa-application", { stage: "visa", status: "locked", prerequisites: needs("acceptance-tuition", "admission_certificate_received") }),
+      task("arrival", { stage: "arrival", status: "locked", prerequisites: needs("visa-result", "issued") }),
+    ],
+    steps: [
+      step("application-submit", "university-application", { status: "current" }),
+      step("school-interview", "university-application", { prerequisites: needs("application-submit") }),
+      step("application-result", "university-application", { prerequisites: needs("school-interview") }),
+      step("acceptance-tuition", "university-application", { prerequisites: needs("application-result", "accepted") }),
+      step("tuition-receipt", "university-application", { completion: "submission", prerequisites: needs("application-result", "accepted") }),
+      step("tuition-invoice", "university-application", { required: false, prerequisites: needs("application-result", "accepted") }),
+      step("visa-number", "visa-application"),
+      step("tb-test", "visa-application", { completion: "review", prerequisites: needs("visa-number") }),
+      step("visa-papers", "visa-application", { completion: "review", prerequisites: needs("tb-test") }),
+      step("embassy-submit", "visa-application", { completion: "submission", prerequisites: needs("visa-papers") }),
+      step("visa-result", "visa-application", { prerequisites: needs("embassy-submit") }),
+      step("arrival:land", "arrival"),
+    ],
+  };
+}
+
+let list: Checklist;
+let records: RecordRow[];
+let applied: StatusChange[];
+let inserted: NewRecord[];
+let attempts: Record<string, number>;
+let arrivalBusy: boolean;
+let goodFiles: number;
+let visaStatus: WorkflowStatus;
+let active: boolean;
+let stage: ChecklistTask["stage"];
+
+const set = (id: string, status: WorkflowStatus) => {
+  const row = [...list.tasks, ...list.steps].find((r) => r.id === id);
+  if (!row) throw new Error(id);
+  row.status = status;
+};
+const statusOf = (id: string) => [...list.tasks, ...list.steps].find((r) => r.id === id)?.status;
+
+beforeEach(() => {
+  list = journeyList();
+  records = [];
+  applied = [];
+  inserted = [];
+  attempts = {};
+  arrivalBusy = false;
+  goodFiles = 0;
+  visaStatus = "current";
+  active = true;
+  stage = "application";
+});
+
+const tx: StepRecordTx = {
+  async lockJourneyOfStep(stepId) {
+    return list.steps.some((s) => s.id === stepId)
+      ? { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage }
+      : null;
+  },
+  async step(_journeyId, stepId) {
+    const s = list.steps.find((x) => x.id === stepId);
+    if (!s) return null;
+    const t = list.tasks.find((x) => x.id === s.taskId);
+    return { id: s.id, key: s.key, taskId: s.taskId, taskKey: t?.key ?? "", status: s.status, active };
+  },
+  async recordByRequest(stepId, requestId) {
+    return records.find((r) => r.stepId === stepId && r.requestId === requestId) ?? null;
+  },
+  async latestRecord(_j, stepKey, kind) {
+    return records.filter((r) => r.stepId === stepKey && r.kind === kind).at(-1) ?? null;
+  },
+  async checklist() {
+    return structuredClone(list);
+  },
+  async attemptCount(_c, key) {
+    return attempts[key] ?? 0;
+  },
+  async taskActivity() {
+    return arrivalBusy;
+  },
+  async staffFileCount() {
+    return goodFiles;
+  },
+  async topikTarget() {
+    return null;
+  },
+  async visaPapersStatus() {
+    return visaStatus;
+  },
+  async insert(r) {
+    inserted.push(r);
+    const row: RecordRow = {
+      id: uuid(100 + records.length), stepId: r.stepId, kind: r.kind, outcome: r.outcome, details: r.details,
+      staffNote: r.staffNote, recordedBy: r.recordedBy, recordedAt: new Date(Date.UTC(2027, 0, 1, 0, records.length)).toISOString(),
+      requestId: r.requestId,
+    };
+    records.push(row);
+    return row;
+  },
+  async apply(change) {
+    applied.push(change);
+    for (const r of [...change.tasks, ...change.steps]) set(r.id, r.status);
+    if (change.currentStage) stage = change.currentStage;
+  },
+};
+const store: StepRecordStore = { transact: (fn) => fn(tx) };
+
+let request = 1;
+const record = (input: Record<string, unknown>) =>
+  recordInTx(tx, { requestId: uuid(request++), expectedLatestId: null, outcome: null, ...input }, STAFF);
+const latestId = (stepId: string, kind: string) =>
+  records.filter((r) => r.stepId === stepId && r.kind === kind).at(-1)?.id ?? null;
+
+// step ids in this fake are the keys; the input schema wants uuids, so map them.
+const ids = new Map<string, string>();
+const realTx = { ...tx };
+const byUuid = (id: string) => [...ids.entries()].find(([, u]) => u === id)?.[0] ?? id;
+for (const key of journeyList().steps.map((s) => s.key)) ids.set(key, uuid(ids.size + 1));
+Object.assign(tx, {
+  lockJourneyOfStep: (id: string) => realTx.lockJourneyOfStep(byUuid(id)),
+  step: (j: string, id: string) => realTx.step(j, byUuid(id)),
+  recordByRequest: (id: string, r: string) => realTx.recordByRequest(byUuid(id), r),
+  staffFileCount: () => realTx.staffFileCount("", []),
+});
+const sid = (key: string) => ids.get(key) ?? key;
+
+/** Opens the application up to `key` the way the earlier records would have. */
+function openTo(...completed: string[]) {
+  for (const k of completed) set(k, "completed");
+}
+
+test("recordStepOutcome: no staff session → UNAUTHORIZED; kinds other than area 11's → INVALID", async () => {
+  assert.deepEqual(await recordStepOutcome({}, { getStaff: async () => null, store }), { ok: false, code: "UNAUTHORIZED" });
+  const staff = async () => ({ userId: STAFF });
+  set("visa-number", "current");
+  const app = await recordStepOutcome(
+    { stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10" }, requestId: uuid(900), expectedLatestId: null },
+    { getStaff: staff, store },
+  );
+  assert.deepEqual(app, { ok: false, code: "INVALID" });
+  assert.equal(inserted.length, 0);
+});
+
+test("unknown step → NOT_FOUND; a step on an inactive checklist → STALE; wrong kind for the step → INVALID", async () => {
+  assert.deepEqual(await record({ stepId: uuid(999), kind: "application_sent", details: { sentOn: "2027-01-10" } }), { ok: false, code: "NOT_FOUND" });
+  assert.deepEqual(await record({ stepId: sid("application-submit"), kind: "school_interview", details: { interviewOn: "2027-01-10" } }), { ok: false, code: "INVALID" });
+  assert.deepEqual(await record({ stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10", extra: 1 } }), { ok: false, code: "INVALID" });
+  active = false;
+  assert.deepEqual(await record({ stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10" } }), { ok: false, code: "STALE" });
+});
+
+test("a locked step → STEP_NOT_OPEN; nothing written", async () => {
+  const r = await record({ stepId: sid("school-interview"), kind: "school_interview", details: { interviewOn: "2027-01-20" } });
+  assert.deepEqual(r, { ok: false, code: "STEP_NOT_OPEN" });
+  assert.equal(inserted.length, 0);
+});
+
+test("application_sent completes the step and opens school-interview; a retry replays; another writer or kind → REQUEST_REUSED", async () => {
+  const input = { requestId: uuid(500), stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10", applicationNumber: " HY-2027-118 " } };
+  const first = await recordInTx(tx, { ...input, expectedLatestId: null }, STAFF);
+  assert.equal(first.ok, true);
+  assert.equal(statusOf("application-submit"), "completed");
+  assert.equal(statusOf("school-interview"), "current");
+  assert.deepEqual(inserted[0].details, { sentOn: "2027-01-10", applicationNumber: "HY-2027-118" });
+  const again = await recordInTx(tx, { ...input, expectedLatestId: null }, STAFF);
+  assert.ok(again.ok && again.replayed && first.ok && again.record.id === first.record.id);
+  assert.equal(inserted.length, 1);
+  assert.deepEqual(await recordInTx(tx, { ...input, expectedLatestId: null }, STAFF + 1), { ok: false, code: "REQUEST_REUSED" });
+  assert.ok(first.ok && !("requestId" in first.record));
+});
+
+test("N4: a replay must match writer, kind, outcome and details; Accepted then Not accepted on one requestId → REQUEST_REUSED", async () => {
+  const input = {
+    requestId: uuid(510), stepId: sid("application-result"), kind: "application_result",
+    outcome: "accepted", details: { decidedOn: "2027-02-06" }, expectedLatestId: null,
+  };
+  openTo("application-submit", "school-interview");
+  set("application-result", "current");
+  assert.equal((await recordInTx(tx, input, STAFF)).ok, true);
+  const again = await recordInTx(tx, input, STAFF);
+  assert.ok(again.ok && again.replayed);
+  assert.deepEqual(await recordInTx(tx, { ...input, outcome: "rejected" }, STAFF), { ok: false, code: "REQUEST_REUSED" });
+  assert.deepEqual(
+    await recordInTx(tx, { ...input, details: { decidedOn: "2027-02-07" } }, STAFF),
+    { ok: false, code: "REQUEST_REUSED" },
+  );
+  assert.equal(inserted.length, 1);
+});
+
+test("expectedLatestId must equal the latest row of that kind (STALE otherwise)", async () => {
+  const base = { stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10" } };
+  assert.equal((await record(base)).ok, true);
+  assert.deepEqual(await record(base), { ok: false, code: "STALE" });
+  const change = await record({ ...base, expectedLatestId: latestId("application-submit", "application_sent") });
+  assert.equal(change.ok, true);
+});
+
+test("application_result: accepted completes and opens tuition; rejected stays current; Accepted → Not accepted re-locks tuition", async () => {
+  openTo("application-submit", "school-interview");
+  set("application-result", "current");
+  const rejected = await record({ stepId: sid("application-result"), kind: "application_result", outcome: "rejected", details: { decidedOn: "2027-02-05" } });
+  assert.equal(rejected.ok, true);
+  assert.equal(statusOf("application-result"), "current");
+  assert.equal(statusOf("acceptance-tuition"), "locked");
+
+  const accepted = await record({
+    stepId: sid("application-result"), kind: "application_result", outcome: "accepted", details: { decidedOn: "2027-02-06" },
+    expectedLatestId: latestId("application-result", "application_result"),
+  });
+  assert.equal(accepted.ok, true);
+  assert.equal(statusOf("application-result"), "completed");
+  for (const k of ["acceptance-tuition", "tuition-receipt", "tuition-invoice"]) assert.equal(statusOf(k), "current", k);
+
+  stage = "application";
+  const back = await record({
+    stepId: sid("application-result"), kind: "application_result", outcome: "rejected", details: { decidedOn: "2027-02-07" },
+    expectedLatestId: latestId("application-result", "application_result"),
+  });
+  assert.equal(back.ok, true);
+  assert.equal(statusOf("application-result"), "current");
+  for (const k of ["acceptance-tuition", "tuition-receipt", "tuition-invoice"]) assert.equal(statusOf(k), "locked", k);
+  assert.equal(applied.at(-1)?.currentStage, null);
+});
+
+test("an outcome the kind doesn't allow, or a hyphenated one, is INVALID", async () => {
+  openTo("application-submit", "school-interview");
+  set("application-result", "current");
+  for (const outcome of ["admission-certificate-received", "maybe", null])
+    assert.deepEqual(
+      await record({ stepId: sid("application-result"), kind: "application_result", outcome, details: { decidedOn: "2027-02-05" } }),
+      { ok: false, code: "INVALID" },
+    );
+});
+
+test("tuition_invoice changes no status", async () => {
+  openTo("application-submit", "school-interview", "application-result");
+  records.push({ id: uuid(80), stepId: "application-result", kind: "application_result", outcome: "accepted", details: {}, staffNote: null, recordedBy: STAFF, recordedAt: "2027-02-06T00:00:00.000Z", requestId: uuid(81) });
+  set("acceptance-tuition", "current");
+  const r = await record({ stepId: sid("acceptance-tuition"), kind: "tuition_invoice", details: { amountMinor: 4500000, currency: "KRW", payBy: "2027-02-19" } });
+  assert.equal(r.ok, true);
+  assert.equal(applied.length, 0);
+});
+
+test("admission_certificate: RECEIPT_MISSING, FILE_REQUIRED, FILE_INVALID; with both it completes the task and opens Visa", async () => {
+  openTo("application-submit", "school-interview", "application-result");
+  records.push({ id: uuid(80), stepId: "application-result", kind: "application_result", outcome: "accepted", details: {}, staffNote: null, recordedBy: STAFF, recordedAt: "2027-02-06T00:00:00.000Z", requestId: uuid(81) });
+  set("acceptance-tuition", "current");
+  set("tuition-receipt", "current");
+  const cert = (fileIds: string[]) =>
+    record({ stepId: sid("acceptance-tuition"), kind: "admission_certificate", outcome: "admission_certificate_received", details: { receivedOn: "2027-02-26" }, fileIds });
+  assert.deepEqual(await cert([uuid(70)]), { ok: false, code: "FILE_INVALID" });
+  goodFiles = 1;
+  assert.deepEqual(await cert([uuid(70)]), { ok: false, code: "RECEIPT_MISSING" });
+  set("tuition-receipt", "completed");
+  assert.deepEqual(await cert([]), { ok: false, code: "FILE_REQUIRED" });
+  const ok = await cert([uuid(70)]);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(inserted.at(-1)?.fileIds, [uuid(70)]);
+  assert.equal(statusOf("acceptance-tuition"), "completed");
+  assert.equal(statusOf("university-application"), "completed");
+  assert.equal(statusOf("visa-application"), "current");
+  assert.equal(statusOf("visa-number"), "current");
+  assert.equal(stage, "visa");
+});
+
+/** Visa open up to visa-result current. */
+function visaOpen() {
+  for (const k of ["application-submit", "school-interview", "application-result", "acceptance-tuition", "tuition-receipt", "university-application"]) set(k, "completed");
+  records.push({ id: uuid(82), stepId: "acceptance-tuition", kind: "admission_certificate", outcome: "admission_certificate_received", details: {}, staffNote: null, recordedBy: STAFF, recordedAt: "2027-02-26T00:00:00.000Z", requestId: uuid(83) });
+  set("visa-application", "current");
+  for (const k of ["visa-number", "tb-test", "visa-papers", "embassy-submit"]) set(k, "completed");
+  set("visa-result", "current");
+  stage = "visa";
+}
+const appointment = { applicationNumber: "V-1", embassyAt: "2027-02-08T10:00:00+06:30", location: { en: "Korean Embassy, Yangon" } };
+
+test("visa_appointment: the first completes visa-number and opens tb-test; refused once embassy-submit has an attempt", async () => {
+  for (const k of ["application-submit", "school-interview", "application-result", "acceptance-tuition", "tuition-receipt", "university-application"]) set(k, "completed");
+  records.push({ id: uuid(82), stepId: "acceptance-tuition", kind: "admission_certificate", outcome: "admission_certificate_received", details: {}, staffNote: null, recordedBy: STAFF, recordedAt: "2027-02-26T00:00:00.000Z", requestId: uuid(83) });
+  set("visa-application", "current");
+  set("visa-number", "current");
+  const first = await record({ stepId: sid("visa-number"), kind: "visa_appointment", details: appointment, staffNote: "Checked the portal" });
+  assert.equal(first.ok, true);
+  assert.equal(inserted[0].staffNote, "Checked the portal");
+  assert.equal(statusOf("visa-number"), "completed");
+  assert.equal(statusOf("tb-test"), "current");
+  const count = applied.length;
+  const change = await record({ stepId: sid("visa-number"), kind: "visa_appointment", details: appointment, expectedLatestId: latestId("visa-number", "visa_appointment") });
+  assert.equal(change.ok, true);
+  assert.equal(applied.length, count);
+  attempts["embassy-submit"] = 1;
+  assert.deepEqual(
+    await record({ stepId: sid("visa-number"), kind: "visa_appointment", details: appointment, expectedLatestId: latestId("visa-number", "visa_appointment") }),
+    { ok: false, code: "LOCKED_AFTER_HAND_IN" },
+  );
+});
+
+const result = (outcome: string, details: Record<string, unknown>) =>
+  record({ stepId: sid("visa-result"), kind: "visa_result", outcome, details, expectedLatestId: latestId("visa-result", "visa_result") });
+
+test("visa_result issued completes the step and task and unlocks Arrival; away from Issued re-locks Arrival and moves the stage back", async () => {
+  visaOpen();
+  assert.equal((await result("issued", { issuedOn: "2027-02-20" })).ok, true);
+  assert.equal(statusOf("visa-result"), "completed");
+  assert.equal(statusOf("visa-application"), "completed");
+  assert.equal(statusOf("arrival"), "current");
+  assert.equal(statusOf("arrival:land"), "current");
+  assert.equal(stage, "arrival");
+  assert.equal((await result("refused", {})).ok, true);
+  assert.equal(statusOf("visa-result"), "current");
+  assert.equal(statusOf("visa-application"), "current");
+  assert.equal(statusOf("arrival"), "locked");
+  assert.equal(statusOf("arrival:land"), "locked");
+  assert.equal(stage, "visa");
+});
+
+test("visa_result: details must match the outcome; refused with fields is INVALID", async () => {
+  visaOpen();
+  assert.deepEqual(await result("issued", {}), { ok: false, code: "INVALID" });
+  assert.deepEqual(await result("refused", { issuedOn: "2027-02-20" }), { ok: false, code: "INVALID" });
+  assert.deepEqual(await result("more_documents", { paperCodes: [], message: "x" }), { ok: false, code: "INVALID" });
+});
+
+test("visa_result more_documents reopens visa-papers; away from it recomputes visa-papers and a submitted attempt stays submitted", async () => {
+  visaOpen();
+  assert.equal((await result("more_documents", { paperCodes: ["bank"], message: "New bank certificate" })).ok, true);
+  assert.equal(statusOf("visa-papers"), "changes_requested");
+  assert.equal(statusOf("visa-result"), "current");
+  assert.equal(statusOf("embassy-submit"), "completed");
+  assert.equal(statusOf("visa-application"), "current");
+  visaStatus = "submitted";
+  assert.equal((await result("refused", {})).ok, true);
+  assert.equal(statusOf("visa-papers"), "submitted");
+  visaStatus = "completed";
+  assert.equal((await result("more_documents", { paperCodes: ["form"], message: "Form" })).ok, true);
+  assert.equal((await result("refused", {})).ok, true);
+  assert.equal(statusOf("visa-papers"), "completed");
+});
+
+test("visa_result is refused once Arrival has a record, attempt or completed step", async () => {
+  visaOpen();
+  arrivalBusy = true;
+  assert.deepEqual(await result("issued", { issuedOn: "2027-02-20" }), { ok: false, code: "LOCKED_AFTER_ARRIVAL" });
+  assert.equal(inserted.length, 0);
+});
+
+test("latestRecordSql: newest by recorded_at then id; application and visa tasks only within the same-application run", () => {
+  const q = latestRecordSql("j-1", "visa-result", "visa_result");
+  const text = q.sql.replace(/\s+/g, " ");
+  assert.match(text, /ORDER BY r\.recorded_at DESC, r\.id DESC LIMIT 1/);
+  assert.match(text, /c\.university_program_id IS DISTINCT FROM a\.university_program_id ORDER BY c\.assigned_at DESC, c\.id DESC LIMIT 1/);
+  assert.match(text, /t\.task_key <> ALL\(\?::text\[\]\) OR EXISTS \( SELECT 1 FROM student_checklist_tasks ct WHERE ct\.task_id = t\.id AND ct\.journey_id = t\.journey_id AND ct\.checklist_id IN \(SELECT id FROM run\)\)/);
+  assert.ok(q.values.some((v) => Array.isArray(v) && v.join() === "university-application,visa-application"));
+  // The scope itself (A -> B -> A, A -> A, null programs) is proven on Postgres: step-records.db.test.ts.
+});
+
+test("practice_done is written only from completeBooking; it changes no status", async () => {
+  openTo("application-submit");
+  set("school-interview", "current");
+  const input = { requestId: uuid(900), expectedLatestId: null, outcome: null, stepId: sid("school-interview"), kind: "practice_done", details: { bookingId: uuid(901) } };
+  assert.deepEqual(await recordInTx(tx, input, STAFF), { ok: false, code: "INVALID" });
+  assert.equal(records.filter((r) => r.kind === "practice_done").length, 0);
+  const r = await recordInTx(tx, input, STAFF, { fromCompleteBooking: true });
+  assert.equal(r.ok, true);
+  assert.equal(applied.length, 0);
+});

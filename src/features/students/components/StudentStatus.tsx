@@ -32,11 +32,9 @@ export function DocumentBadge({ status }: { status: DocumentStatus }) {
           ? "success"
           : status === "toSend"
             ? "warning"
-            : status === "longTerm"
-              ? "purple"
-              : status === "fix"
-                ? "destructive"
-                : "tint"
+            : status === "fix"
+              ? "destructive"
+              : "tint"
       }
     >
       {dictionary.studentWorkspace.statuses[status]}

@@ -23,6 +23,9 @@ import { DetailBanner } from "@/features/students/components/detail/DetailBanner
 import { JourneyStepper } from "@/features/students/components/detail/JourneyStepper";
 import { stageDueDates } from "@/features/students/lib/stage-tasks";
 import { StageTasksCard } from "@/features/students/components/detail/StageTasksCard";
+import { LongTermGoalsCard } from "@/features/students/components/detail/LongTermGoalsCard";
+import { ApplicationSteps } from "@/features/students/components/detail/ApplicationSteps";
+import { VisaCard } from "@/features/students/components/detail/VisaCard";
 import { ContactHistoryCard } from "@/features/students/components/detail/ContactHistoryCard";
 import { PlanSummaryCard } from "@/features/students/components/detail/PlanSummaryCard";
 import { EditIntakeDialog } from "@/features/students/components/EditIntakeDialog";
@@ -321,6 +324,14 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                       stage={stage}
                     />
                   </div>
+                )}
+                {journey && stage && stage !== "consultation" && (
+                  <>
+                    {/* One slot per area card (09 / 10 / 11); each card decides when it shows. */}
+                    <LongTermGoalsCard studentId={data.id} stage={stage} />
+                    <ApplicationSteps studentId={data.id} stage={stage} />
+                    <VisaCard studentId={data.id} stage={stage} />
+                  </>
                 )}
                 {journey && stage === "consultation" && (
                   <div id="student-stage-panel" role="tabpanel">

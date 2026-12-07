@@ -80,7 +80,7 @@ export function paperStatus(
   if (carried.some((a) => a.status === "submitted")) return "submitted";
   if (stageComplete(s.papers, carried)) return "completed";
   const required = s.papers.filter(
-    (p) => stageRequirement(p.requirement) === "required",
+    (p) => stageRequirement(p.requirement, p.config) === "required",
   );
   if (required.some((p) => paperStatusOf(p.code, carried) === "changes_requested"))
     return "changes_requested";

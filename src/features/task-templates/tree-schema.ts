@@ -162,6 +162,8 @@ export const paperSchema = z.strictObject({
     slots: z.array(slug).max(10).optional(),
     requiresFreshIssueDate: z.boolean().optional(),
     reuseEarlierEvidence: z.boolean().optional(),
+    /** 09.0 bank papers: required only when the latest report's owner is one of these. */
+    requiredWhenAccountOwner: z.array(slug).max(10).optional(),
   }),
   applicability: applicabilitySchema,
 });

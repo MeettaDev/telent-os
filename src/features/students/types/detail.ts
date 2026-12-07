@@ -103,6 +103,7 @@ export const activityKinds = [
   "outcome",
   "plan_sent",
   "plan_confirmed",
+  "plan_withdrawn",
   "owner_changed",
 ] as const;
 
@@ -118,7 +119,7 @@ export const ownerChangeReasons = [
 /**
  * 02.7: one Activity card row, built from existing rows. `startsAt`: the booking's time (booked,
  * completed, no_show, cancelled). Outcome rows carry result/outcome/route and, for moved, old/new
- * start. Plan rows carry `version`; plan_confirmed also `method`. 15.3 owner_changed rows carry
+ * start. Plan rows carry `version` (plan_withdrawn: the withdrawn one); plan_confirmed also `method`. 15.3 owner_changed rows carry
  * `fromName`/`toName` (null = Unassigned), `reason`, and `byName` = who changed it. Unused fields are null.
  */
 export const activityEntrySchema = z.object({

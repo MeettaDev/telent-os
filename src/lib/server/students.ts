@@ -85,7 +85,7 @@ export const sqlStudentReader = (client: Pick<typeof db, "$queryRaw">): StudentR
           to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
           o.id AS "ownerId", o.name::text AS "ownerName",
           EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.user_id = u.id) AS "onboardingDone",
-          EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
+          EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed' AND b.purpose = 'consultation')
             AS "consultationDone",
           EXISTS (SELECT 1 FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending')
             AS "changePending"

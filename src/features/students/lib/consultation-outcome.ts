@@ -145,7 +145,9 @@ export type OutcomeErrorCode =
   | "ROUTE_UNAVAILABLE"
   | "NO_JOURNEY"
   | "OPEN_BOOKING"
-  | "ALREADY_DONE";
+  | "ALREADY_DONE"
+  /** 09.0: an interview-practice booking is cancelled and rebooked by the student, not moved. */
+  | "PRACTICE_NOT_RESCHEDULABLE";
 
 export type OutcomeResult = OutcomeSuccess | { ok: false; code: OutcomeErrorCode };
 

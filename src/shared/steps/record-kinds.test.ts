@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, STAFF_KINDS, STUDENT_KINDS, isStaffKind, isStudentKind, parseRecord } from './record-kinds';
+
+const ok = (kind: string, outcome: string | null, details: unknown) =>
+  assert.equal(parseRecord(kind, { outcome, details }).success, true, `${kind} should accept ${JSON.stringify(details)}`);
+const bad = (kind: string, outcome: string | null, details: unknown) =>
+  assert.equal(parseRecord(kind, { outcome, details }).success, false, `${kind} should refuse ${outcome} ${JSON.stringify(details)}`);
+
+test('the writer split matches the SQL step_records_writer lists', () => {
+  assert.deepEqual([...STUDENT_KINDS].sort(), [
+    'step_confirmed', 'tb_hospital', 'topik_certificate_held', 'topik_registration', 'topik_retake', 'topik_score', 'topik_study', 'topik_test',
+  ]);
+  assert.deepEqual([...STAFF_KINDS].sort(), [
+    'admission_certificate', 'application_result', 'application_sent', 'practice_done', 'school_interview', 'tuition_invoice', 'visa_appointment', 'visa_result',
+  ]);
+  assert.equal(isStudentKind('topik_score'), true);
+  assert.equal(isStaffKind('topik_score'), false);
+  assert.equal(isStaffKind('practice_done'), true);
+  assert.equal(isStudentKind('practice_done'), false);
+  assert.equal(isStudentKind('progress'), false);
+});
+
+test('each kind names the steps it may sit on', () => {
+  assert.deepEqual(KIND_STEPS.topik_certificate_held, ['topik:study', 'topik:register', 'topik:test']);
+  assert.deepEqual(KIND_STEPS.step_confirmed, ['bank-balance:plan', 'bank-balance:hold', 'visa-papers']);
+  assert.deepEqual(KIND_STEPS.admission_certificate, ['acceptance-tuition']);
+});
+
+test('TOPIK student kinds', () => {
+  ok('topik_study', null, { state: 'started' });
+  ok('topik_study', null, { state: 'done' });
+  bad('topik_study', null, { state: 'paused' });
+  ok('topik_certificate_held', null, {});
+  bad('topik_certificate_held', null, { level: 3 });
+  ok('topik_registration', null, { sessionId: crypto.randomUUID(), submissionId: crypto.randomUUID() });
+  bad('topik_registration', null, { sessionId: 'x', submissionId: crypto.randomUUID() });
+  ok('topik_test', null, {});
+  ok('topik_retake', null, {});
+  ok('topik_score', 'target_level_reached', { level: 3, totalScore: 150 });
+  ok('topik_score', 'below_target', { level: 1 });
+  bad('topik_score', null, { level: 3 });
+  bad('topik_score', 'target-level-reached', { level: 3 });
+  bad('topik_score', 'below_target', { level: 9 });
+  ok('step_confirmed', null, {});
+  bad('step_confirmed', 'done', {});
+  ok('tb_hospital', null, { hospitalId: 'nine-star' });
+  bad('tb_hospital', null, { hospitalId: '' });
+});
+
+test('application staff kinds (10)', () => {
+  ok('practice_done', null, { bookingId: crypto.randomUUID() });
+  ok('school_interview', null, { interviewOn: '2027-01-12' });
+  bad('school_interview', null, { interviewOn: '2027-13-40' });
+  ok('application_sent', null, { sentOn: '2027-01-02' });
+  ok('application_sent', null, { sentOn: '2027-01-02', applicationNumber: 'A-123' });
+  bad('application_sent', null, { sentOn: '2027-01-02', applicationNumber: '   ' });
+  ok('application_sent', null, { sentOn: '2027-01-02', applicationNumber: 'A'.repeat(60) });
+  bad('application_sent', null, { sentOn: '2027-01-02', applicationNumber: 'A'.repeat(61) });
+  ok('application_result', 'accepted', { decidedOn: '2027-02-01' });
+  ok('application_result', 'rejected', { decidedOn: '2027-02-01' });
+  bad('application_result', null, { decidedOn: '2027-02-01' });
+  ok('tuition_invoice', null, { amountMinor: 4_500_000, currency: 'KRW', payBy: '2027-03-01' });
+  bad('tuition_invoice', null, { amountMinor: 0, currency: 'KRW', payBy: '2027-03-01' });
+  bad('tuition_invoice', null, { amountMinor: 10, currency: 'EUR', payBy: '2027-03-01' });
+  ok('admission_certificate', 'admission_certificate_received', { receivedOn: '2027-03-05' });
+  bad('admission_certificate', null, { receivedOn: '2027-03-05' });
+  bad('admission_certificate', 'admission_certificate_received', { receivedOn: '2027-03-05', fileIds: [] });
+});
+
+test('visa staff kinds (11)', () => {
+  ok('visa_appointment', null, { applicationNumber: 'V123', embassyAt: '2027-02-08T09:30:00+06:30', location: { en: 'Embassy, Yangon' } });
+  ok('visa_appointment', null, { applicationNumber: 'V123', embassyAt: '2027-02-08T03:00:00Z', location: { en: 'E', mm: '' } });
+  bad('visa_appointment', null, { applicationNumber: 'V123', embassyAt: '2027-02-08T09:30:00', location: { en: 'E' } });
+  bad('visa_appointment', null, { applicationNumber: 'V123', embassyAt: '2027-02-08T03:00:00Z', location: { en: '' } });
+  ok('visa_result', 'issued', { issuedOn: '2027-02-20' });
+  ok('visa_result', 'more_documents', { paperCodes: ['bank', 'tb'], message: 'New bank certificate please.' });
+  bad('visa_result', 'more_documents', { paperCodes: ['bank', 'bank'], message: 'x' });
+  bad('visa_result', 'more_documents', { paperCodes: [], message: 'x' });
+  ok('visa_result', 'refused', {});
+  bad('visa_result', 'refused', { issuedOn: '2027-02-20' });
+  bad('visa_result', 'issued', { paperCodes: ['bank'], message: 'x' });
+  bad('visa_result', 'approved', {});
+});
+
+test('unknown kinds are refused', () => {
+  bad('progress', null, {});
+});
+
+test('outcome kinds sit on their own step', () => {
+  for (const [stepKey, kind] of Object.entries(OUTCOME_KINDS)) assert.ok(KIND_STEPS[kind].includes(stepKey), stepKey);
+  assert.equal(OUTCOME_KINDS['acceptance-tuition'], 'admission_certificate');
+});
+
+test('application and visa tasks are read per university program', () => {
+  assert.deepEqual([...PROGRAM_SCOPED_TASKS], ['university-application', 'visa-application']);
+});

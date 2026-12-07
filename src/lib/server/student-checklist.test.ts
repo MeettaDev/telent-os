@@ -89,6 +89,7 @@ const sampleTree: TreeRows = {
   attempts: [
     {
       task_id: "t-docs",
+      step_key: "passport-copy:upload",
       attempt: 2,
       submitted_at: new Date("2026-12-02T03:10:00Z"),
       status: "approved",
@@ -219,7 +220,7 @@ test("checklist: content is mapped by name; the snapshot and extra keys never le
     "completedAt", "content", "dueAt", "id", "latestAttempt", "stage", "status", "steps", "taskKey",
   ]);
   assert.deepEqual(Object.keys(raw.checklist.tasks[1].steps[0]).sort(), [
-    "completedAt", "content", "dueAt", "id", "kind", "papers", "status", "stepKey", "steps",
+    "completedAt", "content", "dueAt", "id", "kind", "opensOn", "papers", "status", "stepKey", "steps",
   ]);
   assert.deepEqual(Object.keys(raw.checklist).sort(), [
     "assignedAt", "id", "planVersion", "program", "readOnly", "school", "tasks", "templateRevision", "view",
@@ -272,6 +273,8 @@ test("checklist: each task carries its latest review attempt, null when none", a
   const tasks = (await body(await get())).checklist?.tasks ?? [];
   assert.equal(tasks[0]?.latestAttempt, null);
   assert.deepEqual(tasks[1]?.latestAttempt, {
+    stepKey: "passport-copy:upload",
+    documentId: "passport",
     attempt: 2,
     submittedAt: "2026-12-02T03:10:00.000Z",
     status: "approved",
@@ -284,11 +287,13 @@ test("checklist: an attempt still waiting has no decision", async () => {
   tree = {
     ...sampleTree,
     attempts: [
-      { task_id: "t-docs", attempt: 1, submitted_at: new Date("2026-12-02T03:10:00Z"), status: "submitted", decided_by: null, decided_at: null },
+      { task_id: "t-docs", step_key: "passport-copy:upload", attempt: 1, submitted_at: new Date("2026-12-02T03:10:00Z"), status: "submitted", decided_by: null, decided_at: null },
     ],
   };
   const docs = (await body(await get())).checklist?.tasks[1];
   assert.deepEqual(docs?.latestAttempt, {
+    stepKey: "passport-copy:upload",
+    documentId: "passport",
     attempt: 1,
     submittedAt: "2026-12-02T03:10:00.000Z",
     status: "submitted",
@@ -307,4 +312,26 @@ test("checklist: a bad attempt status is a 500 logged as row=attempt", async () 
   });
   assert.equal(response.status, 500);
   assert.deepEqual(logged, ["checklist.read_failed student=21 row=attempt"]);
+});
+
+test("09.0: {{level}} fills with the TOPIK target number; program then route when the plan has none", async () => {
+  header = { ...activeHeader, level: "Level 2" };
+  assert.equal((await body(await get())).checklist?.tasks[1]?.content.title.en, "Passport for Yonsei, Korean Language at level 2");
+  header = { ...activeHeader, level: "", program_min_topik: 2.5, route_min_topik: 4 };
+  assert.equal((await body(await get())).checklist?.tasks[1]?.content.title.en, "Passport for Yonsei, Korean Language at level 3");
+  header = { ...activeHeader, level: null, program_min_topik: 0, route_min_topik: 4 };
+  assert.equal((await body(await get())).checklist?.tasks[1]?.content.title.en, "Passport for Yonsei, Korean Language at level 4");
+});
+
+test("09.0: opensOn on a gated step only while today is before the session date", async () => {
+  const gated = (opens_at: string) => step({ id: "s-test", step_key: "topik:test", status: "current", opens_at });
+  const session = { test_date: "2027-04-12", score_release_on: "2027-05-21" };
+  tree = { ...sampleTree, steps: [gated("testDate")], session, today: "2027-04-11" };
+  assert.equal((await body(await get())).checklist?.tasks[1]?.steps[0]?.opensOn, "2027-04-12");
+  tree = { ...sampleTree, steps: [gated("testDate")], session, today: "2027-04-12" };
+  assert.equal((await body(await get())).checklist?.tasks[1]?.steps[0]?.opensOn, null);
+  tree = { ...sampleTree, steps: [gated("scoreReleaseAt")], session, today: "2027-04-12" };
+  assert.equal((await body(await get())).checklist?.tasks[1]?.steps[0]?.opensOn, "2027-05-21");
+  tree = { ...sampleTree, steps: [gated("testDate")], session: null, today: "2027-04-11" };
+  assert.equal((await body(await get())).checklist?.tasks[1]?.steps[0]?.opensOn, null);
 });

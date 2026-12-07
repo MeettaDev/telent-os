@@ -4,6 +4,7 @@ import {
   currentStageOf,
   laterStage,
   prerequisitesMet,
+  relock,
   settle,
   type Checklist,
   type ChecklistStep,
@@ -199,4 +200,85 @@ test("settle: does not mutate its input", () => {
   const copy = structuredClone(list);
   settle(list, "passport-copy:upload", { unlock: true });
   assert.deepEqual(list, copy);
+});
+
+// 09.0: outcome prerequisites, read from latestRecord (the caller's outcomeOf).
+const withOutcome = (key: string, outcome: string) => [
+  { key, state: "completed", outcome },
+];
+
+test("prerequisitesMet: an outcome prerequisite needs the key completed with exactly that outcome", () => {
+  const present = new Set(["topik:score"]);
+  const completed = new Set(["topik:score"]);
+  const pre = withOutcome("topik:score", "target_level_reached");
+  assert.equal(prerequisitesMet(pre, completed, present, () => "target_level_reached"), true);
+  assert.equal(prerequisitesMet(pre, completed, present, () => "below_target"), false);
+  assert.equal(prerequisitesMet(pre, completed, present, () => null), false);
+  // A hyphenated (revision 6) outcome never matches the snake_case one.
+  assert.equal(prerequisitesMet(pre, completed, present, () => "target-level-reached"), false);
+  assert.equal(prerequisitesMet(pre, new Set(), present, () => "target_level_reached"), false);
+});
+
+test("settle: a step outcome prerequisite (application-result accepted → acceptance-tuition)", () => {
+  const list: Checklist = {
+    tasks: [task("university-application", { stage: "application" })],
+    steps: [
+      step("application-result", { taskId: "university-application", completion: "manual", status: "completed" }),
+      step("acceptance-tuition", {
+        taskId: "university-application",
+        status: "locked",
+        prerequisites: withOutcome("application-result", "accepted"),
+      }),
+    ],
+  };
+  const open = settle(list, "application-result", { unlock: true, outcomeOf: () => "accepted" });
+  assert.equal(statusOf(open, "acceptance-tuition"), "current");
+  const shut = settle(list, "application-result", { unlock: true, outcomeOf: () => "rejected" });
+  assert.equal(statusOf(shut, "acceptance-tuition"), "locked");
+});
+
+test("settle: a task outcome prerequisite on another task's step (acceptance-tuition → visa-application)", () => {
+  const list: Checklist = {
+    tasks: [
+      task("university-application", { stage: "application" }),
+      task("visa-application", {
+        stage: "visa",
+        status: "locked",
+        prerequisites: withOutcome("acceptance-tuition", "admission_certificate_received"),
+      }),
+    ],
+    steps: [
+      step("acceptance-tuition", { taskId: "university-application", completion: "manual", status: "completed" }),
+      step("visa-number", { taskId: "visa-application", status: "locked" }),
+    ],
+  };
+  const outcomeOf = (key: string) => (key === "acceptance-tuition" ? "admission_certificate_received" : null);
+  const after = settle(list, "acceptance-tuition", { unlock: true, outcomeOf });
+  assert.equal(statusOf(after, "visa-application"), "current");
+  assert.equal(statusOf(after, "visa-number"), "current");
+  const hyphen = settle(list, "acceptance-tuition", { unlock: true, outcomeOf: () => "admission-certificate-received" });
+  assert.equal(statusOf(hyphen, "visa-application"), "locked");
+});
+
+test("relock: named steps go back to locked; their task takes its status from its steps", () => {
+  const list: Checklist = {
+    tasks: [
+      task("university-application", { stage: "application", status: "current" }),
+      task("arrival", { stage: "arrival", status: "current" }),
+    ],
+    steps: [
+      step("application-result", { taskId: "university-application", status: "current" }),
+      step("acceptance-tuition", { taskId: "university-application", status: "current" }),
+      step("tuition-receipt", { taskId: "university-application", status: "current" }),
+      step("arrival:a", { taskId: "arrival", status: "current" }),
+    ],
+  };
+  const after = relock(list, { steps: ["acceptance-tuition", "tuition-receipt"], tasks: ["arrival"] });
+  assert.equal(statusOf(after, "acceptance-tuition"), "locked");
+  assert.equal(statusOf(after, "tuition-receipt"), "locked");
+  assert.equal(statusOf(after, "application-result"), "current");
+  assert.equal(statusOf(after, "university-application"), "current");
+  assert.equal(statusOf(after, "arrival"), "locked");
+  assert.equal(statusOf(after, "arrival:a"), "locked");
+  assert.equal(statusOf(list, "arrival"), "current");
 });

@@ -6,6 +6,7 @@ import type { Checklist } from "./checklist-status";
 import type {
   AttemptState,
   DecideStore,
+  DecideTx,
   DecideWrite,
   LockedJourney,
   ReviewAt,
@@ -50,6 +51,27 @@ let reviews: Map<number, ReviewAt>;
 let checklist: Checklist;
 let writes: DecideWrite[];
 let events: string[];
+/** 09.0 reads: `${stepKey}|${kind}` records present, attempts by step key. */
+let records: Set<string>;
+let attemptCounts: Map<string, number>;
+const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn"> = {
+  async outcomes() {
+    return () => null;
+  },
+  async hasRecord(_journeyId, stepKey, kind) {
+    return records.has(`${stepKey}|${kind}`);
+  },
+  async attemptCount(_checklistId, stepKey) {
+    return attemptCounts.get(stepKey) ?? 0;
+  },
+  async visaFacts() {
+    throw new Error("visa-papers only");
+  },
+  today: () => "2026-12-03",
+  async filesIssuedOn() {
+    return [];
+  },
+};
 
 const store: DecideStore = {
   async transact(fn) {
@@ -77,6 +99,7 @@ const store: DecideStore = {
           events.push(`checklist:${id}`);
           return structuredClone(checklist);
         },
+        ...extras,
         async write(w) {
           writes.push(w);
           return "review-new";
@@ -95,6 +118,8 @@ const needs = (...keys: string[]) =>
   keys.map((key) => ({ key, state: "completed" }));
 
 beforeEach(() => {
+  records = new Set();
+  attemptCounts = new Map();
   journey = {
     journeyId: "J",
     activeChecklistId: "C2",
@@ -563,4 +588,38 @@ test("form rules: decisionIssue and reasonsOf are the server's rules", () => {
     ),
     ["guidance-1", "guidance-2", "other"],
   );
+});
+
+// ---------- 09.0 ----------
+
+test("NOT_REVIEWABLE: an embassy receipt (decide: false) can't be decided; an unknown step is NOT_FOUND", async () => {
+  attempt = { ...attempt!, stepKey: "embassy-submit" };
+  assert.deepEqual(await decide(approve()), { ok: false, code: "NOT_REVIEWABLE" });
+  attempt = { ...attempt!, stepKey: "tuition-receipt" };
+  assert.deepEqual(await decide(approve()), { ok: false, code: "NOT_FOUND" });
+  assert.deepEqual(writes, []);
+});
+
+const reopened = (stepKey: string) => {
+  attempt = { ...attempt!, stepKey, status: "approved", stepStatus: "completed", reviewCount: 1 };
+  return fix({ expectedSequence: 1 });
+};
+
+test("RECORD_LOCKED: Request a new copy of a writing piece once the application is sent", async () => {
+  assert.equal((await decide(reopened("study-plan"))).ok, true);
+  writes = [];
+  records.add("application-submit|application_sent");
+  assert.deepEqual(await decide(reopened("study-plan")), { ok: false, code: "RECORD_LOCKED" });
+  assert.deepEqual(await decide(reopened("self-introduction")), { ok: false, code: "RECORD_LOCKED" });
+  assert.deepEqual(writes, []);
+});
+
+test("LATER_STEP_STARTED: Request a new copy of TB once visa papers has an attempt", async () => {
+  assert.equal((await decide(reopened("tb-test"))).ok, true);
+  writes = [];
+  attemptCounts.set("visa-papers", 1);
+  assert.deepEqual(await decide(reopened("tb-test")), { ok: false, code: "LATER_STEP_STARTED" });
+  // Approving a submitted TB attempt is not a reopen and is never guarded.
+  attempt = { ...attempt!, status: "submitted", stepStatus: "submitted", reviewCount: 0 };
+  assert.equal((await decide(approve())).ok, true);
 });

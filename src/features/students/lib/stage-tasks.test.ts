@@ -27,6 +27,7 @@ const step = (
   completedAt: null,
   content: { title: text(id) },
   papers: [],
+  opensOn: null,
   steps,
 });
 const task = (
@@ -56,6 +57,8 @@ describe("taskGroup", () => {
   });
   it("a current task whose newest attempt is submitted is Checking", () => {
     const attempt = (status: "submitted" | "approved" | "changes_requested") => ({
+      stepKey: "passport-copy:upload",
+      documentId: "passport",
       attempt: 1,
       submittedAt: "2026-12-02T10:00:00.000Z",
       status,
@@ -72,10 +75,10 @@ describe("taskGroup", () => {
     assert.equal(group("current", attempt("changes_requested")), "todo");
     assert.equal(group("current", null), "todo");
   });
-  it("an active task with a long-term step is Long-term, at any depth", () => {
+  it("an active task with a goal check-in step is Long-term, at any depth", () => {
     const goal = [step("s", "current", "goal_check_in")];
     const nested = [
-      step("s", "current", "task", [step("t", "locked", "external_milestone")]),
+      step("s", "current", "task", [step("t", "locked", "goal_check_in")]),
     ];
     assert.equal(taskGroup(task("a", "current", { steps: goal })), "longTerm");
     assert.equal(
@@ -83,8 +86,17 @@ describe("taskGroup", () => {
       "longTerm",
     );
   });
+  it("09.0: an external milestone alone is not Long-term (Application, Visa keep their stage)", () => {
+    const steps = [step("visa-result", "locked", "external_milestone")];
+    assert.equal(taskGroup(task("visa-application", "current", { steps })), "todo");
+    assert.equal(
+      taskGroup(task("university-application", "submitted", { steps })),
+      "checking",
+    );
+    assert.equal(hasLongTermStep(steps), false);
+  });
   it("a locked or completed task is never Long-term; Long-term wins over Checking", () => {
-    const steps = [step("s", "locked", "external_milestone")];
+    const steps = [step("s", "locked", "goal_check_in")];
     assert.equal(taskGroup(task("a", "locked", { steps })), "later");
     assert.equal(taskGroup(task("a", "completed", { steps })), "done");
     assert.equal(taskGroup(task("a", "submitted")), "checking");

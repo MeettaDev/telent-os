@@ -23,6 +23,7 @@ import type {
   DeclineChangeRequestResult,
   SendPlanInput,
   SendPlanResult,
+  WithdrawPlanReplacementResult,
 } from "@/features/students/types/plan";
 import type {
   ChangeOutcomeInput,
@@ -107,4 +108,9 @@ export async function declineChangeRequest(
   input: DeclineChangeRequestInput,
 ): Promise<DeclineChangeRequestResult> {
   return planActions.declineChangeRequest(input);
+}
+
+/** 09.0: withdraw a replacement plan; `{ studentId, expectedPlanVersion }`, staff from the session. */
+export async function withdrawPlanReplacement(input: unknown): Promise<WithdrawPlanReplacementResult> {
+  return planActions.withdrawPlanReplacement(input);
 }

@@ -76,6 +76,8 @@ export function ActivityCard({ entries }: { entries: ActivityEntry[] }) {
       }
       case "plan_sent":
         return t.planSent.replace("{version}", version);
+      case "plan_withdrawn":
+        return t.planWithdrawn.replace("{version}", version);
       case "plan_confirmed":
         return (
           entry.method === "student_acceptance"

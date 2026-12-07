@@ -12,8 +12,8 @@ import { requireStaff } from "@/lib/server/staff";
 const isAttemptDocument = (id: ReviewDocumentId): id is AttemptDocumentId =>
   reviewDocuments[id].scope === "attempt";
 
-// Passport, Photo, Application form (attempt scope) and Legalized papers (paper scope) are real;
-// the other documents stay 404 until 09-11 make them real.
+// Attempt-scope documents (Passport, Photo, Application form, TOPIK, introduction, study plan, TB, embassy
+// receipt) open DocumentReviewView; paper-scope ones (Legalized, Bank, Visa papers) LegalizedReviewView.
 export default async function ReviewPage({
   params,
   searchParams,
@@ -28,7 +28,12 @@ export default async function ReviewPage({
     const { stage } = await searchParams;
     const pinned = typeof stage === "string" && stage ? stage : null;
     return (
-      <LegalizedReviewView key={pinned ?? ""} studentId={studentId} stage={pinned} />
+      <LegalizedReviewView
+        key={pinned ?? ""}
+        studentId={studentId}
+        stage={pinned}
+        page={documentId}
+      />
     );
   }
   return <DocumentReviewView studentId={studentId} page={documentId} />;

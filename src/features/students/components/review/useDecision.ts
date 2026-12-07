@@ -6,6 +6,7 @@ import { decideSubmission } from "@/app/(workspace)/students/[studentId]/review/
 import { studentKeys } from "@/features/students/queries";
 import type { ReviewInput } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
+import { decideErrorText } from "./format";
 
 type Kind = "approved" | "fix" | "newCopy";
 
@@ -64,7 +65,7 @@ export function useDecision(
       if (code === "FEEDBACK_REQUIRED") return p.errors.feedbackRequired;
       if (code === "UNAUTHORIZED" || code === "NOT_FOUND")
         return p.errors.notAllowed;
-      return p.errors.generic;
+      return decideErrorText(dictionary.studentWorkspace.review, code) ?? p.errors.generic;
     } catch {
       return p.errors.generic;
     } finally {

@@ -52,7 +52,8 @@ const NO_PLAN = Prisma.sql`NULL::int AS version, NULL::text AS method`;
 const NO_OWNER = (key: Prisma.Sql) => Prisma.sql`NULL::text, NULL::text, NULL::text, ${key}`;
 // One row per event: added or signed up (users), bookings (booked: created_at, NULL on old rows and
 // walk-ins; completed; no-show/cancelled at their start, a no-show only without its no_show outcome
-// row), outcome rows, plan sent and confirmed (one plan row per journey: its current version), and
+// row), outcome rows, plan sent and confirmed (one plan row per journey: its current version), plan
+// withdrawals (09.0b, staff-only), and
 // owner changes (15.3; names of deactivated staff still show).
 const ACTIVITY = Prisma.sql`
   SELECT CASE WHEN u."createdById" IS NULL THEN 'signed_up' ELSE 'added' END AS kind, u."createdAt" AS at,
@@ -61,15 +62,15 @@ const ACTIVITY = Prisma.sql`
     NULL::text AS "fromName", NULL::text AS "toName", NULL::text AS reason, u.id::text AS key
   UNION ALL
   SELECT 'booked', b.created_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}, ${NO_OWNER(Prisma.sql`b.id::text`)}
-    FROM booking b WHERE b.journey_id = j.id AND b.created_at IS NOT NULL
+    FROM booking b WHERE b.journey_id = j.id AND b.created_at IS NOT NULL AND b.purpose = 'consultation'
   UNION ALL
   SELECT 'completed', COALESCE(b.completed_at, b.starts_at), cb.name::text, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN},
       ${NO_OWNER(Prisma.sql`b.id::text`)}
     FROM booking b LEFT JOIN users cb ON cb.id = b.completed_by
-    WHERE b.journey_id = j.id AND b.status = 'completed'
+    WHERE b.journey_id = j.id AND b.status = 'completed' AND b.purpose = 'consultation'
   UNION ALL
   SELECT b.status::text, b.starts_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}, ${NO_OWNER(Prisma.sql`b.id::text`)}
-    FROM booking b WHERE b.journey_id = j.id AND (b.status = 'cancelled' OR (b.status = 'no_show'
+    FROM booking b WHERE b.journey_id = j.id AND b.purpose = 'consultation' AND (b.status = 'cancelled' OR (b.status = 'no_show'
       AND NOT EXISTS (SELECT 1 FROM consultation_outcomes o WHERE o.booking_id = b.id AND o.result = 'no_show')))
   UNION ALL
   SELECT 'outcome', o.recorded_at, rb.name::text, NULL, o.result::text, o.outcome::text, o.route_id,
@@ -84,6 +85,10 @@ const ACTIVITY = Prisma.sql`
       sp.confirmation_method::text, ${NO_OWNER(Prisma.sql`sp.journey_id`)}
     FROM student_plans sp LEFT JOIN users cf ON cf.id = sp.confirmed_by
     WHERE sp.journey_id = j.id AND sp.confirmed_at IS NOT NULL
+  UNION ALL
+  SELECT 'plan_withdrawn', pw.withdrawn_at, wb.name::text, NULL, ${NO_OUTCOME}, pw.withdrawn_version, NULL,
+      ${NO_OWNER(Prisma.sql`pw.id::text`)}
+    FROM plan_withdrawals pw LEFT JOIN users wb ON wb.id = pw.withdrawn_by WHERE pw.journey_id = j.id
   UNION ALL
   SELECT 'owner_changed', oc.changed_at, cb.name::text, NULL, ${NO_OUTCOME}, ${NO_PLAN},
       fu.name::text, tu.name::text, oc.reason::text, oc.id::text
@@ -116,25 +121,25 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
           FROM university_submissions us JOIN universities un ON un.id = us.university_id
           WHERE us.submission_id = s.id), '[]') AS saved,
         s.id IS NOT NULL AS "onboardingDone",
-        EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
+        EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed' AND b.purpose = 'consultation')
           AS "consultationDone",
         -- 02.5 layout.
         (SELECT json_build_object('id', b.id, 'startsAt', b.starts_at,
             'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'),
             'time', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'HH24:MI'),
             'mode', b.mode, 'status', b.status)
-          FROM booking b WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed')
+          FROM booking b WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed') AND b.purpose = 'consultation'
           ORDER BY b.starts_at LIMIT 1) AS "openBooking",
         (SELECT json_build_object('bookingId', b.id, 'startsAt', b.starts_at,
             'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'),
             'time', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'HH24:MI'), 'mode', b.mode,
             'completedAt', COALESCE(b.completed_at, b.starts_at), 'completedByName', cb.name)
           FROM booking b LEFT JOIN users cb ON cb.id = b.completed_by
-          WHERE b.journey_id = j.id AND b.status = 'completed'
+          WHERE b.journey_id = j.id AND b.status = 'completed' AND b.purpose = 'consultation'
           ORDER BY COALESCE(b.completed_at, b.starts_at) DESC, b.id LIMIT 1) AS "lastCompleted",
         (SELECT json_build_object('status', b.status,
             'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'))
-          FROM booking b WHERE b.journey_id = j.id AND b.status IN ('no_show', 'cancelled')
+          FROM booking b WHERE b.journey_id = j.id AND b.status IN ('no_show', 'cancelled') AND b.purpose = 'consultation'
           ORDER BY b.starts_at DESC, b.id LIMIT 1) AS "lastClosed",
         -- One plan row per journey; a draft was never sent.
         (SELECT json_build_object('version', sp.version, 'status', sp.status,

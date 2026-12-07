@@ -8,13 +8,33 @@ import {
   type DecideResult,
 } from "@/features/students/types/review";
 import {
+  isDecidable,
+  readableStepKeys,
+  reviewDocumentOfStep,
+} from "@/features/students/review-documents";
+import { bankFresh } from "@/shared/visa/reuse";
+import {
   currentStageOf,
   laterStage,
   settle,
+  type OutcomeOf,
   type WorkflowStatus,
 } from "./checklist-status";
-import { reviewStepKeys, type GetStaff } from "./evidence-review";
-import { alreadyDecided, fail, paperDecision } from "./evidence-review-papers";
+import type { GetStaff } from "./evidence-review";
+import {
+  alreadyDecided,
+  closedStatus,
+  fail,
+  historyOf,
+  paperDecision,
+  type PaperPlan,
+} from "./evidence-review-papers";
+import {
+  deriveVisa,
+  issueDateWindow,
+  visaStepStatus,
+  type VisaAttempt,
+} from "./visa-papers";
 import {
   dbDecideStore,
   type AttemptState,
@@ -53,7 +73,16 @@ function changed<R extends { id: string; status: WorkflowStatus }>(
     .map(({ id, status }) => ({ id, status }));
 }
 
-/** The checklist after the decided step moves to `stepStatus`: roll-up, unlocks, current stage. */
+/** Steps an approval also completes, in the same task (09.0): the bank certificate with the upload. */
+const approvalCompletesStep: Record<string, string> = {
+  "bank-balance:upload": "bank-balance:certificate",
+};
+
+/**
+ * The checklist after the decided step moves to `stepStatus`: an approval's companion step
+ * (approvalCompletesStep), then roll-up, unlocks (outcome prerequisites read the journey's latest
+ * records) and current stage.
+ */
 async function settleStep(
   tx: DecideTx,
   journey: LockedJourney,
@@ -64,13 +93,28 @@ async function settleStep(
   if (!stepStatus) return { tasks: [], steps: [], currentStage: null };
   const done = stepStatus === "completed";
   const before = await tx.checklist(checklistId);
+  const decidedStep = before.steps.find((s) => s.id === stepId);
+  const companion =
+    done && decidedStep
+      ? before.steps.find(
+          (s) =>
+            s.taskId === decidedStep.taskId &&
+            s.key === approvalCompletesStep[decidedStep.key],
+        )
+      : undefined;
   const decided = {
     ...before,
     steps: before.steps.map((s) =>
-      s.id === stepId ? { ...s, status: stepStatus } : s,
+      s.id === stepId || s.id === companion?.id
+        ? { ...s, status: s.id === stepId ? stepStatus : ("completed" as const) }
+        : s,
     ),
   };
-  const after = settle(decided, stepId, { unlock: done });
+  const outcomeOf: OutcomeOf = await tx.outcomes(journey.journeyId, checklistId);
+  const settled = companion
+    ? settle(decided, companion.id, { unlock: true, outcomeOf })
+    : decided;
+  const after = settle(settled, stepId, { unlock: done, outcomeOf });
   return {
     tasks: changed(before.tasks, after.tasks, stepId),
     steps: changed(before.steps, after.steps, stepId),
@@ -92,8 +136,10 @@ async function lockedAttempt(
   const journey = await tx.lockJourney(input.studentId);
   if (!journey) return fail("NOT_FOUND");
   const attempt = await tx.attempt(journey.journeyId, input.submissionId);
-  if (!attempt || !reviewStepKeys.includes(attempt.stepKey))
+  if (!attempt || !readableStepKeys.includes(attempt.stepKey))
     return fail("NOT_FOUND");
+  const document = reviewDocumentOfStep(attempt.stepKey);
+  if (!document || !isDecidable(document)) return fail("NOT_REVIEWABLE");
   if (attempt.reviewScope !== scope) return fail("PAPER_SCOPE_MISMATCH");
   return { journey, attempt };
 }
@@ -141,6 +187,10 @@ export async function decide(
       attempt.status === "submitted" ||
       (input.decision === "changes_requested" && reopen);
     if (!allowed) return fail("STALE_ATTEMPT");
+    if (input.decision === "changes_requested" && reopen) {
+      const guard = await reopenGuard(tx, journey.journeyId, checklistId, attempt.stepKey);
+      if (guard) return fail(guard);
+    }
 
     const checkIds = Array.from({ length: attempt.checkCount }, (_, i) =>
       checkIdOf(i),
@@ -168,6 +218,7 @@ export async function decide(
       attemptStatus: input.decision,
       stepStatus,
       ...(await settleStep(tx, journey, checklistId, attempt.stepId, stepStatus)),
+      issuedOn: null,
     });
     return { ok: true, reviewId, sequence: next };
   });
@@ -186,28 +237,117 @@ async function decidePaper(
     const locked = await lockedAttempt(tx, input, "paper");
     if ("ok" in locked) return locked;
     const { journey, attempt } = locked;
+    const state = await tx.paperStep(attempt.stepId);
     const plan = paperDecision({
       input,
       reviewerId,
       attempt,
-      state: await tx.paperStep(attempt.stepId),
+      state,
       own: await tx.paperReviews(attempt.id, input.paperId),
       activeChecklistId: journey.activeChecklistId,
     });
     if ("ok" in plan) return plan;
     const checklistId = journey.activeChecklistId;
     if (!checklistId) return fail("STALE_ATTEMPT");
+    const code = state.papers.find((p) => p.id === input.paperId)?.code ?? "";
+    const visa = attempt.stepKey === "visa-papers";
+    const attempts: VisaAttempt[] = state.attempts.map((a) => ({
+      ...historyOf(a),
+      submittedAt: a.submittedAt,
+    }));
+    const facts = visa
+      ? await tx.visaFacts(
+          { journeyId: journey.journeyId, checklistId, stepId: attempt.stepId },
+          attempts,
+        )
+      : null;
+
+    // One issue-date rule (09.0): approving a bank certificate needs its issue date.
+    let issuedOn: DecideWrite["issuedOn"] = null;
+    const needsDate =
+      (attempt.stepKey === "bank-balance:upload" && code === "bank-certificate") ||
+      (visa && code === "bank");
+    if (needsDate && input.intent === "decide" && input.decision === "approved") {
+      if (!input.issuedOn) return fail("ISSUE_DATE_REQUIRED");
+      const today = tx.today();
+      const { min, max } = issueDateWindow(today, null);
+      if (input.issuedOn > max || input.issuedOn < min)
+        return fail("ISSUE_DATE_INVALID");
+      if (facts && !bankFresh(input.issuedOn, facts.anchor, today))
+        return fail("EVIDENCE_TOO_OLD");
+      // A file's issue date is set once (evidence_files_fixed): a different typed date is refused.
+      const set = await tx.filesIssuedOn(attempt.id, input.paperId);
+      if (set.some((d) => d !== input.issuedOn)) return fail("ISSUE_DATE_INVALID");
+      issuedOn = { paperId: input.paperId, date: input.issuedOn };
+    }
+
+    const stepStatus = facts
+      ? visaClose(plan, state.papers, attempts, attempt, code, input.intent, {
+          ...facts,
+          issuedOn: issuedOn
+            ? { ...facts.issuedOn, [`${attempt.id}:${code}`]: issuedOn.date }
+            : facts.issuedOn,
+        })
+      : plan.stepStatus;
     const sequence = attempt.reviewCount + 1;
     const reviewId = await tx.write({
       journeyId: journey.journeyId,
       attempt,
       review: { ...plan.review, sequence },
       attemptStatus: plan.attemptStatus,
-      stepStatus: plan.stepStatus,
-      ...(await settleStep(tx, journey, checklistId, attempt.stepId, plan.stepStatus)),
+      stepStatus,
+      ...(await settleStep(tx, journey, checklistId, attempt.stepId, stepStatus)),
+      issuedOn,
     });
     return { ok: true, reviewId, sequence };
   });
+}
+
+/**
+ * Reopen guards (09.0): a writing piece can't get Request a new copy once the application is sent
+ * (10.2), nor TB once visa papers has an attempt (11.2).
+ */
+async function reopenGuard(
+  tx: DecideTx,
+  journeyId: string,
+  checklistId: string,
+  stepKey: string,
+): Promise<"RECORD_LOCKED" | "LATER_STEP_STARTED" | null> {
+  if (
+    (stepKey === "self-introduction" || stepKey === "study-plan") &&
+    (await tx.hasRecord(journeyId, "application-submit", "application_sent"))
+  )
+    return "RECORD_LOCKED";
+  if (stepKey === "tb-test" && (await tx.attemptCount(checklistId, "visa-papers")) > 0)
+    return "LATER_STEP_STARTED";
+  return null;
+}
+
+/**
+ * visa-papers close (09.0): when a decision closes the attempt, the step status comes from the
+ * derived papers (reuse and freshness included): all required Approved → completed, a required To
+ * do → current. A reopen and an undecided attempt keep the 08 outcome.
+ */
+function visaClose(
+  plan: PaperPlan,
+  papers: readonly { id: string; code: string; requirement: string }[],
+  attempts: readonly VisaAttempt[],
+  attempt: AttemptState,
+  code: string,
+  intent: "decide" | "reopen",
+  facts: Parameters<typeof deriveVisa>[2],
+): WorkflowStatus | null {
+  if (intent !== "decide" || plan.attemptStatus === null) return plan.stepStatus;
+  const after = attempts.map((a) => {
+    if (a.id !== attempt.id) return a;
+    const decided = {
+      ...a,
+      reviews: [...a.reviews, { paperCode: code, status: plan.review.status }],
+    };
+    return { ...decided, status: closedStatus(decided) };
+  });
+  const status = visaStepStatus(papers, deriveVisa(papers, after, facts, false), after);
+  return status === attempt.stepStatus ? null : status;
 }
 
 /** decideSubmission for the "use server" file: staff session first; reviewer = session user. */

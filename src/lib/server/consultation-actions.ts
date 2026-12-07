@@ -7,10 +7,14 @@ import {
   type BookingActionResult,
 } from "@/features/consultations/types";
 import { bookingRow, bookingSelect, gridHours } from "./consultations";
+import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
+import { dbTransact, type RunSql } from "./sql";
+import { applicationStartSql, latestRecord, recordInTx, sqlStepRecordTx } from "./step-records";
 
-// Staff actions on a booking and the My Work tile count (feature doc 03.5).
+// Staff actions on a booking and the My Work tile count (feature doc 03.5). Both purposes take the
+// actions; Complete on an interview practice (09.0, 10 Q9) runs completePractice instead.
 
 type GetStaff = () => Promise<{ userId: number } | null>;
 export type BookingAction = "complete" | "no_show" | "delayed";
@@ -27,25 +31,32 @@ export type BookingStore = {
   find(bookingId: string): Promise<unknown>;
   /** Open bookings in today's Yangon grid hours. */
   todayOpen(): Promise<unknown>;
+  /**
+   * Completes an open, started practice booking (journey then booking locked) and writes
+   * practice_done when it counts (practiceCounts); the booking row, or null when none matched.
+   */
+  completePractice(bookingId: string, userId: number): Promise<unknown>;
 };
 
 const YANGON = "Asia/Yangon";
 const sql = Prisma.sql;
 const STARTED = sql`b.starts_at <= now() AS started`;
 const OPEN = sql`b.status IN ('scheduled', 'delayed')`;
+const ANY_PURPOSE = sql`b.purpose IN ('consultation', 'interview_practice')`;
 
 const change: Record<
   BookingAction | "link",
   (userId: number, link: string | null) => Prisma.Sql
 > = {
+  // A practice completes through completePractice.
   complete: (userId) =>
     sql`SET status = 'completed', completed_at = now(), completed_by = ${userId}
-      WHERE ${OPEN} AND b.starts_at <= now()`,
+      WHERE ${OPEN} AND b.starts_at <= now() AND b.purpose = 'consultation'`,
   no_show: () =>
-    sql`SET status = 'no_show' WHERE ${OPEN} AND b.starts_at <= now()`,
-  delayed: () => sql`SET status = 'delayed' WHERE b.status = 'scheduled'`,
+    sql`SET status = 'no_show' WHERE ${OPEN} AND b.starts_at <= now() AND ${ANY_PURPOSE}`,
+  delayed: () => sql`SET status = 'delayed' WHERE b.status = 'scheduled' AND ${ANY_PURPOSE}`,
   link: (_, link) =>
-    sql`SET meeting_link = ${link} WHERE ${OPEN} AND b.mode = 'online'`,
+    sql`SET meeting_link = ${link} WHERE ${OPEN} AND b.mode = 'online' AND ${ANY_PURPOSE}`,
 };
 
 /** The SQL store on a client; a transaction client lets the SQL be checked against Neon and rolled back. */
@@ -56,26 +67,114 @@ export const sqlStore = (
     const rows = await client.$queryRaw<unknown[]>`
       WITH b AS (
         UPDATE booking b ${change[action](userId, link ?? null)} AND b.id = ${bookingId}::uuid
+          AND ${ANY_PURPOSE}
         RETURNING b.*)
       ${bookingSelect(sql`b`, STARTED)}`;
     return rows[0] ?? null;
   },
   async find(bookingId) {
     const rows = await client.$queryRaw<unknown[]>`
-      ${bookingSelect(sql`booking b`, STARTED)} WHERE b.id = ${bookingId}::uuid`;
+      ${bookingSelect(sql`booking b`, STARTED)} WHERE b.id = ${bookingId}::uuid AND ${ANY_PURPOSE}`;
     return rows[0] ?? null;
   },
   async todayOpen() {
     const [row] = await client.$queryRaw<Array<{ count: number }>>`
       SELECT count(*)::int AS count FROM booking b
-      WHERE ${OPEN}
+      WHERE ${OPEN} AND ${ANY_PURPOSE}
         AND b.starts_at >= (now() AT TIME ZONE ${YANGON})::date::timestamp AT TIME ZONE ${YANGON}
         AND b.starts_at < ((now() AT TIME ZONE ${YANGON})::date + 1)::timestamp AT TIME ZONE ${YANGON}
         AND extract(hour FROM b.starts_at AT TIME ZONE ${YANGON}) BETWEEN ${gridHours.first} AND ${gridHours.last}`;
     return row?.count;
   },
+  completePractice: (bookingId, userId) =>
+    dbTransact((run) => completePracticeTx(run, bookingId, userId)),
 });
 const dbStore = sqlStore(db);
+
+/**
+ * A completed practice counts (writes practice_done) only when the active school-interview step is
+ * current, has no practice_done yet, and the booking was made in the current application.
+ */
+export function practiceCounts(p: {
+  stepStatus: string | null;
+  hasPractice: boolean;
+  bookedAt: string;
+  applicationStartedAt: string | null;
+}): boolean {
+  return (
+    p.stepStatus === "current" &&
+    !p.hasPractice &&
+    p.applicationStartedAt !== null &&
+    p.bookedAt >= p.applicationStartedAt
+  );
+}
+
+const isoText = z.union([z.string(), z.date()]).transform((d) => new Date(d).toISOString());
+
+async function completePracticeTx(run: RunSql, bookingId: string, userId: number) {
+  await run(sql`SELECT set_config('lock_timeout', '5s', true) AS lock_timeout`);
+  const journeys = await run(sql`
+    SELECT j.id FROM booking b JOIN student_journeys j ON j.id = b.journey_id
+    WHERE b.id = ${bookingId}::uuid AND b.purpose = 'interview_practice' FOR UPDATE OF j`);
+  if (journeys.length === 0) return null;
+  await run(sql`SELECT b.id FROM booking b WHERE b.id = ${bookingId}::uuid AND b.purpose = 'interview_practice' FOR UPDATE`);
+  const [done] = await run(sql`
+    WITH b AS (
+      UPDATE booking b SET status = 'completed', completed_at = now(), completed_by = ${userId}
+      WHERE ${OPEN} AND b.starts_at <= now() AND b.purpose = 'interview_practice'
+        AND b.id = ${bookingId}::uuid
+      RETURNING b.*)
+    ${bookingSelect(sql`b`, STARTED)}`);
+  if (!done) return null;
+
+  const [ctx] = await run(sql`
+    SELECT j.id AS "journeyId", j.student_id AS "studentId", j.active_checklist_id::text AS "activeId",
+      b.created_at AS "bookedAt", s.id::text AS "stepId", s.status::text AS "stepStatus"
+    FROM booking b JOIN student_journeys j ON j.id = b.journey_id AND j.status = 'active'
+      LEFT JOIN student_checklist_tasks ct ON ct.checklist_id = j.active_checklist_id
+        AND ct.journey_id = j.id AND ct.task_key = 'university-application'
+      LEFT JOIN task_steps s ON s.task_id = ct.task_id AND s.step_key = 'school-interview'
+    WHERE b.id = ${bookingId}::uuid AND b.purpose = 'interview_practice'`);
+  if (!ctx) return done;
+  const c = z
+    .object({
+      journeyId: z.string(),
+      studentId: z.number().int(),
+      activeId: z.string().nullable(),
+      // Old consultation rows may have no created_at; a practice always has one.
+      bookedAt: isoText.nullable(),
+      stepId: z.string().nullable(),
+      stepStatus: z.string().nullable(),
+    })
+    .parse(ctx);
+  if (!c.activeId || !c.stepId || !c.bookedAt) return done;
+  // The current application started on the oldest checklist of the same-application run (N2).
+  const { startedAt } = z
+    .object({ startedAt: isoText.nullable() })
+    .parse((await run(applicationStartSql(c.journeyId)))[0] ?? { startedAt: null });
+  const counts = practiceCounts({
+    stepStatus: c.stepStatus,
+    hasPractice: (await latestRecord(run, c.journeyId, "school-interview", "practice_done")) !== null,
+    bookedAt: c.bookedAt,
+    applicationStartedAt: startedAt,
+  });
+  if (counts)
+    await recordInTx(
+      sqlStepRecordTx(run),
+      {
+        stepId: c.stepId,
+        studentId: c.studentId,
+        kind: "practice_done",
+        outcome: null,
+        details: { bookingId },
+        requestId: randomUUID(),
+        expectedLatestId: null,
+      },
+      userId,
+      { fromCompleteBooking: true },
+    );
+  return done;
+}
 
 const stateRow = bookingRow.extend({ started: z.boolean() });
 const reached: Record<BookingAction, string> = {
@@ -85,12 +184,10 @@ const reached: Record<BookingAction, string> = {
 };
 
 /** Nothing was updated: the booking's current state decides between ok (already done) and a code. */
-async function explain(
-  store: BookingStore,
+function explain(
   action: BookingAction | "link",
-  bookingId: string,
-): Promise<BookingActionResult> {
-  const found = await store.find(bookingId);
+  found: unknown,
+): BookingActionResult {
   if (!found) return { ok: false, code: "NOT_FOUND" };
   const { started, ...booking } = stateRow.parse(found);
   const open = booking.status === "scheduled" || booking.status === "delayed";
@@ -125,7 +222,19 @@ export function createBookingActions({
     if (!parsed.success) return { ok: false, code: "INVALID" };
     const { bookingId, link } = { link: undefined, ...parsed.data };
     const updated = await store.update(action, bookingId, staff.userId, link);
-    if (!updated) return explain(store, action, bookingId);
+    if (!updated) {
+      const found = await store.find(bookingId);
+      const practice = stateRow.safeParse(found);
+      if (
+        action === "complete" &&
+        practice.success &&
+        practice.data.purpose === "interview_practice"
+      ) {
+        const done = await store.completePractice(bookingId, staff.userId);
+        if (done) return { ok: true, booking: bookingRow.parse(done) };
+      }
+      return explain(action, found);
+    }
     return { ok: true, booking: bookingRow.parse(updated) };
   }
   return {

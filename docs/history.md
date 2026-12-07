@@ -595,3 +595,23 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Phone and tablet (user's call): touch "…" menu on every message, Enter = new line on touch keyboards, composer above the on-screen keyboard, 44 px touch targets, no sideways scroll from 375 to 1440 px; "Open student" is icon-only at tablet width.
 - Validation: typecheck, lint, `npm test` (959 pass, 0 fail), build; security and edge-cases reviews with no blocking findings left; signed-in tests with the UAT admin on student 13 at desktop, 375 px and iPhone/iPad emulation, both themes and languages; test messages deleted. Not run: a real on-screen keyboard (area UAT).
 - Next: 13.3 Custom cards.
+
+## 2026-12-07 — 09.0 Shared foundation (areas 09–11)
+
+- Schema comes from meetta-v3 09.0 and 09.0b; `prisma/schema.prisma` was updated by `db:pull`. Template revision 7 is published.
+- Shared modules: `src/shared/**` are byte copies of meetta-v3 `shared/`, guarded by `shared-sync.test.ts`. `checklist-status.ts` re-exports them.
+- Server:
+  - `step-records.ts` and the `recordStepOutcome` Server Action: the staff record core, every per-kind effect, replay matched on writer, kind, outcome and details, and `latestRecord` and `applicationStartSql` scoped to the same-program run.
+  - `staff-uploads.ts`: two-step uploads. R2 errors return `UNAVAILABLE`, and more than 10 pending uploads return `TOO_MANY_PENDING`.
+  - Review: the registry (`review-documents.ts`), `review-side.ts`, `visa-papers.ts` (uses the shared reuse rule), the issue date on bank papers (a conflicting date returns `ISSUE_DATE_INVALID`), `NOT_REVIEWABLE`, and the parent-support decision read from the saved requirement.
+  - `plan-confirmation.ts` `copyRows` carry rules 1–4:
+    - only a reached Score or Save carries as completed;
+    - with no MMK rate, the bank steps keep their state;
+    - an approved TB is exempt;
+    - paper attempts and the saved parent-support decision carry only onto steps that carry.
+  - `student-plan.ts` `withdrawPlanReplacement` writes a `plan_withdrawals` row in the same statement, shown as "Plan withdrawn" in Activity (staff only).
+  - Booking purpose: on every read and update, with a scan-based guard test.
+- UI: the review side box, the issue-date dialog, "Opens {date}" on stage tasks, staff-upload failure handling, the per-area dictionary split, and seed stubs for the 10 and 11 cards.
+- Mocks removed: the `topik`, `bank` and `tb` fixtures, the `longTerm` status, and the temporary copy file.
+- Validation: typecheck 0, lint 0 errors (3 warnings in seed stubs), `npm test` 994 pass, 0 fail, 66 skipped (the db tests), `npm run build` passes. Every blocking security and edge-case finding is fixed. Security has not yet re-checked the last carry fix (a locked Score or Save). No test rows left.
+- Next: 09, 10 and 11 in parallel sessions. 13.3 adds its `postChatEvent` calls through those sessions.

@@ -52,23 +52,17 @@ export const documentIds = [
   "passport",
   "photo",
   "application",
-  "topik",
-  "bank",
 ] as const;
 export const documentStatusSchema = z.enum([
   "checking",
   "toSend",
   "approved",
-  "longTerm",
   "fix",
 ]);
 export const taskKeys = [
   "mofa",
   "nrc",
   "plan",
-  "tb",
-  "topik",
-  "bank",
   "none",
   "documentsApproved",
   "fixRequested",

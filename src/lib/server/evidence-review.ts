@@ -11,11 +11,23 @@ import {
   type ReviewFile,
 } from "@/features/students/types/review";
 import {
+  isDecidable,
   isReviewDocument,
   reviewDocuments,
   type ReviewDocumentId,
 } from "@/features/students/review-documents";
+import { yangonToday } from "@/shared/checklist/status";
 import { papersOf } from "./evidence-review-papers";
+import { readReviewSide } from "./review-side";
+import {
+  anchorDateOf,
+  deriveVisa,
+  issueDateWindow,
+  loadVisaFacts,
+  reuseLabelOf,
+  type VisaAttempt,
+  type VisaFacts,
+} from "./visa-papers";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { defaultR2, viewLink, type R2Reader } from "./r2";
@@ -53,12 +65,33 @@ export type ReviewReader = {
   attempts(stepId: string): Promise<unknown[]>;
   /** Paper scope: the step's task_papers { id, code, requirement, config }. */
   papers(stepId: string): Promise<unknown[]>;
+  /** 09.0: the side box raw shape (reviewSideSchema), or null when the page has none. */
+  side(studentId: number, documentId: ReviewDocumentId): Promise<unknown>;
+  /** 09.0 visa papers: the reuse derivation's facts for the student's active checklist. */
+  visaFacts(
+    studentId: number,
+    stepId: string,
+    attempts: readonly VisaAttempt[],
+  ): Promise<VisaFacts | null>;
+  /** Today in Asia/Yangon. */
+  today(): string;
 };
 
 const sql = Prisma.sql;
 
 export function sqlReviewReader(run: RunSql): ReviewReader {
   return {
+    side: (studentId, documentId) => readReviewSide(run, studentId, documentId),
+    async visaFacts(studentId, stepId, attempts) {
+      const [row] = await run(sql`
+        SELECT j.id AS "journeyId", j.active_checklist_id::text AS "checklistId"
+        FROM student_journeys j WHERE j.student_id = ${studentId}::int AND j.status = 'active'
+          AND j.active_checklist_id IS NOT NULL`);
+      if (!row) return null;
+      const at = z.object({ journeyId: z.string(), checklistId: z.string() }).parse(row);
+      return loadVisaFacts(run, { ...at, stepId }, attempts);
+    },
+    today: () => yangonToday(),
     async student(studentId) {
       const [row] = await run(
         sql`SELECT u.id, u.name::text AS name FROM users u WHERE u.id = ${studentId}::int AND u.role = 'student'`,
@@ -285,22 +318,27 @@ export async function readDocumentReview(
   const student = z
     .object({ id: z.number().int(), name: z.string() })
     .parse(rawStudent);
-  const { taskKey, stepKeys } = reviewDocuments[documentId];
+  const { taskKey, stepKeys, scope } = reviewDocuments[documentId];
+  const decide = isDecidable(documentId);
+  const side = await deps.reader.side(studentId, documentId);
   const steps = z
     .array(stepRow)
     .parse(await deps.reader.steps(studentId, taskKey, stepKeys));
   const fill = (t: z.infer<typeof text>) =>
     steps.length > 0 ? fillPlaceholders(steps[0])(t) : t;
 
-  if (stepKeys.length === 1) {
+  if (scope === "attempt") {
     const step = steps[0];
-    if (!step) return { student, scope: "attempt", step: null };
+    if (!step)
+      return anyDocumentReviewSchema.parse({ student, scope: "attempt", step: null, decide, side });
     const attempts = z
       .array(attemptRow)
       .parse(await deps.reader.attempts(step.id));
     return anyDocumentReviewSchema.parse({
       student,
       scope: "attempt",
+      decide,
+      side,
       step: {
         id: step.id,
         status: step.status,
@@ -322,15 +360,24 @@ export async function readDocumentReview(
     status: s.status,
   }));
   const step = pickStage(steps, stage);
-  if (!step) return { student, scope: "paper", stages, step: null };
+  if (!step)
+    return anyDocumentReviewSchema.parse({ student, scope: "paper", stages, step: null, side });
   const [attempts, papers] = await Promise.all([
     deps.reader.attempts(step.id).then((r) => z.array(attemptRow).parse(r)),
     deps.reader.papers(step.id).then((r) => z.array(paperRow).parse(r)),
   ]);
+  const listed = papersOf(papers, attempts);
+  const shown = await datedPapers(
+    { studentId, stepKey: step.key, stepId: step.id, completed: step.status === "completed" },
+    listed,
+    attempts,
+    deps.reader,
+  );
   return anyDocumentReviewSchema.parse({
     student,
     scope: "paper",
     stages,
+    side,
     step: {
       id: step.id,
       key: step.key,
@@ -342,9 +389,59 @@ export async function readDocumentReview(
         id: c.id,
         label: bothLanguages(fill(c.label)),
       })),
-      papers: papersOf(papers, attempts),
+      papers: shown,
       attempts: await signAttempts(attempts, deps),
     },
+  });
+}
+
+type ListedPaper = ReturnType<typeof papersOf>[number];
+
+/**
+ * 09.0 on top of the 08 paper list: the issue-date window on the bank certificate (bank-balance) and
+ * the visa `bank` paper, and on visa papers each paper's derived status with reuse and freshness
+ * (shared/visa/reuse.ts, the same rule as the mobile send path).
+ */
+async function datedPapers(
+  at: { studentId: number; stepKey: string; stepId: string; completed: boolean },
+  listed: ListedPaper[],
+  attempts: AttemptRow[],
+  reader: ReviewReader,
+): Promise<ListedPaper[]> {
+  const today = reader.today();
+  if (at.stepKey === "bank-balance:upload")
+    return listed.map((p) =>
+      p.code === "bank-certificate" ? { ...p, issueDate: issueDateWindow(today, null) } : p,
+    );
+  if (at.stepKey !== "visa-papers") return listed;
+  const history: VisaAttempt[] = attempts.map((a) => ({
+    id: a.id,
+    attempt: a.attempt,
+    status: a.status,
+    papers: a.papers,
+    reviews: a.reviews.flatMap((r) =>
+      r.paperCode ? [{ paperCode: r.paperCode, status: r.status }] : [],
+    ),
+    submittedAt: a.submittedAt,
+  }));
+  const facts = await reader.visaFacts(at.studentId, at.stepId, history);
+  if (!facts) return listed;
+  const derived = deriveVisa(listed, history, facts, at.completed);
+  const anchorDate = anchorDateOf(facts.anchor);
+  return listed.map((p) => {
+    const d = derived.get(p.code);
+    if (!d) return p;
+    const source = d.reusedFrom ? reuseLabelOf(d.reusedFrom.source) : null;
+    return {
+      ...p,
+      status: d.status,
+      reusedFrom: source,
+      tooOld:
+        d.renewal?.freshFrom && anchorDate
+          ? { issuedOn: d.renewal.issuedOn, freshFrom: d.renewal.freshFrom, anchorDate }
+          : null,
+      issueDate: p.code === "bank" ? issueDateWindow(today, facts.anchor) : null,
+    };
   });
 }
 

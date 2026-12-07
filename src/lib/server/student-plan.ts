@@ -8,10 +8,12 @@ import {
   planPageSchema,
   planStatuses,
   sendPlanInputSchema,
+  withdrawPlanReplacementInputSchema,
   type ConfirmForStudentResult,
   type DeclineChangeRequestResult,
   type PlanPage,
   type SendPlanResult,
+  type WithdrawPlanReplacementResult,
 } from "@/features/students/types/plan";
 import { db } from "./db";
 import {
@@ -55,6 +57,16 @@ export type DeclineOutcome = {
   status: "pending" | "approved" | "declined" | "superseded" | null;
 };
 
+export type WithdrawRow = z.output<typeof withdrawPlanReplacementInputSchema>;
+
+/** What the one withdraw statement saw. `version`: the written version, or null when nothing was written. */
+export type WithdrawOutcome = {
+  version: number | null;
+  /** A replacement (sent, newer than the active checklist's plan version) is out. */
+  replacement: boolean;
+  planVersion: number | null;
+};
+
 export type PlanStore = {
   /** The student (role = 'student'), newest active journey, its plan row and prefill; or null. */
   find(studentId: number): Promise<unknown>;
@@ -64,6 +76,11 @@ export type PlanStore = {
   send(row: SendRow): Promise<SendOutcome>;
   /** One statement: decline the request if it is pending on the student's active journey. */
   decline(row: DeclineRow): Promise<DeclineOutcome>;
+  /**
+   * One statement: restore the active checklist's plan over a sent replacement at the expected
+   * version and, only when that wrote, log the withdrawn plan in plan_withdrawals (09.0b).
+   */
+  withdraw(row: WithdrawRow & { staffId: number }): Promise<WithdrawOutcome>;
 };
 
 const sql = Prisma.sql;
@@ -82,7 +99,7 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
   async find(studentId) {
     const [row] = await client.$queryRaw<unknown[]>`
       SELECT u.id, u.name::text, j.id AS "journeyId",
-        EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed')
+        EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed' AND b.purpose = 'consultation')
           AS "consultationDone",
         (SELECT json_build_object('version', sp.version, 'status', sp.status,
             'sentAt', sp.sent_at, 'university', sp.university, 'program', sp.program,
@@ -152,7 +169,7 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
             WHERE j.student_id = ${r.studentId}::int AND j.status = 'active'
             ORDER BY j.created_at DESC LIMIT 1) newest
         WHERE id = ${r.journeyId}::text),
-      b AS (SELECT b.id FROM booking b JOIN j ON b.journey_id = j.id WHERE b.status = 'completed'
+      b AS (SELECT b.id FROM booking b JOIN j ON b.journey_id = j.id WHERE b.status = 'completed' AND b.purpose = 'consultation'
         ORDER BY b.completed_at DESC NULLS LAST, b.starts_at DESC LIMIT 1),
       m AS (SELECT un.university_name::text AS university, ${programLabel} AS program
         FROM ${liveProgram}
@@ -220,6 +237,46 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
             resolved_at = now(), resolution_note = ${r.messageToStudent}
           FROM rc WHERE t.id = rc.id AND t.status = 'pending' RETURNING t.id)
       SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status`;
+    return row;
+  },
+  async withdraw(r) {
+    // plan_snapshot is to_jsonb(student_plans) taken at send (status 'sent', no confirmation): the
+    // plan fields come from it; the confirmation from the checklist's assignment. A student assignee
+    // confirmed in the app (student_acceptance), staff for them (admin_confirmation).
+    const [row] = await client.$queryRaw<WithdrawOutcome[]>`
+      WITH j AS (SELECT j.id, j.student_id, j.active_checklist_id FROM student_journeys j
+          JOIN users u ON u.id = j.student_id AND u.role = 'student'
+          WHERE j.student_id = ${r.studentId}::int AND j.status = 'active'
+          ORDER BY j.created_at DESC LIMIT 1),
+        c AS (SELECT c.plan_snapshot AS s, c.plan_version, c.assigned_at, c.assigned_by,
+            c.assigned_by = j.student_id AS by_student
+          FROM student_checklists c JOIN j ON c.id = j.active_checklist_id AND c.journey_id = j.id),
+        cur AS (SELECT sp.version, sp.status::text AS status FROM student_plans sp JOIN j ON sp.journey_id = j.id),
+        -- The plan before the overwrite (statement snapshot); the UPDATE re-checks its version.
+        old AS (SELECT to_jsonb(sp) AS plan, sp.version FROM student_plans sp JOIN j ON sp.journey_id = j.id),
+        upd AS (
+          UPDATE student_plans sp SET university = c.s->>'university', program = c.s->>'program',
+            schedule = c.s->>'schedule', topik = c.s->>'topik', why = c.s->>'why',
+            backup = c.s->>'backup', switch_if = c.s->>'switch_if', note = c.s->>'note',
+            change_reason = c.s->>'change_reason', booking_id = (c.s->>'booking_id')::uuid,
+            route_id = c.s->>'route_id', visa_id = c.s->>'visa_id',
+            university_program_id = c.s->>'university_program_id', plan_details = c.s->'plan_details',
+            sent_at = (c.s->>'sent_at')::timestamptz, sent_by = (c.s->>'sent_by')::int,
+            status = 'confirmed', version = sp.version + 1, updated_at = now(),
+            confirmed_at = c.assigned_at, confirmed_by = c.assigned_by,
+            confirmation_method = CASE WHEN c.by_student THEN 'student_acceptance' ELSE 'admin_confirmation' END
+          FROM j, c, old
+          WHERE sp.journey_id = j.id AND sp.status = 'sent' AND sp.version > c.plan_version
+            AND sp.version = ${r.expectedPlanVersion}::int AND sp.version = old.version
+          RETURNING sp.journey_id, sp.version, old.plan, old.version AS old_version),
+        -- Trigger-checked: active staff, plan journey/version match, restored = withdrawn + 1.
+        ins AS (INSERT INTO plan_withdrawals (journey_id, withdrawn_version, withdrawn_plan,
+            restored_version, withdrawn_by)
+          SELECT upd.journey_id, upd.old_version, upd.plan, upd.version, ${r.staffId}::int FROM upd
+          RETURNING id)
+      SELECT (SELECT version FROM upd) AS version,
+        EXISTS (SELECT 1 FROM cur, c WHERE cur.status = 'sent' AND cur.version > c.plan_version) AS replacement,
+        (SELECT version FROM cur) AS "planVersion"`;
     return row;
   },
 });
@@ -423,5 +480,29 @@ export function createPlanActions({
     }
     return { ok: false, code: seen.status === null ? "NOT_FOUND" : "ALREADY_RESOLVED" };
   }
-  return { sendPlan, confirmForStudent, declineChangeRequest };
+  /** Withdraw a replacement plan (09.0): the student's plan is the active checklist's again. */
+  async function withdrawPlanReplacement(input: unknown): Promise<WithdrawPlanReplacementResult> {
+    const staff = await getStaff();
+    if (!staff) return { ok: false, code: "FORBIDDEN" };
+    const parsed = withdrawPlanReplacementInputSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, code: "INVALID" };
+    const row = parsed.data;
+    let seen: WithdrawOutcome;
+    try {
+      seen = await store.withdraw({ ...row, staffId: staff.userId });
+    } catch (error) {
+      logError(`plan.withdraw_failed student=${row.studentId} by=${staff.userId}`, error);
+      return { ok: false, code: "FAILED" };
+    }
+    if (seen.version !== null) {
+      log(`plan.replacement_withdrawn student=${row.studentId} version=${seen.version} by=${staff.userId}`);
+      return { ok: true, version: seen.version };
+    }
+    // A retry after it landed: the plan is confirmed at expected + 1.
+    if (seen.planVersion === row.expectedPlanVersion + 1 && !seen.replacement)
+      return { ok: true, version: seen.planVersion };
+    if (!seen.replacement) return { ok: false, code: "NOT_FOUND" };
+    return { ok: false, code: "STALE_VERSION" };
+  }
+  return { sendPlan, confirmForStudent, declineChangeRequest, withdrawPlanReplacement };
 }

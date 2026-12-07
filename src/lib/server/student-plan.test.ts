@@ -3,7 +3,7 @@ import { before, beforeEach, test } from "node:test";
 import { planPageSchema, whyLines } from "@/features/students/types/plan";
 import { testEnv } from "./auth-test-utils";
 import type { ConfirmInput, ConfirmResult } from "./plan-confirmation";
-import type { DeclineOutcome, DeclineRow, PlanStore, SendOutcome, SendRow } from "./student-plan";
+import type { DeclineOutcome, DeclineRow, PlanStore, SendOutcome, SendRow, WithdrawOutcome } from "./student-plan";
 
 let mod: typeof import("./student-plan");
 
@@ -44,7 +44,13 @@ const store: PlanStore = {
   async decline() {
     throw new Error("not in this test");
   },
+  async withdraw(row) {
+    withdrawn.push(row);
+    return withdrawOutcome;
+  },
 };
+const withdrawn: unknown[] = [];
+let withdrawOutcome: WithdrawOutcome = { version: null, replacement: false, planVersion: null };
 
 const rawOptions = {
   routes: [{ id: "d2", code: "d2", labelKey: "catalog.routes.d2" }],
@@ -616,4 +622,39 @@ test("declineChangeRequest: no longer pending (a retry, or a replacement got the
 test("declineChangeRequest: a store failure is FAILED", async () => {
   declineAnswer = () => Promise.reject(new Error("connection reset"));
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "FAILED" });
+});
+
+// ---------- 09.0 withdrawPlanReplacement ----------
+
+test("withdrawPlanReplacement: FORBIDDEN without staff, INVALID input, both before the store", async () => {
+  withdrawn.length = 0;
+  staff = null;
+  assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: false, code: "FORBIDDEN" });
+  staff = { userId: 7 };
+  for (const bad of [{}, { studentId: 13 }, { studentId: 13, expectedPlanVersion: 0 }, { studentId: 13, expectedPlanVersion: 3, extra: 1 }])
+    assert.deepEqual(await actions().withdrawPlanReplacement(bad), { ok: false, code: "INVALID" });
+  assert.equal(withdrawn.length, 0);
+});
+
+test("withdrawPlanReplacement: written → ok with N+1 and a log line; retry after it landed → ok", async () => {
+  staff = { userId: 7 };
+  withdrawOutcome = { version: 4, replacement: true, planVersion: 3 };
+  assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: true, version: 4 });
+  assert.ok(logged.some((l) => l.startsWith("plan.replacement_withdrawn student=13 version=4 by=7")));
+  // The plan_withdrawals actor is the session's staff id, never input (staffId in input is INVALID).
+  assert.deepEqual(withdrawn.at(-1), { studentId: 13, expectedPlanVersion: 3, staffId: 7 });
+  assert.deepEqual(
+    await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3, staffId: 1 }),
+    { ok: false, code: "INVALID" },
+  );
+  withdrawOutcome = { version: null, replacement: false, planVersion: 4 };
+  assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: true, version: 4 });
+});
+
+test("withdrawPlanReplacement: no replacement out → NOT_FOUND; another version → STALE_VERSION", async () => {
+  staff = { userId: 7 };
+  withdrawOutcome = { version: null, replacement: false, planVersion: 2 };
+  assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: false, code: "NOT_FOUND" });
+  withdrawOutcome = { version: null, replacement: true, planVersion: 5 };
+  assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: false, code: "STALE_VERSION" });
 });

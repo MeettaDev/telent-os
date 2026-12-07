@@ -31,15 +31,15 @@ beforeEach(() => {
 });
 
 test("Requesting an approved file resets review approval", () => {
-  const key = id + ":topik";
+  const key = id + ":passport";
   store.setState((state) => ({
     documents: { ...state.documents, [key]: "approved" },
     reviews: {
       ...state.reviews,
-      [key]: state.reviews[key].map((paper) => ({ ...paper, status: "approved" })),
+      [key]: [{ id: "passport", status: "approved", version: 1, checks: ["ok"], reasons: [], note: "" }],
     },
   }));
-  store.getState().requestFile(id, "topik", "Resend certificate");
+  store.getState().requestFile(id, "passport", "Resend certificate");
   const state = store.getState();
   assert.equal(state.documents[key], "toSend");
   assert.equal(state.reviews[key][0].status, "checking");
@@ -58,7 +58,7 @@ test("A new file request reopens completed document work", () => {
         : student,
     ),
   });
-  store.getState().requestFile(id, "topik", "Resend certificate");
+  store.getState().requestFile(id, "passport", "Resend certificate");
   const student = store
     .getState()
     .students.find((student) => student.id === id);

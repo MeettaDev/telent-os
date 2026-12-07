@@ -26,6 +26,8 @@ export type ChecklistStep = {
   completedAt: string | null;
   content: z.infer<typeof checklistContentSchema>;
   papers: z.infer<typeof checklistPaperSchema>[];
+  /** 09.0: a step gated by opensAt (TOPIK test, score) opens on this Asia/Yangon date; null once open or ungated. */
+  opensOn?: string | null;
   /** Sub-steps, in order; nest to any depth. */
   steps: ChecklistStep[];
 };
@@ -39,11 +41,18 @@ export const checklistStepSchema: z.ZodType<ChecklistStep> = z.object({
   completedAt: z.string().nullable(),
   content: checklistContentSchema,
   papers: z.array(checklistPaperSchema),
+  opensOn: z.string().nullable().optional(),
   steps: z.array(z.lazy(() => checklistStepSchema)),
 });
 
-/** 07.2: the newest attempt across a task's review steps (the stage card's "sent" line). */
+/**
+ * 07.2/09.0: the task row's attempt (the stage card's "sent" line and pill): among the task's
+ * on-row review steps (registry onTaskRow, decidable), a submitted one first, else the newest.
+ */
 export const latestAttemptSchema = z.object({
+  /** The step it is on, and that step's review page (registry id). */
+  stepKey: z.string(),
+  documentId: z.string(),
   attempt: z.number().int(),
   /** ISO. */
   submittedAt: z.string(),

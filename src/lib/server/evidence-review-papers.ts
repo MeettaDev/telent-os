@@ -1,4 +1,5 @@
 import "server-only";
+import { ownerRuleRequirement } from "@/shared/goals/targets";
 import {
   paperDecisionIssue,
   type attemptStatuses,
@@ -38,8 +39,15 @@ export type PaperHistory = {
  * task_papers.requirement as a stage sees it (mobile paperRequirement): only `required` blocks;
  * `pending_decision` acts as optional; `not_required` (or anything unknown) is not in the stage.
  */
-export function stageRequirement(r: string): "required" | "optional" | null {
+export function stageRequirement(
+  r: string,
+  config: unknown,
+): "required" | "optional" | null {
   if (r === "required") return "required";
+  // 09.0 (Security B4): an owner-rule paper (config.requiredWhenAccountOwner, parent support) is
+  // decided at each send (required / not_required, saved by the mobile send); before any send it
+  // is not part of the stage.
+  if (r === "pending_decision" && ownerRuleRequirement(config, null) !== null) return null;
   if (r === "optional" || r === "pending_decision") return "optional";
   return null;
 }
@@ -68,11 +76,11 @@ export function paperStatusOf(
 
 /** Rule 2's stage test: the stage has required papers and every one is Approved. */
 export function stageComplete(
-  papers: readonly { code: string; requirement: string }[],
+  papers: readonly { code: string; requirement: string; config?: unknown }[],
   attempts: readonly Omit<PaperHistory, "id">[],
 ): boolean {
   const required = papers.filter(
-    (p) => stageRequirement(p.requirement) === "required",
+    (p) => stageRequirement(p.requirement, p.config) === "required",
   );
   return (
     required.length > 0 &&
@@ -117,7 +125,7 @@ export function paperOutcome(
   id: string,
   code: string,
   decision: ReviewStatus,
-  papers: readonly { code: string; requirement: string }[],
+  papers: readonly { code: string; requirement: string; config?: unknown }[],
   stepStatus: WorkflowStatus,
 ): Pick<DecideWrite, "attemptStatus" | "stepStatus"> {
   const after = attempts.map((a) =>
@@ -270,7 +278,7 @@ export function papersOf(
   attempts: readonly ReadAttempt[],
 ): ReviewPaper[] {
   return rows.flatMap((row) => {
-    const requirement = stageRequirement(row.requirement);
+    const requirement = stageRequirement(row.requirement, row.config);
     if (!requirement) return [];
     const holding = attempts.filter((a) => a.papers.includes(row.code));
     const newest = holding.reduce<ReadAttempt | null>(
@@ -289,6 +297,9 @@ export function papersOf(
         slots: row.config?.slots ?? [],
         status: paperStatusOf(row.code, attempts),
         versions: holding.length,
+        reusedFrom: null,
+        tooOld: null,
+        issueDate: null,
         target: newest && {
           submissionId: newest.id,
           attempt: newest.attempt,

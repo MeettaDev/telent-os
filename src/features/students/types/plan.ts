@@ -227,3 +227,19 @@ export type DeclineChangeRequestInput = z.input<typeof declineChangeRequestInput
 export type DeclineChangeRequestResult =
   | { ok: true }
   | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "ALREADY_RESOLVED" | "FAILED" };
+
+/** 09.0 (10.2's Rejected → Accepted warning): withdraw a replacement plan sent over a confirmed checklist. */
+export const withdrawPlanReplacementInputSchema = z.strictObject({
+  studentId: z.number().int().positive().max(2147483647),
+  expectedPlanVersion: z.number().int().positive(),
+});
+export type WithdrawPlanReplacementInput = z.input<typeof withdrawPlanReplacementInputSchema>;
+
+/**
+ * ok: the plan is the active checklist's again (status confirmed, version + 1). STALE_VERSION: the
+ * plan moved since the page loaded (reload). NOT_FOUND: no replacement is out over a confirmed
+ * checklist. FAILED: try again.
+ */
+export type WithdrawPlanReplacementResult =
+  | { ok: true; version: number }
+  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "STALE_VERSION" | "FAILED" };

@@ -10,6 +10,9 @@ import {
 } from "@/features/students/types/checklist";
 import { journeyStages } from "@/features/students/types/list";
 import { kindSchema, requirementSchema, type Text } from "@/features/task-templates/schemas";
+import { reviewDocumentOfStep, taskRowStepKeys } from "@/features/students/review-documents";
+import { opensOnForRead } from "@/shared/checklist/status";
+import { topikTarget } from "@/shared/goals/targets";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
@@ -35,6 +38,9 @@ export type HeaderRow = {
   school: string | null;
   course: string | null;
   level: string | null;
+  /** 09.0 TOPIK target inputs from the checklist's program and route (min_topik). */
+  program_min_topik?: number | string | null;
+  route_min_topik?: number | string | null;
 };
 
 type TaskRow = {
@@ -57,6 +63,8 @@ type StepRow = {
   due_at: Date | null;
   completed_at: Date | null;
   content: unknown;
+  /** config->>'opensAt' (09.0). */
+  opens_at?: string | null;
 };
 
 type PaperRow = {
@@ -65,9 +73,10 @@ type PaperRow = {
   requirement: string;
 };
 
-/** 07.2: per task, the newest attempt across its review steps. */
+/** 07.2/09.0: per task, the row attempt across its on-row review steps (submitted first, then newest). */
 type AttemptRow = {
   task_id: string;
+  step_key: string;
   attempt: number;
   submitted_at: Date;
   status: string;
@@ -75,7 +84,18 @@ type AttemptRow = {
   decided_at: Date | null;
 };
 
-export type TreeRows = { tasks: TaskRow[]; steps: StepRow[]; papers: PaperRow[]; attempts: AttemptRow[] };
+/** 09.0: the session of the journey's latest topik_registration (dates YYYY-MM-DD), or null. */
+export type SessionRow = { test_date: string; score_release_on: string } | null;
+
+export type TreeRows = {
+  tasks: TaskRow[];
+  steps: StepRow[];
+  papers: PaperRow[];
+  attempts: AttemptRow[];
+  session?: SessionRow;
+  /** Asia/Yangon today (YYYY-MM-DD); the read passes the database's. */
+  today?: string;
+};
 
 export type ChecklistStore = {
   /** The student (role = 'student') with the newest active journey and the chosen checklist; null otherwise. */
@@ -98,7 +118,8 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         c.id::text AS checklist_id, (c.id IS NOT NULL AND c.id = pc.id) AS is_previous,
         c.plan_version, c.template_revision, c.assigned_at,
         c.plan_snapshot->>'university' AS school, c.plan_snapshot->>'program' AS course,
-        c.plan_snapshot->>'topik' AS level
+        c.plan_snapshot->>'topik' AS level,
+        up.min_topik::float8 AS program_min_topik, ro.min_topik::float8 AS route_min_topik
       FROM users u
         LEFT JOIN LATERAL (SELECT id, active_checklist_id, previous_checklist_id FROM student_journeys
           WHERE student_id = u.id AND status = 'active' ORDER BY created_at DESC LIMIT 1) j ON true
@@ -106,11 +127,13 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         LEFT JOIN student_checklists c ON c.journey_id = j.id AND c.id =
           CASE WHEN ${view}::text = 'previous' AND pc.id IS NOT NULL THEN pc.id
             ELSE j.active_checklist_id END
+        LEFT JOIN university_programs up ON up.id = c.university_program_id
+        LEFT JOIN routes ro ON ro.id = c.route_id
       WHERE u.id = ${studentId} AND u.role = 'student'`;
     return row ?? null;
   },
   async tree(checklistId, journeyId) {
-    const [tasks, steps, papers, attempts] = await Promise.all([
+    const [tasks, steps, papers, attempts, sessions, days] = await Promise.all([
       client.$queryRaw<TaskRow[]>`
         SELECT t.id::text AS id, t.task_key, t.stage::text AS stage, t.status::text AS status,
           t.due_at, t.completed_at, t.content->'title' AS content
@@ -121,7 +144,7 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
       client.$queryRaw<StepRow[]>`
         SELECT s.id::text AS id, s.task_id::text AS task_id, s.step_key,
           s.parent_step_id::text AS parent_step_id, s.kind::text AS kind, s.status::text AS status,
-          s.due_at, s.completed_at, s.content->'title' AS content
+          s.due_at, s.completed_at, s.content->'title' AS content, s.config->>'opensAt' AS opens_at
         FROM task_steps s
         JOIN student_checklist_tasks ct ON ct.task_id = s.task_id
         WHERE ${member(checklistId, journeyId)}
@@ -134,7 +157,7 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         WHERE ${member(checklistId, journeyId)}
         ORDER BY p.task_step_id, (p.config->>'order')::numeric NULLS LAST, p.paper_code`,
       client.$queryRaw<AttemptRow[]>`
-        SELECT DISTINCT ON (s.task_id) s.task_id::text AS task_id, a.attempt, a.submitted_at,
+        SELECT DISTINCT ON (s.task_id) s.task_id::text AS task_id, s.step_key, a.attempt, a.submitted_at,
           a.status::text AS status, r.name AS decided_by, r.reviewed_at AS decided_at
         FROM task_steps s
         JOIN student_checklist_tasks ct ON ct.task_id = s.task_id
@@ -144,10 +167,20 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
             JOIN users u ON u.id = sr.reviewer_id
           WHERE sr.submission_id IN (a.id, a.carried_from_id)
           ORDER BY (sr.submission_id = a.id) DESC, sr.sequence DESC LIMIT 1) r ON true
-        WHERE ${member(checklistId, journeyId)} AND s.completion = 'review'
-        ORDER BY s.task_id, a.submitted_at DESC, a.attempt DESC`,
+        WHERE ${member(checklistId, journeyId)}
+          AND s.step_key IN (${Prisma.join([...taskRowStepKeys])})
+          AND a.attempt = (SELECT max(b.attempt) FROM submission b WHERE b.task_step_id = s.id)
+        ORDER BY s.task_id, (a.status = 'submitted') DESC, a.submitted_at DESC, a.attempt DESC`,
+      // 09.0: the session of the latest topik_registration on any of the journey's checklists.
+      client.$queryRaw<{ test_date: string; score_release_on: string }[]>`
+        SELECT ts.test_date::text AS test_date, ts.score_release_on::text AS score_release_on
+        FROM step_records r JOIN topik_sessions ts ON ts.id::text = r.details->>'sessionId'
+        WHERE r.journey_id = ${journeyId} AND r.kind = 'topik_registration'
+        ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1`,
+      client.$queryRaw<{ today: string }[]>`
+        SELECT (now() AT TIME ZONE 'Asia/Yangon')::date::text AS today`,
     ]);
-    return { tasks, steps, papers, attempts };
+    return { tasks, steps, papers, attempts, session: sessions[0] ?? null, today: days[0]?.today };
   },
 });
 
@@ -170,8 +203,13 @@ type Fill = (value: Text) => Text;
  * Literal replace of {{school}} {{course}} {{level}}; an empty plan value uses each language's fallback.
  * The one admin filler: the checklist read and the document review read (08.3) both use it.
  */
-export function fillPlaceholders(plan: Pick<HeaderRow, Token>): Fill {
-  const value = (token: Token, lang: "en" | "mm") => plan[token]?.trim() || fallbacks[token][lang];
+export function fillPlaceholders(
+  plan: Pick<HeaderRow, Token> & Partial<Pick<HeaderRow, "program_min_topik" | "route_min_topik">>,
+): Fill {
+  // 09.0: {{level}} is the TOPIK target number ("Level 2" → "2"), "—" without a target.
+  const level = topikTargetLevel(plan.level, plan.program_min_topik, plan.route_min_topik);
+  const raw = { ...plan, level: level === null ? null : String(level) };
+  const value = (token: Token, lang: "en" | "mm") => raw[token]?.trim() || fallbacks[token][lang];
   // One pass over the template so a plan value holding "{{course}}" stays literal.
   const fill = (input: string, lang: "en" | "mm") =>
     input
@@ -183,6 +221,24 @@ export function fillPlaceholders(plan: Pick<HeaderRow, Token>): Fill {
       .join("");
   return (text) => ({ en: fill(text.en, "en"), mm: fill(text.mm, "mm") });
 }
+
+const minTopik = (v: number | string | null | undefined) =>
+  v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v);
+
+/** The TOPIK target level from the plan text, program and route (shared/goals/targets.ts). */
+export const topikTargetLevel = (
+  plan: string | null,
+  programMin?: number | string | null,
+  routeMin?: number | string | null,
+): number | null =>
+  topikTarget({ planTopik: plan, programMinTopik: minTopik(programMin), routeMinTopik: minTopik(routeMin) })
+    ?.level ?? null;
+
+/** opensOn for the read (shared/checklist/status.ts opensOnForRead). */
+const stepOpensOn = (opensAt: string | null | undefined, session: SessionRow | undefined, today: string | undefined) =>
+  session && today
+    ? opensOnForRead(opensAt, { testDate: session.test_date, scoreReleaseOn: session.score_release_on }, today)
+    : null;
 
 /** A stored row that does not fit the contract; `code` names it by template key (no student data). */
 class ChecklistRowError extends Error {
@@ -209,6 +265,8 @@ const attemptStatus = z.enum(["submitted", "changes_requested", "approved"]);
 const latestAttemptOf = (row: AttemptRow | undefined) =>
   row
     ? named("attempt", () => ({
+        stepKey: row.step_key,
+        documentId: z.string().parse(reviewDocumentOfStep(row.step_key)),
         attempt: z.number().int().parse(row.attempt),
         submittedAt: z.date().parse(row.submitted_at).toISOString(),
         status: attemptStatus.parse(row.status),
@@ -241,6 +299,7 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
           paperCode: paper.paper_code,
           requirement: requirementSchema.parse(paper.requirement),
         })),
+        opensOn: stepOpensOn(step.opens_at, rows.session, rows.today),
         steps: toSteps(step.id),
       })),
     );

@@ -6,6 +6,8 @@ export type RailKind =
   | "fix"
   | "new"
   | "approvedEarlier"
+  | "reused"
+  | "tooOld"
   | "notSent";
 
 export function targetAttempt(
@@ -24,6 +26,9 @@ export function latestReview(
 }
 
 export function railKind(step: PaperStep, paper: ReviewPaper): RailKind {
+  // Visa papers approved from an earlier source are never decided here; a too-old bank paper is To do.
+  if (paper.reusedFrom) return "reused";
+  if (paper.tooOld) return "tooOld";
   const attempt = targetAttempt(step, paper);
   if (!attempt || !paper.target) return "notSent";
   const review = latestReview(attempt, paper.code);
@@ -36,7 +41,7 @@ export function railKind(step: PaperStep, paper: ReviewPaper): RailKind {
 }
 
 export const isOk = (kind: RailKind) =>
-  kind === "ok" || kind === "approvedEarlier";
+  kind === "ok" || kind === "approvedEarlier" || kind === "reused";
 
 /** The paper's files in the newest attempt before its target that holds any, for Compare. */
 export function previousUpload(

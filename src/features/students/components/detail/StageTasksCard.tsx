@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { reviewDocumentOfTask } from "@/features/students/review-documents";
 import { Check } from "lucide-react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +15,7 @@ import {
 import { useStudentChecklist } from "@/features/students/queries";
 import type {
   ChecklistTask,
+  LatestAttempt,
   WorkflowStatus,
 } from "@/features/students/types/checklist";
 import type { JourneyStage } from "@/features/students/types/list";
@@ -55,8 +55,9 @@ const rowGrid = (withAction: boolean) =>
 
 
 
+// relative z-10 keeps the pill clickable above a long-term row's whole-row link.
 const actionPill =
-  "order-last col-span-full h-9 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:order-none @xl:col-span-1 @xl:w-auto @xl:justify-self-end";
+  "relative z-10 order-last col-span-full h-9 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:order-none @xl:col-span-1 @xl:w-auto @xl:justify-self-end";
 
 type Action = "openReview" | "view" | "remind";
 
@@ -127,31 +128,39 @@ function TaskRow({
     }).format(new Date(iso));
   const due = row.dueAt ? date(row.dueAt) : "—";
   const attempt = task?.latestAttempt ?? null;
-  const reviewDocument = task ? reviewDocumentOfTask(task.taskKey) : null;
-  const reviewable = reviewDocument !== null;
-  const reviewHref = `/students/${studentId}/review/${reviewDocument}`;
-  const action = actionFor(group, row.status, reviewable && attempt !== null);
+  // The server feeds latestAttempt only from registry review steps, and names the page to open.
+  const reviewable = attempt !== null;
+  const reviewHref = `/students/${studentId}/review/${attempt?.documentId ?? ""}`;
+  const action = actionFor(group, attempt);
+  const opensOn = task?.steps.find((step) => step.opensOn)?.opensOn;
+  const opensText = opensOn
+    ? d.opensOn.replace(
+        "{date}",
+        date(opensOn + "T00:00:00+06:30"),
+      )
+    : null;
   const stepsText = row.stepsTotal
     ? d.stepsDone
         .replace("{done}", String(row.stepsDone))
         .replace("{total}", String(row.stepsTotal))
     : null;
+  // The pill and the line under the title follow the registry step's latest attempt, not the task's status.
   const subtitle =
-    reviewable && attempt && group === "checking"
+    reviewable && attempt && attempt.status === "submitted"
       ? d.sentAt
           .replace("{date}", date(attempt.submittedAt))
           .replace("{n}", String(attempt.attempt))
-      : reviewable && attempt && row.status === "changes_requested"
+      : reviewable && attempt && attempt.status === "changes_requested"
         ? d.sentBackAt
             .replace("{date}", date(attempt.submittedAt))
             .replace("{n}", String(attempt.attempt))
-        : reviewable && attempt && group === "done"
+        : reviewable && attempt && attempt.status === "approved" && group === "done"
           ? (attempt.decidedBy ? d.approvedBy : d.approvedNoName)
               .replace("{n}", String(attempt.attempt))
               .replace("{name}", attempt.decidedBy ?? "")
           : group === "todo" && row.status === "current"
             ? d.notSentYet
-            : [stepsText, row.status === "changes_requested" ? d.needsChanges : null]
+            : [stepsText, opensText, row.status === "changes_requested" ? d.needsChanges : null]
                 .filter(Boolean)
                 .join(" · ");
   const turn =
@@ -228,17 +237,14 @@ function TaskRow({
   );
 }
 
-/** The action pill a row gets: Open review (sent or sent back), View (approved), Remind (not sent yet). */
+/** The action pill: Open review (latest attempt sent or sent back), View (approved), Remind (to do, not sent yet). */
 function actionFor(
   group: TaskGroup,
-  status: WorkflowStatus,
-  reviewableWithAttempt: boolean,
+  attempt: LatestAttempt | null,
 ): Action | null {
-  if (reviewableWithAttempt && (group === "checking" || status === "changes_requested"))
-    return "openReview";
-  if (reviewableWithAttempt && group === "done") return "view";
-  if (group === "todo") return "remind";
-  return null;
+  if (attempt)
+    return attempt.status === "approved" ? "view" : "openReview";
+  return group === "todo" ? "remind" : null;
 }
 
 function Group({
@@ -302,8 +308,7 @@ export function StageTasksCard({
       return (
         actionFor(
           item.group,
-          row.status,
-          Boolean(task && reviewDocumentOfTask(task.taskKey) && task.latestAttempt),
+          task?.latestAttempt ?? null,
         ) !== null
       );
     }),

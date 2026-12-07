@@ -40,6 +40,7 @@ model booking {
   completed_at          DateTime?               @db.Timestamptz(6)
   completed_by          Int?
   created_at            DateTime?               @default(now()) @db.Timestamptz(6)
+  purpose               String                  @default("consultation")
   users                 users?                  @relation(fields: [completed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   student_journeys      student_journeys        @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   consultation_outcomes consultation_outcomes[]
@@ -236,8 +237,10 @@ model student_journeys {
   contact_person                                                                   String?
   came_in_by                                                                       String?
   heard_from                                                                       String?
+  bank_balance_reports                                                             bank_balance_reports[]
   booking                                                                          booking?
   evidence_files                                                                   evidence_files[]
+  plan_withdrawals                                                                 plan_withdrawals[]
   route_change_requests                                                            route_change_requests?
   student_checklists_student_checklists_journey_idTostudent_journeys               student_checklists[]     @relation("student_checklists_journey_idTostudent_journeys")
   users_student_journeys_owner_idTousers                                           users?                   @relation("student_journeys_owner_idTousers", fields: [owner_id], references: [id], map: "student_journey_owner_id_fkey")
@@ -333,6 +336,7 @@ model task_steps {
   progress         Json?
   recorded_by      Int?
   evidence_files   evidence_files[]
+  step_records     step_records[]
   submission       submission[]
   task_papers      task_papers[]
   task_steps       task_steps?      @relation("task_stepsTotask_steps", fields: [parent_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
@@ -392,6 +396,7 @@ model tasks {
   completed_at            DateTime?                 @db.Timestamptz(6)
   progress                Json?
   evidence_files          evidence_files[]
+  step_records            step_records[]
   student_checklist_tasks student_checklist_tasks[]
   submission_file         submission_file[]
   task_steps              task_steps[]
@@ -543,6 +548,7 @@ model users {
   deactivatedAt                                                       DateTime?                 @db.Timestamptz(6)
   deactivatedById                                                     Int?
   accounts                                                            accounts[]
+  bank_balance_reports                                                bank_balance_reports[]
   booking                                                             booking[]
   consultation_blocks_consultation_blocks_created_byTousers           consultation_blocks[]     @relation("consultation_blocks_created_byTousers")
   consultation_blocks_consultation_blocks_removed_byTousers           consultation_blocks[]     @relation("consultation_blocks_removed_byTousers")
@@ -550,12 +556,14 @@ model users {
   currency_rates                                                      currency_rates[]
   evidence_files                                                      evidence_files[]
   onboarding_submissions                                              onboarding_submissions[]
+  plan_withdrawals                                                    plan_withdrawals[]
   route_change_requests_route_change_requests_requested_byTousers     route_change_requests[]   @relation("route_change_requests_requested_byTousers")
   route_change_requests_route_change_requests_resolved_byTousers      route_change_requests[]   @relation("route_change_requests_resolved_byTousers")
   routes                                                              routes[]
   sessions                                                            sessions[]
   staff_audit_events_staff_audit_events_actor_idTousers               staff_audit_events[]      @relation("staff_audit_events_actor_idTousers")
   staff_audit_events_staff_audit_events_target_idTousers              staff_audit_events[]      @relation("staff_audit_events_target_idTousers")
+  step_records                                                        step_records[]
   student_checklists                                                  student_checklists[]
   student_contacts_student_contacts_recorded_byTousers                student_contacts[]        @relation("student_contacts_recorded_byTousers")
   student_contacts_student_contacts_student_idTousers                 student_contacts[]        @relation("student_contacts_student_idTousers")
@@ -571,6 +579,9 @@ model users {
   task_steps                                                          task_steps[]
   task_template_revisions_task_template_revisions_published_byTousers task_template_revisions[] @relation("task_template_revisions_published_byTousers")
   task_template_revisions_task_template_revisions_updated_byTousers   task_template_revisions[] @relation("task_template_revisions_updated_byTousers")
+  topik_sessions_topik_sessions_created_byTousers                     topik_sessions[]          @relation("topik_sessions_created_byTousers")
+  topik_sessions_topik_sessions_retired_byTousers                     topik_sessions[]          @relation("topik_sessions_retired_byTousers")
+  topik_sessions_topik_sessions_updated_byTousers                     topik_sessions[]          @relation("topik_sessions_updated_byTousers")
   universities                                                        universities[]
   university_histories                                                university_histories[]
   university_programs_university_programs_retired_byTousers           university_programs[]     @relation("university_programs_retired_byTousers")
@@ -682,25 +693,27 @@ model consultation_blocks {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model evidence_files {
-  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  journey_id       String
-  task_id          String            @db.Uuid
-  task_step_id     String            @db.Uuid
-  storage_key      String            @unique
-  name             String
-  mime_type        String
-  size_bytes       BigInt
-  uploaded_by      Int
-  completed_at     DateTime?         @db.Timestamptz(6)
-  issued_on        DateTime?         @db.Date
-  created_at       DateTime          @default(now()) @db.Timestamptz(6)
-  student_journeys student_journeys  @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  tasks            tasks             @relation(fields: [task_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
-  task_steps       task_steps        @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
-  users            users             @relation(fields: [uploaded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  submission_file  submission_file[]
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id        String
+  task_id           String              @db.Uuid
+  task_step_id      String              @db.Uuid
+  storage_key       String              @unique
+  name              String
+  mime_type         String
+  size_bytes        BigInt
+  uploaded_by       Int
+  completed_at      DateTime?           @db.Timestamptz(6)
+  issued_on         DateTime?           @db.Date
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  student_journeys  student_journeys    @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tasks             tasks               @relation(fields: [task_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction)
+  task_steps        task_steps          @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  users             users               @relation(fields: [uploaded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  step_record_files step_record_files[]
+  submission_file   submission_file[]
 
   @@unique([id, journey_id])
+  @@unique([id, task_step_id], map: "evidence_files_id_step")
   @@index([task_step_id], map: "evidence_files_step")
   @@index([created_at], map: "evidence_files_unattached_age")
 }
@@ -868,6 +881,94 @@ model student_owner_changes {
   users_student_owner_changes_to_owner_idTousers   users?              @relation("student_owner_changes_to_owner_idTousers", fields: [to_owner_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([journey_id, changed_at(sort: Desc), id], map: "student_owner_changes_journey")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model bank_balance_reports {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id       String
+  amount_mmk       BigInt
+  owner            String
+  reported_by      Int
+  reported_at      DateTime         @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  request_id       String           @db.Uuid
+  student_journeys student_journeys @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users            users            @relation(fields: [reported_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([id, journey_id], map: "bank_balance_reports_id_journey")
+  @@unique([journey_id, request_id], map: "bank_balance_reports_request")
+  @@index([journey_id, reported_at(sort: Desc), id], map: "bank_balance_reports_journey")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model step_record_files {
+  step_record_id   String         @db.Uuid
+  evidence_file_id String         @db.Uuid
+  task_step_id     String         @db.Uuid
+  sort_order       Int            @default(0)
+  evidence_files   evidence_files @relation(fields: [evidence_file_id, task_step_id], references: [id, task_step_id], onDelete: NoAction, onUpdate: NoAction, map: "step_record_files_file_fk")
+  step_records     step_records   @relation(fields: [step_record_id, task_step_id], references: [id, task_step_id], onDelete: NoAction, onUpdate: NoAction, map: "step_record_files_record_fk")
+
+  @@id([step_record_id, evidence_file_id])
+  @@index([evidence_file_id], map: "step_record_files_file")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model step_records {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_step_id      String              @db.Uuid
+  task_id           String              @db.Uuid
+  journey_id        String
+  kind              String
+  outcome           String?
+  details           Json                @default("{}")
+  staff_note        String?
+  recorded_by       Int
+  recorded_at       DateTime            @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  request_id        String              @db.Uuid
+  step_record_files step_record_files[]
+  users             users               @relation(fields: [recorded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task_steps        task_steps          @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction, map: "step_records_step_fk")
+  tasks             tasks               @relation(fields: [task_id, journey_id], references: [id, journey_id], onDelete: NoAction, onUpdate: NoAction, map: "step_records_task_fk")
+
+  @@unique([id, task_step_id], map: "step_records_id_step")
+  @@unique([task_step_id, request_id], map: "step_records_request")
+  @@index([journey_id, recorded_at(sort: Desc), id], map: "step_records_journey")
+  @@index([task_step_id, recorded_at(sort: Desc), id], map: "step_records_step")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model topik_sessions {
+  id                                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  label                                  String?
+  registration_closes_on                 DateTime? @db.Date
+  test_date                              DateTime  @unique(map: "topik_sessions_one_active_per_date", where: raw("(retired_at IS NULL)")) @db.Date
+  score_release_on                       DateTime  @db.Date
+  version                                Int       @default(1)
+  created_by                             Int
+  created_at                             DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by                             Int?
+  updated_at                             DateTime? @db.Timestamptz(6)
+  retired_at                             DateTime? @db.Timestamptz(6)
+  retired_by                             Int?
+  users_topik_sessions_created_byTousers users     @relation("topik_sessions_created_byTousers", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_topik_sessions_retired_byTousers users?    @relation("topik_sessions_retired_byTousers", fields: [retired_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_topik_sessions_updated_byTousers users?    @relation("topik_sessions_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model plan_withdrawals {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journey_id        String
+  withdrawn_version Int
+  withdrawn_plan    Json
+  restored_version  Int
+  withdrawn_by      Int
+  withdrawn_at      DateTime         @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  student_journeys  student_journeys @relation(fields: [journey_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users             users            @relation(fields: [withdrawn_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([journey_id, withdrawn_at(sort: Desc), id], map: "plan_withdrawals_journey")
 }
 
 enum account_role {

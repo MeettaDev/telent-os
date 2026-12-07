@@ -1,10 +1,11 @@
 import "server-only";
 import { AwsClient, AwsV4Signer } from "aws4fetch";
 
-// Private R2 bucket over its S3 API, read only (07.2): short-lived view links, signed with
-// aws4fetch like meetta-v3's server/evidence/r2.ts. Links are signed on demand and never stored.
-// Env (server only, .env.local): R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET,
-// an "Object Read only" token scoped to the bucket.
+// Private R2 bucket over its S3 API (07.2): short-lived view links, signed with aws4fetch like
+// meetta-v3's server/evidence/r2.ts. Links are signed on demand and never stored. 09.0 adds the
+// writer for staff uploads (staff-uploads.ts). Env (server only, .env.local): R2_ACCOUNT_ID,
+// R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, an Object Read & Write token scoped to the
+// bucket (user's call, 2026-12-02).
 
 /** View links last 5 minutes (07.1 storage rules). */
 export const VIEW_LINK_SECONDS = 300;
@@ -29,10 +30,7 @@ function required(env: Env, name: string) {
 const encodeKey = (key: string) =>
   key.split("/").map(encodeURIComponent).join("/");
 
-export function createR2Reader(
-  env: Env = process.env,
-  now: () => number = Date.now,
-): R2Reader {
+function connect(env: Env) {
   const accessKeyId = required(env, "R2_ACCESS_KEY_ID");
   const secretAccessKey = required(env, "R2_SECRET_ACCESS_KEY");
   const bucket = required(env, "R2_BUCKET");
@@ -44,6 +42,17 @@ export function createR2Reader(
     service: "s3",
     region: "auto",
   });
+  return { accessKeyId, secretAccessKey, bucket, objectUrl, client };
+}
+
+const amzDate = (ms: number) =>
+  new Date(ms).toISOString().replace(/[:-]|\.\d{3}/g, "");
+
+export function createR2Reader(
+  env: Env = process.env,
+  now: () => number = Date.now,
+): R2Reader {
+  const { accessKeyId, secretAccessKey, objectUrl, client } = connect(env);
 
   return {
     async presignGet(key, contentType) {
@@ -59,7 +68,7 @@ export function createR2Reader(
         service: "s3",
         region: "auto",
         signQuery: true,
-        datetime: new Date(now()).toISOString().replace(/[:-]|\.\d{3}/g, ""),
+        datetime: amzDate(now()),
       }).sign();
       return {
         url: signed.url.toString(),
@@ -74,6 +83,85 @@ export function createR2Reader(
     },
   };
 }
+
+/** Upload links last 10 minutes. */
+export const UPLOAD_LINK_SECONDS = 600;
+
+export type ObjectHead = { size: number; contentType: string; etag: string };
+
+/** Writes for staff uploads: presigned PUT to staging, then server-side copy to the final key. */
+export type R2Writer = {
+  presignPut(
+    key: string,
+    o: { contentType: string; contentLength: number },
+  ): Promise<SignedLink>;
+  head(key: string): Promise<ObjectHead | null>;
+  /** Copies only while the source still has `etag`; false when that fails. */
+  copy(from: string, to: string, etag: string): Promise<boolean>;
+  remove(key: string): Promise<void>;
+};
+
+export function createR2Writer(
+  env: Env = process.env,
+  now: () => number = Date.now,
+): R2Writer {
+  const { accessKeyId, secretAccessKey, bucket, objectUrl, client } =
+    connect(env);
+  return {
+    async presignPut(key, { contentType, contentLength }) {
+      const url = new URL(objectUrl(key));
+      url.searchParams.set("X-Amz-Expires", String(UPLOAD_LINK_SECONDS));
+      const signed = await new AwsV4Signer({
+        method: "PUT",
+        url: url.toString(),
+        headers: {
+          "content-type": contentType,
+          "content-length": String(contentLength),
+        },
+        accessKeyId,
+        secretAccessKey,
+        service: "s3",
+        region: "auto",
+        signQuery: true,
+        allHeaders: true,
+        datetime: amzDate(now()),
+      }).sign();
+      return {
+        url: signed.url.toString(),
+        expiresAt: new Date(now() + UPLOAD_LINK_SECONDS * 1000).toISOString(),
+      };
+    },
+    async head(key) {
+      const response = await client.fetch(objectUrl(key), { method: "HEAD" });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`R2 HEAD failed: ${response.status}`);
+      return {
+        size: Number(response.headers.get("content-length") ?? -1),
+        contentType: response.headers.get("content-type") ?? "",
+        etag: response.headers.get("etag") ?? "",
+      };
+    },
+    async copy(from, to, etag) {
+      const response = await client.fetch(objectUrl(to), {
+        method: "PUT",
+        headers: {
+          "x-amz-copy-source": `/${bucket}/${encodeKey(from)}`,
+          "x-amz-copy-source-if-match": etag,
+        },
+      });
+      return response.ok;
+    },
+    async remove(key) {
+      const response = await client.fetch(objectUrl(key), { method: "DELETE" });
+      if (!response.ok && response.status !== 404)
+        throw new Error(`R2 DELETE failed: ${response.status}`);
+    },
+  };
+}
+
+let writer: R2Writer | undefined;
+/** The process's writer from env; throws while R2_* is missing. */
+export const defaultR2Writer = () => (writer ??= createR2Writer());
 
 let reader: R2Reader | undefined;
 /** The process's reader from env; throws while R2_* is missing (callers turn that into "unavailable"). */

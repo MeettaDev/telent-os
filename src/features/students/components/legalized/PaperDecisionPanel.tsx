@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +10,7 @@ import { localized } from "@/features/task-templates/labels";
 import type { ReviewAttempt, ReviewPaper, PaperStep } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
 import { ReviewFixDialog } from "../ReviewFixDialog";
+import { IssueDateDialog } from "../review/IssueDateDialog";
 import { orangeOutlineButton } from "../review/styles";
 import { latestReview } from "./paperState";
 import { usePaperDecision } from "./usePaperDecision";
@@ -34,12 +36,16 @@ export function PaperDecisionPanel({
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.review;
   const p = t.legalized;
+  const reuse = t.reuse;
+  const sources = t.reuseSource;
   const name = localized(paper.title, locale);
   const [staffNote, setStaffNote] = useState("");
   const [dialog, setDialog] = useState<"fix" | "newCopy" | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [other, setOther] = useState(false);
   const [error, setError] = useState("");
+  const [issueOpen, setIssueOpen] = useState(false);
+  const [issueError, setIssueError] = useState("");
   const { decide, pending } = usePaperDecision(onNotice, name);
   const target = paper.target;
   const open = attempt?.status === "submitted";
@@ -54,17 +60,49 @@ export function PaperDecisionPanel({
     staffNote: staffNote.trim() || undefined,
   };
 
-  async function approve() {
+  async function approve(issuedOn?: string) {
     if (!base) return;
-    setError(
+    const message =
       (await decide(
-        { ...base, intent: "decide", decision: "approved", reasons: [] },
+        {
+          ...base,
+          intent: "decide",
+          decision: "approved",
+          reasons: [],
+          ...(issuedOn ? { issuedOn } : {}),
+        },
         "approved",
-      )) ?? "",
-    );
+      )) ?? "";
+    if (issuedOn) {
+      // The date dialog shows the refusal under its field; it closes on success.
+      setIssueError(message);
+      if (!message) setIssueOpen(false);
+    } else setError(message);
   }
 
-  const status = !target ? (
+  const reused = paper.reusedFrom;
+  const status = reused ? (
+    <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
+      {reuse.approvedFrom.replace(
+        "{source}",
+        sources[reused.source],
+      )}
+      {reused.documentId && (
+        <>
+          {" · "}
+          <Link
+            href={`/students/${studentId}/review/${reused.documentId}`}
+            className="underline underline-offset-2"
+          >
+            {reuse.openSource.replace(
+              "{source}",
+              sources[reused.source],
+            )}
+          </Link>
+        </>
+      )}
+    </p>
+  ) : !target ? (
     <p className="text-sm text-muted-foreground">{p.paperNotSentBody}</p>
   ) : open ? null : paper.status === "approved" ? (
     <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
@@ -81,6 +119,7 @@ export function PaperDecisionPanel({
   );
   return (
     <div className="min-w-0 space-y-5">
+      {step.checks.length > 0 && (
       <Card>
         <CardHeader>
           <CardTitle>{p.checksTitle}</CardTitle>
@@ -96,6 +135,7 @@ export function PaperDecisionPanel({
           </ul>
         </CardContent>
       </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>{p.decisionTitle}</CardTitle>
@@ -117,7 +157,12 @@ export function PaperDecisionPanel({
                 type="button"
                 disabled={pending}
                 className="h-auto min-h-10 w-full whitespace-normal rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold leading-5 text-white hover:bg-emerald-800"
-                onClick={approve}
+                onClick={() => {
+                  if (paper.issueDate) {
+                    setIssueError("");
+                    setIssueOpen(true);
+                  } else void approve();
+                }}
               >
                 {p.approve}
               </Button>
@@ -177,6 +222,17 @@ export function PaperDecisionPanel({
             />
           </CardContent>
         </Card>
+      )}
+      {paper.issueDate && (
+        <IssueDateDialog
+          open={issueOpen}
+          docName={name}
+          allowed={paper.issueDate}
+          pending={pending}
+          error={issueError}
+          onCancel={() => setIssueOpen(false)}
+          onConfirm={(issuedOn) => void approve(issuedOn)}
+        />
       )}
       <Dialog
         open={dialog !== null}

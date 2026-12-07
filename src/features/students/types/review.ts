@@ -96,12 +96,99 @@ export const reviewStepSchema = z.object({
 
 const studentSchema = z.object({ id: z.number().int(), name: z.string() });
 
+/** 09.0 side boxes on the review page (one per document kind). */
+export const reviewSideSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("topik"),
+    /** null: no level set (any level counts). */
+    target: z
+      .object({ level: z.number().int(), source: z.enum(["plan", "program", "route"]) })
+      .nullable(),
+    /** Latest topik_score; outcome derived against the target now (Q19). */
+    score: z
+      .object({
+        level: z.number().int(),
+        totalScore: z.number().int().nullable(),
+        outcome: z.enum(["target_level_reached", "below_target"]),
+        recordedAt: z.string(),
+      })
+      .nullable(),
+    /** The student used "I already have a TOPIK certificate" (Q21). */
+    certificateHeld: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("bank"),
+    /** null: no bank target (no amount anywhere). `source: none`: no savings goal. mmk null: no rate. */
+    target: z
+      .object({
+        source: z.enum(["program", "route", "none"]),
+        krw: z.number(),
+        mmk: z.number().nullable(),
+      })
+      .nullable(),
+    latest: z
+      .object({
+        amountMmk: z.number(),
+        owner: z.enum(["father", "mother", "mine", "joint"]),
+        reportedAt: z.string(),
+        /** Lower than the report before it. */
+        lowerThanLast: z.boolean(),
+      })
+      .nullable(),
+    /** Parent-support as decided at the latest send; null before any send. */
+    parentSupport: z
+      .object({
+        needed: z.boolean(),
+        owner: z.enum(["father", "mother", "mine", "joint"]).nullable(),
+      })
+      .nullable(),
+  }),
+  z.object({
+    kind: z.literal("tb"),
+    /**
+     * The latest tb_hospital choice. The template stores only ids (acceptedHospitals), so `name` is
+     * null and the page names the id from the dictionary.
+     */
+    hospital: z.object({ id: z.string(), name: textSchema.nullable() }).nullable(),
+  }),
+]);
+
 /** GET /api/students/[id]/review/(passport|photo-x2|application-form) */
 export const documentReviewSchema = z.object({
   student: studentSchema,
   scope: z.literal("attempt"),
   /** null: no such step yet (plan not confirmed). */
   step: reviewStepSchema.nullable(),
+  /** 09.0: false on a read-only page (embassy receipt): no decide buttons. */
+  decide: z.boolean().default(true),
+  side: reviewSideSchema.nullable().default(null),
+});
+
+/** 09.0 visa papers: where a reused paper's approval lives (the dictionary labels each source). */
+export const reuseSources = [
+  "passport",
+  "legalized",
+  "tb",
+  "topik",
+  "bank",
+  "admission",
+  "tuition",
+  "studyPlan",
+] as const;
+
+/** YYYY-MM-DD (Asia/Yangon). */
+const isoDate = z.iso.date();
+
+/** The allowed issue-date window on an Approve that needs one (bank certificate, visa bank). */
+export const issueDateWindowSchema = z.object({
+  /** Earliest allowed: a year back, or the freshness start (visa bank), whichever is later. */
+  min: isoDate,
+  /** Latest allowed: today, or the embassy date when earlier (visa bank). */
+  max: isoDate,
+  /** Visa bank only: the date the window is anchored to and why. */
+  anchor: z
+    .object({ kind: z.enum(["embassy", "request"]), date: isoDate })
+    .nullable(),
 });
 
 export const reviewPaperSchema = z.object({
@@ -116,6 +203,22 @@ export const reviewPaperSchema = z.object({
   status: z.enum(paperStatuses),
   /** How many attempts hold this paper (v{n}). */
   versions: z.number().int(),
+  /** 09.0 visa papers: approved from an earlier source, never decided here; null otherwise. */
+  reusedFrom: z
+    .object({
+      source: z.enum(reuseSources),
+      /** The source's review page, when it has one (staff reopen there). */
+      documentId: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
+  /** 09.0 visa bank: approved earlier but outside the freshness window ("Issued … · too old for …"). */
+  tooOld: z
+    .object({ issuedOn: isoDate.nullable(), freshFrom: isoDate, anchorDate: isoDate })
+    .nullable()
+    .default(null),
+  /** 09.0: Approve needs an issue date in this window (bank certificate, visa bank); null otherwise. */
+  issueDate: issueDateWindowSchema.nullable().default(null),
   /** Where a decision or reopen on this paper goes: the newest attempt holding it; null when never sent. */
   target: z
     .object({
@@ -157,6 +260,7 @@ export const paperDocumentReviewSchema = z.object({
   stages: z.array(reviewStageSchema),
   /** The stage shown; null when the task has no stage step yet. */
   step: paperStepSchema.nullable(),
+  side: reviewSideSchema.nullable().default(null),
 });
 
 /** Either read model, by `scope`. */
@@ -199,6 +303,8 @@ export const paperReviewInputSchema = z.strictObject({
    */
   intent: z.enum(["decide", "reopen"]),
   decision: z.enum(reviewStatuses),
+  /** 09.0: the certificate's issue date, required on Approve of a paper whose `issueDate` is set. */
+  issuedOn: isoDate.optional(),
   reasons: z.array(paperReasonSchema).max(25),
   feedback: optionalText.pipe(z.string().max(2000).optional()),
   staffNote: optionalText.pipe(z.string().max(2000).optional()),
@@ -216,9 +322,19 @@ export const decideCodes = [
   "PAPER_SCOPE_MISMATCH",
   "PAPER_NOT_IN_ATTEMPT",
   "STAGE_COMPLETED",
+  // 09.0
+  "ISSUE_DATE_REQUIRED",
+  "ISSUE_DATE_INVALID",
+  "EVIDENCE_TOO_OLD",
+  "NOT_REVIEWABLE",
+  "LATER_STEP_STARTED",
+  "RECORD_LOCKED",
 ] as const;
 
 export type ReviewText = z.infer<typeof textSchema>;
+export type ReviewSide = z.infer<typeof reviewSideSchema>;
+export type IssueDateWindow = z.infer<typeof issueDateWindowSchema>;
+export type ReuseSource = (typeof reuseSources)[number];
 export type CheckValue = z.infer<typeof checkValueSchema>;
 export type ReviewFile = z.infer<typeof reviewFileSchema>;
 export type ReviewDecision = z.infer<typeof reviewDecisionSchema>;

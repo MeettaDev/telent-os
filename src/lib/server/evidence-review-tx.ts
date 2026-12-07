@@ -6,7 +6,8 @@ import {
   workflowStatuses,
 } from "@/features/students/types/review";
 import { stageSchema } from "@/features/task-templates/schemas";
-import type { Checklist, Stage, WorkflowStatus } from "./checklist-status";
+import { yangonToday } from "@/shared/checklist/status";
+import type { Checklist, OutcomeOf, Stage, WorkflowStatus } from "./checklist-status";
 import { isoTimestamp } from "./evidence-review";
 import { Prisma } from "./generated/prisma/client";
 import {
@@ -15,6 +16,8 @@ import {
   type PaperAttempt,
 } from "./plan-confirmation-papers";
 import { dbTransact, type RunSql } from "./sql";
+import { checklistTopikTarget, latestRecord, outcomesOf } from "./step-records";
+import { loadVisaFacts, type VisaAttempt, type VisaFacts } from "./visa-papers";
 
 // decideSubmission's transaction seam (07.2, 08.3): the rows it reads under the journey lock and
 // the one write, as SQL. Rules live in evidence-review-actions.ts and evidence-review-papers.ts.
@@ -59,7 +62,7 @@ export type ReviewAt = z.infer<typeof reviewSchema>;
 
 /** A paper-scope step: its papers and every attempt (PAPER_ATTEMPTS) in order. */
 export type PaperStepState = {
-  papers: { id: string; code: string; requirement: string }[];
+  papers: { id: string; code: string; requirement: string; config?: unknown }[];
   attempts: PaperAttempt[];
 };
 
@@ -86,6 +89,8 @@ export type DecideWrite = {
   steps: { id: string; status: WorkflowStatus }[];
   /** Set only on approve. */
   currentStage: Stage | null;
+  /** 09.0: an Approve that needs an issue date writes it to that paper's files in this attempt. */
+  issuedOn: { paperId: string; date: string } | null;
 };
 
 export type DecideTx = {
@@ -104,6 +109,21 @@ export type DecideTx = {
   paperReviews(submissionId: string, paperId: string): Promise<ReviewAt[]>;
   /** Every task and step of the checklist. */
   checklist(checklistId: string): Promise<Checklist>;
+  /** settle's outcomeOf for this journey (latestRecord; the TOPIK score derived against the target). */
+  outcomes(journeyId: string, checklistId: string): Promise<OutcomeOf>;
+  /** A step_record of `kind` on `stepKey` exists (latestRecord scope). */
+  hasRecord(journeyId: string, stepKey: string, kind: string): Promise<boolean>;
+  /** Attempts on the checklist's copy of `stepKey`. */
+  attemptCount(checklistId: string, stepKey: string): Promise<number>;
+  /** visa-papers: the reuse derivation's facts, given the step's attempts. */
+  visaFacts(
+    at: { journeyId: string; checklistId: string; stepId: string },
+    attempts: readonly VisaAttempt[],
+  ): Promise<VisaFacts>;
+  /** Today in Asia/Yangon (YYYY-MM-DD). */
+  today(): string;
+  /** The issue dates already set on the files of `paperId` in attempt `attemptId` (distinct). */
+  filesIssuedOn(attemptId: string, paperId: string): Promise<string[]>;
   /** Inserts the review and applies the status changes; returns the review id. */
   write(w: DecideWrite): Promise<string>;
 };
@@ -121,7 +141,9 @@ const checklistRow = z.object({
   key: z.string(),
   required: z.boolean(),
   completion: z.string(),
-  prerequisites: z.array(z.object({ key: z.string() }).loose()),
+  prerequisites: z.array(
+    z.object({ key: z.string(), outcome: z.string().optional() }).loose(),
+  ),
   status: z.enum(workflowStatuses),
 });
 
@@ -178,13 +200,15 @@ export function sqlDecideTx(run: RunSql): DecideTx {
     },
     async paperStep(stepId) {
       const papers = await run(sql`
-        SELECT p.id::text, p.paper_code AS code, p.requirement::text AS requirement
+        SELECT p.id::text, p.paper_code AS code, p.requirement::text AS requirement, p.config
         FROM task_papers p WHERE p.task_step_id = ${stepId}::uuid`);
       const [row] = await run(sql`
         SELECT ${PAPER_ATTEMPTS} AS attempts FROM task_steps s WHERE s.id = ${stepId}::uuid`);
       return {
         papers: z
-          .array(z.object({ id: z.string(), code: z.string(), requirement: z.string() }))
+          .array(
+            z.object({ id: z.string(), code: z.string(), requirement: z.string(), config: z.unknown() }),
+          )
           .parse(papers),
         attempts: z
           .object({
@@ -230,6 +254,38 @@ export function sqlDecideTx(run: RunSql): DecideTx {
           .parse(steps),
       };
     },
+    async outcomes(journeyId, checklistId) {
+      return outcomesOf(
+        {
+          latestRecord: (j, key, kind) => latestRecord(run, j, key, kind),
+          topikTarget: (c) => checklistTopikTarget(run, c),
+        },
+        journeyId,
+        checklistId,
+      );
+    },
+    async hasRecord(journeyId, stepKey, kind) {
+      return (await latestRecord(run, journeyId, stepKey, kind)) !== null;
+    },
+    async attemptCount(checklistId, stepKey) {
+      const [row] = await run(sql`
+        SELECT count(a.id)::int AS n
+        FROM student_checklist_tasks ct JOIN task_steps s ON s.task_id = ct.task_id
+          JOIN submission a ON a.task_step_id = s.id
+        WHERE ct.checklist_id = ${checklistId}::uuid AND s.step_key = ${stepKey}`);
+      return z.object({ n: z.number().int() }).parse(row).n;
+    },
+    visaFacts: (at, attempts) => loadVisaFacts(run, at, attempts),
+    today: () => yangonToday(),
+    async filesIssuedOn(attemptId, paperId) {
+      const rows = await run(sql`
+        SELECT DISTINCT e.issued_on::text AS d FROM submission_file sf
+          JOIN submission_file_paper fp ON fp.submission_file_id = sf.id
+          JOIN evidence_files e ON e.id = sf.evidence_file_id
+        WHERE sf.submission_id = ${attemptId}::uuid AND fp.paper_id = ${paperId}::uuid
+          AND e.issued_on IS NOT NULL`);
+      return z.array(z.object({ d: z.string() })).parse(rows).map((r) => r.d);
+    },
     async write(w) {
       const r = w.review;
       const [inserted] = await run(sql`
@@ -241,6 +297,13 @@ export function sqlDecideTx(run: RunSql): DecideTx {
         RETURNING id::text`);
       // reviewed_at is clock_timestamp(), not now(): taken after the journey lock, so a review that
       // waited on a student's send is later than that send's submitted_at (08.3 rule 5).
+      // Files already dated keep their date (evidence_files_fixed: set once).
+      if (w.issuedOn)
+        await run(sql`
+          UPDATE evidence_files e SET issued_on = ${w.issuedOn.date}::date
+          FROM submission_file sf JOIN submission_file_paper fp ON fp.submission_file_id = sf.id
+          WHERE sf.submission_id = ${w.attempt.id}::uuid AND fp.paper_id = ${w.issuedOn.paperId}::uuid
+            AND e.id = sf.evidence_file_id AND e.issued_on IS NULL`);
       if (w.attemptStatus)
         await run(sql`
           UPDATE submission SET status = ${w.attemptStatus}::submission_status, updated_at = now()

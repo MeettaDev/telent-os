@@ -4,6 +4,7 @@ import type { TemplateTree } from "@/features/task-templates/tree-schema";
 import { testEnv } from "./auth-test-utils";
 import type {
   CarriedStep,
+  CarryFacts,
   ConfirmStore,
   CopyRows,
   JourneyState,
@@ -250,6 +251,22 @@ let writes: CopyRows[];
 let failWrite: boolean;
 let order: string[];
 let carriedSteps: CarriedStep[];
+/** 09.0: the carry rules' facts on a replacement (same program, no records by default). */
+const sameProgramFacts: CarryFacts = {
+  previousProgramId: "yonsei-language",
+  planTopik: null,
+  programMinTopik: null,
+  routeMinTopik: null,
+  programKrw: null,
+  routeCapitalKrw: null,
+  routeRegionalKrw: null,
+  region: null,
+  mmkPerKrw: null,
+  scoreLevel: null,
+  reportMmk: null,
+  outcomes: {},
+};
+let carryFacts: CarryFacts = sameProgramFacts;
 
 const sentPlan = (): NonNullable<JourneyState["plan"]> => ({
   version: 2,
@@ -288,6 +305,10 @@ const store: ConfirmStore = {
           assert.equal(journeyId, "journey-1");
           order.push(`carried ${checklistId}`);
           return carriedSteps;
+        },
+        async carryFacts() {
+          order.push("carryFacts");
+          return carryFacts;
         },
         async write(rows) {
           order.push("write");
@@ -333,6 +354,7 @@ beforeEach(() => {
   failWrite = false;
   order = [];
   carriedSteps = [];
+  carryFacts = sameProgramFacts;
 });
 
 test("confirmPlan: copies the plan's selection into a new checklist and confirms the plan", async () => {
@@ -786,6 +808,7 @@ test("confirmPlan: a replacement reads the previous checklist's steps and carrie
     "journey journey-1 v2",
     "published",
     "carried c0000000-0000-4000-8000-000000000001",
+    "carryFacts",
     "write",
   ]);
   assert.equal(
@@ -1317,4 +1340,355 @@ test("paper carry-over (08.3): an open attempt whose remaining papers are all de
     notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [open([approvedBoth[0]])])),
     { status: "submitted", attempts: ["submitted"] },
   );
+});
+
+// ---------- 09.0 carry rules 1–4 ----------
+
+const s09 = (key: string, sortOrder: number, prereq: string[] = [], over: Partial<Step> = {}) =>
+  step(key, { sortOrder, prerequisites: needs(...prereq), completion: "manual", ...over });
+const journeyTree = (): TemplateTree => ({
+  revision: 7,
+  tasks: [
+    consultation,
+    task("topik", [
+      s09("topik:study", 1),
+      s09("topik:register", 2, ["topik:study"]),
+      s09("topik:test", 3, ["topik:register"]),
+      s09("topik:score", 4, ["topik:test"]),
+      s09("topik:upload", 5, [], { prerequisites: [{ key: "topik:score", state: "completed", outcome: "target_level_reached" }] }),
+    ], { prerequisites: needs("plan-confirmed") }),
+    task("bank-balance", [
+      s09("bank-balance:plan", 1),
+      s09("bank-balance:save", 2, ["bank-balance:plan"]),
+      s09("bank-balance:hold", 3, ["bank-balance:save"]),
+      s09("bank-balance:certificate", 4, ["bank-balance:hold"]),
+      s09("bank-balance:upload", 5, ["bank-balance:hold"]),
+    ], { prerequisites: needs("plan-confirmed") }),
+    task("university-application", [
+      s09("application-submit", 1),
+      s09("application-result", 2, ["application-submit"]),
+      s09("acceptance-tuition", 3, [], { prerequisites: [{ key: "application-result", state: "completed", outcome: "accepted" }] }),
+    ], { stage: "application", prerequisites: needs("plan-confirmed") }),
+    task("visa-application", [
+      s09("visa-number", 1),
+      s09("tb-test", 2, ["visa-number"], { completion: "review" }),
+      s09("visa-papers", 3, ["tb-test"]),
+    ], {
+      stage: "visa",
+      prerequisites: [{ key: "acceptance-tuition", state: "completed", outcome: "admission_certificate_received" }],
+    }),
+  ],
+});
+const allPrevious = (): CarriedStep[] => [
+  ...["topik:study", "topik:register", "topik:test", "topik:score", "topik:upload"].map((k) => prev("topik", k)),
+  ...["bank-balance:plan", "bank-balance:save", "bank-balance:hold", "bank-balance:certificate", "bank-balance:upload"].map((k) => prev("bank-balance", k)),
+  ...["application-submit", "application-result", "acceptance-tuition"].map((k) => prev("university-application", k)),
+  prev("visa-application", "visa-number"),
+  prev("visa-application", "tb-test", { attempt: approved() }),
+];
+const ctx = (over: Partial<import("./plan-confirmation").CarryContext> = {}) => ({
+  newProgram: false,
+  scoreMet: true,
+  saveMet: true,
+  outcomeOf: (key: string) =>
+    ({ "application-result": "accepted", "acceptance-tuition": "admission_certificate_received", "topik:score": "target_level_reached" })[key] ?? null,
+  ...over,
+});
+const statusOf = (rows: ReturnType<typeof import("./plan-confirmation").copyRows>, key: string) =>
+  rows.steps.find((s) => s.stepKey === key)?.status;
+
+test("09.0 same program, targets met: everything carries; visa opens on the admission outcome", () => {
+  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx());
+  for (const k of ["topik:upload", "bank-balance:upload", "acceptance-tuition", "tb-test"]) assert.equal(statusOf(rows, k), "completed", k);
+  assert.equal(statusOf(rows, "visa-papers"), "current");
+  assert.equal(rows.submissions.length, 1);
+});
+
+test("09.0 rule 1: a new program copies no application step and no visa step except an approved TB", () => {
+  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ newProgram: true, outcomeOf: () => null }));
+  assert.equal(statusOf(rows, "application-submit"), "current");
+  assert.equal(statusOf(rows, "application-result"), "locked");
+  assert.equal(statusOf(rows, "acceptance-tuition"), "locked");
+  assert.equal(statusOf(rows, "visa-number"), "locked");
+  // TB carries with its attempt even though Visa is locked (rule 4's exception).
+  assert.equal(statusOf(rows, "tb-test"), "completed");
+  assert.equal(rows.submissions.length, 1);
+  // A TB that was not approved does not carry.
+  const notApproved = allPrevious().map((p) => (p.stepKey === "tb-test" ? { ...p, status: "submitted" as const } : p));
+  const again = mod.copyRows(journeyTree(), notApproved, ctx({ newProgram: true, outcomeOf: () => null }));
+  assert.equal(statusOf(again, "tb-test"), "locked");
+  assert.equal(again.submissions.length, 0);
+});
+
+test("09.0 rules 2–3: a higher TOPIK target reopens Score and drops Upload; a lower one completes a current Score", () => {
+  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ scoreMet: false }));
+  assert.equal(statusOf(rows, "topik:test"), "completed");
+  assert.equal(statusOf(rows, "topik:score"), "current");
+  assert.equal(statusOf(rows, "topik:upload"), "locked");
+  const current = allPrevious().map((p) =>
+    p.stepKey === "topik:score" ? { ...p, status: "current" as const, completedAt: null } : p.stepKey === "topik:upload" ? { ...p, status: "locked" as const } : p,
+  );
+  const lower = mod.copyRows(journeyTree(), current, ctx({ scoreMet: true }));
+  assert.equal(statusOf(lower, "topik:score"), "completed");
+  assert.equal(statusOf(lower, "topik:upload"), "current");
+});
+
+test("09.0 rules 2–3: Save below the new bank target is current and Hold, Certificate, Upload don't carry", () => {
+  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ saveMet: false }));
+  assert.equal(statusOf(rows, "bank-balance:plan"), "completed");
+  assert.equal(statusOf(rows, "bank-balance:save"), "current");
+  for (const k of ["bank-balance:hold", "bank-balance:certificate", "bank-balance:upload"]) assert.equal(statusOf(rows, k), "locked", k);
+});
+
+test("09.0 rule 4: a task whose prerequisites are unmet carries nothing, except an approved TB (N10, any program)", () => {
+  // Same program but the admission outcome is gone (e.g. the result was corrected).
+  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({
+    outcomeOf: (key) => (key === "application-result" ? "accepted" : null),
+  }));
+  assert.equal(statusOf(rows, "acceptance-tuition"), "completed");
+  assert.equal(statusOf(rows, "visa-number"), "locked");
+  assert.equal(statusOf(rows, "tb-test"), "completed");
+  const tb = rows.steps.find((s) => s.stepKey === "tb-test");
+  assert.deepEqual(rows.submissions.map((x) => x.taskStepId), [tb?.id]);
+});
+
+test("09.0 carryContextOf: new program, targets from the new checklist, TOPIK outcome derived", () => {
+  const facts = {
+    previousProgramId: "a", planTopik: "Level 4", programMinTopik: 2, routeMinTopik: 2,
+    programKrw: 16_000_000, routeCapitalKrw: null, routeRegionalKrw: null, region: "regional", mmkPerKrw: 3,
+    scoreLevel: 3, reportMmk: 48_000_000, outcomes: { "application-result": "accepted" },
+  };
+  const c = mod.carryContextOf(facts, "b");
+  assert.equal(c.newProgram, true);
+  assert.equal(c.scoreMet, false);
+  assert.equal(c.outcomeOf("topik:score"), "below_target");
+  assert.equal(c.saveMet, true);
+  assert.equal(c.outcomeOf("application-result"), "accepted");
+  assert.equal(mod.carryContextOf({ ...facts, reportMmk: 47_999_999 }, "a").saveMet, false);
+  assert.equal(mod.carryContextOf({ ...facts, reportMmk: null }, "a").saveMet, false);
+});
+
+// ---------- 09.0 Security B4 on the copy: parent support keeps the decision saved at send ----------
+
+const bankPapers = (): Paper[] => [
+  { ...paper("bank-certificate"), requirement: "required" },
+  { ...paper("bank-statement"), requirement: "required" },
+  {
+    ...paper("parent-support"),
+    requirement: "pending_decision",
+    config: { ...paper("parent-support").config, requiredWhenAccountOwner: ["father", "mother"] },
+  },
+];
+const bankUploadTree = (): TemplateTree => ({
+  revision: 7,
+  tasks: [
+    consultation,
+    task(
+      "bank-balance",
+      [step("bank-balance:upload", { config: { reviewScope: "paper" }, papers: bankPapers() })],
+      { prerequisites: needs("plan-confirmed") },
+    ),
+  ],
+});
+const bankUpload = (
+  status: CarriedStep["status"],
+  saved: { requirement: "required" | "not_required"; reason: string },
+  ...attempts: CarriedStep["attempts"]
+): CarriedStep =>
+  prev("bank-balance", "bank-balance:upload", {
+    status,
+    completedAt: status === "completed" ? "2026-12-01T09:00:00.000Z" : null,
+    attempts,
+    papers: [
+      { code: "bank-certificate", requirement: "required", reason: null },
+      { code: "bank-statement", requirement: "required", reason: null },
+      { code: "parent-support", requirement: saved.requirement, reason: saved.reason },
+    ],
+  });
+const parentSupportRow = (rows: ReturnType<typeof mod.copyRows>) =>
+  rows.papers.find((p) => p.paperCode === "parent-support");
+const BANK_CODES = ["bank-certificate", "bank-statement", "parent-support"];
+
+test("09.0 B4 carry: owner father, Fix needed only on parent-support stays changes_requested with the saved decision", () => {
+  const rows = mod.copyRows(bankUploadTree(), [
+    bankUpload(
+      "changes_requested",
+      { requirement: "required", reason: "bank_report:r1:father" },
+      paperAttempt(1, "changes_requested", BANK_CODES, {
+        "bank-certificate": "approved",
+        "bank-statement": "approved",
+        "parent-support": "changes_requested",
+      }),
+    ),
+  ]);
+  assert.equal(statusOf(rows, "bank-balance:upload"), "changes_requested");
+  assert.deepEqual(
+    [parentSupportRow(rows)?.requirement, parentSupportRow(rows)?.requirementReason],
+    ["required", "bank_report:r1:father"],
+  );
+});
+
+test("09.0 B4 carry: owner father, Checking keeps parent-support required; approving only the bank papers doesn't complete", async () => {
+  const { stageComplete } = await import("./evidence-review-papers");
+  const rows = mod.copyRows(bankUploadTree(), [
+    bankUpload(
+      "submitted",
+      { requirement: "required", reason: "bank_report:r1:father" },
+      paperAttempt(1, "submitted", BANK_CODES),
+    ),
+  ]);
+  assert.equal(statusOf(rows, "bank-balance:upload"), "submitted");
+  assert.equal(parentSupportRow(rows)?.requirement, "required");
+  const upload = rows.steps.find((s) => s.stepKey === "bank-balance:upload");
+  const copied = rows.papers
+    .filter((p) => p.taskStepId === upload?.id)
+    .map((p) => ({ code: p.paperCode, requirement: p.requirement }));
+  const history = [
+    {
+      attempt: 1,
+      status: "submitted" as const,
+      papers: BANK_CODES,
+      reviews: [
+        { paperCode: "bank-certificate", status: "approved" as const },
+        { paperCode: "bank-statement", status: "approved" as const },
+      ],
+    },
+  ];
+  assert.equal(stageComplete(copied, history), false);
+});
+
+test("09.0 B4 carry: owner mine, saved not_required stays; the two bank papers complete the step", () => {
+  const rows = mod.copyRows(bankUploadTree(), [
+    bankUpload(
+      "completed",
+      { requirement: "not_required", reason: "bank_report:r1:mine" },
+      paperAttempt(1, "approved", ["bank-certificate", "bank-statement"], {
+        "bank-certificate": "approved",
+        "bank-statement": "approved",
+      }),
+    ),
+  ]);
+  assert.equal(statusOf(rows, "bank-balance:upload"), "completed");
+  assert.deepEqual(
+    [parentSupportRow(rows)?.requirement, parentSupportRow(rows)?.requirementReason],
+    ["not_required", "bank_report:r1:mine"],
+  );
+});
+
+// ---------- 09.0 paper attempts carry only where the rules let the step carry ----------
+
+/** journeyTree with visa-papers and bank-balance:upload as paper-scope steps holding the bank papers. */
+const paperJourneyTree = (): TemplateTree => {
+  const tree = journeyTree();
+  return {
+    ...tree,
+    tasks: tree.tasks.map((t) => ({
+      ...t,
+      steps: t.steps.map((s) =>
+        s.key === "visa-papers" || s.key === "bank-balance:upload"
+          ? { ...s, config: { ...s.config, reviewScope: "paper" as const }, papers: bankPapers() }
+          : s,
+      ),
+    })),
+  };
+};
+const approvedPapers = (taskKey: string, stepKey: string) =>
+  prev(taskKey, stepKey, {
+    attempts: [
+      paperAttempt(1, "approved", BANK_CODES, {
+        "bank-certificate": "approved",
+        "bank-statement": "approved",
+        "parent-support": "approved",
+      }),
+    ],
+    papers: [
+      { code: "bank-certificate", requirement: "required", reason: null },
+      { code: "bank-statement", requirement: "required", reason: null },
+      { code: "parent-support", requirement: "required", reason: "bank_report:r1:father" },
+    ],
+  });
+const withPaperSteps = () => [
+  ...allPrevious().map((p) =>
+    p.stepKey === "bank-balance:upload" ? approvedPapers("bank-balance", "bank-balance:upload") : p,
+  ),
+  approvedPapers("visa-application", "visa-papers"),
+];
+const freshStep = (rows: ReturnType<typeof mod.copyRows>, key: string) => {
+  const s = rows.steps.find((x) => x.stepKey === key);
+  return {
+    status: s?.status,
+    submissions: rows.submissions.filter((x) => x.taskStepId === s?.id).length,
+    papers: rows.papers
+      .filter((p) => p.taskStepId === s?.id)
+      .map((p) => [p.paperCode, p.requirement, p.requirementReason]),
+  };
+};
+const TEMPLATE_PAPERS = [
+  ["bank-certificate", "required", null],
+  ["bank-statement", "required", null],
+  ["parent-support", "pending_decision", null],
+];
+
+test("09.0 rule 1 (paper scope): a new program carries no visa-papers attempts or saved papers", () => {
+  const rows = mod.copyRows(paperJourneyTree(), withPaperSteps(), ctx({ newProgram: true }));
+  assert.deepEqual(freshStep(rows, "visa-papers"), {
+    status: "locked",
+    submissions: 0,
+    papers: TEMPLATE_PAPERS,
+  });
+});
+
+test("09.0 rule 3 (paper scope): Save below the new target carries no Upload attempts or saved papers", () => {
+  const rows = mod.copyRows(paperJourneyTree(), withPaperSteps(), ctx({ saveMet: false }));
+  assert.deepEqual(freshStep(rows, "bank-balance:upload"), {
+    status: "locked",
+    submissions: 0,
+    papers: TEMPLATE_PAPERS,
+  });
+});
+
+test("09.0 same program, target met (paper scope): the paper attempts and saved papers still carry", () => {
+  const rows = mod.copyRows(paperJourneyTree(), withPaperSteps(), ctx());
+  for (const key of ["bank-balance:upload", "visa-papers"]) {
+    const s = freshStep(rows, key);
+    assert.equal(s.status, "completed", key);
+    assert.equal(s.submissions, 1, key);
+    assert.deepEqual(s.papers.at(-1), ["parent-support", "required", "bank_report:r1:father"], key);
+  }
+});
+
+// ---------- 09.0 edge-case review: B1 and N3 ----------
+
+test("09.0 B1: a Score locked after a retake doesn't copy as completed even when the latest level meets the target", () => {
+  const previous = allPrevious().map((p) =>
+    p.stepKey === "topik:score" ? { ...p, status: "locked" as const, completedAt: null }
+    : p.stepKey === "topik:upload" ? { ...p, status: "locked" as const, completedAt: null }
+    : p,
+  );
+  const rows = mod.copyRows(journeyTree(), previous, ctx({ scoreMet: true }));
+  assert.notEqual(statusOf(rows, "topik:score"), "completed");
+  assert.notEqual(statusOf(rows, "topik:upload"), "current");
+});
+
+test("09.0 B1: a Save locked behind Plan doesn't copy as completed even when the report meets the target", () => {
+  const previous = allPrevious().map((p) =>
+    p.taskKey === "bank-balance" ? { ...p, status: p.stepKey === "bank-balance:plan" ? ("current" as const) : ("locked" as const), completedAt: null } : p,
+  );
+  const rows = mod.copyRows(journeyTree(), previous, ctx({ saveMet: true }));
+  assert.equal(statusOf(rows, "bank-balance:plan"), "current");
+  assert.notEqual(statusOf(rows, "bank-balance:save"), "completed");
+});
+
+test("09.0 N3: with no MMK rate the target is unknown and Save and the later bank steps carry as they were", () => {
+  const facts = {
+    previousProgramId: "a", planTopik: null, programMinTopik: null, routeMinTopik: null,
+    programKrw: 20_000_000, routeCapitalKrw: null, routeRegionalKrw: null, region: "capital",
+    mmkPerKrw: null, scoreLevel: null, reportMmk: 1, outcomes: {},
+  };
+  assert.equal(mod.carryContextOf(facts, "a").saveMet, null);
+  // Source none needs no rate: met.
+  assert.equal(mod.carryContextOf({ ...facts, programKrw: 0 }, "a").saveMet, true);
+  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ saveMet: null }));
+  for (const k of ["bank-balance:save", "bank-balance:hold", "bank-balance:certificate", "bank-balance:upload"])
+    assert.equal(statusOf(rows, k), "completed", k);
 });

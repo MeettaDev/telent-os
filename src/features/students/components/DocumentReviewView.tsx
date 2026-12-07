@@ -20,6 +20,8 @@ import { ReviewDecisionPanel } from "./review/ReviewDecisionPanel";
 import { ReviewFiles } from "./review/ReviewFiles";
 import { ReviewHistory } from "./review/ReviewHistory";
 import { ReviewPapers } from "./review/ReviewPapers";
+import { ReviewSide } from "./review/ReviewSide";
+import { reviewDocName } from "./review/format";
 import { reviewDocuments } from "@/features/students/review-documents";
 
 const isOlderThan4Minutes = (updatedAt: number) =>
@@ -53,11 +55,11 @@ export function DocumentReviewView({
   studentId: string;
   page?: AttemptDocumentId;
 }) {
-  const { dictionary } = useLocale();
+  const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
   const p = t.review.passport;
   const docKey = reviewDocuments[page].nameKey;
-  const docName = t.review.papers[docKey];
+  const docName = reviewDocName(locale, docKey);
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
   const { data, error, isError, refetch, dataUpdatedAt } =
     useDocumentReview(id, page);
@@ -199,17 +201,20 @@ export function DocumentReviewView({
             freshUrl={freshUrl}
           />
         </div>
-        <div className="min-w-0 xl:col-span-4 xl:row-span-2">
-          <ReviewDecisionPanel
-            key={attempt.id + ":" + attempt.expectedSequence}
-            studentId={data.student.id}
-            docKey={docKey}
-            step={step}
-            attempt={attempt}
-            onNotice={(message) =>
-              setNotice(message ? { message, key: latestKey.current } : null)
-            }
-          />
+        <div className="min-w-0 space-y-5 xl:col-span-4 xl:row-span-2">
+          {data.decide && (
+            <ReviewDecisionPanel
+              key={attempt.id + ":" + attempt.expectedSequence}
+              studentId={data.student.id}
+              docKey={docKey}
+              step={step}
+              attempt={attempt}
+              onNotice={(message) =>
+                setNotice(message ? { message, key: latestKey.current } : null)
+              }
+            />
+          )}
+          <ReviewSide side={data.side} />
         </div>
         <div className="min-w-0 xl:col-span-5 xl:col-start-4">
           <ReviewHistory step={step} />

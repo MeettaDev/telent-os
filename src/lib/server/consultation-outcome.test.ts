@@ -89,6 +89,7 @@ beforeEach(() => {
     started: true,
     planSent: false,
     latest: null,
+    purpose: "consultation",
   };
   journey = { journeyId: "j-1", planSent: false };
   walkIn = { future: false, open: false, recorded: null, done: false };
@@ -609,4 +610,12 @@ test("sqlOutcomeTx: setNextAction makes only an active staff recorder the owner"
     sql[0],
     /owner_id = COALESCE\(owner_id, \(SELECT id FROM users WHERE id = \?::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)\)/,
   );
+});
+
+test("09.0 practice booking: no outcome (NOT_FOUND) and no reschedule (PRACTICE_NOT_RESCHEDULABLE); nothing written", async () => {
+  booking = { ...booking!, purpose: "interview_practice" };
+  assert.deepEqual(await actions().recordOutcome(completed()), { ok: false, code: "NOT_FOUND" });
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: false, code: "PRACTICE_NOT_RESCHEDULABLE" });
+  assert.deepEqual(outcomes, []);
+  assert.ok(!events.some((e) => e.startsWith("setBooking")));
 });

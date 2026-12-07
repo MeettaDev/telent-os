@@ -692,3 +692,23 @@ test("sqlDetailStore 15.3: Activity owner rows name from, to and by through LEFT
   assert.equal(sql.match(/NULL::text, NULL::text, NULL::text, (b|o)\.id::text|NULL::text, NULL::text, NULL::text, sp\.journey_id/g)?.length, 6);
   assert.match(sql, /json_agg\(a ORDER BY a\.at DESC, a\.kind, a\.key DESC\)/);
 });
+
+test("sqlDetailStore 09.0b: a plan withdrawal is an Activity row with the withdrawer and the withdrawn version", async () => {
+  const { seen, client } = capture();
+  await mod.sqlDetailStore(client).find(13);
+  assert.match(
+    flat(seen[0]),
+    /SELECT 'plan_withdrawn', pw\.withdrawn_at, wb\.name::text, NULL, .* pw\.withdrawn_version, NULL, NULL::text, NULL::text, NULL::text, pw\.id::text FROM plan_withdrawals pw LEFT JOIN users wb ON wb\.id = pw\.withdrawn_by WHERE pw\.journey_id = j\.id/,
+  );
+});
+
+test("GET detail 09.0b: a plan_withdrawn row parses with its version and staff name", async () => {
+  found = detailRow({
+    activity: [{ ...activityNulls, kind: "plan_withdrawn", at: "2026-12-02T09:00:00+06:30", byName: "Hnin", version: 3 }],
+  });
+  const json = studentDetailSchema.parse(await (await get("21")).json());
+  assert.deepEqual(
+    json.activity.map((a) => [a.kind, a.version, a.byName]),
+    [["plan_withdrawn", 3, "Hnin"]],
+  );
+});

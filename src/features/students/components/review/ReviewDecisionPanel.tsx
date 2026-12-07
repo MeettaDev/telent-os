@@ -4,7 +4,6 @@ import { Check, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { dictionaries } from "@/common/i18n/dictionaries";
 import { Textarea } from "@/components/ui/textarea";
 import { localized } from "@/features/task-templates/labels";
 import {
@@ -17,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { reviewDate } from "./format";
 import { useLocale } from "@/providers/locale-provider";
 import { ReviewFixDialog } from "../ReviewFixDialog";
+import { reviewDocName } from "./format";
 import { orangeOutlineButton } from "./styles";
 import type { DocKey } from "./format";
 import { useDecision } from "./useDecision";
@@ -48,11 +48,13 @@ export function ReviewDecisionPanel({
   const p = dictionary.studentWorkspace.review.passport;
   const t = dictionary.studentWorkspace.review;
   const [values, setValues] = useState(() => startingChecks(attempt));
-  const [other, setOther] = useState(false);
+  // No check lines (TOPIK certificate): Approve is open at once and a fix needs Other plus a message.
+  const noChecks = step.checks.length === 0;
+  const [other, setOther] = useState(noChecks);
   const [staffNote, setStaffNote] = useState("");
   const [dialog, setDialog] = useState<"fix" | "newCopy" | null>(null);
   const [error, setError] = useState("");
-  const docName = t.papers[docKey];
+  const docName = reviewDocName(locale, docKey);
   const { decide, pending } = useDecision(onNotice, docName);
   const ids = step.checks.map((check) => check.id);
   const open = attempt.status === "submitted";
@@ -103,6 +105,7 @@ export function ReviewDecisionPanel({
     );
   return (
     <div className="min-w-0 space-y-5">
+      {!noChecks && (
       <Card>
         <CardHeader>
           <CardTitle>{p.checksTitle}</CardTitle>
@@ -165,6 +168,7 @@ export function ReviewDecisionPanel({
           })}
         </CardContent>
       </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>{t.decision}</CardTitle>
@@ -189,7 +193,7 @@ export function ReviewDecisionPanel({
               >
                 {p.askFix}
               </Button>
-              {!canApprove && (
+              {!canApprove && !noChecks && (
                 <p className="text-xs text-muted-foreground">{p.needAllOk}</p>
               )}
             </>
@@ -314,9 +318,7 @@ export function ReviewDecisionPanel({
           <ReviewFixDialog
             mode={dialog}
             scope="attempt"
-            docName={(language) =>
-              dictionaries[language].studentWorkspace.review.papers[docKey]
-            }
+            docName={(language) => reviewDocName(language, docKey)}
             checks={step.checks}
             selected={ids.filter((id) => values[id] === "fix")}
             other={other}

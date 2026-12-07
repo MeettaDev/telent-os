@@ -1,10 +1,4 @@
-import type {
-  Student,
-  PaperReview,
-  DocumentId,
-  DocumentStatus,
-  WorkspaceData,
-} from "@/features/students/types/student";
+import type { Student, WorkspaceData } from "@/features/students/types/student";
 
 const universities = [
   "Kunjang University College",
@@ -72,7 +66,7 @@ export const students: Student[] = [
     start: "2027-03-01",
     contact: "yesterday",
     journeyStep: 4,
-    now: "tb",
+    now: "none",
     customAction: "",
     turn: "office",
     nextCheck: "2026-10-02",
@@ -88,7 +82,7 @@ export const students: Student[] = [
     start: "2027-09-01",
     contact: "recent3h",
     journeyStep: 2,
-    now: "topik",
+    now: "plan",
     customAction: "",
     turn: "student",
     nextCheck: "2026-10-14",
@@ -104,7 +98,7 @@ export const students: Student[] = [
     start: "2027-03-01",
     contact: "recent6d",
     journeyStep: 2,
-    now: "bank",
+    now: "none",
     customAction: "",
     turn: "student",
     nextCheck: "2026-10-09",
@@ -152,49 +146,12 @@ export const journeyStages = [
   "arrival",
   "career",
 ] as const;
-/** Documents still on mock data; Passport (07), Photo, Application form and Legalized papers (08) are real. */
-export type MockDocumentId = Exclude<
-  DocumentId,
-  "passport" | "legalized" | "photo" | "application"
->;
-export const documentRows: { id: MockDocumentId; due: string | null }[] = [
-  { id: "topik", due: "2026-12-01" },
-  { id: "bank", due: "2026-12-20" },
-];
-export const initialDocumentStatuses: Record<MockDocumentId, DocumentStatus> = {
-  topik: "longTerm",
-  bank: "longTerm",
-};
-
-export function createPapers(group: MockDocumentId): PaperReview[] {
-  return [
-    {
-      id: group,
-      status: "checking",
-      version: 2,
-      checks: ["ok", "ok", "ok"],
-      reasons: [],
-      note: "",
-    },
-  ];
-}
-
 export function createWorkspace(): WorkspaceData {
   return {
     students,
-    reviews: Object.fromEntries(
-      students.flatMap((student) =>
-        documentRows.map(({ id }) => [student.id + ":" + id, createPapers(id)]),
-      ),
-    ),
-    documents: Object.fromEntries(
-      students.flatMap((student) =>
-        documentRows.map(({ id }) => [
-          student.id + ":" + id,
-          initialDocumentStatuses[id],
-        ]),
-      ),
-    ),
+    // Every document review is real (07, 08, 09.0); the store keeps only file requests.
+    reviews: {},
+    documents: {},
     history: {},
     messages: {},
   };

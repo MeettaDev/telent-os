@@ -13,12 +13,16 @@ import { localized } from "@/features/task-templates/labels";
 import {
   isNotFoundError,
   useLegalizedReview,
+  type PaperDocumentId,
 } from "@/features/students/queries";
 import { useLocale } from "@/providers/locale-provider";
+import { reviewDocuments } from "@/features/students/review-documents";
+import { reviewDocName } from "../review/format";
 import { LegalizedHistory } from "./LegalizedHistory";
 import { PaperDecisionPanel } from "./PaperDecisionPanel";
 import { PaperFiles } from "./PaperFiles";
 import { PaperRail } from "./PaperRail";
+import { ReviewSide } from "../review/ReviewSide";
 import { StageSwitcher, stageVariant } from "./StageSwitcher";
 import { firstPaper, previousUpload, targetAttempt } from "./paperState";
 
@@ -32,19 +36,24 @@ const isOlderThan4Minutes = (updatedAt: number) =>
 export function LegalizedReviewView({
   studentId,
   stage,
+  page,
 }: {
   studentId: string;
   stage: string | null;
+  /** The paper-scope review page: legalized-papers (four stages), bank-balance or visa-papers (one step each). */
+  page: PaperDocumentId;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
   const p = t.review.passport;
   const l = t.review.legalized;
+  const docName = reviewDocName(locale, reviewDocuments[page].nameKey);
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
   // The shown stage is pinned on first load, so a decision that closes it doesn't jump to the next stage.
   const [pinned, setPinned] = useState(stage);
   const { data, error, isError, refetch, dataUpdatedAt } = useLegalizedReview(
     id,
+    page,
     stage,
     pinned,
   );
@@ -68,13 +77,13 @@ export function LegalizedReviewView({
   const shownKey = step?.key;
   if (!pinned && shownKey) setPinned(shownKey);
   useEffect(() => {
-    if (stage || !pinned) return;
+    if (stage || !pinned || (step && step.stageCount < 2)) return;
     window.history.replaceState(
       window.history.state,
       "",
       "?stage=" + encodeURIComponent(pinned),
     );
-  }, [stage, pinned]);
+  }, [stage, pinned, step]);
   const shownNotice = notice?.key === stateKey ? notice.message : "";
   // Signed links last 5 minutes: renew them first when the data is older than 4.
   const freshUrl = async (fileId: string, current: string) => {
@@ -90,7 +99,8 @@ export function LegalizedReviewView({
   const paper = step
     ? (step.papers.find((item) => item.code === picked) ?? firstPaper(step))
     : undefined;
-  const stageLine = step
+  // One-step documents (bank papers, visa papers) have no stage line and no switcher.
+  const stageLine = step && step.stageCount > 1
     ? l.headerStage
         .replace("{stage}", localized(step.title, locale))
         .replace("{n}", String(step.stageIndex))
@@ -98,7 +108,7 @@ export function LegalizedReviewView({
     : "";
   const header = (actions?: React.ReactNode) => (
     <WorkspacePageHeader
-      title={t.review.title + " · " + t.review.papers.legalized}
+      title={t.review.title + " · " + docName}
       description={
         name
           ? [name, stageLine, newest && p.attempt.replace("{n}", String(newest.attempt))]
@@ -114,7 +124,7 @@ export function LegalizedReviewView({
       breadcrumbs={[
         { label: t.breadcrumb, href: "/students" },
         ...(name ? [{ label: name, href: "/students/" + id }] : []),
-        { label: t.review.papers.legalized },
+        { label: docName },
       ]}
       actions={actions}
     />
@@ -230,7 +240,7 @@ export function LegalizedReviewView({
             freshUrl={freshUrl}
           />
         </div>
-        <div className="min-w-0 xl:col-span-4 xl:row-span-2">
+        <div className="min-w-0 space-y-5 xl:col-span-4 xl:row-span-2">
           <PaperDecisionPanel
             key={
               paper.id +
@@ -249,6 +259,7 @@ export function LegalizedReviewView({
               setNotice(message ? { message, key: latestKey.current } : null)
             }
           />
+          <ReviewSide side={data.side} />
         </div>
         <div className="min-w-0 xl:col-span-5 xl:col-start-4">
           <LegalizedHistory step={step} />

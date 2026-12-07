@@ -372,7 +372,6 @@
     "activeSteps": "3 of 5 active",
     "documentReview": "Document review",
     "universityCheck": "University application check",
-    "visaChecklist": "Visa checklist",
     "inProgress": "In progress",
     "available": "Available",
     "locked": "Locked",
@@ -536,7 +535,6 @@
     "applicationCheck": "Application check",
     "documentReview": "Document review",
     "translation": "Translation",
-    "visaChecklist": "Visa checklist",
     "bank": "Bank",
     "kpay": "K-Pay",
     "card": "Card",
@@ -625,9 +623,7 @@
     "passportDetail": "4 criteria · pre-submit + verified details",
     "topikCertificate": "TOPIK Certificate",
     "topikDetail": "4 criteria · authored in v0.9",
-    "visaDocumentSet": "Visa Document Set",
     "visaDetail": "prerequisite-gated — §7 Availability",
-    "tbTestAppointment": "TB Test Appointment",
     "tbDetail": "preparation only — content, not state",
     "canonicalLabel": "Canonical label — rendered verbatim everywhere",
     "checkableBy": "Checkable by",
@@ -2271,7 +2267,6 @@
       "checking": "Checking",
       "toSend": "To send",
       "approved": "Approved",
-      "longTerm": "Long-term",
       "fix": "Changes requested"
     },
     "detail": {
@@ -2393,7 +2388,13 @@
         "photo": "Photo × 2",
         "application": "Application form",
         "topik": "TOPIK certificate",
-        "bank": "Bank balance certificate"
+        "bank": "Bank balance certificate",
+        "bankBalance": "Bank papers",
+        "selfIntroduction": "Self-introduction",
+        "studyPlan": "Study plan",
+        "tbTest": "TB certificate",
+        "visaPapers": "Visa papers",
+        "embassyReceipt": "Embassy receipt"
       },
       "passport": {
         "attempt": "Attempt {n}",
@@ -2566,6 +2567,69 @@
         "decisionApproved": "Approved",
         "decisionReopened": "New copy requested",
         "otherFiles": "Other files"
+      },
+      "issueDate": {
+        "title": "Issue date of {doc}",
+        "label": "Issue date",
+        "help": "The date printed on the certificate.",
+        "fixed": "The date can't be changed after you approve.",
+        "required": "Enter the certificate's issue date.",
+        "invalid": "The issue date can't be in the future or more than a year ago.",
+        "outOfWindow": "The issue date must be between {min} and {max}.",
+        "tooOld": "This certificate is too old for the embassy date. Ask for a new one instead.",
+        "approve": "Approve",
+        "clear": "Clear"
+      },
+      "side": {
+        "score": "Student's score",
+        "balance": "Reported balance",
+        "hospital": "Chosen hospital",
+        "level": "Level",
+        "target": "Target",
+        "latest": "Latest report",
+        "parentSupport": "Parent support",
+        "passed": "Passed",
+        "belowTarget": "Below target",
+        "certificateHeld": "Certificate held",
+        "parentNeeded": "Needed: latest owner {owner} at send",
+        "parentNotNeeded": "Not needed",
+        "noTarget": "No bank target",
+        "lowerThanLast": "Lower than last report",
+        "sourcePlan": "from the plan",
+        "sourceProgram": "from the program",
+        "sourceRoute": "from the route",
+        "sourceNone": "No savings goal"
+      },
+      "owner": {
+        "father": "Father",
+        "mother": "Mother",
+        "mine": "Mine",
+        "joint": "Joint"
+      },
+      "reuse": {
+        "approvedFrom": "Approved · from {source}",
+        "openSource": "Open {source} review",
+        "tooOld": "Issued {date} · too old for {embassy}"
+      },
+      "reuseSource": {
+        "passport": "Passport",
+        "legalized": "Legalized papers",
+        "tb": "TB certificate",
+        "topik": "TOPIK certificate",
+        "bank": "Bank certificate",
+        "admission": "Certificate of Admission",
+        "tuition": "Tuition receipt",
+        "studyPlan": "Study plan"
+      },
+      "decideErrors": {
+        "NOT_REVIEWABLE": "This page is read-only. Nothing can be decided here.",
+        "LATER_STEP_STARTED": "The student has already started the next step. Send it back from there instead.",
+        "RECORD_LOCKED": "A later step already has a record, so this can't change."
+      },
+      "hospitals": {
+        "nine-star": "Nine Star Polyclinic",
+        "bawga": "Bawga Theiddhi Hospital",
+        "mandalar": "Mandalar Hospital"
       }
     },
     "plan": {
@@ -2648,6 +2712,15 @@
         "confirmed": "Confirmed",
         "changeRequested": "Change requested"
       }
+    },
+    "staffUpload": {
+      "restart": "The upload didn't finish. Please pick the file again.",
+      "retry": "The file service is busy. Try again in a moment.",
+      "unsupported": "This file type isn't allowed.",
+      "tooLarge": "The file is larger than 25 MB.",
+      "tooMany": "Too many files are waiting. Finish or remove one first.",
+      "stale": "Something changed. Refresh the page and try again.",
+      "failed": "The file couldn't be uploaded."
     }
   },
   "consultations": {
@@ -2966,7 +3039,8 @@
       "approvedNoName": "v{n} · approved",
       "notSentYet": "Not sent yet",
       "remind": "Remind",
-      "view": "View"
+      "view": "View",
+      "opensOn": "Opens {date}"
     },
     "by": "by {date}",
     "actionLabel": "Action"
@@ -3010,6 +3084,7 @@
     "planConfirmed": "Plan v{version} confirmed",
     "planConfirmedApp": "Plan v{version} confirmed · in app",
     "planConfirmedInPerson": "Plan v{version} confirmed · in person",
+    "planWithdrawn": "Plan v{version} withdrawn",
     "by": "{line} · {name}",
     "ownerChanged": "Owner: {from} → {to}",
     "ownerUnassigned": "Unassigned",
@@ -3130,7 +3205,8 @@
       "NO_JOURNEY": "This student hasn’t finished onboarding yet.",
       "OPEN_BOOKING": "This student has an open booking. The page has refreshed.",
       "ALREADY_DONE": "A consultation is already recorded. The page has refreshed.",
-      "failed": "Could not save. Check your connection and try again."
+      "failed": "Could not save. Check your connection and try again.",
+      "PRACTICE_NOT_RESCHEDULABLE": "Interview practice can't be rescheduled. Cancel it and ask the student to book again."
     }
   },
   "outcomeNotes": {
