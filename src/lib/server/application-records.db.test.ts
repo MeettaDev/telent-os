@@ -1,7 +1,8 @@
 // 10.2 application records on the real database (Neon), inside one transaction that always rolls
-// back (no rows remain). Student 9's locked application is opened to the result step inside it; the
-// actions run through the real SQL tx (journey lock, 09.0 core, triggers), each in a savepoint like
-// its own transaction. Run: npm run review:db-test (skipped by npm test).
+// back (no rows remain). Only the named test record UAT student 13 is used: its locked application
+// is opened to the result step inside the transaction. The actions run through the real SQL tx
+// (journey lock, 09.0 core, triggers), each in a savepoint like its own transaction.
+// Run: npm run review:db-test (skipped by npm test).
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { z } from "zod";
@@ -12,7 +13,7 @@ const opts = {
   concurrency: false,
 };
 
-const STUDENT = 9;
+const STUDENT = 13;
 
 type Mods = {
   db: typeof import("./db").db;
@@ -74,7 +75,7 @@ test("result + invoice in one transaction, rollback on a bad file, relock, PLAN_
               JOIN task_steps s ON s.task_id = t.id
             WHERE j.student_id = ${STUDENT}::int AND j.status = 'active'`,
         );
-        assert.ok(steps.length > 0, "student 9 needs an active application task");
+        assert.ok(steps.length > 0, "UAT student 13 needs an active university-application task");
         const id = (key: string) => steps.find((s) => s.key === key)?.id ?? "";
         const statusOf = async (key: string) =>
           z.array(z.object({ status: z.string() })).parse(
@@ -119,7 +120,7 @@ test("result + invoice in one transaction, rollback on a bad file, relock, PLAN_
               confirmed_at = NULL, confirmed_by = NULL, confirmation_method = NULL
             FROM student_journeys j JOIN student_checklists c ON c.id = j.active_checklist_id
             WHERE j.student_id = ${STUDENT}::int AND j.status = 'active' AND sp.journey_id = j.id`;
-        assert.equal(seeded, 1, "student 9 needs a plan row");
+        assert.equal(seeded, 1, "UAT student 13 needs a plan row");
         assert.deepEqual(await result("accepted"), { ok: false, code: "PLAN_PENDING" });
 
         // A completed staff upload on acceptance-tuition (uploadable while the result is current).
