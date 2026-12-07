@@ -243,7 +243,7 @@ export function useStudentPlan(id: number | null) {
 }
 
 /**
- * The Long-term goals card from GET /api/students/[id]/long-term-goals (09.3). Stale after 4 minutes
+ * The Long-term goals card from GET /api/students/[id]/long-term-goals (09.3). Refetched every 4 minutes
  * (signed slip links last 5) or when a write invalidates `studentKeys.all`. `id` null never fetches.
  */
 export function useLongTermGoals(id: number | null) {
@@ -251,7 +251,8 @@ export function useLongTermGoals(id: number | null) {
   return useQuery({
     queryKey: studentKeys.longTermGoals(id ?? 0),
     enabled: id !== null,
-    staleTime: 4 * 60_000, // slip links expire after 5 minutes: refetch before they go stale
+    staleTime: 4 * 60_000,
+    refetchInterval: 4 * 60_000, // slip links expire after 5 minutes: refresh them before they do
     refetchOnMount: true,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

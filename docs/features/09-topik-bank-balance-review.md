@@ -197,3 +197,11 @@ Area grill 2026-12-03: see the [mobile doc](../../../meetta-v3/docs/features/09-
 
 ## Links
 - [Mobile 09](../../../meetta-v3/docs/features/09-topik-bank-balance.md) · [07 Passport review](07-passport-review.md) · [08 review](08-photo-legalized-papers-review.md) · [11 Visa review](11-visa-review.md) · [17 Catalog](17-catalog-management.md)
+
+## Area review follow-ups (2026-12-07, none blocking)
+
+Thermonuclear review over the whole area found no blocking issue. Fixed: the card now refetches every 4 minutes so slip links never expire on screen (`useLongTermGoals`). Deferred:
+- One shared TOPIK current-cycle read: the rule "records after the latest `topik_retake`" lives in `topik-current-registrations.ts`, `long-term-goals.ts` (`inCycle`, held), `topik-sessions.ts` (`cycleOf`, search lateral) and meetta-v3 `server/topik/handler-factory.ts`. The Students table Level reads scores after the current registration, the card after the latest retake; they agree only while no score can be written between a retake and the next registration.
+- Split `topik-sessions.ts` (734 lines) into sessions, staff writes and students reader; drop the double staleness check in `writer()` with the cycle change.
+- `currentRegistrationsFor(journeyId)` for the per-student reads; shared row cells for `TopikCalendarView` / `StudentsTable`.
+- Mobile: one `useStepAction` for bank and TOPIK actions, and a cross-area `ownerFetch` helper.

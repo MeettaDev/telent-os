@@ -716,3 +716,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Avatars: the student's Google photo (`users.image` through `googleImage()`, added to the inbox thread read; no schema change). Without one, the initial on one of 8 soft tones chosen by student id, in light and dark.
 - Phone: 44 px touch targets on the tabs and load-more.
 - Validation: typecheck, lint, 1243 tests pass, build. Checked in the browser at 375/768/1440 in English and Myanmar, light and dark, on test students only. Not seen yet: the Waiting badge (no waiting thread), the iPhone keyboard.
+
+## 2026-12-07 — 09 area review fix: card slip links
+
+- `useLongTermGoals` refetches every 4 minutes, so the card's 5-minute signed slip links never expire on screen (area 09 edge-case review, finding 1). The other review findings are non-blocking refactors, listed under "Area review follow-ups" in `docs/features/09-topik-bank-balance-review.md`. Validation: typecheck, lint, build.
