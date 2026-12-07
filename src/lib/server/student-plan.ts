@@ -66,6 +66,8 @@ export type WithdrawOutcome = {
   /** A replacement (sent, newer than the active checklist's plan version) is out. */
   replacement: boolean;
   planVersion: number | null;
+  /** A plan_withdrawals row on the journey restored the current plan version (a retry landed). */
+  withdrawn: boolean;
 };
 
 export type PlanStore = {
@@ -277,7 +279,9 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
           RETURNING id)
       SELECT (SELECT version FROM upd) AS version,
         EXISTS (SELECT 1 FROM cur, c WHERE cur.status = 'sent' AND cur.version > c.plan_version) AS replacement,
-        (SELECT version FROM cur) AS "planVersion"`;
+        (SELECT version FROM cur) AS "planVersion",
+        EXISTS (SELECT 1 FROM plan_withdrawals w, j, cur
+          WHERE w.journey_id = j.id AND w.restored_version = cur.version) AS withdrawn`;
     return row;
   },
 });
@@ -507,9 +511,10 @@ export function createPlanActions({
       log(`plan.replacement_withdrawn student=${row.studentId} version=${seen.version} by=${staff.userId}`);
       return { ok: true, version: seen.version };
     }
-    // A retry after it landed: the plan is confirmed at expected + 1.
+    // A retry after it landed: the plan is at expected + 1 because a withdrawal restored it. The
+    // same version from elsewhere (the student confirmed the replacement) is stale.
     if (seen.planVersion === row.expectedPlanVersion + 1 && !seen.replacement)
-      return { ok: true, version: seen.planVersion };
+      return seen.withdrawn ? { ok: true, version: seen.planVersion } : { ok: false, code: "STALE_VERSION" };
     if (!seen.replacement) return { ok: false, code: "NOT_FOUND" };
     return { ok: false, code: "STALE_VERSION" };
   }

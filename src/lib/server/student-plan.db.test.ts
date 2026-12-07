@@ -97,7 +97,7 @@ test("withdraw: a stale version writes neither the plan nor a plan_withdrawals r
     const seen = await m.plan
       .sqlPlanStore(tx)
       .withdraw({ studentId: STUDENT, expectedPlanVersion: version + 5, staffId });
-    assert.deepEqual(seen, { version: null, replacement: true, planVersion: version });
+    assert.deepEqual(seen, { version: null, replacement: true, planVersion: version, withdrawn: false });
     assert.equal((await withdrawals(tx, journeyId)).length, before);
   });
 });
@@ -118,4 +118,44 @@ test("withdraw: the restore logs the staff id, the time and the withdrawn versio
       recent: true,
     });
   });
+});
+
+const counts = async (tx: Tx | typeof m.db) =>
+  z.array(z.object({ withdrawals: z.number(), plans: z.string() })).parse(
+    await tx.$queryRaw`
+      SELECT (SELECT count(*)::int FROM plan_withdrawals) AS withdrawals,
+        (SELECT md5(string_agg(sp.journey_id || sp.version || sp.status::text, ',' ORDER BY sp.journey_id))
+         FROM student_plans sp) AS plans`,
+  )[0];
+
+test("withdraw retry: ok only when a plan_withdrawals row restored N+1; N+1 from a student confirm → STALE_VERSION", opts, async () => {
+  const before = await counts(m.db);
+  const actions = (tx: Tx) =>
+    m.plan.createPlanActions({ getStaff: async () => ({ userId: staffId }), store: m.plan.sqlPlanStore(tx), log: () => {} });
+
+  // Withdrawn, then retried with the same expected version.
+  await rolledBack(async (tx) => {
+    const { version } = await seedReplacement(tx);
+    const first = await actions(tx).withdrawPlanReplacement({ studentId: STUDENT, expectedPlanVersion: version });
+    assert.deepEqual(first, { ok: true, version: version + 1 });
+    const seen = await m.plan.sqlPlanStore(tx).withdraw({ studentId: STUDENT, expectedPlanVersion: version, staffId });
+    assert.deepEqual(seen, { version: null, replacement: false, planVersion: version + 1, withdrawn: true });
+    const retry = await actions(tx).withdrawPlanReplacement({ studentId: STUDENT, expectedPlanVersion: version });
+    assert.deepEqual(retry, { ok: true, version: version + 1 });
+  });
+
+  // The student confirmed the replacement instead: the plan is at N+1, but nothing was withdrawn.
+  await rolledBack(async (tx) => {
+    const { journeyId, version } = await seedReplacement(tx);
+    await tx.$executeRaw`
+      UPDATE student_plans SET status = 'confirmed', version = version + 1, confirmed_at = now(),
+          confirmed_by = ${STUDENT}::int, confirmation_method = 'student_acceptance'
+        WHERE journey_id = ${journeyId}`;
+    const seen = await m.plan.sqlPlanStore(tx).withdraw({ studentId: STUDENT, expectedPlanVersion: version, staffId });
+    assert.deepEqual(seen, { version: null, replacement: false, planVersion: version + 1, withdrawn: false });
+    const retry = await actions(tx).withdrawPlanReplacement({ studentId: STUDENT, expectedPlanVersion: version });
+    assert.deepEqual(retry, { ok: false, code: "STALE_VERSION" });
+  });
+
+  assert.deepEqual(await counts(m.db), before);
 });

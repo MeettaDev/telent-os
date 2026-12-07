@@ -51,7 +51,7 @@ const store: PlanStore = {
   },
 };
 const withdrawn: unknown[] = [];
-let withdrawOutcome: WithdrawOutcome = { version: null, replacement: false, planVersion: null };
+let withdrawOutcome: WithdrawOutcome = { version: null, replacement: false, planVersion: null, withdrawn: false };
 
 const rawOptions = {
   routes: [{ id: "d2", code: "d2", labelKey: "catalog.routes.d2" }],
@@ -687,7 +687,7 @@ test("withdrawPlanReplacement: FORBIDDEN without staff, INVALID input, both befo
 
 test("withdrawPlanReplacement: written → ok with N+1 and a log line; retry after it landed → ok", async () => {
   staff = { userId: 7 };
-  withdrawOutcome = { version: 4, replacement: true, planVersion: 3 };
+  withdrawOutcome = { version: 4, replacement: true, planVersion: 3, withdrawn: true };
   assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: true, version: 4 });
   assert.ok(logged.some((l) => l.startsWith("plan.replacement_withdrawn student=13 version=4 by=7")));
   // The plan_withdrawals actor is the session's staff id, never input (staffId in input is INVALID).
@@ -696,14 +696,26 @@ test("withdrawPlanReplacement: written → ok with N+1 and a log line; retry aft
     await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3, staffId: 1 }),
     { ok: false, code: "INVALID" },
   );
-  withdrawOutcome = { version: null, replacement: false, planVersion: 4 };
+  withdrawOutcome = { version: null, replacement: false, planVersion: 4, withdrawn: true };
   assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: true, version: 4 });
+});
+
+test("withdrawPlanReplacement: a retry at N+1 is ok only when a withdrawal restored N+1; otherwise STALE_VERSION", async () => {
+  // The withdrawal landed: plan_withdrawals has restored_version 4 on the journey.
+  withdrawOutcome = { version: null, replacement: false, planVersion: 4, withdrawn: true };
+  assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: true, version: 4 });
+  // N+1 came from elsewhere (the student confirmed the replacement): nothing was withdrawn.
+  withdrawOutcome = { version: null, replacement: false, planVersion: 4, withdrawn: false };
+  assert.deepEqual(
+    await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }),
+    { ok: false, code: "STALE_VERSION" },
+  );
 });
 
 test("withdrawPlanReplacement: no replacement out → NOT_FOUND; another version → STALE_VERSION", async () => {
   staff = { userId: 7 };
-  withdrawOutcome = { version: null, replacement: false, planVersion: 2 };
+  withdrawOutcome = { version: null, replacement: false, planVersion: 2, withdrawn: false };
   assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: false, code: "NOT_FOUND" });
-  withdrawOutcome = { version: null, replacement: true, planVersion: 5 };
+  withdrawOutcome = { version: null, replacement: true, planVersion: 5, withdrawn: false };
   assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: false, code: "STALE_VERSION" });
 });
