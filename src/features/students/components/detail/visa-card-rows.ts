@@ -144,14 +144,3 @@ export function bankWarningFor(c: VisaCase, newDate: string, today: string = yan
   if (!papers || papers.status !== "completed" || papers.bankIssuedOn === null || !newDate) return false;
   return !bankFresh(papers.bankIssuedOn, { embassyDate: newDate }, today);
 }
-
-/**
- * Result correction: true when the current result is More documents and the student has sent
- * visa papers since it was recorded, so saving More documents again asks for them again.
- */
-export function resentSinceMoreDocuments(c: VisaCase): boolean {
-  const result = c.steps.visaResult?.result;
-  const sent = c.steps.visaPapers?.latestAttempt?.submittedAt;
-  if (!result || result.outcome !== "more_documents" || !sent) return false;
-  return new Date(sent).getTime() > new Date(result.recordedAt).getTime();
-}

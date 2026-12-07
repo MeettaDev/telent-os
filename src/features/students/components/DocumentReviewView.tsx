@@ -195,7 +195,7 @@ export function DocumentReviewView({
       )}
       <div className={gridClass}>
         <div className="min-w-0 xl:col-span-3">
-          <ReviewPapers attempt={attempt} docName={docName} />
+          <ReviewPapers attempt={attempt} docName={docName} readOnly={!data.decide} />
         </div>
         <div className="min-w-0 xl:col-span-5">
           <ReviewFiles

@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -67,7 +66,7 @@ export function VisaResultDialog({
   embassyAt: string | null;
   /** When the student handed in at the Embassy, if they did. */
   handedInAt: string | null;
-  /** The student sent papers after the current More documents record. */
+  /** Saving More documents again asks for papers the student already resent (server: `visaResult.resent`). */
   resent: boolean;
   paperOptions: VisaCase["paperOptions"];
   onClose: () => void;
@@ -82,7 +81,7 @@ export function VisaResultDialog({
   const [form, setForm] = useState(() => formOf(initial, paperOptions.map((paper) => paper.code)));
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const { save, pending } = useVisaRecord();
+  const { save, pending } = useVisaRecord({ saved: t.saved, errors: t.errors, onClose, onStale });
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -120,7 +119,7 @@ export function VisaResultDialog({
     }
     setErrors({});
     const { outcome, details, staffNote } = parsed.data;
-    const result = await save({
+    const failed = await save({
       stepId,
       kind: "visa_result",
       outcome,
@@ -128,25 +127,7 @@ export function VisaResultDialog({
       staffNote,
       expectedLatestId: initial?.id ?? null,
     });
-    if (!result) return;
-    if (result.ok) {
-      toast.success(t.saved);
-      onClose();
-      return;
-    }
-    const codes: Record<string, string> = t.errors;
-    const message = codes[result.code] ?? t.errors.failed;
-    if (result.code === "STALE") {
-      toast.error(message);
-      onStale();
-      return;
-    }
-    if (["STEP_NOT_OPEN", "LOCKED_AFTER_ARRIVAL", "NOT_FOUND", "UNAUTHORIZED"].includes(result.code)) {
-      toast.error(message);
-      onClose();
-      return;
-    }
-    setFormError(message);
+    if (failed) setFormError(failed);
   }
 
   const formId = prefix + "form";

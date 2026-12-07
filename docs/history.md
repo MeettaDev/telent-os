@@ -732,3 +732,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Changed: the grill checklist asks for a design of every screen state (locked included) and for how each staff correction behaves while the student's send waits. edge-cases gets a staff × student state cross-check (the line was handed to the user, since this session couldn't edit `.claude/agents`). The user will add web test logins for students 1111/1112/1240 (ROADMAP reminders).
 - Slowest: the permission-check outages, slow Neon and build pauses; no agent login for a locked-stage student.
 - Leftovers (N1, N3–N9, the warning beside PAPERS_WAITING, the receipt header count, legacy visa files) run in their own session.
+
+## 2026-12-07 — 11 Visa leftovers (admin)
+
+- Result dialog: the "already sent new papers" warning now comes from the server (`visaResult.resent` in `visa-case.ts`) and is hidden while visa papers wait for review (the save fails `PAPERS_WAITING` then). Read-only review pages (`decide: false`, the Embassy receipt) drop the "1 paper · 0 OK" count and the paper status (`ReviewPapers` `readOnly`).
+- Area review: the visa case reads run in parallel and the embassy attempt count reuses the latest-attempt read (N3); save outcomes (toast, close, reload on `STALE`) live in `useVisaRecord` (N5); the card's detail line is `detailText` with the Yangon date helpers (N6; dates now show the weekday like the embassy date); `resentSinceMoreDocuments` moved to the server (N7). Skipped N4: reusing the `queries.ts` fetch helpers means exporting them from a shared file other areas are editing. The duplicate result/appointment/papers reads inside `loadVisaFacts` stay (shared 09.0 module, other callers).
+- Validation: typecheck, lint (one existing Inbox warning), tests 1262 pass / 0 fail, build.

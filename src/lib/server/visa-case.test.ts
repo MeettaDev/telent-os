@@ -60,7 +60,6 @@ const facts = (over: Partial<VisaCaseFacts> = {}): VisaCaseFacts => ({
   result: null,
   tbAttempt: { id: "a-tb", attempt: 2, status: "approved", submittedAt: "2026-12-02T03:00:00.000Z" },
   embassyAttempt: null,
-  embassyAttemptCount: 0,
   // Out of order on purpose: the options come back in config.order.
   papers: [paper("form", 1), paper("tb", 3), paper("passport", 2), paper("plan", 4, "not_required")],
   paperAttempts: [
@@ -165,7 +164,7 @@ test("builds the card: records with ids and staff notes, attempts, counts with r
     handedInAt: null,
     latestAttempt: null,
   });
-  assert.deepEqual(c.steps.visaResult, { stepId: "s-res", status: "locked", result: null });
+  assert.deepEqual(c.steps.visaResult, { stepId: "s-res", status: "locked", result: null, resent: false });
   assert.deepEqual(c.paperOptions, [
     { code: "form", title: { en: "FORM", mm: "FORM" } },
     { code: "passport", title: { en: "PASSPORT", mm: "PASSPORT" } },
@@ -182,7 +181,6 @@ test("more documents flags papers (reused included); handed in and result shown 
       paperAttempts: [],
       result,
       embassyAttempt: { id: "a-e", attempt: 1, status: "submitted", submittedAt: "2026-12-21T03:00:00.000Z" },
-      embassyAttemptCount: 1,
       arrivalHasActivity: true,
       visaFacts: visaFacts({
         moreDocuments: { recordedAt: result.recordedAt, paperCodes: ["passport"], message: "Bring it" },
@@ -245,4 +243,33 @@ test("a completed visa-papers step counts every paper approved, reuse kept where
   };
   const r = await mod.getVisaCase(1111, deps());
   assert.deepEqual(r.ok && r.case?.steps.visaPapers?.counts, { approved: 3, total: 3, reused: 2 });
+});
+
+test("resent: More documents, papers sent after it and decided; hidden while they wait (PAPERS_WAITING)", async () => {
+  const result = { ...record("rec-res", "visa_result", "more_documents", { paperCodes: ["form"], message: "m" }), recordedAt: "2026-12-04T03:00:00.000Z" };
+  const steps = (papers: "submitted" | "completed") =>
+    facts().steps.map((s) => (s.key === "visa-papers" ? { ...s, status: papers } : s));
+  const sent = (at: string, status: "submitted" | "approved") => [
+    { id: "a-p1", attempt: 1, status, papers: ["form"], reviews: [], submittedAt: at },
+  ];
+  const resent = async (over: Partial<VisaCaseFacts>) => {
+    loaded = { student: true, facts: facts({ result, ...over }) };
+    const r = await mod.getVisaCase(1111, deps());
+    return r.ok ? r.case?.steps.visaResult?.resent : undefined;
+  };
+  // Sent after the request and decided: the warning shows.
+  assert.equal(await resent({ steps: steps("completed"), paperAttempts: sent("2026-12-05T03:00:00.000Z", "approved") }), true);
+  // Sent after the request, still waiting: the save fails PAPERS_WAITING, so no warning.
+  assert.equal(await resent({ steps: steps("submitted"), paperAttempts: sent("2026-12-05T03:00:00.000Z", "submitted") }), false);
+  // Sent before the request.
+  assert.equal(await resent({ steps: steps("completed"), paperAttempts: sent("2026-12-03T03:00:00.000Z", "approved") }), false);
+  // Not More documents.
+  assert.equal(
+    await resent({
+      result: record("rec-res", "visa_result", "refused", {}),
+      steps: steps("completed"),
+      paperAttempts: sent("2026-12-05T03:00:00.000Z", "approved"),
+    }),
+    false,
+  );
 });

@@ -22,7 +22,7 @@ import { paperStatusOf, stageRequirement } from "./evidence-review-papers";
 // (shared/visa/reuse.ts), the hand-in and Arrival tests through the guards' own SQL
 // (attemptCount, taskActivity), so the card offers exactly what recordStepOutcome accepts.
 // Staff fields (staffNote, record ids for expectedLatestId) are included: staff only.
-// shortcut: reads run one after another outside a transaction, like the checklist read.
+// shortcut: reads run outside a transaction (in parallel), like the checklist read.
 
 const sql = Prisma.sql;
 const VISA_TASK = "visa-application";
@@ -44,9 +44,8 @@ export type VisaCaseFacts = {
   hospital: RecordRow | null;
   result: RecordRow | null;
   tbAttempt: AttemptSummary | null;
+  /** Latest attempt on embassy-submit; any attempt means LOCKED_AFTER_HAND_IN. */
   embassyAttempt: AttemptSummary | null;
-  /** Attempts on the active checklist's embassy-submit (the LOCKED_AFTER_HAND_IN count). */
-  embassyAttemptCount: number;
   /** visa-papers task_papers (config raw: title, order, owner rule). */
   papers: { code: string; requirement: string; config: unknown }[];
   paperAttempts: VisaAttempt[];
@@ -95,7 +94,16 @@ export type VisaCase = {
           latestAttempt: AttemptSummary | null;
         })
       | null;
-    visaResult: (Base & { result: VisaResultShown | null }) | null;
+    visaResult:
+      | (Base & {
+          result: VisaResultShown | null;
+          /**
+           * The result is More documents, the student sent papers after it, and staff decided
+           * them (a waiting attempt makes the save fail PAPERS_WAITING): saving asks again.
+           */
+          resent: boolean;
+        })
+      | null;
   };
   /** Every visa-papers paper in config order (More documents checklist). */
   paperOptions: { code: string; title: Text }[];
@@ -150,12 +158,14 @@ function paperOptionsOf(papers: VisaCaseFacts["papers"]) {
     .map(({ code, title }) => ({ code, title }));
 }
 
+const newestFirst = (attempts: readonly VisaAttempt[]) => [...attempts].sort((a, b) => b.attempt - a.attempt);
+
 function papersOf(f: VisaCaseFacts, status: WorkflowStatus) {
   const papers: VisaPaper[] = f.papers.map((p) => ({ id: p.code, ...p }));
   const derived = f.visaFacts ? deriveVisa(papers, f.paperAttempts, f.visaFacts, status === "completed") : new Map();
   const required = papers.filter((p) => stageRequirement(p.requirement, p.config) === "required");
   const of = (code: string) => derived.get(code);
-  const latest = [...f.paperAttempts].sort((a, b) => b.attempt - a.attempt)[0];
+  const latest = newestFirst(f.paperAttempts)[0];
   return {
     counts: {
       approved: required.filter((p) => of(p.code)?.status === "approved").length,
@@ -174,7 +184,7 @@ function papersOf(f: VisaCaseFacts, status: WorkflowStatus) {
 /** From loadVisaFacts: the own attempt holding `bank` when its 08 status is approved, else the approved reuse source. */
 function bankIssuedOnOf(f: VisaCaseFacts): string | null {
   if (!f.visaFacts) return null;
-  const held = [...f.paperAttempts].sort((a, b) => b.attempt - a.attempt).find((a) => a.papers.includes("bank"));
+  const held = newestFirst(f.paperAttempts).find((a) => a.papers.includes("bank"));
   if (held) return paperStatusOf("bank", f.paperAttempts) === "approved" ? (f.visaFacts.issuedOn[`${held.id}:bank`] ?? null) : null;
   const source = f.visaFacts.config.bank?.reuse ? f.visaFacts.sources.bank : null;
   return source?.approved ? source.issuedOn : null;
@@ -194,6 +204,14 @@ export function buildVisaCase(f: VisaCaseFacts): VisaCase | null {
   const papers = step("visa-papers");
   const embassy = step("embassy-submit");
   const result = step("visa-result");
+  const shownResult = resultOf(f.result);
+  const papersView = papers && { ...papers, documentId: "visa-papers" as const, ...papersOf(f, papers.status) };
+  const sentAt = papersView?.latestAttempt?.submittedAt;
+  const resent =
+    shownResult?.outcome === "more_documents" &&
+    papersView?.status !== "submitted" &&
+    !!sentAt &&
+    new Date(sentAt).getTime() > new Date(shownResult.recordedAt).getTime();
   return {
     taskId: f.task.id,
     taskStatus: f.task.status,
@@ -202,15 +220,15 @@ export function buildVisaCase(f: VisaCaseFacts): VisaCase | null {
     steps: {
       visaNumber: num && { ...num, appointment },
       tbTest: tb && { ...tb, hospitalId, documentId: "tb-test", latestAttempt: f.tbAttempt },
-      visaPapers: papers && { ...papers, documentId: "visa-papers", ...papersOf(f, papers.status) },
+      visaPapers: papersView,
       embassySubmit: embassy && {
         ...embassy,
         documentId: "embassy-receipt",
-        hasAttempt: f.embassyAttemptCount > 0,
+        hasAttempt: f.embassyAttempt !== null,
         handedInAt: f.embassyAttempt?.submittedAt ?? null,
         latestAttempt: f.embassyAttempt,
       },
-      visaResult: result && { ...result, result: resultOf(f.result) },
+      visaResult: result && { ...result, result: shownResult, resent },
     },
     paperOptions: paperOptionsOf(f.papers),
   };
@@ -260,33 +278,42 @@ export function sqlVisaCaseReader(run: RunSql): VisaCaseReader {
       const idOf = (key: VisaStepKey) => steps.find((s) => s.key === key)?.id;
       const tx = sqlStepRecordTx(run);
       const papersStep = idOf("visa-papers");
-      const paperAttempts = papersStep ? await visaAttemptsOf(run, papersStep) : [];
-      const papers = papersStep
-        ? z.array(z.object({ code: z.string(), requirement: z.string(), config: z.unknown() })).parse(
-            await run(sql`
-              SELECT p.paper_code AS code, p.requirement::text AS requirement, p.config
-              FROM task_papers p WHERE p.task_step_id = ${papersStep}::uuid`),
-          )
-        : [];
       // Arrival: the tasks whose prerequisites name visa-result (the guard's own selection).
       const arrival = list.tasks.filter((t) => t.prerequisites.some((p) => p.key === "visa-result"));
+      const [appointment, hospital, result, tbAttempt, embassyAttempt, papers, paperAttempts, arrivalHasActivity] =
+        await Promise.all([
+          latestRecord(run, journeyId, "visa-number", "visa_appointment"),
+          latestRecord(run, journeyId, "tb-test", "tb_hospital"),
+          latestRecord(run, journeyId, "visa-result", "visa_result"),
+          latestAttemptOf(run, idOf("tb-test")),
+          latestAttemptOf(run, idOf("embassy-submit")),
+          papersStep
+            ? run(sql`
+                SELECT p.paper_code AS code, p.requirement::text AS requirement, p.config
+                FROM task_papers p WHERE p.task_step_id = ${papersStep}::uuid`).then((rows) =>
+                z.array(z.object({ code: z.string(), requirement: z.string(), config: z.unknown() })).parse(rows),
+              )
+            : [],
+          papersStep ? visaAttemptsOf(run, papersStep) : [],
+          tx.taskActivity(arrival.map((t) => t.id)),
+        ]);
       return {
         student: true,
         facts: {
           ...base,
           steps,
-          appointment: await latestRecord(run, journeyId, "visa-number", "visa_appointment"),
-          hospital: await latestRecord(run, journeyId, "tb-test", "tb_hospital"),
-          result: await latestRecord(run, journeyId, "visa-result", "visa_result"),
-          tbAttempt: await latestAttemptOf(run, idOf("tb-test")),
-          embassyAttempt: await latestAttemptOf(run, idOf("embassy-submit")),
-          embassyAttemptCount: await tx.attemptCount(checklistId, "embassy-submit"),
+          appointment,
+          hospital,
+          result,
+          tbAttempt,
+          embassyAttempt,
           papers,
           paperAttempts,
+          // Needs the attempts: reuse sources and issue dates of the papers they hold.
           visaFacts: papersStep
             ? await loadVisaFacts(run, { journeyId, checklistId, stepId: papersStep }, paperAttempts, now)
             : null,
-          arrivalHasActivity: await tx.taskActivity(arrival.map((t) => t.id)),
+          arrivalHasActivity,
         },
       };
     },
@@ -300,7 +327,6 @@ const emptyFacts = (): Omit<VisaCaseFacts, "task"> => ({
   result: null,
   tbAttempt: null,
   embassyAttempt: null,
-  embassyAttemptCount: 0,
   papers: [],
   paperAttempts: [],
   visaFacts: null,

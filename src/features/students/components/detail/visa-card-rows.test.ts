@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { VisaCase } from "@/lib/server/visa-case";
-import { bankWarningFor, resentSinceMoreDocuments, visaRows } from "./visa-card-rows";
+import { bankWarningFor, visaRows } from "./visa-card-rows";
 
 const attempt = (status: "submitted" | "changes_requested" | "approved", n = 1) => ({
   id: "a" + n,
@@ -29,7 +29,7 @@ function make(over: Partial<VisaCase["steps"]> = {}, top: Partial<VisaCase> = {}
       embassySubmit: {
         stepId: "s4", status: "locked", documentId: "embassy-receipt", hasAttempt: false, handedInAt: null, latestAttempt: null,
       },
-      visaResult: { stepId: "s5", status: "locked", result: null },
+      visaResult: { stepId: "s5", status: "locked", result: null, resent: false },
       ...over,
     },
     ...top,
@@ -97,7 +97,7 @@ test("Result: Record when current, Change while Arrival is untouched, badge per 
     make(
       {
         visaResult: {
-          stepId: "s5", status,
+          stepId: "s5", status, resent: false,
           result: outcome && {
             id: "r1", outcome, details: outcome === "issued" ? { issuedOn: "2026-12-21" } : outcome === "refused" ? {} : { paperCodes: ["bank"], message: "m" },
             staffNote: null, recordedAt: "2026-12-21T00:00:00Z",
@@ -151,7 +151,7 @@ test("a locked step offers no Change; an Issued row shows its issue date", () =>
   const result = (status: "locked" | "completed") =>
     make({
       visaResult: {
-        stepId: "s5", status,
+        stepId: "s5", status, resent: false,
         result: { id: "r1", outcome: "issued", details: { issuedOn: "2026-12-21" }, staffNote: null, recordedAt: "2026-12-22T00:00:00Z" },
       },
     });
@@ -159,35 +159,4 @@ test("a locked step offers no Change; an Issued row shows its issue date", () =>
   const issued = row(visaRows(result("completed"), 7), "result");
   assert.equal(issued?.action?.kind, "changeResult");
   assert.deepEqual(issued?.detail, { kind: "result", outcome: "issued", at: "2026-12-22T00:00:00Z", issuedOn: "2026-12-21" });
-});
-
-test("resend note: More documents recorded, then the student sent papers after it", () => {
-  const build = (outcome: "more_documents" | "issued", sentAt: string | null) =>
-    make({
-      visaResult: {
-        stepId: "s5", status: "current",
-        result: {
-          id: "r1", outcome,
-          details: outcome === "issued" ? { issuedOn: "2026-12-21" } : { paperCodes: ["bank"], message: "m" },
-          staffNote: null, recordedAt: "2026-12-21T00:00:00Z",
-        },
-      },
-      visaPapers: {
-        stepId: "s3", status: "submitted", documentId: "visa-papers",
-        counts: { approved: 0, total: 3, reused: 0 }, openAttempt: true, flagged: false, bankIssuedOn: null,
-        latestAttempt: sentAt ? attempt("submitted", 2) && { ...attempt("submitted", 2), submittedAt: sentAt } : null,
-      },
-    });
-  assert.equal(resentSinceMoreDocuments(build("more_documents", "2026-12-22T00:00:00Z")), true);
-  assert.equal(resentSinceMoreDocuments(build("more_documents", "2026-12-20T00:00:00Z")), false);
-  assert.equal(resentSinceMoreDocuments(build("more_documents", null)), false);
-  assert.equal(resentSinceMoreDocuments(build("issued", "2026-12-22T00:00:00Z")), false);
-  assert.equal(resentSinceMoreDocuments(make()), false);
-  // Decided case: the student resent and staff approved (visa-papers completed); saving More
-  // documents again is allowed and asks again, so the warning shows.
-  const decided = build("more_documents", "2026-12-22T00:00:00Z");
-  const papers = decided.steps.visaPapers;
-  assert.ok(papers?.latestAttempt);
-  decided.steps.visaPapers = { ...papers, status: "completed", openAttempt: false, latestAttempt: { ...papers.latestAttempt, status: "approved" } };
-  assert.equal(resentSinceMoreDocuments(decided), true);
 });

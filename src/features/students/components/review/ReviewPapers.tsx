@@ -9,9 +9,12 @@ import { useLocale } from "@/providers/locale-provider";
 export function ReviewPapers({
   attempt,
   docName,
+  readOnly = false,
 }: {
   attempt: ReviewAttempt;
   docName: string;
+  /** A view-only page (`decide: false`, e.g. the Embassy receipt): no OK count or review status. */
+  readOnly?: boolean;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.review;
@@ -21,9 +24,11 @@ export function ReviewPapers({
   return (
     <Card>
       <CardContent className="p-4">
-        <h2 className="px-1 pb-3 text-xs font-semibold uppercase text-primary-hover">
-          {p.paperCountOne.replace("{ok}", approved ? "1" : "0")}
-        </h2>
+        {!readOnly && (
+          <h2 className="px-1 pb-3 text-xs font-semibold uppercase text-primary-hover">
+            {p.paperCountOne.replace("{ok}", approved ? "1" : "0")}
+          </h2>
+        )}
         <div
           aria-current="true"
           className="flex items-center gap-3 rounded-xl border border-primary bg-primary-tint px-3 py-2.5"
@@ -46,8 +51,8 @@ export function ReviewPapers({
               {docName}
             </span>
             <span className="mt-1 block text-xs leading-4.5 text-muted-foreground">
-              v{attempt.attempt} ·{" "}
-              {approved ? p.paperOk : fix ? p.paperFix : p.paperNew}
+              v{attempt.attempt}
+              {!readOnly && <> · {approved ? p.paperOk : fix ? p.paperFix : p.paperNew}</>}
             </span>
           </span>
         </div>

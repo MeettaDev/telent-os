@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StudentDialogFrame } from "@/features/students/components/StudentDialogFrame";
@@ -19,8 +18,6 @@ import { Field } from "./OutcomeField";
 import { useVisaRecord } from "./useVisaRecord";
 import { bankWarningFor } from "./visa-card-rows";
 
-/** Codes after which the dialog reloads with the latest; any other refusal closes it. */
-const RELOAD = "STALE";
 const FIELD_ORDER = ["applicationNumber", "date", "time", "locationEn", "locationMm"] as const;
 
 /**
@@ -53,7 +50,7 @@ export function EmbassyDetailsDialog({
   const [form, setForm] = useState<EmbassyForm>(() => embassyFormOf(initial?.details ?? null));
   const [errors, setErrors] = useState<Partial<Record<keyof EmbassyForm, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const { save, pending } = useVisaRecord();
+  const { save, pending } = useVisaRecord({ saved: t.saved, errors: t.errors, onClose, onStale });
   const bankWarning = bankWarningFor(visa, form.date);
 
   const set = (key: keyof EmbassyForm) => (value: string) => {
@@ -89,31 +86,13 @@ export function EmbassyDetailsDialog({
       return;
     }
     setErrors({});
-    const result = await save({
+    const failed = await save({
       stepId,
       kind: "visa_appointment",
       details: parsed.data,
       expectedLatestId: initial?.id ?? null,
     });
-    if (!result) return;
-    if (result.ok) {
-      toast.success(t.saved);
-      onClose();
-      return;
-    }
-    const messages: Record<string, string> = t.errors;
-    const message = messages[result.code] ?? t.errors.failed;
-    if (result.code === RELOAD) {
-      toast.error(message);
-      onStale();
-      return;
-    }
-    if (["STEP_NOT_OPEN", "LOCKED_AFTER_HAND_IN", "NOT_FOUND", "UNAUTHORIZED"].includes(result.code)) {
-      toast.error(message);
-      onClose();
-      return;
-    }
-    setFormError(message);
+    if (failed) setFormError(failed);
   }
 
   const formId = prefix + "form";

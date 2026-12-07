@@ -8,7 +8,8 @@ import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { yangonDay, yangonTime } from "@/features/students/lib/detail-labels";
+import type { Dictionary, Locale } from "@/common/i18n/dictionaries";
+import { yangonDateDay, yangonDay, yangonTime } from "@/features/students/lib/detail-labels";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
 import { studentKeys } from "@/features/students/queries";
 import type { JourneyStage } from "@/features/students/types/list";
@@ -17,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { EmbassyDetailsDialog } from "./EmbassyDetailsDialog";
 import { VisaResultDialog } from "./VisaResultDialog";
-import { resentSinceMoreDocuments, visaRows, type VisaAction, type VisaBadge, type VisaRow } from "./visa-card-rows";
+import { visaRows, type VisaAction, type VisaBadge, type VisaRow } from "./visa-card-rows";
 
 const badgeVariant = {
   locked: "secondary",
@@ -160,7 +161,7 @@ export function VisaCard({ studentId, stage }: { studentId: number; stage: Journ
           latest={visaResult.result}
           embassyAt={visa.embassyAt}
           handedInAt={visa.steps.embassySubmit?.handedInAt ?? null}
-          resent={resentSinceMoreDocuments(visa)}
+          resent={visaResult.resent}
           paperOptions={visa.paperOptions}
           onClose={close}
           onStale={() => void reload()}
@@ -171,50 +172,48 @@ export function VisaCard({ studentId, stage }: { studentId: number; stage: Journ
   );
 }
 
+type VisaText = Dictionary["studentWorkspace"]["visa"];
+
+/** A row's one line of detail (feature doc 11.2 table); dates on the Yangon day. */
+function detailText(d: VisaRow["detail"], t: VisaText, hospitals: Record<string, string>, locale: Locale): string | null {
+  if (!d) return null;
+  switch (d.kind) {
+    case "notAdded":
+      return t.detail.notAdded;
+    case "waiting":
+      return t.detail.waiting;
+    case "embassy":
+      return t.detail.embassy
+        .replace("{number}", d.applicationNumber)
+        .replace("{date}", yangonDay(d.embassyAt, locale))
+        .replace("{time}", yangonTime(d.embassyAt, locale))
+        .replace("{location}", locale === "my" && d.location.mm ? d.location.mm : d.location.en);
+    case "tb": {
+      const hospital = d.hospitalId ? (hospitals[d.hospitalId] ?? d.hospitalId) : t.detail.tbNoHospital;
+      return d.attempt === null
+        ? t.detail.tbNoAttempt.replace("{hospital}", hospital)
+        : t.detail.tb.replace("{hospital}", hospital).replace("{n}", String(d.attempt));
+    }
+    case "papers":
+      return t.detail.papers
+        .replace("{approved}", String(d.approved))
+        .replace("{total}", String(d.total))
+        .replace("{reused}", String(d.reused));
+    case "handedIn":
+      return d.at ? t.detail.handedIn.replace("{date}", yangonDay(d.at, locale)) : null;
+    case "result":
+      return d.outcome === "issued" && d.issuedOn
+        ? t.detail.issued.replace("{date}", yangonDateDay(d.issuedOn, locale))
+        : t.detail.result
+            .replace("{outcome}", t.badge[d.outcome === "issued" ? "issued" : d.outcome === "refused" ? "refused" : "moreDocuments"])
+            .replace("{date}", yangonDay(d.at, locale));
+  }
+}
+
 function VisaRowItem({ row, onOpen }: { row: VisaRow; onOpen: (kind: Open["kind"], element: HTMLElement) => void }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.visa;
-  const hospitals: Record<string, string> = dictionary.studentWorkspace.review.hospitals;
-  const tag = locale === "my" ? "my-MM" : "en-GB";
-  const day = (iso: string) =>
-    new Intl.DateTimeFormat(tag, { day: "numeric", month: "short", timeZone: "Asia/Yangon" }).format(new Date(iso));
-  const d = row.detail;
-  const detail = !d
-    ? null
-    : d.kind === "notAdded"
-      ? t.detail.notAdded
-      : d.kind === "waiting"
-        ? t.detail.waiting
-        : d.kind === "embassy"
-          ? t.detail.embassy
-              .replace("{number}", d.applicationNumber)
-              .replace("{date}", yangonDay(d.embassyAt, locale))
-              .replace("{time}", yangonTime(d.embassyAt, locale))
-              .replace("{location}", locale === "my" && d.location.mm ? d.location.mm : d.location.en)
-          : d.kind === "tb"
-            ? (() => {
-                const hospital = d.hospitalId ? (hospitals[d.hospitalId] ?? d.hospitalId) : t.detail.tbNoHospital;
-                return d.attempt === null
-                  ? t.detail.tbNoAttempt.replace("{hospital}", hospital)
-                  : t.detail.tb.replace("{hospital}", hospital).replace("{n}", String(d.attempt));
-              })()
-            : d.kind === "papers"
-              ? t.detail.papers
-                  .replace("{approved}", String(d.approved))
-                  .replace("{total}", String(d.total))
-                  .replace("{reused}", String(d.reused))
-              : d.kind === "handedIn"
-                ? d.at
-                  ? t.detail.handedIn.replace("{date}", day(d.at))
-                  : null
-                : d.outcome === "issued" && d.issuedOn
-                  ? t.detail.issued.replace("{date}", day(d.issuedOn + "T12:00:00+06:30"))
-                  : t.detail.result
-                    .replace(
-                      "{outcome}",
-                      t.badge[d.outcome === "issued" ? "issued" : d.outcome === "refused" ? "refused" : "moreDocuments"],
-                    )
-                    .replace("{date}", day(d.at));
+  const detail = detailText(row.detail, t, dictionary.studentWorkspace.review.hospitals, locale);
   const title = t.rows[row.key];
 
   return (
