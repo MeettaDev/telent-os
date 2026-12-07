@@ -138,7 +138,8 @@ export type StepRecordTx = {
   /** Locks the active journey holding step `stepId` (FOR UPDATE); null when none. */
   lockJourneyOfStep(stepId: string, studentId?: number): Promise<LockedJourney | null>;
   step(journeyId: string, stepId: string): Promise<StepOnJourney | null>;
-  recordByRequest(stepId: string, requestId: string): Promise<RecordRow | null>;
+  /** The row a requestId wrote, with its step_record_files ids in sort_order. */
+  recordByRequest(stepId: string, requestId: string): Promise<(RecordRow & { fileIds: string[] }) | null>;
   latestRecord(journeyId: string, stepKey: string, kind: string): Promise<RecordRow | null>;
   checklist(checklistId: string): Promise<Checklist>;
   /** Attempts on the active checklist's copy of `stepKey`. */
@@ -151,6 +152,8 @@ export type StepRecordTx = {
   topikTarget(checklistId: string): Promise<TopikTarget | null>;
   /** The visa-papers status recomputed from its papers (reuse included), or null when no step. */
   visaPapersStatus(checklistId: string, journeyId: string): Promise<WorkflowStatus | null>;
+  /** The paper codes of the checklist's visa-papers step (task_papers). */
+  visaPaperCodes(checklistId: string): Promise<string[]>;
   insert(row: NewRecord): Promise<RecordRow>;
   apply(change: StatusChange): Promise<void>;
 };
@@ -278,15 +281,18 @@ export async function recordInTx(
   // compares the stored row with the same normalized values.
   const shape = parseRecord(kind, { outcome, details: input.details });
 
-  // A repeated requestId replays before any other check, only for the same writer, kind, outcome
-  // and details; anything else is another request reusing the id.
+  // A repeated requestId replays before any other check, only for the same writer, kind, outcome,
+  // details, staff note (normalized as inserted) and file ids in order; anything else is another
+  // request reusing the id.
   const replay = await tx.recordByRequest(step.id, input.requestId);
   if (replay)
     return replay.kind === kind &&
       replay.recordedBy === staffId &&
       shape.success &&
       replay.outcome === (shape.data.outcome ?? null) &&
-      isDeepStrictEqual(replay.details, shape.data.details)
+      isDeepStrictEqual(replay.details, shape.data.details) &&
+      replay.staffNote === input.staffNote &&
+      isDeepStrictEqual(replay.fileIds, input.fileIds.map((id) => id.toLowerCase()))
       ? { ok: true, record: shown(replay), replayed: true }
       : fail("REQUEST_REUSED");
 
@@ -330,6 +336,12 @@ export async function recordInTx(
   const arrivalTasks = before.tasks.filter((t) => t.prerequisites.some((p) => p.key === "visa-result"));
   if (kind === "visa_result" && (await tx.taskActivity(arrivalTasks.map((t) => t.id))))
     return fail("LOCKED_AFTER_ARRIVAL");
+  // More documents names only papers of this checklist's visa-papers step.
+  if (kind === "visa_result" && outcome === "more_documents") {
+    const known = new Set(await tx.visaPaperCodes(checklistId));
+    const codes = z.object({ paperCodes: z.array(z.string()) }).parse(details).paperCodes;
+    if (!codes.every((c) => known.has(c))) return fail("INVALID");
+  }
 
   const record = await tx.insert({
     journeyId: journey.journeyId,
@@ -565,9 +577,12 @@ export function sqlStepRecordTx(run: RunSql): StepRecordTx {
     },
     async recordByRequest(stepId, requestId) {
       const [row] = await run(sql`
-        SELECT ${RECORD_COLUMNS} FROM step_records r
+        SELECT ${RECORD_COLUMNS},
+          COALESCE((SELECT array_agg(f.evidence_file_id::text ORDER BY f.sort_order)
+            FROM step_record_files f WHERE f.step_record_id = r.id), '{}') AS "fileIds"
+        FROM step_records r
         WHERE r.task_step_id = ${stepId}::uuid AND r.request_id = ${requestId}::uuid`);
-      return row ? recordRowSchema.parse(row) : null;
+      return row ? recordRowSchema.extend({ fileIds: z.array(z.string()) }).parse(row) : null;
     },
     latestRecord: (journeyId, stepKey, kind) => latestRecord(run, journeyId, stepKey, kind),
     checklist: (checklistId) => readChecklist(run, checklistId),
@@ -599,9 +614,17 @@ export function sqlStepRecordTx(run: RunSql): StepRecordTx {
     },
     topikTarget: (checklistId) => checklistTopikTarget(run, checklistId),
     visaPapersStatus: (checklistId, journeyId) => visaPapersStatus(run, journeyId, checklistId),
+    async visaPaperCodes(checklistId) {
+      const rows = await run(sql`
+        SELECT p.paper_code AS code FROM student_checklist_tasks ct
+          JOIN task_steps s ON s.task_id = ct.task_id AND s.step_key = 'visa-papers'
+          JOIN task_papers p ON p.task_step_id = s.id
+        WHERE ct.checklist_id = ${checklistId}::uuid`);
+      return z.array(z.object({ code: z.string() })).parse(rows).map((r) => r.code);
+    },
     async insert(r) {
       const [row] = await run(sql`
-        INSERT INTO step_records (task_step_id, task_id, journey_id, kind, outcome, details,
+        INSERT INTO step_records AS r (task_step_id, task_id, journey_id, kind, outcome, details,
           staff_note, recorded_by, request_id)
         VALUES (${r.stepId}::uuid, ${r.taskId}::uuid, ${r.journeyId}, ${r.kind}, ${r.outcome},
           ${json(r.details)}, ${r.staffNote}, ${r.recordedBy}::int, ${r.requestId}::uuid)

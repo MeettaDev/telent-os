@@ -624,3 +624,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck 0, lint 0 errors, `npm test` 1113 pass, 0 fail, 73 skipped, `npm run build` passes; DB tests rolled back. Security: 1 blocking (update snapshot) fixed. Edge-cases: none blocking; dialog refetch and stale close fixed. Row-lock live test: an update waits behind the student send's `FOR SHARE` (rolled back).
 - Test sessions on Neon: "UAT 09.1 A" (re-dated for a test, restored to test 2026-12-07, score 2026-12-08) and "UAT 09.1 B" (version 2) stay active for area 09 testing and get retired after the area UAT; "UAT 09.1 dup edited" and "UAT 09.1 past" are retired.
 - Myanmar text is on the review list. Next: 09.2 bank balance (mobile).
+
+## 2026-12-07 — 11.2 Visa review and result
+
+- Student page Visa card (`VisaCard.tsx`, rows in `visa-card-rows.ts`) on `GET /api/students/[id]/visa` (`getVisaCase`, staff only, this student's active checklist, `no-store`): embassy details, TB, visa papers counts with reused, hand-in, result; actions Add/Change embassy details, Open review/View, View receipt, Record/Change result. `EmbassyDetailsDialog` and `VisaResultDialog` (Issued, More documents with paper checklist and message, Refused, staff note) save through 09.0's `recordStepOutcome`; field rules in `lib/visa-records.ts`. Warnings: bank certificate outside the new window (completed papers), and a More documents correction after a resend asks again.
+- Shared fixes (09.0 files, cleared by the 09–11 lead): `recordStepOutcome` refuses More documents codes that aren't the step's papers (`INVALID`); the record replay also matches staff note and file ids (`REQUEST_REUSED`); `INSERT INTO step_records AS r` alias (lead's fix: staff inserts failed on the real database); new `visa-papers.test.ts` (latest More documents row wins).
+- No mocks in these files. Myanmar dictionary holds English text until translated.
+- Validation: typecheck clean, full `npm test` green, `npm run build` before commit. Signed-in check on test students 1111 and 1112 (no Visa case, card hidden). Populated card, dialogs, saves and the review pages wait for the area UAT after 09.3 and 10.2 (no student has an open Visa case yet).
+- Next: chat events (13.3 `postChatEvent` in the review decision path) when 13.3 commits; area 11 UAT.

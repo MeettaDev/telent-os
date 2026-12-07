@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { VisaCase } from "@/lib/server/visa-case";
+import { bankWarningFor, resentSinceMoreDocuments, visaRows } from "./visa-card-rows";
+
+const attempt = (status: "submitted" | "changes_requested" | "approved", n = 1) => ({
+  id: "a" + n,
+  attempt: n,
+  status,
+  submittedAt: "2026-12-01T00:00:00Z",
+});
+const details = { applicationNumber: "KV-1", embassyAt: "2026-12-20T09:00:00+06:30", location: { en: "Yangon" } };
+const appointment = { id: "p1", details, staffNote: null, recordedAt: "2026-12-01T00:00:00Z" };
+
+function make(over: Partial<VisaCase["steps"]> = {}, top: Partial<VisaCase> = {}): VisaCase {
+  return {
+    taskId: "t",
+    taskStatus: "current",
+    embassyAt: null,
+    arrivalHasActivity: false,
+    paperOptions: [],
+    steps: {
+      visaNumber: { stepId: "s1", status: "current", appointment: null },
+      tbTest: { stepId: "s2", status: "locked", hospitalId: null, documentId: "tb-test", latestAttempt: null },
+      visaPapers: {
+        stepId: "s3", status: "locked", documentId: "visa-papers",
+        counts: { approved: 0, total: 3, reused: 0 }, openAttempt: false, flagged: false, latestAttempt: null, bankIssuedOn: null,
+      },
+      embassySubmit: {
+        stepId: "s4", status: "locked", documentId: "embassy-receipt", hasAttempt: false, handedInAt: null, latestAttempt: null,
+      },
+      visaResult: { stepId: "s5", status: "locked", result: null },
+      ...over,
+    },
+    ...top,
+  };
+}
+const row = (rows: ReturnType<typeof visaRows>, key: string) => rows.find((r) => r.key === key);
+
+test("a fresh case: add embassy details, nothing else to do", () => {
+  const rows = visaRows(make(), 7);
+  assert.deepEqual(rows.map((r) => r.key), ["embassy", "tb", "papers", "handIn", "result"]);
+  assert.deepEqual(row(rows, "embassy")?.action, { kind: "addEmbassy" });
+  assert.equal(row(rows, "embassy")?.badge, "todo");
+  assert.deepEqual(row(rows, "embassy")?.detail, { kind: "notAdded" });
+  for (const k of ["tb", "papers", "handIn", "result"]) assert.equal(row(rows, k)?.action, null);
+  assert.equal(row(rows, "result")?.badge, "locked");
+  assert.equal(row(rows, "result")?.detail, null);
+});
+
+test("embassy details: Change until the student hands in", () => {
+  const open = make({ visaNumber: { stepId: "s1", status: "completed", appointment } });
+  assert.deepEqual(row(visaRows(open, 7), "embassy")?.action, { kind: "changeEmbassy" });
+  const handedIn = make({
+    visaNumber: { stepId: "s1", status: "completed", appointment },
+    embassySubmit: { stepId: "s4", status: "completed", documentId: "embassy-receipt", hasAttempt: true, handedInAt: "x", latestAttempt: attempt("approved") },
+  });
+  assert.equal(row(visaRows(handedIn, 7), "embassy")?.action, null);
+});
+
+test("TB: Open review while submitted or sent back, View when done", () => {
+  const tb = (status: "current" | "submitted" | "changes_requested" | "completed", a: ReturnType<typeof attempt> | null) =>
+    make({ tbTest: { stepId: "s2", status, hospitalId: "nine-star", documentId: "tb-test", latestAttempt: a } });
+  assert.deepEqual(row(visaRows(tb("submitted", attempt("submitted")), 7), "tb")?.action, { kind: "openReview", href: "/students/7/review/tb-test" });
+  assert.equal(row(visaRows(tb("changes_requested", attempt("changes_requested", 2)), 7), "tb")?.badge, "fixNeeded");
+  assert.equal(row(visaRows(tb("changes_requested", attempt("changes_requested", 2)), 7), "tb")?.action?.kind, "openReview");
+  assert.deepEqual(row(visaRows(tb("completed", attempt("approved")), 7), "tb")?.action, { kind: "view", href: "/students/7/review/tb-test" });
+  assert.equal(row(visaRows(tb("current", null), 7), "tb")?.action, null);
+  assert.deepEqual(row(visaRows(tb("completed", attempt("approved", 2)), 7), "tb")?.detail, { kind: "tb", hospitalId: "nine-star", attempt: 2 });
+});
+
+test("Visa papers: Open review when open or flagged, View when done, counts as sent", () => {
+  const papers = (over: Partial<NonNullable<VisaCase["steps"]["visaPapers"]>>) =>
+    make({
+      visaPapers: {
+        stepId: "s3", status: "current", documentId: "visa-papers",
+        counts: { approved: 2, total: 5, reused: 1 }, openAttempt: false, flagged: false, latestAttempt: null, ...over,
+        bankIssuedOn: over.bankIssuedOn ?? null,
+      },
+    });
+  assert.equal(row(visaRows(papers({ openAttempt: true, status: "submitted" }), 7), "papers")?.action?.kind, "openReview");
+  assert.equal(row(visaRows(papers({ flagged: true, status: "changes_requested" }), 7), "papers")?.action?.kind, "openReview");
+  assert.equal(row(visaRows(papers({ status: "completed" }), 7), "papers")?.action?.kind, "view");
+  assert.equal(row(visaRows(papers({}), 7), "papers")?.action, null);
+  assert.deepEqual(row(visaRows(papers({}), 7), "papers")?.detail, { kind: "papers", approved: 2, total: 5, reused: 1 });
+});
+
+test("Hand in: View receipt only when completed", () => {
+  const submit = (status: "current" | "completed") =>
+    make({ embassySubmit: { stepId: "s4", status, documentId: "embassy-receipt", hasAttempt: status === "completed", handedInAt: "2026-12-10T00:00:00Z", latestAttempt: null } });
+  assert.deepEqual(row(visaRows(submit("completed"), 7), "handIn")?.action, { kind: "viewReceipt", href: "/students/7/review/embassy-receipt" });
+  assert.equal(row(visaRows(submit("current"), 7), "handIn")?.action, null);
+});
+
+test("Result: Record when current, Change while Arrival is untouched, badge per outcome", () => {
+  const result = (status: "current" | "completed", outcome: "issued" | "more_documents" | "refused" | null, arrival = false) =>
+    make(
+      {
+        visaResult: {
+          stepId: "s5", status,
+          result: outcome && {
+            id: "r1", outcome, details: outcome === "issued" ? { issuedOn: "2026-12-21" } : outcome === "refused" ? {} : { paperCodes: ["bank"], message: "m" },
+            staffNote: null, recordedAt: "2026-12-21T00:00:00Z",
+          },
+        },
+      },
+      { arrivalHasActivity: arrival },
+    );
+  const wait = row(visaRows(result("current", null), 7), "result");
+  assert.deepEqual(wait?.action, { kind: "recordResult" });
+  assert.equal(wait?.badge, "waiting");
+  assert.deepEqual(wait?.detail, { kind: "waiting" });
+  const issued = row(visaRows(result("completed", "issued"), 7), "result");
+  assert.equal(issued?.badge, "issued");
+  assert.deepEqual(issued?.action, { kind: "changeResult" });
+  assert.equal(row(visaRows(result("completed", "issued", true), 7), "result")?.action, null);
+  assert.equal(row(visaRows(result("current", "more_documents"), 7), "result")?.badge, "moreDocuments");
+  assert.equal(row(visaRows(result("current", "refused"), 7), "result")?.badge, "refused");
+  assert.equal(row(visaRows(result("current", "refused"), 7), "result")?.action?.kind, "changeResult");
+});
+
+test("a null step has no row", () => {
+  const rows = visaRows(make({ tbTest: null, embassySubmit: null }), 7);
+  assert.deepEqual(rows.map((r) => r.key), ["embassy", "papers", "result"]);
+  // No embassy-submit step means no attempt: Change stays available once added.
+  const added = visaRows(make({ embassySubmit: null, visaNumber: { stepId: "s1", status: "completed", appointment } }), 7);
+  assert.equal(row(added, "embassy")?.action?.kind, "changeEmbassy");
+});
+
+test("bank warning: only when papers are completed, a bank date is known and it is outside the new window", () => {
+  const papers = (status: "current" | "completed", bankIssuedOn: string | null) =>
+    make({
+      visaPapers: {
+        stepId: "s3", status, documentId: "visa-papers",
+        counts: { approved: 3, total: 3, reused: 0 }, openAttempt: false, flagged: false, latestAttempt: null, bankIssuedOn,
+      },
+    });
+  // Window for 2026-12-20 is 2026-11-20 to 2026-12-20.
+  assert.equal(bankWarningFor(papers("completed", "2026-11-20"), "2026-12-20"), false);
+  assert.equal(bankWarningFor(papers("completed", "2026-11-19"), "2026-12-20"), true);
+  assert.equal(bankWarningFor(papers("completed", "2026-12-21"), "2026-12-20"), true);
+  assert.equal(bankWarningFor(papers("current", "2026-11-01"), "2026-12-20"), false);
+  assert.equal(bankWarningFor(papers("completed", null), "2026-12-20"), false);
+  assert.equal(bankWarningFor(papers("completed", "2026-11-01"), ""), false);
+  assert.equal(bankWarningFor(make({ visaPapers: null }), "2026-12-20"), false);
+});
+
+test("a locked step offers no Change; an Issued row shows its issue date", () => {
+  const locked = make({ visaNumber: { stepId: "s1", status: "locked", appointment } });
+  assert.equal(row(visaRows(locked, 7), "embassy")?.action, null);
+  const result = (status: "locked" | "completed") =>
+    make({
+      visaResult: {
+        stepId: "s5", status,
+        result: { id: "r1", outcome: "issued", details: { issuedOn: "2026-12-21" }, staffNote: null, recordedAt: "2026-12-22T00:00:00Z" },
+      },
+    });
+  assert.equal(row(visaRows(result("locked"), 7), "result")?.action, null);
+  const issued = row(visaRows(result("completed"), 7), "result");
+  assert.equal(issued?.action?.kind, "changeResult");
+  assert.deepEqual(issued?.detail, { kind: "result", outcome: "issued", at: "2026-12-22T00:00:00Z", issuedOn: "2026-12-21" });
+});
+
+test("resend note: More documents recorded, then the student sent papers after it", () => {
+  const build = (outcome: "more_documents" | "issued", sentAt: string | null) =>
+    make({
+      visaResult: {
+        stepId: "s5", status: "current",
+        result: {
+          id: "r1", outcome,
+          details: outcome === "issued" ? { issuedOn: "2026-12-21" } : { paperCodes: ["bank"], message: "m" },
+          staffNote: null, recordedAt: "2026-12-21T00:00:00Z",
+        },
+      },
+      visaPapers: {
+        stepId: "s3", status: "submitted", documentId: "visa-papers",
+        counts: { approved: 0, total: 3, reused: 0 }, openAttempt: true, flagged: false, bankIssuedOn: null,
+        latestAttempt: sentAt ? attempt("submitted", 2) && { ...attempt("submitted", 2), submittedAt: sentAt } : null,
+      },
+    });
+  assert.equal(resentSinceMoreDocuments(build("more_documents", "2026-12-22T00:00:00Z")), true);
+  assert.equal(resentSinceMoreDocuments(build("more_documents", "2026-12-20T00:00:00Z")), false);
+  assert.equal(resentSinceMoreDocuments(build("more_documents", null)), false);
+  assert.equal(resentSinceMoreDocuments(build("issued", "2026-12-22T00:00:00Z")), false);
+  assert.equal(resentSinceMoreDocuments(make()), false);
+});

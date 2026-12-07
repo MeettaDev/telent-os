@@ -18,6 +18,8 @@ The ordered step list lives in [11-visa.md](../../../meetta-v3/docs/features/11-
 
 ### 11.2 Visa review and result
 
+Base commits: meetta-v3 `a9ec810`, telent-os `50376c2` (recorded 2026-12-07; refreshed when 11.2 starts building).
+
 **Builds after 11.1**; tested end to end after 09.3 and 10.2 land (bank papers approved with an issue date, Certificate of Admission recorded). **09.0 builds for this step (spec here):** the registry entries `tb-test`, `visa-papers`, `embassy-receipt` (`decide: false`) and `NOT_REVIEWABLE`; the review page changes (reused rail rows from `shared/visa/reuse.ts`, the close rule with reuse, one `IssueDateDialog` with the freshness check `EVIDENCE_TOO_OLD`, the "Chosen hospital" line, the TB new-copy guard `LATER_STEP_STARTED`); the `recordStepOutcome` Server Action with the `visa_appointment` and `visa_result` effects and guards (`LOCKED_AFTER_HAND_IN`, `LOCKED_AFTER_ARRIVAL`); stage-tasks grouping and the step-based pill; the card slot and the query key `studentKeys.visa`; the `tb` fixture removal. 11.2 edits only the files in its Files list.
 
 **Scope.** All staff (`admin`, `super_admin`) can, on a student with an open Visa task:
@@ -137,6 +139,8 @@ Area grill 2026-12-03: Q12–Q16 and lead calls are in the [mobile doc](../../..
 **Build plan (user, 2026-12-03):** 09.0 owns every shared file, including the registry, review page changes, the reuse module, the issue date dialog, `step-records.ts` with the `visa_result` effects (no `visa-result-effects.ts`), stage-tasks and the card slot; 11.2 edits only its card, dialogs, read and dictionary area file.
 
 **Lead calls (edge-case review, 2026-12-03):** after More documents the bank freshness window anchors to that record's date; `EVIDENCE_TOO_OLD` copy names that date; changing a result away from More documents keeps a submitted visa-papers attempt submitted.
+
+**Lead calls (11.2 build, 2026-12-07):** the Visa card passes the case to the dialogs; the embassy dialog shows the bank warning only when visa papers are completed and the new date leaves the approved certificate (`visaPapers.bankIssuedOn`) outside the window; a past embassy date may be saved unchanged (typo fixes); the Issued date may not be before the earlier of the embassy date and the hand-in date; no Change on a locked step; after `STALE` the dialog reopens only if the action is still offered; `STEP_NOT_OPEN` closes the dialog; the Issued row shows the issue date; `my` holds English text until translated. Shared fixes cleared by the 09–11 lead: `recordStepOutcome` refuses More documents codes that aren't the step's papers (`INVALID`); latest More documents row wins (a correction after a resend asks again; the result dialog warns "The student already sent new papers. Saving asks for them again."); `step_records.recorded_at = clock_timestamp()`.
 
 ## Links
 - [Mobile 11](../../../meetta-v3/docs/features/11-visa.md) · [07](07-passport-review.md) · [08](08-photo-legalized-papers-review.md) · [09](09-topik-bank-balance-review.md) · [10](10-university-application-review.md)

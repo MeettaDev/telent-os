@@ -62,6 +62,8 @@ let list: Checklist;
 let records: RecordRow[];
 let applied: StatusChange[];
 let inserted: NewRecord[];
+/** step_record_files per record id, in sort_order. */
+const recordFiles = new Map<string, string[]>();
 let attempts: Record<string, number>;
 let arrivalBusy: boolean;
 let goodFiles: number;
@@ -81,6 +83,7 @@ beforeEach(() => {
   records = [];
   applied = [];
   inserted = [];
+  recordFiles.clear();
   attempts = {};
   arrivalBusy = false;
   goodFiles = 0;
@@ -102,7 +105,8 @@ const tx: StepRecordTx = {
     return { id: s.id, key: s.key, taskId: s.taskId, taskKey: t?.key ?? "", status: s.status, active };
   },
   async recordByRequest(stepId, requestId) {
-    return records.find((r) => r.stepId === stepId && r.requestId === requestId) ?? null;
+    const row = records.find((r) => r.stepId === stepId && r.requestId === requestId);
+    return row ? { ...row, fileIds: recordFiles.get(row.id) ?? [] } : null;
   },
   async latestRecord(_j, stepKey, kind) {
     return records.filter((r) => r.stepId === stepKey && r.kind === kind).at(-1) ?? null;
@@ -125,8 +129,12 @@ const tx: StepRecordTx = {
   async visaPapersStatus() {
     return visaStatus;
   },
+  async visaPaperCodes() {
+    return ["form", "bank", "passport"];
+  },
   async insert(r) {
     inserted.push(r);
+    recordFiles.set(uuid(100 + records.length), [...r.fileIds]);
     const row: RecordRow = {
       id: uuid(100 + records.length), stepId: r.stepId, kind: r.kind, outcome: r.outcome, details: r.details,
       staffNote: r.staffNote, recordedBy: r.recordedBy, recordedAt: new Date(Date.UTC(2027, 0, 1, 0, records.length)).toISOString(),
@@ -223,6 +231,43 @@ test("N4: a replay must match writer, kind, outcome and details; Accepted then N
     { ok: false, code: "REQUEST_REUSED" },
   );
   assert.equal(inserted.length, 1);
+});
+
+test("a replay must also match the staff note and the file ids in order; else REQUEST_REUSED", async () => {
+  openTo("application-submit", "school-interview", "application-result", "tuition-receipt");
+  records.push({ id: uuid(80), stepId: "application-result", kind: "application_result", outcome: "accepted", details: {}, staffNote: null, recordedBy: STAFF, recordedAt: "2027-02-06T00:00:00.000Z", requestId: uuid(81) });
+  set("acceptance-tuition", "current");
+  goodFiles = 2;
+  // Hex letters, so the case of the ids matters.
+  const [fileA, fileB, fileC] = ["a", "b", "c"].map((x) => `${x.repeat(8)}-0000-4000-8000-0000000000ef`);
+  const input = {
+    requestId: uuid(520), stepId: sid("acceptance-tuition"), kind: "admission_certificate",
+    outcome: "admission_certificate_received", details: { receivedOn: "2027-02-26" },
+    staffNote: "Original seen", fileIds: [fileA, fileB], expectedLatestId: null,
+  };
+  const first = await recordInTx(tx, input, STAFF);
+  assert.equal(first.ok, true);
+  // Identical (the note normalized the same way) replays the stored row.
+  const again = await recordInTx(tx, { ...input, staffNote: "  Original seen " }, STAFF);
+  assert.ok(again.ok && again.replayed && first.ok && again.record.id === first.record.id);
+  // uuids compare case-insensitively: an uppercase retry still replays.
+  const upper = await recordInTx(tx, { ...input, fileIds: input.fileIds.map((id) => id.toUpperCase()) }, STAFF);
+  assert.ok(upper.ok && upper.replayed);
+  const reused = { ok: false, code: "REQUEST_REUSED" };
+  assert.deepEqual(await recordInTx(tx, { ...input, staffNote: "Copy seen" }, STAFF), reused);
+  assert.deepEqual(await recordInTx(tx, { ...input, staffNote: undefined }, STAFF), reused);
+  assert.deepEqual(await recordInTx(tx, { ...input, fileIds: [fileB, fileA] }, STAFF), reused);
+  assert.deepEqual(await recordInTx(tx, { ...input, fileIds: [fileA, fileC] }, STAFF), reused);
+  assert.deepEqual(await recordInTx(tx, { ...input, fileIds: [fileA] }, STAFF), reused);
+  assert.equal(inserted.length, 1);
+});
+
+test("a replay without a note matches an empty note", async () => {
+  const input = { requestId: uuid(530), stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10" }, expectedLatestId: null };
+  assert.equal((await recordInTx(tx, input, STAFF)).ok, true);
+  const again = await recordInTx(tx, { ...input, staffNote: "   " }, STAFF);
+  assert.ok(again.ok && again.replayed);
+  assert.deepEqual(await recordInTx(tx, { ...input, staffNote: "x" }, STAFF), { ok: false, code: "REQUEST_REUSED" });
 });
 
 test("expectedLatestId must equal the latest row of that kind (STALE otherwise)", async () => {
@@ -373,6 +418,16 @@ test("visa_result more_documents reopens visa-papers; away from it recomputes vi
   assert.equal((await result("more_documents", { paperCodes: ["form"], message: "Form" })).ok, true);
   assert.equal((await result("refused", {})).ok, true);
   assert.equal(statusOf("visa-papers"), "completed");
+});
+
+test("visa_result more_documents with a code not on the visa-papers step is INVALID and writes nothing", async () => {
+  visaOpen();
+  assert.deepEqual(await result("more_documents", { paperCodes: ["bank", "fee"], message: "x" }), { ok: false, code: "INVALID" });
+  assert.equal(inserted.length, 0);
+  assert.equal(applied.length, 0);
+  assert.equal(statusOf("visa-papers"), "completed");
+  assert.equal((await result("more_documents", { paperCodes: ["bank", "passport"], message: "x" })).ok, true);
+  assert.equal(inserted.length, 1);
 });
 
 test("visa_result is refused once Arrival has a record, attempt or completed step", async () => {

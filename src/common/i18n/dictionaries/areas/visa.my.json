@@ -1,1 +1,101 @@
-{}
+{
+  "studentWorkspace": {
+    "visa": {
+      "title": "Visa",
+      "loadError": "Couldn't load the visa steps.",
+      "retry": "Try again",
+      "rows": {
+        "embassy": "Visa notice and Embassy date",
+        "tb": "TB test",
+        "papers": "Visa papers",
+        "handIn": "Hand in at the Embassy",
+        "result": "Visa result"
+      },
+      "badge": {
+        "locked": "Locked",
+        "todo": "To do",
+        "checking": "Checking",
+        "fixNeeded": "Fix needed",
+        "done": "Done",
+        "issued": "Issued",
+        "moreDocuments": "More documents",
+        "refused": "Refused",
+        "waiting": "Waiting"
+      },
+      "detail": {
+        "notAdded": "Not added yet",
+        "embassy": "No. {number} · {date} {time} · {location}",
+        "tb": "{hospital} · attempt {n}",
+        "tbNoHospital": "Hospital not chosen yet",
+        "tbNoAttempt": "{hospital}",
+        "papers": "{approved} of {total} approved · {reused} reused",
+        "handedIn": "Handed in {date}",
+        "result": "{outcome} · {date}",
+        "issued": "Issued {date}",
+        "waiting": "Waiting for the Embassy"
+      },
+      "actions": {
+        "addEmbassy": "Add embassy details",
+        "changeEmbassy": "Change",
+        "openReview": "Open review",
+        "view": "View",
+        "viewReceipt": "View receipt",
+        "recordResult": "Record result",
+        "changeResult": "Change result"
+      },
+      "actionLabel": "{action}: {row}",
+      "saved": "Saved. The student sees it in the app.",
+      "saving": "Saving…",
+      "save": "Save",
+      "cancel": "Cancel",
+      "embassy": {
+        "title": "Embassy details",
+        "description": "The student sees these in the app.",
+        "applicationNumber": "Visa application no.",
+        "date": "Embassy date",
+        "time": "Time",
+        "timeHint": "Yangon time",
+        "locationEn": "Location (English)",
+        "locationMm": "Location (Myanmar, optional)",
+        "bankWarning": "The approved bank certificate is older than 30 days before the new date."
+      },
+      "result": {
+        "title": "Visa result",
+        "description": "Record what the Embassy decided.",
+        "outcome": "Result",
+        "issued": "Issued",
+        "moreDocuments": "More documents",
+        "refused": "Refused",
+        "issuedOn": "Issue date",
+        "papers": "Papers the Embassy needs",
+        "message": "Message to the student",
+        "messageCount": "{count} / 2000",
+        "resentNote": "The student already sent new papers. Saving asks for them again.",
+        "refusedHelper": "The student sees: Your counselor will contact you.",
+        "staffNote": "Staff note (staff only)",
+        "staffNoteCount": "{count} / 2000"
+      },
+      "fieldErrors": {
+        "required": "This field is required.",
+        "tooLong": "This is too long.",
+        "invalid": "Check this value.",
+        "pastDate": "The date can't be in the past.",
+        "futureDate": "The date can't be in the future.",
+        "beforeEmbassy": "The issue date can't be before the Embassy date.",
+        "pickPaper": "Pick at least one paper.",
+        "tooManyPapers": "Too many papers picked.",
+        "duplicatePapers": "A paper is picked twice."
+      },
+      "errors": {
+        "STALE": "Someone changed this. We loaded the latest.",
+        "STEP_NOT_OPEN": "This step isn't open. We loaded the latest.",
+        "LOCKED_AFTER_HAND_IN": "Can't change after the student hands in at the Embassy.",
+        "LOCKED_AFTER_ARRIVAL": "Arrival has started; the result can't change.",
+        "UNAUTHORIZED": "You do not have access to do this.",
+        "NOT_FOUND": "This step no longer exists. We loaded the latest.",
+        "INVALID": "Check the details and try again.",
+        "failed": "Could not save. Check your connection and try again."
+      }
+    }
+  }
+}
