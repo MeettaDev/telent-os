@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, STAFF_KINDS, STUDENT_KINDS, isStaffKind, isStudentKind, parseRecord } from './record-kinds';
+import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, SHARED_KINDS, STAFF_KINDS, STUDENT_KINDS, isSharedKind, isStaffKind, isStudentKind, parseRecord } from './record-kinds';
 
 const ok = (kind: string, outcome: string | null, details: unknown) =>
   assert.equal(parseRecord(kind, { outcome, details }).success, true, `${kind} should accept ${JSON.stringify(details)}`);
@@ -19,6 +19,26 @@ test('the writer split matches the SQL step_records_writer lists', () => {
   assert.equal(isStaffKind('practice_done'), true);
   assert.equal(isStudentKind('practice_done'), false);
   assert.equal(isStudentKind('progress'), false);
+});
+
+test('shared kinds (09.4): student kinds staff may also write, never staff kinds', () => {
+  assert.deepEqual([...SHARED_KINDS].sort(), ['topik_registration', 'topik_score', 'topik_study', 'topik_test']);
+  for (const kind of SHARED_KINDS) {
+    assert.equal(isStudentKind(kind), true, kind);
+    assert.equal(isStaffKind(kind), false, kind);
+  }
+  assert.equal(isSharedKind('topik_score'), true);
+  assert.equal(isSharedKind('topik_retake'), false);
+  assert.equal(isSharedKind('topik_certificate_held'), false);
+  assert.equal(isSharedKind('visa_result'), false);
+});
+
+test('a staff registration has no slip; details stay strict (no writer or name keys)', () => {
+  ok('topik_registration', null, { sessionId: crypto.randomUUID() });
+  bad('topik_registration', null, { sessionId: crypto.randomUUID(), enteredBy: 'staff' });
+  bad('topik_registration', null, { sessionId: crypto.randomUUID(), staffName: 'x' });
+  bad('topik_score', 'below_target', { level: 1, enteredBy: 'staff' });
+  bad('topik_study', null, { state: 'done', recordedBy: 7 });
 });
 
 test('each kind names the steps it may sit on', () => {

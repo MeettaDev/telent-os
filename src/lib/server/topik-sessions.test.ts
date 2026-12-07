@@ -82,3 +82,506 @@ test("a lock timeout (55P03, plain or through the Prisma adapter) → STALE_VERS
     assert.equal(code, "STALE_VERSION");
   }
 });
+
+// --- 09.4 staff TOPIK writes: recordTopikStudent / recordTopikResult ------------------------------
+// The real 09.0 core (recordInTx) on an in-memory transaction that keeps the TOPIK checklist, the
+// records and the sessions, and rolls back on a throw like the database would.
+
+type Checklist = import("./checklist-status").Checklist;
+type WorkflowStatus = import("./checklist-status").WorkflowStatus;
+type RecordRow = import("./step-records").RecordRow;
+type TopikStaffTx = import("./topik-sessions").TopikStaffTx;
+type StudentResult = import("@/features/topik-calendar/schema").TopikStudentResult;
+
+const STAFF = 7;
+const STUDENT = 13;
+const TODAY = "2027-05-01";
+const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const STEP = { study: u(1), register: u(2), test: u(3), score: u(4), upload: u(5) } as const;
+const KEY: Record<string, string> = {
+  [STEP.study]: "topik:study", [STEP.register]: "topik:register", [STEP.test]: "topik:test",
+  [STEP.score]: "topik:score", [STEP.upload]: "topik:upload",
+};
+const UPCOMING = u(201); // test 05-10, score 06-01, active
+const FINISHED = u(202); // test 04-01, score 04-20, retired
+const WAITING = u(203); // test 04-25, score 05-10, active
+const CLOSED = u(204); // registration closed 04-28, test 05-20: staff ignore the close date
+
+type Session = { id: string; label: string | null; testDate: string; scoreReleaseOn: string; retired: boolean };
+const sessions: Record<string, Session> = {
+  [UPCOMING]: { id: UPCOMING, label: "TOPIK 105", testDate: "2027-05-10", scoreReleaseOn: "2027-06-01", retired: false },
+  [FINISHED]: { id: FINISHED, label: "TOPIK 104", testDate: "2027-04-01", scoreReleaseOn: "2027-04-20", retired: true },
+  [WAITING]: { id: WAITING, label: null, testDate: "2027-04-25", scoreReleaseOn: "2027-05-10", retired: false },
+  [CLOSED]: { id: CLOSED, label: "TOPIK 106", testDate: "2027-05-20", scoreReleaseOn: "2027-06-20", retired: false },
+};
+
+const after = (key: string, outcome?: string) => [{ key, state: "completed", ...(outcome ? { outcome } : {}) }];
+function topikList(): Checklist {
+  const s = (id: string, status: WorkflowStatus, prerequisites: Checklist["steps"][number]["prerequisites"], completion = "manual") => ({
+    id, key: KEY[id], taskId: "topik", parentId: null, required: true, completion, prerequisites, status,
+  });
+  return {
+    tasks: [{ id: "topik", key: "topik", stage: "documents", required: true, completion: "children", prerequisites: [], status: "current" }],
+    steps: [
+      s(STEP.study, "current", []),
+      s(STEP.register, "locked", after("topik:study"), "submission"),
+      s(STEP.test, "locked", after("topik:register")),
+      s(STEP.score, "locked", after("topik:test")),
+      s(STEP.upload, "locked", after("topik:score", "target_level_reached"), "review"),
+    ],
+  };
+}
+
+let tl: Checklist;
+let recs: RecordRow[];
+let clock: number;
+let hasJourney: boolean;
+let lines: string[];
+
+const statusOf = (id: string) => tl.steps.find((s) => s.id === id)?.status;
+const setStatus = (id: string, status: WorkflowStatus) => {
+  const row = tl.steps.find((s) => s.id === id);
+  if (row) row.status = status;
+};
+const kinds = () => recs.map((r) => `${KEY[r.stepId]} ${r.kind}`);
+/** A record written by someone else earlier (the student, or before this test). */
+function seed(stepId: string, kind: string, details: Record<string, unknown> = {}, outcome: string | null = null, by = STUDENT) {
+  const row: RecordRow = {
+    id: u(500 + recs.length), stepId, kind, outcome, details, staffNote: null, recordedBy: by,
+    recordedAt: new Date(Date.UTC(2027, 0, 1, 0, clock++)).toISOString(), requestId: u(900 + recs.length),
+  };
+  recs.push(row);
+  return row;
+}
+
+const ttx: TopikStaffTx = {
+  async lockStudentJourney(studentId) {
+    return hasJourney && studentId === STUDENT ? { journeyId: "j-13", activeChecklistId: "c-1" } : null;
+  },
+  async topikSteps() {
+    return tl.steps.map(({ id, key, status }) => ({ id, key, status }));
+  },
+  async requestRecords(_j, requestId) {
+    return recs.filter((r) => r.requestId === requestId).map(({ kind, details, recordedBy }) => ({ kind, details, recordedBy }));
+  },
+  async sessionForShare(id) {
+    return sessions[id] ? { ...sessions[id] } : null;
+  },
+  async lockJourneyOfStep(stepId, studentId) {
+    return hasJourney && KEY[stepId] && studentId === STUDENT ? { journeyId: "j-13", activeChecklistId: "c-1", currentStage: "documents" } : null;
+  },
+  async step(_j, stepId) {
+    const s = tl.steps.find((x) => x.id === stepId);
+    return s ? { id: s.id, key: s.key, taskId: s.taskId, taskKey: "topik", status: s.status, active: true } : null;
+  },
+  async recordByRequest(stepId, requestId) {
+    const row = recs.find((r) => r.stepId === stepId && r.requestId === requestId);
+    return row ? { ...row, fileIds: [] } : null;
+  },
+  async latestRecord(_j, stepKey, kind) {
+    return recs.filter((r) => KEY[r.stepId] === stepKey && r.kind === kind).at(-1) ?? null;
+  },
+  async checklist() {
+    return structuredClone(tl);
+  },
+  attemptCount: async () => 0,
+  taskActivity: async () => false,
+  staffFileCount: async () => 0,
+  topikTarget: async () => ({ level: 2, source: "plan" }),
+  visaPapersStatus: async () => null,
+  visaPaperCodes: async () => [],
+  async insert(r) {
+    if (recs.some((x) => x.stepId === r.stepId && x.requestId === r.requestId)) throw new Error("unique (task_step_id, request_id)");
+    const row: RecordRow = {
+      id: u(500 + recs.length), stepId: r.stepId, kind: r.kind, outcome: r.outcome, details: r.details, staffNote: r.staffNote,
+      recordedBy: r.recordedBy, recordedAt: new Date(Date.UTC(2027, 0, 1, 0, clock++)).toISOString(), requestId: r.requestId,
+    };
+    recs.push(row);
+    return row;
+  },
+  async apply(change) {
+    for (const s of change.steps) setStatus(s.id, s.status);
+  },
+};
+
+async function staffActions(requireStaff: () => Promise<{ userId: number }> = async () => ({ userId: STAFF })) {
+  const { createTopikStudentActions } = await import("./topik-sessions");
+  return createTopikStudentActions({
+    requireStaff,
+    store: {
+      async transact(fn) {
+        const saved = structuredClone({ tl, recs, clock });
+        try {
+          return await fn(ttx);
+        } catch (error) {
+          ({ tl, recs, clock } = saved);
+          throw error;
+        }
+      },
+    },
+    log: (line) => void lines.push(line),
+    today: () => TODAY,
+  });
+}
+
+let reqN = 0;
+const add = async (input: Record<string, unknown>): Promise<StudentResult> =>
+  (await staffActions()).recordTopikStudent({ studentId: STUDENT, requestId: u(3000 + ++reqN), expectedLatestId: null, ...input } as never);
+const result = async (input: Record<string, unknown>): Promise<StudentResult> =>
+  (await staffActions()).recordTopikResult({ studentId: STUDENT, requestId: u(3000 + ++reqN), expectedLatestId: null, ...input } as never);
+const latestId = (kind: string) => recs.filter((r) => r.kind === kind).at(-1)?.id ?? null;
+
+/** Study done and registered for `session` by the student; Test, Score as given. */
+function registered(session: string, upTo: "test" | "score" | "upload" = "test") {
+  setStatus(STEP.study, "completed");
+  seed(STEP.study, "topik_study", { state: "done" });
+  setStatus(STEP.register, "completed");
+  seed(STEP.register, "topik_registration", { sessionId: session, submissionId: u(77) });
+  setStatus(STEP.test, upTo === "test" ? "current" : "completed");
+  if (upTo === "test") return;
+  seed(STEP.test, "topik_test");
+  setStatus(STEP.score, upTo === "score" ? "current" : "completed");
+  if (upTo === "upload") {
+    seed(STEP.score, "topik_score", { level: 2 }, "target_level_reached");
+    setStatus(STEP.upload, "current");
+  }
+}
+
+function resetTopik() {
+  tl = topikList();
+  recs = [];
+  clock = 0;
+  hasJourney = true;
+  lines = [];
+}
+
+test("add with Study current: staff topik_study then topik_registration (no slip); Study, Register completed, Test current", async () => {
+  resetTopik();
+  const r = await add({ sessionId: UPCOMING });
+  assert.deepEqual(r, { ok: true, replayed: false });
+  assert.deepEqual(kinds(), ["topik:study topik_study", "topik:register topik_registration"]);
+  assert.deepEqual(recs[0].details, { state: "done" });
+  assert.deepEqual(recs[1].details, { sessionId: UPCOMING });
+  assert.ok(recs.every((x) => x.recordedBy === STAFF && x.staffNote === null));
+  assert.deepEqual([statusOf(STEP.study), statusOf(STEP.register), statusOf(STEP.test), statusOf(STEP.score)], ["completed", "completed", "current", "locked"]);
+  assert.deepEqual(lines, [`topik_student.record actor=${STAFF} journey=j-13 session=${UPCOMING}`]);
+});
+
+test("add with Study already done writes no topik_study; the registration close date is ignored", async () => {
+  resetTopik();
+  setStatus(STEP.study, "completed");
+  setStatus(STEP.register, "current");
+  seed(STEP.study, "topik_study", { state: "done" });
+  assert.deepEqual(await add({ sessionId: CLOSED }), { ok: true, replayed: false });
+  assert.deepEqual(kinds(), ["topik:study topik_study", "topik:register topik_registration"]);
+});
+
+test("add on a finished (retired) session with a level: Register, Test, Score in one go; reached → Upload current", async () => {
+  resetTopik();
+  const r = await add({ sessionId: FINISHED, level: 2, totalScore: 151 });
+  assert.deepEqual(r, { ok: true, replayed: false });
+  assert.deepEqual(kinds(), [
+    "topik:study topik_study", "topik:register topik_registration", "topik:test topik_test", "topik:score topik_score",
+  ]);
+  assert.deepEqual(recs[3].details, { level: 2, totalScore: 151 });
+  assert.equal(recs[3].outcome, "target_level_reached");
+  assert.equal(new Set(recs.map((x) => x.requestId)).size, 1, "one requestId across the steps");
+  assert.deepEqual(tl.steps.map((s) => s.status), ["completed", "completed", "completed", "completed", "current"]);
+});
+
+test("add with a level below target: Score stays current (Below target), Upload locked", async () => {
+  resetTopik();
+  assert.deepEqual(await add({ sessionId: FINISHED, level: 1 }), { ok: true, replayed: false });
+  assert.equal(recs.at(-1)?.outcome, "below_target");
+  assert.deepEqual([statusOf(STEP.score), statusOf(STEP.upload)], ["current", "locked"]);
+});
+
+test("add: a level needs results out (NOT_YET_OPEN); a missing session → SESSION_NOT_AVAILABLE; nothing written", async () => {
+  resetTopik();
+  assert.deepEqual(await add({ sessionId: WAITING, level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-10" });
+  assert.deepEqual(await add({ sessionId: UPCOMING, level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-06-01" });
+  assert.deepEqual(await add({ sessionId: u(299) }), { ok: false, error: "SESSION_NOT_AVAILABLE" }, "no such session");
+  assert.equal(recs.length, 0);
+  assert.equal(statusOf(STEP.study), "current");
+});
+
+test("add with no level on any session (NB1): a finished one, or a retired one; Test opens, Enter result waits for the score date", async () => {
+  resetTopik();
+  assert.deepEqual(await add({ sessionId: WAITING }), { ok: true, replayed: false }, "test date passed, score not out");
+  assert.deepEqual([statusOf(STEP.register), statusOf(STEP.test)], ["completed", "current"]);
+  assert.deepEqual(await result({ level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-10" });
+  resetTopik();
+  assert.deepEqual(await add({ sessionId: FINISHED }), { ok: true, replayed: false }, "retired, results out");
+  assert.deepEqual(kinds(), ["topik:study topik_study", "topik:register topik_registration"]);
+  assert.deepEqual(await result({ level: 2 }), { ok: true, replayed: false });
+  assert.deepEqual([statusOf(STEP.test), statusOf(STEP.score), statusOf(STEP.upload)], ["completed", "completed", "current"]);
+});
+
+test("add: ALREADY_REGISTERED names her session; CERTIFICATE_HELD names her level; nothing written", async () => {
+  resetTopik();
+  registered(UPCOMING);
+  const n = recs.length;
+  assert.deepEqual(await add({ sessionId: CLOSED, expectedLatestId: latestId("topik_registration") }), {
+    ok: false, error: "ALREADY_REGISTERED", session: { label: "TOPIK 105", testDate: "2027-05-10" },
+  });
+  assert.equal(recs.length, n);
+
+  resetTopik();
+  for (const id of [STEP.study, STEP.register, STEP.test]) {
+    seed(id, "topik_certificate_held");
+    setStatus(id, "completed");
+  }
+  seed(STEP.score, "topik_score", { level: 3 }, "target_level_reached");
+  setStatus(STEP.score, "completed");
+  setStatus(STEP.upload, "current");
+  assert.deepEqual(await add({ sessionId: UPCOMING }), { ok: false, error: "CERTIFICATE_HELD", level: 3 });
+  assert.equal(recs.length, 4);
+});
+
+test("add after a retake: the old registration is history, the new one goes through", async () => {
+  resetTopik();
+  registered(FINISHED, "score");
+  seed(STEP.score, "topik_score", { level: 1 }, "below_target");
+  seed(STEP.score, "topik_retake");
+  setStatus(STEP.register, "current");
+  setStatus(STEP.test, "locked");
+  setStatus(STEP.score, "locked");
+  // Record compares the current-cycle registration (none after the retake).
+  assert.deepEqual(await add({ sessionId: UPCOMING, expectedLatestId: latestId("topik_registration") }), { ok: false, error: "STALE" });
+  assert.deepEqual(await add({ sessionId: UPCOMING, expectedLatestId: null }), { ok: true, replayed: false });
+  assert.equal(recs.at(-1)?.kind, "topik_registration");
+  assert.equal(statusOf(STEP.test), "current");
+});
+
+test("STALE: Record with a registration id it did not see; Result with an old score id", async () => {
+  resetTopik();
+  assert.deepEqual(await add({ sessionId: UPCOMING, expectedLatestId: u(42) }), { ok: false, error: "STALE" });
+  assert.equal(recs.length, 0);
+  registered(FINISHED, "score");
+  const first = seed(STEP.score, "topik_score", { level: 1 }, "below_target");
+  seed(STEP.score, "topik_score", { level: 1, totalScore: 90 }, "below_target");
+  assert.deepEqual(await result({ level: 2, expectedLatestId: first.id }), { ok: false, error: "STALE" });
+  assert.deepEqual(await result({ level: 2, expectedLatestId: null }), { ok: false, error: "STALE" });
+});
+
+test("replay: the same requestId and values return the stored result and write nothing; other values → REQUEST_REUSED", async () => {
+  resetTopik();
+  const actions = await staffActions();
+  const input = { studentId: STUDENT, sessionId: FINISHED, level: 2, totalScore: 150, requestId: u(4001), expectedLatestId: null };
+  assert.deepEqual(await actions.recordTopikStudent(input), { ok: true, replayed: false });
+  const n = recs.length;
+  // A retry after a timeout still sends the old expectedLatestId: the replay runs first.
+  assert.deepEqual(await actions.recordTopikStudent(input), { ok: true, replayed: true });
+  assert.equal(recs.length, n);
+  assert.deepEqual(await actions.recordTopikStudent({ ...input, sessionId: UPCOMING, level: null, totalScore: null }), { ok: false, error: "REQUEST_REUSED" });
+  assert.deepEqual(await actions.recordTopikStudent({ ...input, level: 3 }), { ok: false, error: "REQUEST_REUSED" });
+  assert.deepEqual(await actions.recordTopikStudent({ ...input, totalScore: null }), { ok: false, error: "REQUEST_REUSED" });
+  assert.deepEqual(await actions.recordTopikResult({ studentId: STUDENT, level: 2, totalScore: 150, requestId: u(4001), expectedLatestId: null }), { ok: false, error: "REQUEST_REUSED" });
+  const other = await staffActions(async () => ({ userId: STAFF + 1 }));
+  assert.deepEqual(await other.recordTopikStudent(input), { ok: false, error: "REQUEST_REUSED" });
+  assert.equal(recs.length, n);
+
+  const res = { studentId: STUDENT, level: 1, requestId: u(4002), expectedLatestId: latestId("topik_score") };
+  assert.deepEqual(await actions.recordTopikResult(res), { ok: true, replayed: false });
+  assert.deepEqual(await actions.recordTopikResult(res), { ok: true, replayed: true });
+  assert.deepEqual(await actions.recordTopikResult({ ...res, level: 3 }), { ok: false, error: "REQUEST_REUSED" });
+});
+
+test("result before the score date → NOT_YET_OPEN; on the date with Test current → topik_test then topik_score", async () => {
+  resetTopik();
+  registered(WAITING);
+  assert.deepEqual(await result({ level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-10" });
+  resetTopik();
+  registered(FINISHED);
+  assert.deepEqual(await result({ level: 2 }), { ok: true, replayed: false });
+  assert.deepEqual(kinds().slice(-2), ["topik:test topik_test", "topik:score topik_score"]);
+  assert.deepEqual(lines, [`topik_student.result actor=${STAFF} journey=j-13 session=${FINISHED}`]);
+  assert.deepEqual([statusOf(STEP.test), statusOf(STEP.score), statusOf(STEP.upload)], ["completed", "completed", "current"]);
+});
+
+test("result reached on a current Score → Score completed, Upload current; below target keeps Score current", async () => {
+  resetTopik();
+  registered(FINISHED, "score");
+  assert.deepEqual(await result({ level: 1 }), { ok: true, replayed: false });
+  assert.deepEqual([statusOf(STEP.score), statusOf(STEP.upload)], ["current", "locked"]);
+  assert.deepEqual(await result({ level: 4, totalScore: 200, expectedLatestId: latestId("topik_score") }), { ok: true, replayed: false });
+  assert.deepEqual([statusOf(STEP.score), statusOf(STEP.upload)], ["completed", "current"]);
+  assert.equal(kinds().filter((k) => k.endsWith("topik_test")).length, 1, "no second topik_test");
+});
+
+test("Passed then staff below target before the certificate is sent → Score current, Upload locked (also from Fix needed)", async () => {
+  for (const upload of ["current", "changes_requested"] as const) {
+    resetTopik();
+    registered(FINISHED, "upload");
+    setStatus(STEP.upload, upload);
+    assert.deepEqual(await result({ level: 1, expectedLatestId: latestId("topik_score") }), { ok: true, replayed: false });
+    assert.deepEqual([statusOf(STEP.score), statusOf(STEP.upload)], ["current", "locked"], upload);
+  }
+  // A passing correction on a completed Score changes no status.
+  resetTopik();
+  registered(FINISHED, "upload");
+  assert.deepEqual(await result({ level: 3, expectedLatestId: latestId("topik_score") }), { ok: true, replayed: false });
+  assert.deepEqual([statusOf(STEP.score), statusOf(STEP.upload)], ["completed", "current"]);
+});
+
+test("after the certificate is sent or approved → LATER_STEP_STARTED; nothing written", async () => {
+  for (const upload of ["submitted", "completed"] as const) {
+    resetTopik();
+    registered(FINISHED, "upload");
+    setStatus(STEP.upload, upload);
+    const n = recs.length;
+    assert.deepEqual(await result({ level: 1, expectedLatestId: latestId("topik_score") }), { ok: false, error: "LATER_STEP_STARTED" });
+    assert.equal(recs.length, n);
+  }
+});
+
+test("result with no current-cycle registration (Register open, or held) → STEP_NOT_OPEN", async () => {
+  resetTopik();
+  assert.deepEqual(await result({ level: 2 }), { ok: false, error: "STEP_NOT_OPEN" });
+  registered(FINISHED, "score");
+  seed(STEP.score, "topik_retake");
+  setStatus(STEP.register, "current");
+  setStatus(STEP.test, "locked");
+  setStatus(STEP.score, "locked");
+  assert.deepEqual(await result({ level: 2 }), { ok: false, error: "STEP_NOT_OPEN" });
+  assert.equal(recs.at(-1)?.kind, "topik_retake");
+});
+
+test("no active journey or no TOPIK task → NOT_FOUND; bad input → INVALID; nothing written", async () => {
+  resetTopik();
+  hasJourney = false;
+  assert.deepEqual(await add({ sessionId: UPCOMING }), { ok: false, error: "NOT_FOUND" });
+  assert.deepEqual(await result({ level: 2 }), { ok: false, error: "NOT_FOUND" });
+  hasJourney = true;
+  tl = { ...tl, steps: tl.steps.filter((s) => s.id !== STEP.upload) };
+  assert.deepEqual(await add({ sessionId: UPCOMING }), { ok: false, error: "NOT_FOUND" });
+  resetTopik();
+  for (const bad of [
+    { sessionId: UPCOMING, level: 7 },
+    { sessionId: UPCOMING, level: 0 },
+    { sessionId: UPCOMING, level: 2.5 },
+    { sessionId: FINISHED, level: 2, totalScore: 301 },
+    { sessionId: FINISHED, totalScore: 100 },
+    { sessionId: "not-a-uuid" },
+    { sessionId: UPCOMING, studentId: "13" },
+    { sessionId: UPCOMING, requestId: "x" },
+    { sessionId: UPCOMING, stepId: STEP.register },
+  ])
+    assert.deepEqual(await add(bad), { ok: false, error: "INVALID" }, JSON.stringify(bad));
+  assert.deepEqual(await result({ level: null }), { ok: false, error: "INVALID" });
+  assert.equal(recs.length, 0);
+});
+
+test("the core: shared TOPIK kinds only through the 09.4 actions (recordStepOutcome and plain recordInTx → INVALID)", async () => {
+  resetTopik();
+  const { recordInTx, recordStepOutcome } = await import("./step-records");
+  setStatus(STEP.study, "completed");
+  setStatus(STEP.register, "completed");
+  setStatus(STEP.test, "completed");
+  setStatus(STEP.score, "current");
+  const input = {
+    stepId: STEP.score, kind: "topik_score", outcome: "target_level_reached", details: { level: 3 },
+    requestId: u(5001), expectedLatestId: null, studentId: STUDENT,
+  };
+  assert.deepEqual(await recordStepOutcome(input, { getStaff: async () => ({ userId: STAFF }), store: { transact: (fn) => fn(ttx) } }), { ok: false, code: "INVALID" });
+  assert.deepEqual(await recordInTx(ttx, input, STAFF), { ok: false, code: "INVALID" });
+  assert.deepEqual(await recordInTx(ttx, { ...input, kind: "topik_retake", outcome: null, details: {} }, STAFF, { sharedKind: true }), { ok: false, code: "INVALID" });
+  assert.deepEqual(await recordInTx(ttx, { ...input, details: { level: 3, enteredBy: "staff" } }, STAFF, { sharedKind: true }), { ok: false, code: "INVALID" });
+  assert.equal(recs.length, 0);
+});
+
+// --- 09.4 reads: Students table and search --------------------------------------------------------
+
+test("students GET: 401 without staff before any read; session and page params are validated", async () => {
+  const { topikStudentsResponse } = await import("./topik-sessions");
+  const asked: unknown[] = [];
+  const reader = {
+    async students(session: string | undefined, page: number, today: string) {
+      asked.push({ session, page, today });
+      return { today, sessionId: session ?? null, sessions: [], rows: [], total: 0, page, pageSize: 50 };
+    },
+  };
+  const deps = (staff: boolean) => ({ getStaff: async () => (staff ? { userId: 1 } : null), reader, today: () => TODAY });
+  const denied = await topikStudentsResponse(new URLSearchParams(), deps(false));
+  assert.equal(denied.status, 401);
+  assert.equal(asked.length, 0);
+  const ok = await topikStudentsResponse(new URLSearchParams(`session=${UPCOMING.toUpperCase()}&page=2`), deps(true));
+  assert.equal(ok.headers.get("Cache-Control"), "no-store");
+  await topikStudentsResponse(new URLSearchParams("session=all&page=-3"), deps(true));
+  await topikStudentsResponse(new URLSearchParams("session=x'or'1&page=abc"), deps(true));
+  assert.deepEqual(asked, [
+    { session: UPCOMING, page: 2, today: TODAY },
+    { session: "all", page: 1, today: TODAY },
+    { session: undefined, page: 1, today: TODAY },
+  ]);
+});
+
+test("search GET: staff only; q trimmed, 2–100 characters, else no rows without a read", async () => {
+  const { topikStudentSearchResponse } = await import("./topik-sessions");
+  const asked: string[] = [];
+  const reader = { search: async (q: string) => (asked.push(q), { rows: [] }) };
+  assert.equal((await topikStudentSearchResponse(new URLSearchParams("q=aye"), { getStaff: async () => null, reader })).status, 401);
+  const staff = { getStaff: async () => ({ userId: 1 }), reader };
+  for (const q of ["", "a", "  a  ", "x".repeat(101)])
+    assert.deepEqual(await (await topikStudentSearchResponse(new URLSearchParams({ q }), staff)).json(), { rows: [] });
+  await topikStudentSearchResponse(new URLSearchParams({ q: "  50%_off " }), staff);
+  assert.deepEqual(asked, ["50%_off"]);
+});
+
+test("search escapes % and _ in ILIKE and caps at 20 rows; blocked as the actions would refuse", async () => {
+  const { sqlTopikStudentReader } = await import("./topik-sessions");
+  let seen: { sql: string; values: unknown[] } | null = null;
+  const base = { email: "x@x", registrationId: null, sessionLabel: null, sessionTestDate: null, held: false, level: null, taskStatus: "current", studyStatus: "current", registerStatus: "locked" };
+  const reader = sqlTopikStudentReader(async (query) => {
+    seen = query as unknown as { sql: string; values: unknown[] };
+    return [
+      { ...base, studentId: 1, name: "Aye" },
+      { ...base, studentId: 2, name: "Bo", registrationId: u(9), sessionLabel: "TOPIK 105", sessionTestDate: "2027-05-10", studyStatus: "completed", registerStatus: "completed" },
+      { ...base, studentId: 3, name: null, held: true, level: 3, studyStatus: "completed", registerStatus: "completed" },
+      { ...base, studentId: 4, name: "Locked task", taskStatus: "locked" },
+      { ...base, studentId: 5, name: "Study locked", studyStatus: "locked" },
+      { ...base, studentId: 6, name: "Register open", studyStatus: "completed", registerStatus: "current" },
+      { ...base, studentId: 7, name: "Completed, no current registration", studyStatus: "completed", registerStatus: "completed" },
+    ];
+  });
+  const out = await reader.search("50%_off");
+  assert.ok(seen);
+  const q = seen as { sql: string; values: unknown[] };
+  assert.ok(q.values.includes("%50\\%\\_off%"));
+  assert.match(q.sql, /LIMIT 20/);
+  assert.match(q.sql, /u\.role = 'student'/);
+  assert.match(q.sql, /u\."deactivatedAt" IS NULL/);
+  assert.match(q.sql, /t\.task_key = 'topik'/);
+  assert.deepEqual(out.rows.map((r) => r.blocked), [
+    null,
+    { reason: "ALREADY_REGISTERED", session: { label: "TOPIK 105", testDate: "2027-05-10" } },
+    { reason: "CERTIFICATE_HELD", level: 3 },
+    { reason: "NOT_OPEN" },
+    { reason: "NOT_OPEN" },
+    null,
+    { reason: "NOT_OPEN" },
+  ]);
+  assert.deepEqual(out.rows.map((r) => r.registrationId), [null, u(9), null, null, null, null, null]);
+  assert.equal(out.rows[2].name, "");
+});
+
+test("a Students row: result derived against her current target, entered by the score's writer, result gate", async () => {
+  const { toStudentRow } = await import("./topik-sessions");
+  const base = {
+    studentId: 13, name: "Aye", sessionId: FINISHED, label: "TOPIK 104", testDate: "2027-04-01", scoreReleaseOn: "2027-04-20",
+    retired: true, scoreId: u(1), scoreDetails: { level: 2, totalScore: 140 }, writerRole: "admin", writerName: "Daw Hla",
+    recordedAt: "2027-04-21T00:00:00.000Z", plan: "Level 3", program: null, route: null, certificateSent: false,
+  };
+  const row = toStudentRow(base, TODAY);
+  assert.deepEqual(
+    { level: row.level, total: row.totalScore, result: row.result, by: row.enteredBy, open: row.resultOpen },
+    { level: 2, total: 140, result: "below_target", by: { role: "staff", name: "Daw Hla" }, open: true },
+  );
+  assert.equal(toStudentRow({ ...base, plan: "Level 2" }, TODAY).result, "passed");
+  assert.equal(toStudentRow({ ...base, plan: null }, TODAY).result, "passed", "no target → passed");
+  const none = toStudentRow({ ...base, scoreId: null, scoreDetails: null, writerRole: "student", writerName: "Aye" }, "2027-04-19");
+  assert.deepEqual(
+    { level: none.level, total: none.totalScore, result: none.result, by: none.enteredBy, open: none.resultOpen },
+    { level: null, total: null, result: null, by: { role: "student" }, open: false },
+  );
+});

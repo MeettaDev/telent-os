@@ -28,6 +28,7 @@ import { useLocale } from "@/providers/locale-provider";
 import { restoreTopikSession, retireTopikSession } from "../actions";
 import { invalidateTopikSessions, useTopikSessions } from "../queries";
 import { topikActionErrorKey, type TopikSessionRow } from "../schema";
+import { StudentsSection } from "./StudentsTable";
 import { TopikSessionDialog } from "./TopikSessionDialog";
 
 const columns = [
@@ -298,6 +299,7 @@ export function TopikCalendarView() {
             )}
           </CardContent>
         </Card>
+        <StudentsSection />
       </div>
       {dialog && (
         <TopikSessionDialog

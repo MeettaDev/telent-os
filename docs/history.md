@@ -652,3 +652,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - `student-plan.ts`: a withdraw retry at expected + 1 returns ok only when a `plan_withdrawals` row restored the current plan version; a plan confirmed by the student at that version now gives `STALE_VERSION` instead of a false ok.
 - Validation: typecheck, lint, `student-plan.test.ts` 51/51, rolled-back `student-plan.db.test.ts` 3/3 (counts unchanged), build. Commit `4a6aee2`.
+
+## 2026-12-07 — 09.4 Staff TOPIK roster and results (admin) + 09.2 MMK-rate warning
+
+- `/topik-calendar` Students section: table (session filter incl. retired, Level, Total, Passed / Below target, Entered by, Recorded, 50 per page), Record student (server search, any session, level once results are out) and Enter result (hidden once the certificate is sent; "Results open on {date}" before). Server Actions `recordTopikStudent` / `recordTopikResult` in `topik-sessions.ts`: journey `FOR UPDATE` then session `FOR SHARE`, rules re-checked after the locks with the Yangon date, Study marked done if needed, Q29 override re-locks Upload, `requestId` replay, `STALE` via `expectedLatestId`. `step-records.ts` accepts the shared TOPIK kinds only with the `sharedKind` opt-in; `record-kinds.ts` copy in sync with meetta-v3.
+- 09.2 admin: `MmkRateWarning` on the student plan page when the MMK rate is missing (link to `/routes`).
+- Mocks removed: none (new feature).
+- Validation: typecheck, lint (0 errors), tests pass in area 09 files (failures only in other sessions' in-progress files at the time), rolled-back db tests 11/11 (including held-lock and FOR SHARE concurrency), build. Security: no blocking finding; edge-cases: 1 blocking (mobile old slip), fixed. Live on UAT student 13 (permanent): staff registration on "UAT 09.1 A", Level 1 then Level 2, certificate and bank papers approved; "UAT 09.1 A" dates shifted and restored.
+- Next: 09.3 Long-term goals card, then the area 09 UAT.

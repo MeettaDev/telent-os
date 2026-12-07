@@ -1,21 +1,35 @@
 import "server-only";
 import { z } from "zod";
+import { isDeepStrictEqual } from "node:util";
 import {
+  recordTopikResultInputSchema,
+  recordTopikStudentInputSchema,
   retireTopikSessionInputSchema,
   topikSessionFormSchema,
   topikSessionRowSchema,
   updateTopikSessionInputSchema,
+  type RecordTopikResultInput,
+  type RecordTopikStudentInput,
   type TopikActionResult,
+  type TopikStudentList,
+  type TopikStudentResult,
+  type TopikStudentRow,
+  type TopikStudentSearch,
   type TopikSessionFields,
   type TopikSessionForm,
   type TopikSessionIdInput,
   type TopikSessionRow,
   type UpdateTopikSessionInput,
 } from "@/features/topik-calendar/schema";
+import { topikScoreOutcome } from "@/shared/checklist/status";
+import { topikScoreDetailsSchema, topikTarget } from "@/shared/goals/targets";
+import type { WorkflowStatus } from "./checklist-status";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation, prop } from "./pg-errors";
 import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
 import { staffJson } from "./staff-json";
+import { recordInTx, sqlStepRecordTx, type RecordCode, type RecordRow, type StepRecordTx } from "./step-records";
+import { like } from "./students";
 
 // TOPIK calendar (09.1, feature doc 09 "09.1 TOPIK calendar page"): staff add, edit, retire and
 // restore topik_sessions. Every staff member edits (area 17 rule). No delete exists (09.0 trigger).
@@ -53,24 +67,36 @@ const everChosen = sql`EXISTS (SELECT 1 FROM step_records r
   WHERE r.kind = 'topik_registration' AND r.details->>'sessionId' = s.id::text)`;
 
 /**
- * The list: picked-by counts active journeys whose latest topik_registration names the session and
- * has no later topik_retake (the current cycle, same rule as mobile GET /api/topik). Upcoming first
- * (test date ascending), then past (descending).
+ * Current-cycle registrations (09.4): one SQL piece for the Students table and Picked by, so they
+ * always agree. Per active journey whose active checklist has the TOPIK task: its latest
+ * topik_registration when no topik_retake is newer (the current cycle, as mobile GET /api/topik).
+ * CTE `current_registration` (journey_id, id, session_id, recorded_at, recorded_by). Use after WITH.
  */
-export const listSql = (includeRetired: boolean) => sql`
-  WITH latest_registration AS (
-    SELECT DISTINCT ON (r.journey_id) r.journey_id, r.details->>'sessionId' AS session_id,
-      r.recorded_at, r.id
+export const currentRegistrations = sql`
+  latest_registration AS (
+    SELECT DISTINCT ON (r.journey_id) r.journey_id, r.id, r.details->>'sessionId' AS session_id,
+      r.recorded_at, r.recorded_by
     FROM step_records r JOIN student_journeys j ON j.id = r.journey_id AND j.status = 'active'
-    WHERE r.kind = 'topik_registration'
+    WHERE r.kind = 'topik_registration' AND EXISTS (
+      SELECT 1 FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id
+      WHERE ct.checklist_id = j.active_checklist_id AND t.task_key = 'topik')
     ORDER BY r.journey_id, r.recorded_at DESC, r.id DESC
   ),
-  picked AS (
-    SELECT l.session_id, count(*)::int AS n FROM latest_registration l
+  current_registration AS (
+    SELECT l.* FROM latest_registration l
     WHERE NOT EXISTS (
       SELECT 1 FROM step_records x
       WHERE x.journey_id = l.journey_id AND x.kind = 'topik_retake' AND x.recorded_at > l.recorded_at)
-    GROUP BY l.session_id
+  )`;
+
+/**
+ * The list: picked-by counts the current-cycle registrations naming the session
+ * (currentRegistrations). Upcoming first (test date ascending), then past (descending).
+ */
+export const listSql = (includeRetired: boolean) => sql`
+  WITH ${currentRegistrations},
+  picked AS (
+    SELECT session_id, count(*)::int AS n FROM current_registration GROUP BY session_id
   )
   SELECT s.id::text, s.label,
     ${date("s.registration_closes_on")} AS "registrationClosesOn",
@@ -226,3 +252,503 @@ export function createTopikSessionActions(deps: {
 }
 
 export type TopikSessionActions = ReturnType<typeof createTopikSessionActions>;
+
+// --- 09.4 staff TOPIK writes -----------------------------------------------------------------------
+// Record student / Enter result (feature doc 09 "09.4 Staff TOPIK roster and results"). The journey
+// and steps come from studentId under the journey FOR UPDATE lock, the session is read FOR SHARE
+// after it (lock order journey → session, as the student send), every rule is checked from rows read
+// after the locks, and each record goes through the 09.0 core (recordInTx) with a fixed kind, so it
+// settles before the next one (Score is open when topik_score is written).
+
+export type TopikStepRow = { id: string; key: string; status: WorkflowStatus };
+export type LockedTopikSession = {
+  id: string;
+  label: string | null;
+  testDate: string;
+  scoreReleaseOn: string;
+  retired: boolean;
+};
+
+export type TopikStaffTx = StepRecordTx & {
+  /** Locks the student's active journey FOR UPDATE; null without one or without an active checklist. */
+  lockStudentJourney(studentId: number): Promise<{ journeyId: string; activeChecklistId: string } | null>;
+  /** The TOPIK task's steps on the checklist. */
+  topikSteps(checklistId: string): Promise<TopikStepRow[]>;
+  /** The journey's TOPIK records written with this requestId. */
+  requestRecords(
+    journeyId: string,
+    requestId: string,
+  ): Promise<{ kind: string; details: Record<string, unknown>; recordedBy: number }[]>;
+  /** The session row, read FOR SHARE (a racing date edit waits, then DATES_LOCKED). */
+  sessionForShare(id: string): Promise<LockedTopikSession | null>;
+};
+export type TopikStaffStore = { transact<T>(fn: (tx: TopikStaffTx) => Promise<T>): Promise<T> };
+
+const TOPIK_STEP_KEYS = ["topik:study", "topik:register", "topik:test", "topik:score", "topik:upload"] as const;
+type TopikSteps = Record<"study" | "register" | "test" | "score" | "upload", TopikStepRow>;
+
+class Refused extends Error {
+  constructor(readonly result: TopikStudentResult) {
+    super("refused");
+  }
+}
+/** A core refusal mid-chain (the rules above should have caught it); the transaction rolls back. */
+const coreError = (code: RecordCode): TopikStudentResult => {
+  const passed = ["NOT_FOUND", "STALE", "STEP_NOT_OPEN", "REQUEST_REUSED"] as const;
+  const known = passed.find((c) => c === code);
+  return { ok: false, error: known ?? "INVALID" };
+};
+
+const sessionIdOf = (row: RecordRow | null) => {
+  const id = z.object({ sessionId: z.uuid() }).safeParse(row?.details);
+  return id.success ? id.data.sessionId : null;
+};
+const levelOf = (row: RecordRow | null) => {
+  const d = topikScoreDetailsSchema.safeParse(row?.details);
+  return d.success ? d.data.level : null;
+};
+const scoreDetails = (level: number, totalScore: number | null) =>
+  totalScore === null ? { level } : { level, totalScore };
+
+/** The current cycle: records newer than the latest topik_retake (mobile GET /api/topik rule). */
+async function cycleOf(tx: TopikStaffTx, journeyId: string) {
+  const at = (row: RecordRow | null) => (row ? Date.parse(row.recordedAt) : 0);
+  const retakes = await Promise.all(
+    ["topik:test", "topik:score", "topik:upload"].map((key) => tx.latestRecord(journeyId, key, "topik_retake")),
+  );
+  const retakeAt = Math.max(0, ...retakes.map(at));
+  const inCycle = (row: RecordRow | null) => (row && at(row) > retakeAt ? row : null);
+  const [registration, score, held] = await Promise.all([
+    tx.latestRecord(journeyId, "topik:register", "topik_registration"),
+    tx.latestRecord(journeyId, "topik:score", "topik_score"),
+    tx.latestRecord(journeyId, "topik:register", "topik_certificate_held"),
+  ]);
+  return { registration: inCycle(registration), score: inCycle(score), held: inCycle(held) !== null };
+}
+
+export function createTopikStudentActions(deps: {
+  requireStaff: () => Promise<{ userId: number }>;
+  store: TopikStaffStore;
+  log: (line: string) => void;
+  /** Asia/Yangon YYYY-MM-DD (server clock). */
+  today: () => string;
+}) {
+  /** Locks the journey, finds the TOPIK steps, replays a seen requestId, then runs `body`. */
+  async function inJourney(
+    studentId: number,
+    requestId: string,
+    userId: number,
+    want: { sessionId: string | null; level: number | null; totalScore: number | null },
+    body: (tx: TopikStaffTx, journeyId: string, checklistId: string, steps: TopikSteps) => Promise<TopikStudentResult>,
+  ): Promise<TopikStudentResult> {
+    try {
+      return await deps.store.transact(async (tx) => {
+        const journey = await tx.lockStudentJourney(studentId);
+        if (!journey) return { ok: false, error: "NOT_FOUND" };
+        const rows = await tx.topikSteps(journey.activeChecklistId);
+        const [study, register, test, score, upload] = TOPIK_STEP_KEYS.map((k) => rows.find((r) => r.key === k));
+        if (!study || !register || !test || !score || !upload) return { ok: false, error: "NOT_FOUND" };
+
+        // Replay on the first record: same staff, same session (Record) and the same level and total.
+        const prior = await tx.requestRecords(journey.journeyId, requestId);
+        if (prior.length > 0) {
+          const registration = prior.find((r) => r.kind === "topik_registration");
+          const scored = prior.find((r) => r.kind === "topik_score");
+          const same =
+            prior.every((r) => r.recordedBy === userId) &&
+            (want.sessionId === null ? !registration : registration?.details.sessionId === want.sessionId) &&
+            (want.level === null
+              ? !scored
+              : !!scored && isDeepStrictEqual(scored.details, scoreDetails(want.level, want.totalScore)));
+          return same ? { ok: true, replayed: true } : { ok: false, error: "REQUEST_REUSED" };
+        }
+        return body(tx, journey.journeyId, journey.activeChecklistId, { study, register, test, score, upload });
+      });
+    } catch (error) {
+      if (error instanceof Refused) return error.result;
+      // lock_timeout behind another writer on her journey or the session: reload and retry.
+      if (isLockTimeout(error)) return { ok: false, error: "STALE" };
+      throw error;
+    }
+  }
+
+  /** One staff record through the 09.0 core; a refusal aborts (rolls back) the whole save. */
+  const writer =
+    (tx: TopikStaffTx, journeyId: string, studentId: number, requestId: string, userId: number) =>
+    async (
+      step: TopikStepRow,
+      kind: "topik_study" | "topik_registration" | "topik_test" | "topik_score",
+      details: Record<string, unknown>,
+      outcome: string | null = null,
+    ) => {
+      const latest = await tx.latestRecord(journeyId, step.key, kind);
+      const r = await recordInTx(
+        tx,
+        { stepId: step.id, kind, outcome, details, requestId, expectedLatestId: latest?.id ?? null, studentId },
+        userId,
+        { sharedKind: true },
+      );
+      if (!r.ok) throw new Refused(coreError(r.code));
+    };
+
+  const writeScore = async (
+    tx: TopikStaffTx,
+    write: ReturnType<typeof writer>,
+    checklistId: string,
+    step: TopikStepRow,
+    level: number,
+    totalScore: number | null,
+  ) => write(step, "topik_score", scoreDetails(level, totalScore), topikScoreOutcome(level, await tx.topikTarget(checklistId)));
+
+  return {
+    async recordTopikStudent(input: RecordTopikStudentInput): Promise<TopikStudentResult> {
+      const { userId } = await deps.requireStaff();
+      const parsed = recordTopikStudentInputSchema.safeParse(input);
+      if (!parsed.success) return { ok: false, error: "INVALID" };
+      const v = parsed.data;
+      const today = deps.today();
+      return inJourney(v.studentId, v.requestId, userId, v, async (tx, journeyId, checklistId, steps) => {
+        const session = await tx.sessionForShare(v.sessionId);
+        if (!session) return { ok: false, error: "SESSION_NOT_AVAILABLE" };
+        const cycle = await cycleOf(tx, journeyId);
+        if (cycle.held) return { ok: false, error: "CERTIFICATE_HELD", level: levelOf(cycle.score) };
+        if (steps.register.status === "completed") {
+          const sessionId = sessionIdOf(cycle.registration);
+          const hers = sessionId ? await tx.sessionForShare(sessionId) : null;
+          if (!hers) return { ok: false, error: "STEP_NOT_OPEN" };
+          return { ok: false, error: "ALREADY_REGISTERED", session: { label: hers.label, testDate: hers.testDate } };
+        }
+        if ((cycle.registration?.id ?? null) !== v.expectedLatestId) return { ok: false, error: "STALE" };
+        // Q27/NB1: any session (past and retired too); staff ignore registration_closes_on. Only a level
+        // waits for the results.
+        if (v.level !== null && today < session.scoreReleaseOn)
+          return { ok: false, error: "NOT_YET_OPEN", opensOn: session.scoreReleaseOn };
+
+        const write = writer(tx, journeyId, v.studentId, v.requestId, userId);
+        // Q28: the staff add also marks Study done.
+        if (steps.study.status !== "completed") await write(steps.study, "topik_study", { state: "done" });
+        await write(steps.register, "topik_registration", { sessionId: v.sessionId });
+        if (v.level !== null) {
+          await write(steps.test, "topik_test", {});
+          await writeScore(tx, write, checklistId, steps.score, v.level, v.totalScore);
+        }
+        deps.log(`topik_student.record actor=${userId} journey=${journeyId} session=${v.sessionId}`);
+        return { ok: true, replayed: false };
+      });
+    },
+
+    async recordTopikResult(input: RecordTopikResultInput): Promise<TopikStudentResult> {
+      const { userId } = await deps.requireStaff();
+      const parsed = recordTopikResultInputSchema.safeParse(input);
+      if (!parsed.success) return { ok: false, error: "INVALID" };
+      const v = parsed.data;
+      const today = deps.today();
+      const want = { sessionId: null, level: v.level, totalScore: v.totalScore };
+      return inJourney(v.studentId, v.requestId, userId, want, async (tx, journeyId, checklistId, steps) => {
+        const cycle = await cycleOf(tx, journeyId);
+        const sessionId = sessionIdOf(cycle.registration);
+        if (cycle.held || !sessionId || steps.register.status !== "completed")
+          return { ok: false, error: "STEP_NOT_OPEN" };
+        const session = await tx.sessionForShare(sessionId);
+        if (!session) return { ok: false, error: "STEP_NOT_OPEN" };
+        if (today < session.scoreReleaseOn) return { ok: false, error: "NOT_YET_OPEN", opensOn: session.scoreReleaseOn };
+        if (steps.score.status === "completed") {
+          // Q29: a Passed score may be corrected until the certificate is sent.
+          if (steps.upload.status === "submitted" || steps.upload.status === "completed")
+            return { ok: false, error: "LATER_STEP_STARTED" };
+          if (steps.upload.status !== "current" && steps.upload.status !== "changes_requested")
+            return { ok: false, error: "STEP_NOT_OPEN" };
+        } else if (steps.test.status !== "current" && steps.score.status !== "current") {
+          return { ok: false, error: "STEP_NOT_OPEN" };
+        }
+        if ((cycle.score?.id ?? null) !== v.expectedLatestId) return { ok: false, error: "STALE" };
+
+        const write = writer(tx, journeyId, v.studentId, v.requestId, userId);
+        if (steps.test.status === "current") await write(steps.test, "topik_test", {});
+        await writeScore(tx, write, checklistId, steps.score, v.level, v.totalScore);
+        deps.log(`topik_student.result actor=${userId} journey=${journeyId} session=${sessionId}`);
+        return { ok: true, replayed: false };
+      });
+    },
+  };
+}
+
+export type TopikStudentActions = ReturnType<typeof createTopikStudentActions>;
+
+const sessionColumns = sql`s.id::text, s.label, ${date("s.test_date")} AS "testDate",
+  ${date("s.score_release_on")} AS "scoreReleaseOn", s.retired_at IS NOT NULL AS retired`;
+const lockedSessionSchema = z.object({
+  id: z.string(),
+  label: z.string().nullable(),
+  testDate: z.string(),
+  scoreReleaseOn: z.string(),
+  retired: z.boolean(),
+});
+
+export function sqlTopikStaffTx(run: RunSql): TopikStaffTx {
+  return {
+    ...sqlStepRecordTx(run),
+    async lockStudentJourney(studentId) {
+      await run(sql`SELECT set_config('lock_timeout', '5s', true) AS lock_timeout`);
+      const [locked] = await run(sql`
+        SELECT j.id FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
+        WHERE j.student_id = ${studentId}::int AND j.status = 'active'
+        FOR UPDATE OF j`);
+      if (!locked) return null;
+      const { id } = z.object({ id: z.string() }).parse(locked);
+      // Its own statement after the lock: sees what a plan confirm we waited on committed.
+      const [row] = await run(sql`
+        SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId"
+        FROM student_journeys WHERE id = ${id} AND status = 'active'`);
+      const journey = z.object({ journeyId: z.string(), activeChecklistId: z.string().nullable() }).optional().parse(row);
+      return journey?.activeChecklistId ? { journeyId: journey.journeyId, activeChecklistId: journey.activeChecklistId } : null;
+    },
+    async topikSteps(checklistId) {
+      const rows = await run(sql`
+        SELECT s.id::text, s.step_key AS key, s.status::text AS status
+        FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id AND t.task_key = 'topik'
+          JOIN task_steps s ON s.task_id = t.id
+        WHERE ct.checklist_id = ${checklistId}::uuid AND s.step_key = ANY(${[...TOPIK_STEP_KEYS]}::text[])`);
+      return z
+        .array(z.object({
+          id: z.string(),
+          key: z.string(),
+          status: z.enum(["locked", "current", "submitted", "changes_requested", "completed"]),
+        }))
+        .parse(rows);
+    },
+    async requestRecords(journeyId, requestId) {
+      const rows = await run(sql`
+        SELECT r.kind, r.details, r.recorded_by AS "recordedBy" FROM step_records r
+        WHERE r.journey_id = ${journeyId} AND r.request_id = ${requestId}::uuid
+          AND r.kind IN ('topik_study', 'topik_registration', 'topik_test', 'topik_score')`);
+      return z
+        .array(z.object({ kind: z.string(), details: z.record(z.string(), z.unknown()), recordedBy: z.number().int() }))
+        .parse(rows);
+    },
+    async sessionForShare(id) {
+      const [row] = await run(sql`SELECT ${sessionColumns} FROM topik_sessions s WHERE s.id = ${id}::uuid FOR SHARE`);
+      return row ? lockedSessionSchema.parse(row) : null;
+    },
+  };
+}
+
+export const dbTopikStaffStore: TopikStaffStore = {
+  transact: (fn) => dbTransact((run) => fn(sqlTopikStaffTx(run))),
+};
+
+// --- 09.4 Students table and student search ---------------------------------------------------------
+
+export const STUDENTS_PAGE_SIZE = 50;
+
+export type TopikStudentReader = {
+  /** `session`: a session id, "all", or undefined (the newest session with rows). */
+  students(session: string | undefined, page: number, today: string): Promise<TopikStudentList>;
+  search(q: string): Promise<TopikStudentSearch>;
+};
+
+/** The Students rows: current_registration + the current-cycle score (after it), with `filter` on x. */
+const studentRowsFrom = (filter: Prisma.Sql) => sql`
+  FROM current_registration x
+    JOIN student_journeys j ON j.id = x.journey_id
+    JOIN users su ON su.id = j.student_id
+    JOIN topik_sessions s ON s.id::text = x.session_id
+    JOIN student_checklists c ON c.id = j.active_checklist_id
+    LEFT JOIN university_programs up ON up.id = c.university_program_id
+    LEFT JOIN routes ro ON ro.id = c.route_id
+    LEFT JOIN LATERAL (
+      SELECT r.id, r.details, r.recorded_at, r.recorded_by FROM step_records r
+      WHERE r.journey_id = x.journey_id AND r.kind = 'topik_score' AND r.recorded_at > x.recorded_at
+      ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1) sc ON true
+    JOIN users w ON w.id = COALESCE(sc.recorded_by, x.recorded_by)
+  WHERE true ${filter}`;
+
+const studentRowSchema = z.object({
+  studentId: z.number().int(),
+  name: z.string().nullable(),
+  sessionId: z.string(),
+  label: z.string().nullable(),
+  testDate: z.string(),
+  scoreReleaseOn: z.string(),
+  retired: z.boolean(),
+  scoreId: z.string().nullable(),
+  scoreDetails: z.unknown(),
+  writerRole: z.string(),
+  writerName: z.string().nullable(),
+  recordedAt: z.union([z.string(), z.date()]).transform((d) => new Date(d).toISOString()),
+  plan: z.string().nullable(),
+  program: z.number().nullable(),
+  route: z.number().nullable(),
+  certificateSent: z.boolean(),
+});
+
+export function toStudentRow(r: z.infer<typeof studentRowSchema>, today: string): TopikStudentRow {
+  const score = topikScoreDetailsSchema.safeParse(r.scoreDetails);
+  const target = topikTarget({ planTopik: r.plan, programMinTopik: r.program, routeMinTopik: r.route });
+  return {
+    studentId: r.studentId,
+    name: r.name ?? "",
+    session: { id: r.sessionId, label: r.label, testDate: r.testDate, scoreReleaseOn: r.scoreReleaseOn, retired: r.retired },
+    level: score.success ? score.data.level : null,
+    totalScore: score.success ? (score.data.totalScore ?? null) : null,
+    result: !score.success
+      ? null
+      : topikScoreOutcome(score.data.level, target) === "target_level_reached"
+        ? "passed"
+        : "below_target",
+    // Staff names stay in admin responses (mobile never reads this).
+    enteredBy: r.writerRole === "student" ? { role: "student" } : { role: "staff", name: r.writerName ?? "" },
+    recordedAt: r.recordedAt,
+    scoreId: r.scoreId,
+    resultOpen: today >= r.scoreReleaseOn,
+    certificateSent: r.certificateSent,
+  };
+}
+
+const searchRowSchema = z.object({
+  studentId: z.number().int(),
+  name: z.string().nullable(),
+  email: z.string(),
+  registrationId: z.string().nullable(),
+  sessionLabel: z.string().nullable(),
+  sessionTestDate: z.string().nullable(),
+  held: z.boolean(),
+  level: z.number().int().nullable(),
+  taskStatus: z.string(),
+  studyStatus: z.string().nullable(),
+  registerStatus: z.string().nullable(),
+});
+
+/** The search's blocked reason, the same order the Record action refuses in. */
+function blockedOf(r: z.infer<typeof searchRowSchema>): TopikStudentSearch["rows"][number]["blocked"] {
+  if (r.held) return { reason: "CERTIFICATE_HELD", level: r.level };
+  if (r.registerStatus === "completed")
+    return r.registrationId && r.sessionTestDate
+      ? { reason: "ALREADY_REGISTERED", session: { label: r.sessionLabel, testDate: r.sessionTestDate } }
+      : { reason: "NOT_OPEN" };
+  // Register opens now, or once the staff add marks Study done.
+  const open =
+    r.taskStatus !== "locked" &&
+    (r.registerStatus === "current" || (r.registerStatus === "locked" && r.studyStatus === "current"));
+  return open ? null : { reason: "NOT_OPEN" };
+}
+
+export function sqlTopikStudentReader(run: RunSql): TopikStudentReader {
+  return {
+    async students(session, page, today) {
+      const sessions = z
+        .array(z.object({ id: z.string(), label: z.string().nullable(), testDate: z.string(), retired: z.boolean() }))
+        .parse(
+          await run(sql`
+            WITH ${currentRegistrations}
+            SELECT s.id::text, s.label, ${date("s.test_date")} AS "testDate", s.retired_at IS NOT NULL AS retired
+            FROM topik_sessions s
+            WHERE s.id::text IN (SELECT session_id FROM current_registration)
+            ORDER BY s.test_date DESC, s.id`),
+        );
+      const sessionId = session === "all" ? null : (session ?? sessions[0]?.id ?? null);
+      const filter = sessionId === null ? sql`` : sql`AND x.session_id = ${sessionId}`;
+      const [count] = await run(sql`WITH ${currentRegistrations} SELECT count(*)::int AS n ${studentRowsFrom(filter)}`);
+      const rows = await run(sql`
+        WITH ${currentRegistrations}
+        SELECT j.student_id AS "studentId", su.name::text AS name,
+          s.id::text AS "sessionId", s.label, ${date("s.test_date")} AS "testDate",
+          ${date("s.score_release_on")} AS "scoreReleaseOn", s.retired_at IS NOT NULL AS retired,
+          sc.id::text AS "scoreId", sc.details AS "scoreDetails",
+          w.role AS "writerRole", w.name::text AS "writerName",
+          COALESCE(sc.recorded_at, x.recorded_at) AS "recordedAt",
+          c.plan_snapshot->>'topik' AS plan, up.min_topik::float8 AS program, ro.min_topik::float8 AS route,
+          EXISTS (SELECT 1 FROM student_checklist_tasks ct
+            JOIN task_steps st ON st.task_id = ct.task_id AND st.step_key = 'topik:upload'
+            WHERE ct.checklist_id = j.active_checklist_id AND st.status IN ('submitted', 'completed')) AS "certificateSent"
+        ${studentRowsFrom(filter)}
+        ORDER BY su.name, j.student_id
+        LIMIT ${STUDENTS_PAGE_SIZE} OFFSET ${(page - 1) * STUDENTS_PAGE_SIZE}`);
+      return {
+        today,
+        sessionId,
+        sessions,
+        rows: z.array(studentRowSchema).parse(rows).map((r) => toStudentRow(r, today)),
+        total: z.object({ n: z.number().int() }).parse(count).n,
+        page,
+        pageSize: STUDENTS_PAGE_SIZE,
+      };
+    },
+
+    async search(q) {
+      const pattern = like(q);
+      const rows = await run(sql`
+        WITH ${currentRegistrations}
+        SELECT u.id AS "studentId", u.name::text AS name, u.email, x.id::text AS "registrationId",
+          s.label AS "sessionLabel", ${date("s.test_date")} AS "sessionTestDate",
+          held.yes IS NOT NULL AS held, (sc.details->>'level')::int AS level,
+          t.status::text AS "taskStatus",
+          (SELECT st.status::text FROM task_steps st WHERE st.task_id = t.id AND st.step_key = 'topik:study' LIMIT 1) AS "studyStatus",
+          (SELECT st.status::text FROM task_steps st WHERE st.task_id = t.id AND st.step_key = 'topik:register' LIMIT 1) AS "registerStatus"
+        FROM users u
+          JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
+          JOIN student_checklist_tasks ct ON ct.checklist_id = j.active_checklist_id
+          JOIN tasks t ON t.id = ct.task_id AND t.task_key = 'topik'
+          LEFT JOIN current_registration x ON x.journey_id = j.id
+          LEFT JOIN topik_sessions s ON s.id::text = x.session_id
+          LEFT JOIN LATERAL (SELECT max(r.recorded_at) AS at FROM step_records r
+            WHERE r.journey_id = j.id AND r.kind = 'topik_retake') rt ON true
+          LEFT JOIN LATERAL (SELECT 1 AS yes FROM step_records h
+            WHERE h.journey_id = j.id AND h.kind = 'topik_certificate_held' AND (rt.at IS NULL OR h.recorded_at > rt.at)
+            LIMIT 1) held ON true
+          LEFT JOIN LATERAL (SELECT r.details FROM step_records r
+            WHERE r.journey_id = j.id AND r.kind = 'topik_score' AND (rt.at IS NULL OR r.recorded_at > rt.at)
+            ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1) sc ON true
+        WHERE u.role = 'student' AND u."deactivatedAt" IS NULL AND (u.name ILIKE ${pattern} OR u.email ILIKE ${pattern})
+        ORDER BY u.name, u.id
+        LIMIT 20`);
+      return {
+        rows: z.array(searchRowSchema).parse(rows).map((r) => ({
+          studentId: r.studentId,
+          name: r.name ?? "",
+          email: r.email,
+          registrationId: r.held ? null : r.registrationId,
+          blocked: blockedOf(r),
+        })),
+      };
+    },
+  };
+}
+
+export const dbTopikStudentReader = sqlTopikStudentReader(runDb);
+
+const studentsParams = z.object({
+  session: z.union([z.literal("all"), z.uuid().transform((id) => id.toLowerCase())]).optional().catch(undefined),
+  page: z.coerce.number().int().min(1).max(100_000).catch(1),
+});
+
+/** GET /api/topik-sessions/students?session=<uuid|all>&page=<n>: staff only (401 JSON), no-store. */
+export function topikStudentsResponse(
+  params: URLSearchParams,
+  deps: {
+    getStaff: () => Promise<{ userId: number } | null>;
+    reader: Pick<TopikStudentReader, "students">;
+    today: () => string;
+  },
+): Promise<Response> {
+  return staffJson(deps.getStaff, async () => {
+    const { session, page } = studentsParams.parse({
+      session: params.get("session") ?? undefined,
+      page: params.get("page") ?? 1,
+    });
+    return deps.reader.students(session, page, deps.today());
+  });
+}
+
+const searchQuery = z.string().trim().min(2).max(100);
+
+/** GET /api/topik-sessions/students/search?q=: staff only (401 JSON), no-store; q of 2–100 chars, else no rows. */
+export function topikStudentSearchResponse(
+  params: URLSearchParams,
+  deps: { getStaff: () => Promise<{ userId: number } | null>; reader: Pick<TopikStudentReader, "search"> },
+): Promise<Response> {
+  return staffJson(deps.getStaff, async () => {
+    const q = searchQuery.safeParse(params.get("q") ?? "");
+    return q.success ? deps.reader.search(q.data) : { rows: [] };
+  });
+}

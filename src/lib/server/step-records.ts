@@ -20,7 +20,10 @@ import {
   OUTCOME_KINDS,
   parseRecord,
   PROGRAM_SCOPED_TASKS,
+  SHARED_KINDS,
   STAFF_KINDS,
+  isSharedKind,
+  type SharedKind,
   type StaffKind,
 } from "@/shared/steps/record-kinds";
 import { Prisma } from "./generated/prisma/client";
@@ -162,7 +165,7 @@ export type NewRecord = {
   journeyId: string;
   stepId: string;
   taskId: string;
-  kind: StaffKind;
+  kind: StaffKind | SharedKind;
   outcome: string | null;
   details: Record<string, unknown>;
   staffNote: string | null;
@@ -205,7 +208,7 @@ export type RecordResult =
 
 export const recordInputSchema = z.strictObject({
   stepId: z.uuid(),
-  kind: z.enum(STAFF_KINDS),
+  kind: z.enum([...STAFF_KINDS, ...SHARED_KINDS]),
   outcome: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).nullable().default(null),
   details: z.record(z.string(), z.unknown()),
   staffNote: z.string().trim().max(2000).optional().transform((s) => s || null),
@@ -263,7 +266,10 @@ export async function recordInTx(
   tx: StepRecordTx,
   raw: unknown,
   staffId: number,
-  { fromCompleteBooking = false }: { fromCompleteBooking?: boolean } = {},
+  {
+    fromCompleteBooking = false,
+    sharedKind = false,
+  }: { fromCompleteBooking?: boolean; /** 09.4 staff TOPIK actions only (fixed kinds). */ sharedKind?: boolean } = {},
 ): Promise<RecordResult> {
   const parsed = recordInputSchema.safeParse(raw);
   if (!parsed.success) return fail("INVALID");
@@ -271,6 +277,8 @@ export async function recordInTx(
   const { kind, outcome } = input;
   // practice_done is written only by completeBooking on a practice booking (10 Q9).
   if (kind === "practice_done" && !fromCompleteBooking) return fail("INVALID");
+  // The shared TOPIK kinds are written only by the 09.4 actions (topik-sessions.ts), never generically.
+  if (isSharedKind(kind) && !sharedKind) return fail("INVALID");
 
   const journey = await tx.lockJourneyOfStep(input.stepId, input.studentId);
   if (!journey) return fail("NOT_FOUND");
@@ -366,6 +374,7 @@ export async function recordInTx(
     step,
     kind,
     outcome,
+    details,
     previous: latest?.outcome ?? null,
     arrivalTaskIds: arrivalTasks.map((t) => t.id),
     outcomeOf: nextOutcomeOf,
@@ -388,8 +397,9 @@ type EffectInput = {
   journey: LockedJourney;
   checklistId: string;
   step: StepOnJourney;
-  kind: StaffKind;
+  kind: StaffKind | SharedKind;
   outcome: string | null;
+  details: Record<string, unknown>;
   previous: string | null;
   arrivalTaskIds: string[];
   outcomeOf: OutcomeOf;
@@ -439,6 +449,21 @@ async function effectOf(
     }
     case "visa_result":
       return visaResultEffect(tx, e);
+    // 09.4 staff TOPIK writes (same effects as the student's actions).
+    case "topik_study":
+      return e.details.state === "done" ? complete() : null;
+    case "topik_registration":
+    case "topik_test":
+      return complete();
+    case "topik_score": {
+      // outcome is derived by the caller against the active checklist's target (Q19).
+      if (e.outcome === "target_level_reached") return complete();
+      if (step.status !== "completed") return null;
+      // Q29: a Passed score corrected below target before the certificate is sent: Score reopens, Upload re-locks.
+      const reopened = withStatus(list, step.id, "current");
+      const locked = relock(reopened, { steps: stepIds(list, step.taskId, ["topik:upload"]) });
+      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), stage: journey.currentStage };
+    }
   }
 }
 

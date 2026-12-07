@@ -15,12 +15,16 @@ export const STAFF_KINDS = [
   'practice_done', 'school_interview', 'application_sent', 'application_result', 'tuition_invoice',
   'admission_certificate', 'visa_appointment', 'visa_result',
 ] as const;
+/** Student kinds active staff may also write (09.4 Decisions 20); never in STAFF_KINDS. */
+export const SHARED_KINDS = ['topik_study', 'topik_registration', 'topik_test', 'topik_score'] as const satisfies readonly (typeof STUDENT_KINDS)[number][];
 export type StudentKind = (typeof STUDENT_KINDS)[number];
 export type StaffKind = (typeof STAFF_KINDS)[number];
+export type SharedKind = (typeof SHARED_KINDS)[number];
 export type RecordKind = StudentKind | StaffKind;
 
 export const isStudentKind = (kind: string): kind is StudentKind => (STUDENT_KINDS as readonly string[]).includes(kind);
 export const isStaffKind = (kind: string): kind is StaffKind => (STAFF_KINDS as readonly string[]).includes(kind);
+export const isSharedKind = (kind: string): kind is SharedKind => (SHARED_KINDS as readonly string[]).includes(kind);
 
 export const KIND_STEPS: Record<RecordKind, readonly string[]> = {
   topik_study: ['topik:study'],
@@ -78,7 +82,8 @@ const visaResult = z.discriminatedUnion('outcome', [
 export const recordSchemas = {
   topik_study: record(noOutcome, z.strictObject({ state: z.enum(['started', 'done']) })),
   topik_certificate_held: record(noOutcome, empty),
-  topik_registration: record(noOutcome, z.strictObject({ sessionId: z.uuid(), submissionId: z.uuid() })),
+  // No submissionId on a staff registration (09.4: no slip).
+  topik_registration: record(noOutcome, z.strictObject({ sessionId: z.uuid(), submissionId: z.uuid().optional() })),
   topik_test: record(noOutcome, empty),
   topik_score: record(z.enum(['target_level_reached', 'below_target']), topikScoreDetailsSchema),
   topik_retake: record(noOutcome, empty),

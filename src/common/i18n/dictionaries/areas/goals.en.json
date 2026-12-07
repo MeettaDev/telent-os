@@ -1,4 +1,10 @@
 {
+  "studentWorkspace": {
+    "goals": {
+      "mmkRateMissing": "No MMK rate is set. Bank goals can't be checked in MMK, so a new plan keeps the old bank progress. Add the rate on the Routes page before the student confirms.",
+      "mmkRateLink": "Open Routes"
+    }
+  },
   "sidebar": {
     "topikCalendar": "TOPIK calendar"
   },
@@ -72,6 +78,96 @@
       "retired": "Session retired",
       "restored": "Session restored",
       "failed": "Could not update the session. Try again."
+    },
+    "students": {
+      "title": "Students",
+      "tableLabel": "TOPIK students",
+      "record": "Record student",
+      "enterResult": "Enter result",
+      "enterResultFor": "Enter result for {name}",
+      "recordTitle": "Record a student",
+      "resultTitle": "Enter result for {name}",
+      "columns": {
+        "student": "Student",
+        "session": "Session",
+        "level": "Level",
+        "total": "Total",
+        "result": "Result",
+        "enteredBy": "Entered by",
+        "recorded": "Recorded",
+        "actions": "Row actions"
+      },
+      "fields": {
+        "student": "Student",
+        "studentPlaceholder": "Search by name or email",
+        "session": "Session",
+        "sessionPlaceholder": "Choose a session",
+        "level": "Level (optional)",
+        "levelRequired": "Level",
+        "total": "Total score (optional)",
+        "levelGroup": "TOPIK level"
+      },
+      "filter": {
+        "label": "Session",
+        "all": "All sessions"
+      },
+      "result": {
+        "passed": "Passed",
+        "belowTarget": "Below target",
+        "none": "—"
+      },
+      "levelValue": "Level {level}",
+      "byStudent": "By the student",
+      "retired": "Retired",
+      "empty": "No students recorded yet.",
+      "opensOn": "Results open on {date}",
+      "levelOpensOn": "Results open on {date}. Add the level then.",
+      "search": {
+        "hint": "Type at least 2 letters.",
+        "searching": "Searching…",
+        "none": "No students match.",
+        "failed": "Could not search. Try again.",
+        "listLabel": "Matching students",
+        "alreadyRegistered": "Already registered",
+        "alreadyHeld": "Already has a certificate",
+        "notOpen": "TOPIK steps not open yet"
+      },
+      "pagination": {
+        "previous": "Previous",
+        "next": "Next",
+        "page": "Page {page} of {pages}"
+      },
+      "dialog": {
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel",
+        "close": "Close"
+      },
+      "loadFailed": "Could not load the students. Reload the page and try again.",
+      "errors": {
+        "ALREADY_REGISTERED": "{name} is already registered for {session}.",
+        "CERTIFICATE_HELD": "{name} already has a TOPIK certificate (Level {level}).",
+        "SESSION_NOT_AVAILABLE": "This session is no longer open.",
+        "NOT_YET_OPEN": "Results open on {date}.",
+        "STEP_NOT_OPEN": "This student's TOPIK step moved on. Reload and try again.",
+        "LATER_STEP_STARTED": "Her certificate is already sent; ask her to fix it in review.",
+        "STALE": "Someone just updated this student. Reload to see it.",
+        "NOT_FOUND": "This student is no longer on the TOPIK list. The table was refreshed.",
+        "REQUEST_REUSED": "This save was already used for something else. Close the dialog and try again.",
+        "INVALID": "Check the fields and try again.",
+        "failed": "Could not save. Try again.",
+        "timeout": "No answer yet. The table was refreshed; check it before you save again.",
+        "pick": "Choose a student and a session.",
+        "levelPick": "Choose a level.",
+        "totalRange": "Enter a whole number from 0 to 300.",
+        "NOT_OPEN": "{name}'s TOPIK steps aren't open yet."
+      },
+      "toasts": {
+        "recorded": "Student recorded",
+        "resultSaved": "Result saved"
+      },
+      "reload": "Reload",
+      "changeStudent": "Change"
     }
   }
 }

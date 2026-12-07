@@ -196,3 +196,35 @@ test("retire twice is a no-op success; restore over another active session on th
   assert.deepEqual(await actions.restoreTopikSession({ id }), { ok: false, error: "DUPLICATE_TEST_DATE" });
   assert.equal(rows.get(id)?.retired, true);
 });
+
+test("09.4 Record student and Enter result: signed-out and student callers go to /login before any read or write", async () => {
+  const { createStaffGuards } = await import("@/lib/server/staff");
+  const { createTopikStudentActions } = await import("@/lib/server/topik-sessions");
+  let touched = 0;
+  const students = createTopikStudentActions({
+    requireStaff: createStaffGuards(() => t.auth.api.getSession({ headers: requestHeaders })).requireStaff,
+    store: { transact: async () => ((touched += 1), Promise.reject(new Error("no store access expected"))) },
+    log: (line) => void logged.push(line),
+    today: () => yangonToday(),
+  });
+  for (const role of [null, "student"]) {
+    if (role) {
+      await signInAs("admin");
+      const user = t.store.user.find((candidate) => candidate.email === "admin@meetta.test");
+      assert.ok(user);
+      user.role = role;
+    }
+    const record = { studentId: 13, sessionId: uuid(1), requestId: uuid(2), expectedLatestId: null };
+    assert.equal(await redirectTarget(() => students.recordTopikStudent(record)), "/login");
+    assert.equal(await redirectTarget(() => students.recordTopikResult({ studentId: 13, level: 2, requestId: uuid(3), expectedLatestId: null })), "/login");
+  }
+  assert.equal(touched, 0);
+  assert.deepEqual(logged, []);
+});
+
+test("09.4 error keys are topikCalendar.students.errors.<CODE>", async () => {
+  const { topikStudentErrorKey, topikStudentErrors } = await import("./schema");
+  assert.equal(topikStudentErrorKey("STALE"), "topikCalendar.students.errors.STALE");
+  assert.equal(topikStudentErrorKey("NOT_YET_OPEN"), "topikCalendar.students.errors.NOT_YET_OPEN");
+  assert.equal(topikStudentErrors.length, 10);
+});

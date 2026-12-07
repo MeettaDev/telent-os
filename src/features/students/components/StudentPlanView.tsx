@@ -6,6 +6,7 @@ import {
 } from "@/common/components/RegionSkeleton";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
+import { MmkRateWarning } from "@/features/students/components/plan/MmkRateWarning";
 import { PlanEditor } from "@/features/students/components/PlanEditor";
 import { isNotFoundError, useStudentPlan } from "@/features/students/queries";
 import { useLocale } from "@/providers/locale-provider";
@@ -17,7 +18,13 @@ export function StudentPlanView({ studentId }: { studentId: string }) {
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
   const { data, error, isError, refetch } = useStudentPlan(id);
   if (id === null || (isError && isNotFoundError(error))) notFound();
-  if (data) return <PlanEditor key={id} data={data} />;
+  if (data)
+    return (
+      <>
+        <MmkRateWarning />
+        <PlanEditor key={id} data={data} />
+      </>
+    );
   const breadcrumbs = [
     { label: t.breadcrumb, href: "/students" },
     { label: t.plan.title },

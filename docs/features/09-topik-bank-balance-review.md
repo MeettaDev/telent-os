@@ -19,7 +19,7 @@ Staff keep the TOPIK test calendar students pick from, see each student's long-t
 
 ## Steps
 
-The ordered step list and **09.0 (shared foundation, built first; owns every file more than one area touches)** live in [09-topik-bank-balance.md](../../../meetta-v3/docs/features/09-topik-bank-balance.md#090-shared-foundation-areas-0911). The admin side of 09.0 (registry, review page changes, `issuedOn`, `approvalCompletesStep`, stage-tasks grouping and pill, `{{level}}`, `bankProofHelp`, the student page card slots, the mock fixtures) is specified there. This doc details the admin part of 09.1 and step 09.3.
+The ordered step list and **09.0 (shared foundation, built first; owns every file more than one area touches)** live in [09-topik-bank-balance.md](../../../meetta-v3/docs/features/09-topik-bank-balance.md#090-shared-foundation-areas-0911). The admin side of 09.0 (registry, review page changes, `issuedOn`, `approvalCompletesStep`, stage-tasks grouping and pill, `{{level}}`, `bankProofHelp`, the student page card slots, the mock fixtures) is specified there. This doc details the admin part of 09.1 and step 09.3. Step 09.4 (staff TOPIK roster and results) and the 09.2 admin MMK-rate warning are specified in the meetta-v3 doc; build notes below.
 
 ### 09.1 TOPIK calendar page
 
@@ -74,11 +74,24 @@ Worked example: staff add "TOPIK 104", closes Mar 3, test Apr 12, score May 21 â
 - [ ] A session added here shows in the app's Register list; a retired one doesn't, but a student who picked it keeps her dates.
 - [ ] Test data: sessions created in testing are retired at the end and named in `docs/history.md` (no delete exists).
 
+### 09.4 Staff TOPIK roster and results (build notes)
+
+Spec: [meetta-v3 09.4](../../../meetta-v3/docs/features/09-topik-bank-balance.md#094-staff-topik-roster-and-results). Built 2026-12-07 on telent-os `377a83a`.
+- Students section under the sessions table on `/topik-calendar`: `StudentsTable`, `RecordStudentDialog`, `EnterResultDialog`, `StudentSearchSelect`, `LevelFields`, `useStudentWrite`; reads `GET /api/topik-sessions/students` and `/students/search` (staff only, no-store). Rows sorted by student name; refetch on window focus.
+- Server: `recordTopikStudent`, `recordTopikResult` (`topik-sessions.ts` through `recordInTx` with the `sharedKind` opt-in; journey `FOR UPDATE`, then session `FOR SHARE`); one `currentRegistrations` SQL piece feeds Picked by, the Students table and the search. Log lines `topik_student.record` / `topik_student.result`, ids only.
+- Review lead calls: staff may record with no level on any session (finished or retired); the search marks students whose TOPIK steps aren't open (`NOT_OPEN`) and leaves out deactivated accounts; a lock timeout returns `STALE`.
+
+### 09.2 admin: MMK-rate warning
+
+`src/features/students/components/plan/MmkRateWarning.tsx`, mounted at the top of `StudentPlanView.tsx`: shown when the MMK rate is missing, links to `/routes` (where `RatePanel` lives). Keys `studentWorkspace.goals.mmkRateMissing`, `mmkRateLink`.
+
 ### 09.3 Long-term goals card
+
+**Builds after 09.1, 09.2 and 09.4** (started 2026-12-07 while the 09.4 admin commit waits for a build slot; base telent-os `32a748d`, meetta-v3 `af2e0b1`, 09.4 files uncommitted in the same tree). **From 09.4:** staff can also record a registration and a score from `/topik-calendar` (Decisions 20), so the card's TOPIK lists show **Entered by** (student / staff name) on registrations and scores, a staff registration has no slip (no "slip vN"/View; "Added by staff"), and every current-cycle read uses the retake rule through `currentRegistrations` / the 09.1 current-cycle rule (not just the latest record). The card links "Record or correct on the TOPIK calendar" to `/topik-calendar`.
 
 **Builds after 09.1 and 09.2.** Rules, status tables and stale cases for the student side: [mobile 09.1](../../../meetta-v3/docs/features/09-topik-bank-balance.md#091-topik-goal-and-evidence) and [09.2](../../../meetta-v3/docs/features/09-topik-bank-balance.md#092-bank-balance-updates).
 
-**Scope.** All staff (admin, super_admin): the **Long-term goals** card on the student page. The TOPIK certificate review (`/students/[studentId]/review/topik`, 07.2 page, attempt scope) and the bank papers review (`/students/[studentId]/review/bank-balance`, 08.3 page, paper scope) with the issue date are built in 09.0 (registry, review page, `issuedOn`, `approvalCompletesStep`); their copy and status rows are below so the area UAT covers them. Staff are view-only for slips, scores and reports (Q7).
+**Scope.** All staff (admin, super_admin): the **Long-term goals** card on the student page. The TOPIK certificate review (`/students/[studentId]/review/topik`, 07.2 page, attempt scope) and the bank papers review (`/students/[studentId]/review/bank-balance`, 08.3 page, paper scope) with the issue date are built in 09.0 (registry, review page, `issuedOn`, `approvalCompletesStep`); their copy and status rows are below so the area UAT covers them. Staff are view-only for slips and bank reports (Q7); TOPIK registrations and scores staff may record on `/topik-calendar` (09.4).
 
 **Review pages (built in 09.0, spec here).**
 - TOPIK certificate (`DocumentReviewView`, attempt mode): as 07.2 (files, history, Approve, Request fix, Request a new copy). No guidance lines, so Approve is enabled at once; Request fix and Request a new copy take the reason Other plus the message. Side box "Student's score": latest `topik_score` (level, total, outcome derived against the target, date), the target with its source ("Level 2 Â· from the plan"), and "Certificate held" when the student used the Q21 link.
@@ -94,13 +107,14 @@ Worked example: staff add "TOPIK 104", closes Mar 3, test Apr 12, score May 21 â
 - Target sources: "from the plan", "from the program", "from the route", "No level set", "No savings goal", "No bank target", "about {mmk} MMK", "MMK rate not set".
 - Badges: "Passed", "Below target", "Retired", "Lower than last report", "Hold confirmed below target", "Not started", "Waiting", "Not sent".
 - Empty: "No registration yet.", "No score yet.", "No report yet."
+- From 09.4: "Entered by", "By the student", "Added by staff", "Record or correct on the TOPIK calendar".
 - Review (09.0): "Student's score", "Certificate held", "Reported balance", "Needed: latest owner {owner} at send", "Not needed"; issue date label "Issue date", help "The date printed on the certificate.", errors "Enter the certificate's issue date.", "The issue date can't be in the future or more than a year ago."; headers "TOPIK certificate", "Bank papers Â· attempt {n}".
 
 **Status table (staff side; student side in mobile 09.1/09.2).**
 
 | Record | Staff see and can do |
 | --- | --- |
-| TOPIK steps before Upload | Card only, view-only (Q7); gated steps "Opens <date>" |
+| TOPIK steps before Upload | Card view; staff record the session or level on `/topik-calendar` (09.4); gated steps "Opens <date>" |
 | Register and Test skipped (Q21) | "Certificate held Â· Level N"; confirm at certificate review |
 | `topik:upload` `submitted` | Documents to review; Approve or Request fix |
 | `topik:upload` `changes_requested` | Waiting on student (she may resend or register for the next test, Q22); history |
