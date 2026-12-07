@@ -647,3 +647,8 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Validation: typecheck, lint, tests (1121 pass) and build clean. Security and edge-cases: no open blocking finding; live checks on the UAT student, all test data removed.
 - Next: 13.4 Ask for a file and Book a call.
 
+
+## 2026-12-07 — Plan withdraw retry fix (found in the 10.2 edge-case review)
+
+- `student-plan.ts`: a withdraw retry at expected + 1 returns ok only when a `plan_withdrawals` row restored the current plan version; a plan confirmed by the student at that version now gives `STALE_VERSION` instead of a false ok.
+- Validation: typecheck, lint, `student-plan.test.ts` 51/51, rolled-back `student-plan.db.test.ts` 3/3 (counts unchanged), build. Commit `4a6aee2`.
