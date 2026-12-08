@@ -62,7 +62,16 @@ function useVisaCase(studentId: number, enabled: boolean) {
 type Open = { kind: "embassy" | "result"; nonce: number };
 
 /** The student page's Visa card (feature doc 11.2): one row per visa step, with its dialogs. */
-export function VisaCard({ studentId, stage }: { studentId: number; stage: JourneyStage }) {
+export function VisaCard({
+  studentId,
+  stage,
+  readOnly = false,
+}: {
+  studentId: number;
+  stage: JourneyStage;
+  /** 16.2: a deactivated student: no Add or Change buttons; review links stay. */
+  readOnly?: boolean;
+}) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.visa;
   const { data, isError, refetch } = useVisaCase(studentId, stage === "visa");
@@ -139,7 +148,7 @@ export function VisaCard({ studentId, stage }: { studentId: number; stage: Journ
       <CardContent className="@container">
         <ul>
           {rows.map((row) => (
-            <VisaRowItem key={row.key} row={row} onOpen={openDialog} />
+            <VisaRowItem key={row.key} row={row} onOpen={openDialog} readOnly={readOnly} />
           ))}
         </ul>
       </CardContent>
@@ -210,7 +219,15 @@ function detailText(d: VisaRow["detail"], t: VisaText, hospitals: Record<string,
   }
 }
 
-function VisaRowItem({ row, onOpen }: { row: VisaRow; onOpen: (kind: Open["kind"], element: HTMLElement) => void }) {
+function VisaRowItem({
+  row,
+  onOpen,
+  readOnly,
+}: {
+  row: VisaRow;
+  onOpen: (kind: Open["kind"], element: HTMLElement) => void;
+  readOnly: boolean;
+}) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.visa;
   const detail = detailText(row.detail, t, dictionary.studentWorkspace.review.hospitals, locale);
@@ -228,7 +245,7 @@ function VisaRowItem({ row, onOpen }: { row: VisaRow; onOpen: (kind: Open["kind"
       <Badge variant={badgeVariant[row.badge]} className="justify-self-end text-xs @xl:justify-self-start">
         {t.badge[row.badge]}
       </Badge>
-      {row.action ? (
+      {row.action && !(readOnly && !("href" in row.action)) ? (
         <ActionControl action={row.action} title={title} onOpen={onOpen} />
       ) : (
         <span aria-hidden="true" className="hidden @xl:block" />

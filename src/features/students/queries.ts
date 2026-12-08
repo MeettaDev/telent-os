@@ -32,6 +32,7 @@ type StudentsListParams = {
   attention?: boolean;
   changes?: boolean;
   review?: boolean;
+  deactivated?: boolean;
   owner?: "me" | "none";
 };
 
@@ -46,7 +47,7 @@ class ResponseError extends Error {
 export const studentKeys = {
   all: ["students"] as const,
   // `attention: false` and omitted share one cache entry.
-  list: ({ attention, changes, review, ...params }: StudentsListParams) =>
+  list: ({ attention, changes, review, deactivated, ...params }: StudentsListParams) =>
     [
       ...studentKeys.all,
       "list",
@@ -55,6 +56,7 @@ export const studentKeys = {
         attention: attention || undefined,
         changes: changes || undefined,
         review: review || undefined,
+        deactivated: deactivated || undefined,
       },
     ] as const,
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
@@ -103,6 +105,7 @@ export function useStudentsList({
   attention,
   changes,
   review,
+  deactivated,
   owner,
 }: StudentsListParams) {
   const queryClient = useQueryClient();
@@ -116,6 +119,7 @@ export function useStudentsList({
       attention,
       changes,
       review,
+      deactivated,
       owner,
     }),
     staleTime: Infinity,
@@ -133,6 +137,7 @@ export function useStudentsList({
       if (attention) params.set("attention", "1");
       if (changes) params.set("changes", "1");
       if (review) params.set("review", "waiting");
+      if (deactivated) params.set("deactivated", "1");
       if (owner) params.set("owner", owner);
       const response = await fetch(`/api/students?${params}`, {
         cache: "no-store",

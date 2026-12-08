@@ -196,10 +196,13 @@ export function NextActionCard({
   studentId,
   studentName,
   journey,
+  readOnly = false,
 }: {
   studentId: number;
   studentName: string;
   journey: StudentDetail["journey"];
+  /** 16.2: a deactivated student: no owner Change button. */
+  readOnly?: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const s = dictionary.students;
@@ -226,6 +229,7 @@ export function NextActionCard({
       s.detailOwner,
       <>
         {journey.owner?.name ?? dash}{" "}
+        {!readOnly && (
         <button
           type="button"
           onClick={() => setOwnerOpen(true)}
@@ -233,6 +237,7 @@ export function NextActionCard({
         >
           {s.owner.change}
         </button>
+        )}
       </>,
     ],
   ];

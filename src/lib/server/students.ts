@@ -23,6 +23,8 @@ type ListRange = Pick<
   limit: number;
   /** 15.3: a staff id (Mine: the viewer, from the session), "none" (Unassigned), or everyone. */
   owner: number | "none" | undefined;
+  /** 16.2: only deactivated students instead of only active ones (the default). */
+  deactivated?: boolean;
 };
 
 /** Raw rows, newest first; journey and owner columns are null without an active journey. */
@@ -30,7 +32,10 @@ export type StudentReader = {
   list(range: ListRange): Promise<{ rows: unknown[]; total: number }>;
 };
 
-/** Students (never staff, never deactivated: 16.1) matching the search and turn, joined to their active journey. */
+/**
+ * Students (never staff) matching the search and turn, joined to their active journey. Never
+ * deactivated ones (16.1), except under the 16.2 Deactivated filter, which shows only them.
+ */
 const studentsFrom = ({
   q,
   turn,
@@ -38,11 +43,13 @@ const studentsFrom = ({
   changes,
   review,
   owner,
+  deactivated,
 }: ListRange) => Prisma.sql`
   FROM users u
     LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
     LEFT JOIN users o ON o.id = j.owner_id
-  WHERE u.role = 'student' AND u."deactivatedAt" IS NULL
+  WHERE u.role = 'student'
+    AND ${deactivated ? Prisma.sql`u."deactivatedAt" IS NOT NULL` : Prisma.sql`u."deactivatedAt" IS NULL`}
     ${q ? Prisma.sql`AND (u.name ILIKE ${like(q)} OR u.email ILIKE ${like(q)})` : Prisma.empty}
     ${turn ? Prisma.sql`AND j.next_actor = ${turn}::next_actor` : Prisma.empty}
     ${attention ? NEEDS_ACTION : Prisma.empty}
@@ -92,7 +99,8 @@ export const sqlStudentReader = (client: Pick<typeof db, "$queryRaw">): StudentR
           EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed' AND b.purpose = 'consultation')
             AS "consultationDone",
           EXISTS (SELECT 1 FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending')
-            AS "changePending"
+            AS "changePending",
+          u."deactivatedAt" IS NOT NULL AS deactivated
         ${studentsFrom(range)}
         ORDER BY u."createdAt" DESC, u.id DESC
         LIMIT ${range.limit} OFFSET ${range.offset}`,
@@ -150,6 +158,7 @@ const rawRow = z
     onboardingDone: z.boolean(),
     consultationDone: z.boolean(),
     changePending: z.boolean(),
+    deactivated: z.boolean(),
   })
   .transform(
     ({ staffCreated, claimedAt, createdAt, ownerId, ownerName, ...row }) => ({
@@ -165,7 +174,7 @@ export async function listStudents(
   viewerId: number,
   reader: StudentReader = dbReader,
 ): Promise<StudentsList> {
-  const { pageSize, q, turn, attention, changes, review } = query;
+  const { pageSize, q, turn, attention, changes, review, deactivated } = query;
   const owner = query.owner === "me" ? viewerId : query.owner;
   const read = (page: number) =>
     reader.list({
@@ -177,6 +186,7 @@ export async function listStudents(
       changes,
       review,
       owner,
+      ...(deactivated ? { deactivated: true } : {}),
     });
   let page = query.page;
   let { rows, total } = await read(page);
@@ -191,7 +201,7 @@ export async function listStudents(
 
 const headers = { "Cache-Control": "no-store" };
 
-/** GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner= → { rows, total, page, pageSize } */
+/** GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=&deactivated= → { rows, total, page, pageSize } */
 export async function studentsListResponse(
   params: URLSearchParams,
   deps: { getStaff: GetStaff; reader?: StudentReader },

@@ -127,17 +127,24 @@ export function ApplicationRow({
   state,
   schoolName,
   onButton,
+  readOnly = false,
 }: {
   n: number;
   row: CardRow;
   state: StepState;
   schoolName: string | null;
   onButton: (id: ButtonId, row: CardRow, opener: HTMLElement) => void;
+  /** 16.2: a deactivated student: Record and Change are hidden; View and History stay. */
+  readOnly?: boolean;
 }) {
   const { t, line, label, fill, locale } = useApplicationCopy();
   const title = row.step ? localized(row.step.title, locale) : "";
   // A locked "Change" or an unopened "Record" is not offered; only the certificate shows disabled (with its hint line).
-  const buttons = row.buttons.filter((b) => !b.disabled || b.id === "recordCertificate");
+  const buttons = row.buttons.filter(
+    (b) =>
+      (!b.disabled || b.id === "recordCertificate") &&
+      !(readOnly && /^(record|change)/.test(b.id)),
+  );
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 sm:flex-nowrap">
       <span

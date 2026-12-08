@@ -163,6 +163,9 @@ const detailRow = (overrides: Record<string, unknown> = {}) => ({
   contactBy: "viber",
   saved: [{ universityId: "12", universityName: "Busan U", routeId: "d4" }],
   internalNote: "never shown",
+  deactivatedAt: null,
+  deactivatedById: null,
+  deactivatedByName: null,
   onboardingDone: true,
   consultationDone: true,
   ...layoutRow(),
@@ -350,6 +353,7 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
       heardFrom: null,
     },
     firstChannel: "office",
+    deactivation: null,
     contacts: [
       {
         id: "c-2",
@@ -725,4 +729,34 @@ test("GET detail 09.0b: a plan_withdrawn row parses with its version and staff n
     json.activity.map((a) => [a.kind, a.version, a.byName]),
     [["plan_withdrawn", 3, "Hnin"]],
   );
+});
+
+test("GET detail 16.2: deactivation is null when active, self for the student's own delete, staff with the name", async () => {
+  found = detailRow();
+  assert.equal(studentDetailSchema.parse(await (await get("21")).json()).deactivation, null);
+  found = detailRow({ deactivatedAt: new Date("2026-12-08T09:15:00Z"), deactivatedById: 21, deactivatedByName: null });
+  assert.deepEqual(studentDetailSchema.parse(await (await get("21")).json()).deactivation, {
+    at: "2026-12-08T09:15:00.000Z",
+    kind: "self",
+    byName: null,
+  });
+  found = detailRow({ deactivatedAt: new Date("2026-12-08T09:15:00Z"), deactivatedById: 200, deactivatedByName: "Ko Min" });
+  assert.deepEqual(studentDetailSchema.parse(await (await get("21")).json()).deactivation, {
+    at: "2026-12-08T09:15:00.000Z",
+    kind: "staff",
+    byName: "Ko Min",
+  });
+});
+
+test("sqlDetailStore 16.2: reads the marker and the deactivating staff member's name (never the student's own)", async () => {
+  let sql = "";
+  const client = {
+    $queryRaw: async (strings: TemplateStringsArray) => {
+      sql = strings.join("$").replace(/\s+/g, " ");
+      return [];
+    },
+  } as unknown as Parameters<typeof mod.sqlDetailStore>[0];
+  await mod.sqlDetailStore(client).find(13);
+  assert.match(sql, /u\."deactivatedAt", u\."deactivatedById"/);
+  assert.match(sql, /\(SELECT d\.name::text FROM users d WHERE d\.id = u\."deactivatedById" AND d\.id <> u\.id\) AS "deactivatedByName"/);
 });

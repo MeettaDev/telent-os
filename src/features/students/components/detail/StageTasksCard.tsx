@@ -111,6 +111,7 @@ function TaskRow({
   studentId,
   stage,
   withAction,
+  readOnly,
 }: {
   row: StageTaskRow;
   task: ChecklistTask | undefined;
@@ -118,6 +119,7 @@ function TaskRow({
   studentId: number;
   stage: JourneyStage;
   withAction: boolean;
+  readOnly: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const d = dictionary.detailLayout.stage;
@@ -131,7 +133,7 @@ function TaskRow({
   const attempt = task?.latestAttempt ?? null;
   // The server feeds latestAttempt only from registry review steps, and names the page to open.
   const reviewHref = `/students/${studentId}/review/${attempt?.documentId ?? ""}`;
-  const action = actionFor(group, attempt);
+  const action = actionFor(group, attempt, readOnly);
   const opensOn = task?.steps.find((step) => step.opensOn)?.opensOn;
   const opensText = opensOn
     ? d.opensOn.replace(
@@ -250,10 +252,12 @@ function TaskRow({
 function actionFor(
   group: TaskGroup,
   attempt: LatestAttempt | null,
+  readOnly: boolean,
 ): Action | null {
   if (attempt)
     return attempt.status === "approved" ? "view" : "openReview";
-  return group === "todo" ? "remind" : null;
+  // 16.2: Remind is an action on the student; a deactivated student gets none.
+  return group === "todo" && !readOnly ? "remind" : null;
 }
 
 function Group({
@@ -262,12 +266,14 @@ function Group({
   studentId,
   stage,
   withAction,
+  readOnly,
 }: {
   item: StageTaskGroup;
   taskOf: (row: StageTaskRow) => ChecklistTask | undefined;
   studentId: number;
   stage: JourneyStage;
   withAction: boolean;
+  readOnly: boolean;
 }) {
   const { dictionary } = useLocale();
   return (
@@ -287,6 +293,7 @@ function Group({
             studentId={studentId}
             stage={stage}
             withAction={withAction}
+            readOnly={readOnly}
           />
         ))}
       </ul>
@@ -299,10 +306,13 @@ export function StageTasksCard({
   studentId,
   studentName,
   stage,
+  readOnly = false,
 }: {
   studentId: number;
   studentName: string;
   stage: JourneyStage;
+  /** 16.2: a deactivated student: no Remind. */
+  readOnly?: boolean;
 }) {
   const { dictionary } = useLocale();
   const d = dictionary.detailLayout.stage;
@@ -318,6 +328,7 @@ export function StageTasksCard({
         actionFor(
           item.group,
           task?.latestAttempt ?? null,
+          readOnly,
         ) !== null
       );
     }),
@@ -365,6 +376,7 @@ export function StageTasksCard({
                 studentId={studentId}
                 stage={stage}
                 withAction={withAction}
+                readOnly={readOnly}
               />
             ))}
           </>

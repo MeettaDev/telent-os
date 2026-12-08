@@ -13,8 +13,11 @@ import type {
 import type {
   ChangeOwnerInput,
   ChangeOwnerResult,
+  DeactivateStudentResult,
+  ReactivateStudentInput,
   SetNextActionInput,
   SetNextActionResult,
+  StudentAccountInput,
 } from "@/features/students/types/detail";
 import type {
   ConfirmForStudentInput,
@@ -37,8 +40,15 @@ import { createOutcomeActions } from "@/lib/server/consultation-outcome";
 import { createDetailActions, dbDetailStore } from "@/lib/server/student-detail";
 import { createPlanActions } from "@/lib/server/student-plan";
 import { createIntakeActions } from "@/lib/server/student-intake-actions";
-import { getStaff } from "@/lib/server/staff";
+import { getStaff, requireStaff } from "@/lib/server/staff";
 import { chat } from "@/lib/server/chat";
+import {
+  setStudentAccountDeactivated,
+  studentAccountActionWith,
+  studentAccountChat,
+} from "@/lib/server/student-accounts";
+
+export type { DeactivateStudentResult, ReactivateStudentInput, StudentAccountInput };
 
 // No staff session returns FORBIDDEN (no redirect); each action re-checks the role.
 const actions = createIntakeActions({ getStaff, studentCreated: (studentId) => chat.studentCreated(studentId) });
@@ -51,6 +61,35 @@ const runChangeOwner = changeOwnerWith({
   journeyOwner: dbDetailStore.journeyOwner,
   log: (line) => console.info(line),
 });
+
+// 16.2: any active staff member deactivates or reactivates a student (requireStaff redirects otherwise).
+const studentAccountDeps = {
+  requireStaff,
+  setDeactivated: (
+    actorId: number,
+    studentId: number,
+    action: "deactivate" | "reactivate",
+    expectedKind?: "self" | "staff",
+  ) => setStudentAccountDeactivated(actorId, studentId, action, undefined, expectedKind),
+  log: (line: string) => console.info(line),
+  chat: studentAccountChat({
+    ensureStudentChannel: (studentId) => chat.ensureStudentChannel(studentId),
+    // The gateway's revokeTokens; the helper's "staff" name predates student tokens.
+    revokeTokens: (userId) => chat.revokeStaffTokens(userId),
+  }),
+};
+const runDeactivateStudent = studentAccountActionWith(studentAccountDeps, "deactivate");
+const runReactivateStudent = studentAccountActionWith(studentAccountDeps, "reactivate");
+
+/** Signs the student out, cancels upcoming bookings and freezes chat. Also on a self-deleted student. */
+export async function deactivateStudent(input: StudentAccountInput): Promise<DeactivateStudentResult> {
+  return runDeactivateStudent(input);
+}
+
+/** Clears either kind of marker (the one the page showed, else "changed"); chat reopens. Cancelled bookings stay cancelled. */
+export async function reactivateStudent(input: ReactivateStudentInput): Promise<DeactivateStudentResult> {
+  return runReactivateStudent(input);
+}
 
 export async function createStudent(input: CreateStudentInput): Promise<CreateStudentResult> {
   return actions.createStudent(input);

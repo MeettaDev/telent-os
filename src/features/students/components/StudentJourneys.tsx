@@ -28,11 +28,12 @@ export function StudentJourneys() {
     attention: list.attention,
     changes: list.changes,
     review: list.review,
+    deactivated: list.deactivated,
     owner: list.owner,
   });
   // Mine or Unassigned alone gets its own empty text; any other filter or search keeps the generic one.
   const aloneOwner =
-    !list.q && list.turn === "all" && !list.attention && !list.changes && !list.review
+    !list.q && list.turn === "all" && !list.attention && !list.changes && !list.review && !list.deactivated
       ? list.owner
       : undefined;
   const emptyText =
@@ -63,12 +64,13 @@ export function StudentJourneys() {
         attention: list.attention,
         changes: list.changes,
         review: list.review,
+        deactivated: list.deactivated,
         owner: list.owner,
       }),
       data,
     );
     update({ page: data.page });
-  }, [data, list.page, list.pageSize, list.q, list.attention, list.changes, list.review, list.owner, turn, queryClient, update]);
+  }, [data, list.page, list.pageSize, list.q, list.attention, list.changes, list.review, list.deactivated, list.owner, turn, queryClient, update]);
 
   return (
     <main id="main-content">
@@ -106,6 +108,8 @@ export function StudentJourneys() {
             onClearChanges={() => list.update({ changes: false })}
             review={list.review}
             onClearReview={() => list.update({ review: false })}
+            deactivated={list.deactivated}
+            onSetDeactivated={(on) => list.update({ deactivated: on })}
             owner={list.owner}
             onOwnerChange={(owner) => list.update({ owner })}
           />

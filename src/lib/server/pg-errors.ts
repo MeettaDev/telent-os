@@ -31,3 +31,8 @@ export function isCheckViolation(error: unknown): boolean {
 export function isDeadlock(error: unknown): boolean {
   return hasPgCode(error, "40P01");
 }
+
+/** A lock wait ran past `lock_timeout` (55P03): nothing of the transaction committed. */
+export function isLockTimeout(error: unknown): boolean {
+  return hasPgCode(error, "55P03");
+}

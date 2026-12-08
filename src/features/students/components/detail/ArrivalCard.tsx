@@ -32,7 +32,15 @@ export type ArrivalRowView = {
 // Same pill as the Visa card; full width on a phone.
 const actionPill = "h-11 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:h-9 @xl:w-auto";
 
-export function ArrivalCardView({ title, rows }: { title: string; rows: ArrivalRowView[] }) {
+export function ArrivalCardView({
+  title,
+  rows,
+  readOnly = false,
+}: {
+  title: string;
+  rows: ArrivalRowView[];
+  readOnly?: boolean;
+}) {
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -41,7 +49,7 @@ export function ArrivalCardView({ title, rows }: { title: string; rows: ArrivalR
       <CardContent className="@container">
         <ul>
           {rows.map((row) => (
-            <ArrivalRow key={row.key} row={row} />
+            <ArrivalRow key={row.key} row={row} readOnly={readOnly} />
           ))}
         </ul>
       </CardContent>
@@ -49,8 +57,9 @@ export function ArrivalCardView({ title, rows }: { title: string; rows: ArrivalR
   );
 }
 
-function ArrivalRow({ row }: { row: ArrivalRowView }) {
-  const { action } = row;
+function ArrivalRow({ row, readOnly }: { row: ArrivalRowView; readOnly: boolean }) {
+  // 16.2: a deactivated student keeps the View link; the Add and Change button goes.
+  const action = readOnly && row.action && !row.action.href ? null : row.action;
   const wrap = "col-span-full @xl:col-span-1 @xl:justify-self-end";
   return (
     <li
@@ -114,7 +123,16 @@ function useArrivalCase(studentId: number, enabled: boolean) {
 }
 
 /** The student page's Arrival card (feature doc 12.1): hidden until the visa is Issued, then one row per step. */
-export function ArrivalCard({ studentId, stage }: { studentId: number; stage: JourneyStage }) {
+export function ArrivalCard({
+  studentId,
+  stage,
+  readOnly = false,
+}: {
+  studentId: number;
+  stage: JourneyStage;
+  /** 16.2: a deactivated student: no Add or Change button. */
+  readOnly?: boolean;
+}) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.arrival;
   // The arrival task opens at Issued, so the stage is arrival or later; the server hides it otherwise.
@@ -173,7 +191,7 @@ export function ArrivalCard({ studentId, stage }: { studentId: number; stage: Jo
 
   return (
     <>
-      <ArrivalCardView title={t.title} rows={rows} />
+      <ArrivalCardView title={t.title} rows={rows} readOnly={readOnly} />
       {open !== null && bookFlight && (
         <FlightDetailsEditor
           key={open}

@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — 16.2 Staff deactivate and reactivate students (admin)
+
+- Any admin or super_admin can Deactivate an active or self-deleted student and Reactivate either kind from the student page (`DeactivateStudentDialog.tsx`, actions in `students/actions.ts`, server in `student-accounts.ts`). Deactivate cancels future bookings, deletes sessions, freezes chat and revokes Stream tokens (a student with no Stream user counts as done); each action writes one `student_account_events` row. Reactivate sends the kind the page showed and returns `changed` when another staff member got there first.
+- Students list: a Deactivated filter (`?deactivated=1`) lists both kinds with a badge; the default view, Mine and counts stay unchanged. The detail page shows a banner (deleted by the student, or deactivated by whom) and stays viewable, with only edit controls hidden (Record/Change, Remind, Add, Reschedule, Create plan, owner Change). Recording a past call's outcome stays.
+- Validation: typecheck, lint (one existing warning), 1351 tests pass, `student-accounts.db.test.ts` 11/11 rolled back (lock order against a held mobile delete and a held 15.2 staff deactivation), build passes; security and edge-cases reviews closed; live loop on UAT Student 3 (1288). Not seen live: the button hiding on the Application, Stage tasks, Visa and Arrival cards (1288 has no checklist), and the `changed` error. Next: 16.3.
+
 ## 2026-12-08 — 16.1 Account deletion: deleted students hidden and refused (admin)
 
 - Students list, Mine, attention, Inbox search, TOPIK rows and every count leave out students with `"deactivatedAt"` set; the detail page still opens. About 20 staff writes refuse `STUDENT_DEACTIVATED` ("This student's account is closed.", `errors.studentDeactivated`) after their journey lock, through `student-active.ts` (journeys `FOR UPDATE` then users, retried once on deadlock). Recording a past booking's outcome stays allowed and saves only the outcome. Staff chat open keeps a deleted student's channel frozen. Area 15 backstops: reactivate filters staff roles; create-staff never answers `staffDeactivated` for a student email.

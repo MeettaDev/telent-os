@@ -33,11 +33,12 @@ type ListState = {
   attention: boolean;
   changes: boolean;
   review: boolean;
+  deactivated: boolean;
   owner: StudentsOwner;
 };
 
 /**
- * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1&changes=1&review=waiting&owner=me|none`. Invalid values fall back to
+ * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1&changes=1&review=waiting&deactivated=1&owner=me|none`. Invalid values fall back to
  * the defaults, which are left out of the URL. Written with `router.replace`; a new search, turn
  * or page size goes back to page 1.
  */
@@ -52,6 +53,7 @@ export function useStudentsUrlState() {
   const attention = params.get("attention") === "1";
   const changes = params.get("changes") === "1";
   const review = params.get("review") === "waiting";
+  const deactivated = params.get("deactivated") === "1";
   const owner = params.get("owner");
   const q = normalizeSearch(params.get("q") ?? "");
   const state: ListState = {
@@ -65,6 +67,7 @@ export function useStudentsUrlState() {
     attention,
     changes,
     review,
+    deactivated,
     owner: owner === "me" || owner === "none" ? owner : undefined,
   };
 
@@ -86,6 +89,8 @@ export function useStudentsUrlState() {
         set("changes", patch.changes ? "1" : "", "");
       if (patch.review !== undefined)
         set("review", patch.review ? "waiting" : "", "");
+      if (patch.deactivated !== undefined)
+        set("deactivated", patch.deactivated ? "1" : "", "");
       if ("owner" in patch) {
         if (patch.owner) next.set("owner", patch.owner);
         else next.delete("owner");

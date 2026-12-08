@@ -49,6 +49,7 @@ import { detailBannerState } from "@/features/students/lib/detail-banner";
 import {
   stageKey,
   yangonDateDay,
+  yangonDate,
   yangonDay,
   yangonTime,
 } from "@/features/students/lib/detail-labels";
@@ -269,6 +270,19 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
     overview: d.tabOverview,
     profile: d.tabProfile,
   };
+  const deactivation = data.deactivation;
+  const readOnly = deactivation !== null;
+  const deactivationText = deactivation
+    ? (deactivation.kind === "self"
+        ? s.deactivation.bannerSelf
+        : deactivation.byName
+          ? s.deactivation.bannerStaff.replace(
+              "{name}",
+              () => deactivation.byName ?? "",
+            )
+          : s.deactivation.bannerStaffUnknown
+      ).replace("{date}", () => yangonDate(deactivation.at, locale))
+    : "";
   const consultation = lastCompleted
     ? ({ state: "done" } as const)
     : openBooking
@@ -335,16 +349,29 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
             aria-labelledby="student-tab-overview"
             className="space-y-5"
           >
-            <DetailBanner
-              badge={banner.badge}
-              text={text}
-              sub={note}
-              action={action}
-            />
+            {deactivation ? (
+              <DetailBanner
+                badge={null}
+                tone="muted"
+                text={deactivationText}
+                sub={s.deactivation.bannerHint}
+              />
+            ) : (
+              <DetailBanner
+                badge={banner.badge}
+                text={text}
+                sub={note}
+                action={action}
+              />
+            )}
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <div className="min-w-0 space-y-5">
                 {journey && stage && stage !== "consultation" && (
-                  <ApplicationSteps studentId={data.id} stage={stage} />
+                  <ApplicationSteps
+                    studentId={data.id}
+                    stage={stage}
+                    readOnly={readOnly}
+                  />
                 )}
                 {journey && stage && stage !== "consultation" && (
                   <div id="student-stage-panel" role="tabpanel">
@@ -352,6 +379,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                       studentId={data.id}
                       studentName={data.name}
                       stage={stage}
+                      readOnly={readOnly}
                     />
                   </div>
                 )}
@@ -359,8 +387,16 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                   <>
                     {/* One slot per area card (09 / 10 / 11); each card decides when it shows. */}
                     <LongTermGoalsCard studentId={data.id} stage={stage} />
-                    <VisaCard studentId={data.id} stage={stage} />
-                    <ArrivalCard studentId={data.id} stage={stage} />
+                    <VisaCard
+                      studentId={data.id}
+                      stage={stage}
+                      readOnly={readOnly}
+                    />
+                    <ArrivalCard
+                      studentId={data.id}
+                      stage={stage}
+                      readOnly={readOnly}
+                    />
                   </>
                 )}
                 {journey && stage === "consultation" && (
@@ -405,6 +441,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                         opener.current = element;
                         setRecordingCallOutcome(true);
                       }}
+                      readOnly={readOnly}
                       onViewNotes={(element) => {
                         opener.current = element;
                         setViewingNotes(true);
@@ -418,7 +455,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                   fallbackPhone={data.onboarding?.phone ?? null}
                   onboarding={data.onboarding}
                   action={
-                    journey && (
+                    journey &&
+                    !readOnly && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -443,6 +481,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                     studentId={data.id}
                     studentName={data.name}
                     journey={journey}
+                    readOnly={readOnly}
                   />
                 )}
                 {journey && <ActivityCard entries={data.activity} />}

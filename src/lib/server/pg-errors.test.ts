@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isCheckViolation, isDeadlock, isUniqueViolation } from "./pg-errors";
+import { isCheckViolation, isDeadlock, isLockTimeout, isUniqueViolation } from "./pg-errors";
 
 test("isUniqueViolation recognises the Prisma adapter and driver shapes only", () => {
   const known = Object.assign(new Error("dup"), { code: "P2002" });
@@ -51,4 +51,15 @@ test("isDeadlock recognises 40P01 from the adapter or driver only", () => {
   for (const error of [adapter, pg]) assert.equal(isDeadlock(error), true);
   const timeout = Object.assign(new Error("lock timeout"), { code: "55P03" });
   for (const error of [timeout, new Error("x"), null, "40P01"]) assert.equal(isDeadlock(error), false);
+});
+
+test("isLockTimeout recognises 55P03 from the adapter or driver only", () => {
+  const adapter = Object.assign(new Error("Raw query failed"), {
+    code: "P2010",
+    meta: { driverAdapterError: { cause: { originalCode: "55P03" } } },
+  });
+  const pg = Object.assign(new Error("lock timeout"), { code: "55P03" });
+  for (const error of [adapter, pg]) assert.equal(isLockTimeout(error), true);
+  const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+  for (const error of [deadlock, new Error("x"), null, "55P03"]) assert.equal(isLockTimeout(error), false);
 });

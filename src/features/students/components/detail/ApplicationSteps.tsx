@@ -40,7 +40,16 @@ const sheetOf: Partial<Record<ButtonId, { kind: RecordKind; change: boolean; rec
 };
 
 /** The University application card (10.2): shows on the application stage once the checklist has the task. */
-export function ApplicationSteps({ studentId, stage }: { studentId: number; stage: JourneyStage }) {
+export function ApplicationSteps({
+  studentId,
+  stage,
+  readOnly = false,
+}: {
+  studentId: number;
+  stage: JourneyStage;
+  /** 16.2: a deactivated student: no Record or Change buttons. */
+  readOnly?: boolean;
+}) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.application;
   const on = stage === "application";
@@ -106,6 +115,7 @@ export function ApplicationSteps({ studentId, stage }: { studentId: number; stag
                 state={state}
                 schoolName={task.school}
                 onButton={onButton}
+                readOnly={readOnly}
               />
             );
           })}

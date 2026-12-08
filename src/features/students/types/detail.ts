@@ -161,6 +161,14 @@ export const detailPlanSchema = z.object({
 });
 
 /** GET /api/students/[id] */
+/** 16.2: the student page's read-only banner. */
+export const studentDeactivationSchema = z.object({
+  at: z.iso.datetime(),
+  kind: z.enum(["self", "staff"]),
+  byName: z.string().nullable(),
+});
+export type StudentDeactivation = z.infer<typeof studentDeactivationSchema>;
+
 export const studentDetailSchema = studentListRowSchema
   .pick({
     id: true,
@@ -194,7 +202,31 @@ export const studentDetailSchema = studentListRowSchema
     outcomes: z.array(outcomeEntrySchema),
     // 02.7: the Activity card, newest first, every row (the card shows 20, then Show all).
     activity: z.array(activityEntrySchema),
+    // 16.2: null when active. "self": deleted by the student (byName null); "staff": byName is who deactivated.
+    deactivation: studentDeactivationSchema.nullable(),
   });
+
+/** 16.2: deactivateStudent / reactivateStudent input. users.id is a Postgres int4. */
+export const studentAccountInputSchema = z.object({
+  studentId: z.number().int().positive().max(2_147_483_647),
+});
+export type StudentAccountInput = z.input<typeof studentAccountInputSchema>;
+
+/** 16.2: reactivateStudent also sends the kind the page showed; a different kind now is "changed". */
+export const reactivateStudentInputSchema = studentAccountInputSchema.extend({
+  expectedKind: studentDeactivationSchema.shape.kind,
+});
+export type ReactivateStudentInput = z.input<typeof reactivateStudentInputSchema>;
+
+/**
+ * 16.2: a signed-out or deactivated caller is redirected to /login (throws). invalid: malformed
+ * input; notFound: no such student; forbidden: the caller is no longer active staff; busy: a lock
+ * wait passed 5 s (try again); changed (reactivate only): the marker's kind is no longer the one
+ * the page showed (reload). Already in the requested state is { ok: true }.
+ */
+export type DeactivateStudentResult =
+  | { ok: true }
+  | { ok: false; error: "invalid" | "notFound" | "forbidden" | "busy" | "changed" };
 
 export const setNextActionInputSchema = z
   .object({

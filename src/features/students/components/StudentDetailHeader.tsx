@@ -6,6 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { StudentStatusBadge } from "@/features/students/components/detail/StudentStatusBadge";
 import { pillActionClass } from "@/features/students/components/detail/ConsultationSteps";
+import { DeactivateStudentDialog } from "@/features/students/components/DeactivateStudentDialog";
 import { RecordContactDialog } from "@/features/students/components/RecordContactDialog";
 import { RecordOutcomeSheet } from "@/features/students/components/detail/RecordOutcomeSheet";
 import { recordOutcomeTarget } from "@/features/students/lib/consultation-outcome";
@@ -69,6 +70,8 @@ export function StudentDetailHeader({
     const timer = setTimeout(() => setNow(Date.now()), delay + 500);
     return () => clearTimeout(timer);
   }, [startsAt]);
+  // 16.2: a deactivated student's page is read-only; a past booking's outcome can still be recorded.
+  const readOnly = student.deactivation !== null;
   const canRecord = recordOutcomeTarget(student, now, "header") !== null;
   const initial = (Array.from(student.name.trim())[0] ?? "?").toUpperCase();
   const channels: Record<string, string> = s.addChannels;
@@ -124,6 +127,7 @@ export function StudentDetailHeader({
             >
               {s.planLink}
             </Link>
+            {!readOnly && (
             <Button
               ref={contactButton}
               type="button"
@@ -134,6 +138,7 @@ export function StudentDetailHeader({
             >
               {dictionary.recordContact.button}
             </Button>
+            )}
             {canRecord && (
               <Button
                 ref={recordButton}
@@ -146,7 +151,7 @@ export function StudentDetailHeader({
                 {dictionary.recordOutcome.title}
               </Button>
             )}
-            {student.journey && (
+            {student.journey && !readOnly && (
               <Button
                 type="button"
                 size="sm"
@@ -156,6 +161,11 @@ export function StudentDetailHeader({
                 {s.detailSetNext}
               </Button>
             )}
+            <DeactivateStudentDialog
+              student={student}
+              mode={readOnly ? "reactivate" : "deactivate"}
+              expectedKind={student.deactivation?.kind}
+            />
           </>
         }
       >
@@ -166,7 +176,7 @@ export function StudentDetailHeader({
           </p>
         </div>
       </WorkspacePageHeader>
-      {(contactOpen || fromAddStudent) && (
+      {(contactOpen || fromAddStudent) && !readOnly && (
         <RecordContactDialog
           studentId={student.id}
           studentName={student.name}

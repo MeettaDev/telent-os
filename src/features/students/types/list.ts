@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { actorSchema, dateSchema } from "./student";
 
-// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=
+// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=&deactivated=
 
 export const journeyStages = [
   "consultation",
@@ -44,6 +44,11 @@ export const studentsListQuerySchema = z.object({
     .transform((r) => r === "waiting"),
   // 15.3: owner=me (the signed-in staff member, resolved on the server) or owner=none (Unassigned).
   owner: z.enum(["me", "none"]).optional(),
+  // 16.2: deactivated=1 lists only deactivated students (deleted by themselves or by staff).
+  deactivated: z
+    .literal("1")
+    .optional()
+    .transform((d) => d === "1"),
 });
 
 export const studentListRowSchema = z.object({
@@ -67,6 +72,8 @@ export const studentListRowSchema = z.object({
   consultationDone: z.boolean(),
   // 05: the active journey has a pending change request (same rule as ?changes=1).
   changePending: z.boolean(),
+  // 16.2: the Deactivated badge; true only under ?deactivated=1.
+  deactivated: z.boolean(),
 });
 
 export const studentsListSchema = z.object({

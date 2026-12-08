@@ -106,6 +106,9 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
     const [row] = await client.$queryRaw<unknown[]>`
       SELECT u.id, u.name::text, u.email, u.image, u."createdById" IS NOT NULL AS "staffCreated",
         u."claimedAt", u."createdAt",
+        -- 16.2 banner: the marker, and the staff member's name (null for the student's own delete).
+        u."deactivatedAt", u."deactivatedById",
+        (SELECT d.name::text FROM users d WHERE d.id = u."deactivatedById" AND d.id <> u.id) AS "deactivatedByName",
         j.id AS "journeyId", j.current_stage::text AS stage, j.custom_action AS "customAction",
         to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
         j.contact_channel AS "contactChannel", j.revision, o.id AS "ownerId", o.name::text AS "ownerName",
@@ -321,6 +324,9 @@ export const rawDetail = z
     saved: z.array(savedUniversitySchema),
     onboardingDone: z.boolean(),
     consultationDone: z.boolean(),
+    deactivatedAt: z.date().nullable(),
+    deactivatedById: z.number().int().nullable(),
+    deactivatedByName: z.string().nullable(),
   })
   .transform((row): StudentDetail => ({
     id: row.id,
@@ -334,7 +340,20 @@ export const rawDetail = z
     onboarding: row.submittedAt === null ? null : rawOnboarding.parse(row),
     savedUniversities: row.saved,
     ...layoutOf(rawLayout.parse(row), row.staffCreated, row.createdAt),
+    deactivation: deactivationOf(row),
   }));
+
+/** 16.2: the marker as the banner reads it; the student's own id means they deleted the account. */
+function deactivationOf(row: {
+  id: number;
+  deactivatedAt: Date | null;
+  deactivatedById: number | null;
+  deactivatedByName: string | null;
+}): StudentDetail["deactivation"] {
+  if (row.deactivatedAt === null) return null;
+  const self = row.deactivatedById === row.id;
+  return { at: row.deactivatedAt.toISOString(), kind: self ? "self" : "staff", byName: self ? null : row.deactivatedByName };
+}
 
 function layoutOf(
   { addedByName, ...layout }: z.output<typeof rawLayout>,

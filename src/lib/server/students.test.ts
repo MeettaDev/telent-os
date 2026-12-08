@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { studentsListSchema } from "@/features/students/types/list";
 import { testEnv } from "./auth-test-utils";
+import { Prisma } from "./generated/prisma/client";
 import type { StudentReader } from "./students";
 
 let studentsListResponse: typeof import("./students").studentsListResponse;
@@ -10,6 +11,7 @@ let NEEDS_ACTION: typeof import("./students").NEEDS_ACTION;
 let OPEN_CHANGE_REQUEST: typeof import("./students").OPEN_CHANGE_REQUEST;
 let WAITING_REVIEW: typeof import("./students").WAITING_REVIEW;
 let studentsSummaryResponse: typeof import("./students").studentsSummaryResponse;
+let sqlStudentReader: typeof import("./students").sqlStudentReader;
 let reviewStepKeys: readonly string[];
 
 before(async () => {
@@ -21,6 +23,7 @@ before(async () => {
     NEEDS_ACTION,
     OPEN_CHANGE_REQUEST,
     WAITING_REVIEW,
+    sqlStudentReader,
   } = await import("./students"));
   ({ reviewStepKeys } = await import("./evidence-review"));
 });
@@ -46,6 +49,7 @@ const raw = (overrides: Record<string, unknown> = {}) => ({
   onboardingDone: true,
   consultationDone: false,
   changePending: false,
+  deactivated: false,
   ...overrides,
 });
 
@@ -113,6 +117,8 @@ test("bad params are a 400 code without reading", async () => {
     "changes=true",
     "review=1",
     "review=submitted",
+    "deactivated=0",
+    "deactivated=true",
   ]) {
     const response = await get(query);
     assert.equal(response.status, 400, query);
@@ -178,6 +184,7 @@ test("rows carry sign-up state, journey fields and owner, nothing else", async (
     onboardingDone: true,
     consultationDone: false,
     changePending: false,
+    deactivated: false,
   });
   assert.deepEqual(unclaimed.signUp, { state: "notSignedUp", at: null });
   assert.deepEqual(claimed.signUp, {
@@ -467,4 +474,43 @@ test("any other owner value is a 400 without reading", async () => {
     assert.equal(response.status, 400, query);
   }
   assert.deepEqual(calls, []);
+});
+
+// 16.2 Deactivated filter: only deactivated students (both kinds), each flagged for the badge.
+test("deactivated=1 asks the reader for deactivated students only; without it the range has no flag", async () => {
+  await get("deactivated=1&q=kim");
+  await get("");
+  assert.equal((calls[0] as { deactivated?: unknown }).deactivated, true);
+  assert.equal((calls[0] as { q: unknown }).q, "kim");
+  assert.equal("deactivated" in (calls[1] as object), false);
+});
+
+test("rows carry the deactivated flag from the reader", async () => {
+  const response = await studentsListResponse(new URLSearchParams("deactivated=1"), {
+    getStaff: async () => staff,
+    reader: { list: async () => ({ total: 1, rows: [raw({ deactivated: true })] }) },
+  });
+  const body = studentsListSchema.parse(await response.json());
+  assert.equal(body.rows[0].deactivated, true);
+  assert.equal(body.total, 1);
+});
+
+test("list SQL: the default keeps deactivated students out; the filter keeps only them", async () => {
+  const texts: string[] = [];
+  const client = {
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      texts.push(Prisma.sql(strings, ...values).sql.replace(/\s+/g, " "));
+      return texts.length % 2 === 0 ? [{ total: 0 }] : [];
+    },
+  } as unknown as Parameters<typeof sqlStudentReader>[0];
+  const range = { offset: 0, limit: 5, q: undefined, turn: undefined, attention: false, changes: false, review: false, owner: undefined };
+  await sqlStudentReader(client).list(range);
+  await sqlStudentReader(client).list({ ...range, deactivated: true });
+  const [listDefault, countDefault, listOff, countOff] = texts;
+  for (const text of [listDefault, countDefault]) assert.match(text, /u\."deactivatedAt" IS NULL/);
+  for (const text of [listOff, countOff]) {
+    assert.match(text, /u\."deactivatedAt" IS NOT NULL/);
+    assert.doesNotMatch(text, /u\."deactivatedAt" IS NULL/);
+  }
+  assert.match(listDefault, /u\."deactivatedAt" IS NOT NULL AS deactivated/);
 });

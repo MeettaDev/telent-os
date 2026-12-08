@@ -340,7 +340,37 @@
     "statusConsultationDone": "Consultation done",
     "statusConsultationNot": "Consultation not yet",
     "planLink": "Plan",
-    "recordHintNoJourney": "{name} hasn’t finished onboarding yet."
+    "recordHintNoJourney": "{name} hasn’t finished onboarding yet.",
+    "deactivation": {
+      "badge": "Deactivated",
+      "bannerSelf": "Deleted by student on {date}.",
+      "bannerStaff": "Deactivated by {name} on {date}.",
+      "bannerStaffUnknown": "Deactivated by staff on {date}.",
+      "bannerHint": "This page is read-only. Reactivate the student to make changes.",
+      "trigger": "Deactivate",
+      "title": "Deactivate {name}?",
+      "description": "They're signed out now and can't sign in until staff reactivate them. Upcoming consultations are cancelled.",
+      "submit": "Deactivate",
+      "submitting": "Deactivating",
+      "success": "{name} deactivated",
+      "reactivateTrigger": "Reactivate",
+      "reactivateTitle": "Reactivate {name}?",
+      "reactivateDescription": "They can sign in again. Cancelled consultations stay cancelled.",
+      "reactivateSelfNote": "They deleted their own account.",
+      "reactivateSubmit": "Reactivate",
+      "reactivateSubmitting": "Reactivating",
+      "reactivateSuccess": "{name} reactivated",
+      "cancel": "Cancel",
+      "close": "Close",
+      "errors": {
+        "invalid": "Couldn't update this student. Try again.",
+        "notFound": "This student no longer exists.",
+        "forbidden": "You can no longer manage students.",
+        "busy": "This student is being updated. Try again in a moment.",
+        "failed": "Couldn't update this student. Try again.",
+        "changed": "This student's account changed. Reload to see it."
+      }
+    }
   },
   "studentDetail": {
     "breadcrumb": "Student journeys",
@@ -2303,7 +2333,8 @@
       "changes": "Change requested",
       "removeChanges": "Remove filter",
       "review": "Documents to review",
-      "removeReview": "Remove filter"
+      "removeReview": "Remove filter",
+      "deactivated": "Deactivated"
     },
     "columns": {
       "student": "Student",

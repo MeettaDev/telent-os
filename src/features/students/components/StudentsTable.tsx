@@ -193,6 +193,11 @@ export function StudentsTable({
                           >
                             {student.name}
                           </Link>
+                          {student.deactivated && (
+                            <Badge variant="secondary" className="ms-2 align-middle">
+                              {s.deactivation.badge}
+                            </Badge>
+                          )}
                           {student.changePending && (
                             // Red dot to the plan page; the label shows on hover and keyboard focus.
                             <Link

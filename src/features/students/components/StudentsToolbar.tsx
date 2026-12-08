@@ -54,6 +54,8 @@ export function StudentsToolbar({
   onClearChanges,
   review,
   onClearReview,
+  deactivated,
+  onSetDeactivated,
   owner,
   onOwnerChange,
 }: {
@@ -73,6 +75,9 @@ export function StudentsToolbar({
   /** The My Work "Documents to review" filter is on. */
   review: boolean;
   onClearReview: () => void;
+  /** The Deactivated filter is on: only deactivated students show. */
+  deactivated: boolean;
+  onSetDeactivated: (on: boolean) => void;
   /** The Owner pill that is on (one param); undefined = everyone. */
   owner: StudentsOwner;
   onOwnerChange: (owner: StudentsOwner) => void;
@@ -217,6 +222,10 @@ export function StudentsToolbar({
             </Pill>
           ))}
         </div>
+        {/* A modifier, not a turn or an owner: its own group so "All" stays the turn it is. */}
+        <Pill on={deactivated} onClick={() => onSetDeactivated(!deactivated)}>
+          {t.filters.deactivated}
+        </Pill>
       </div>
     </div>
   );

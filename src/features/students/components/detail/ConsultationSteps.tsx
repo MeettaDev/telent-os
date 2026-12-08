@@ -37,6 +37,8 @@ type Props = {
   /** Step 3 while current: Record outcome on the completed call. */
   onRecordOutcome: (opener: HTMLElement) => void;
   onViewNotes: (opener: HTMLElement) => void;
+  /** 16.2: a deactivated student: Reschedule is hidden; recording a past call stays. */
+  readOnly?: boolean;
 };
 
 type StepState = "done" | "current" | "later";
@@ -157,6 +159,7 @@ export function ConsultationSteps({
   onMarkCompleted,
   onRecordOutcome,
   onViewNotes,
+  readOnly = false,
 }: Props) {
   const { dictionary, locale } = useLocale();
   const d = dictionary.detailLayout;
@@ -211,7 +214,7 @@ export function ConsultationSteps({
       : "";
   // Mark as completed shows on the open call; the server refuses it before the start time.
   const callActions: StepAction[] = [
-    { label: c.reschedule, onClick: onReschedule },
+    ...(readOnly ? [] : [{ label: c.reschedule, onClick: onReschedule }]),
     {
       label: c.markCompleted,
       onClick: onMarkCompleted,
@@ -254,7 +257,7 @@ export function ConsultationSteps({
     steps[2].actions = [
       { label: c.recordAction, onClick: onRecordOutcome, primary: true },
     ];
-  if (firstOpen === 3)
+  if (firstOpen === 3 && !readOnly)
     steps[3].actions = [{ label: c.createPlan, href: planHref, primary: true }];
   return (
     <Card>
