@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — 16 Account deletion retro
+
+- Keep: edge-cases reviews the status table and stale/simultaneous cases before docs are approved; the agent UAT runs before the user's iOS walkthrough; commits stage only the area's own paths in a shared checkout.
+- Slowed us: `uat-student-session` bypassed Better Auth's session hook, so restore and refusal needed a real Google sign-in (fix: the script now goes through Better Auth). Area 20 building in the same checkout blocked one full typecheck and build.
+- Grill gaps, now in `docs/grill-checklist.md`: actions shown and hidden per status (two decided rules missed the screens), and copy changes list every locale file (ko was missed).
+- Team unchanged. `/build-feature` area review: non-blocking fixes only inside the area's own files; cross-area refactors go to `ROADMAP.md`. Area 19's doc gains the deactivated-student rule.
+
 ## 2026-12-08 — 16 Account deletion: area review and UAT passed (admin)
 
 - Area review fixes: reactivate parses once with options last, the shared deadlock retry, chat failures log the error name and code, one `showsAction` helper for read-only cards. UAT fixes: no walk-in Record outcome on a deactivated student; a self-deleted student offers Deactivate as well as Reactivate (so the "changed" error is reachable).
@@ -12,6 +19,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - `StudentReloadButton`: on the Students list the Reload button now uses the default size (h-10, px-4) and the same mobile sizing as Add student; the student detail header keeps its smaller pill size beside its sibling buttons.
 - Validation: typecheck, lint (one existing warning), 1354 tests pass. Not checked in a browser.
+
+## 2026-12-08 — Inbox: staff-caused status lines end Waiting (admin)
+
+- `threadOf` (`src/lib/server/inbox.ts`): a thread is no longer Waiting when a staff-caused event (consultation booked, moved, cancelled, completed or missed, plan sent or confirmed by staff, paper approved or fix requested; payload has `actorId`) is newer than the student's last message. `chatMessageOf` marks these with `staffEvent`. Student and system events (student booking, plan change request, paper received, introduction) and deleted events change nothing; the preview is still the last real message. The Today page's Chat replies use the same read.
+- Validation: typecheck, lint (one existing warning), 1368 tests pass (new: staff event ends Waiting, newer student message restores it, deleted event answers nothing, `staffEvent` flag).
 
 ## 2026-12-08 — 16.2 Staff deactivate and reactivate students (admin)
 
