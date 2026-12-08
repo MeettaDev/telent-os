@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
 import { AddStudentDialog } from "@/features/students/components/AddStudentDialog";
+import { StudentReloadButton } from "@/features/students/components/StudentReloadButton";
 import { StudentsTable } from "@/features/students/components/StudentsTable";
 import { StudentsToolbar } from "@/features/students/components/StudentsToolbar";
 import { useStudentsUrlState } from "@/features/students/hooks/useStudentsUrlState";
@@ -19,7 +20,7 @@ export function StudentJourneys() {
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const turn = list.turn === "all" ? undefined : list.turn;
-  const { data, isError, refetch } = useStudentsList({
+  const { data, isError, isFetching, refetch } = useStudentsList({
     page: list.page,
     pageSize: list.pageSize,
     q: list.q,
@@ -75,15 +76,22 @@ export function StudentJourneys() {
         title={t.title}
         description={t.description}
         actions={
-          <Button
-            ref={addButton}
-            type="button"
-            className="w-full sm:w-auto"
-            onClick={() => setAdding(true)}
-          >
-            <Plus aria-hidden="true" />
-            {t.addStudent}
-          </Button>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <StudentReloadButton
+              fetching={isFetching}
+              onReload={() => refetch({ throwOnError: true })}
+              errorMessage={dictionary.students.listError}
+            />
+            <Button
+              ref={addButton}
+              type="button"
+              className="flex-1 sm:flex-none"
+              onClick={() => setAdding(true)}
+            >
+              <Plus aria-hidden="true" />
+              {t.addStudent}
+            </Button>
+          </div>
         }
         toolbar={
           <StudentsToolbar

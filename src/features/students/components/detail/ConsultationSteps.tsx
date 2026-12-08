@@ -26,12 +26,18 @@ type Props = {
   planSent: { version: number } | null;
   /** The journey's next check (Yangon day), shown on step 4 while the plan is due. */
   nextCheck: string | null;
-  /** Both buttons pass their element so the opener can take focus back. */
+  /** Buttons pass their element so the opener can take focus back. */
   onReschedule: (opener: HTMLElement) => void;
+  onMarkCompleted?: (opener: HTMLElement) => void;
   onViewNotes: (opener: HTMLElement) => void;
 };
 
 type StepState = "done" | "current" | "later";
+type StepAction = {
+  label: string;
+  onClick: (opener: HTMLElement) => void;
+  primary?: boolean;
+};
 
 // Design: green check when done, blue number for the first open step, grey number after it.
 function Step({
@@ -39,13 +45,13 @@ function Step({
   state,
   title,
   detail,
-  action,
+  actions,
 }: {
   n: number;
   state: StepState;
   title: string;
   detail: string;
-  action?: { label: string; onClick: (opener: HTMLElement) => void };
+  actions?: StepAction[];
 }) {
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 sm:flex-nowrap">
@@ -80,16 +86,24 @@ function Step({
           </p>
         )}
       </div>
-      {action && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="shrink-0 rounded-full border-primary/60 text-sm max-sm:ml-9"
-          onClick={(event) => action.onClick(event.currentTarget)}
-        >
-          {action.label}
-        </Button>
+      {actions && (
+        <div className="flex min-w-0 flex-wrap gap-2 max-sm:ml-9 sm:justify-end">
+          {actions.map((action) => (
+            <Button
+              key={action.label}
+              type="button"
+              variant={action.primary ? "default" : "outline"}
+              size="sm"
+              className={cn(
+                "h-auto min-h-9 max-w-full rounded-full py-1.5 text-sm whitespace-normal",
+                !action.primary && "border-primary/60",
+              )}
+              onClick={(event) => action.onClick(event.currentTarget)}
+            >
+              {action.label}
+            </Button>
+          ))}
+        </div>
       )}
     </li>
   );
@@ -103,6 +117,7 @@ export function ConsultationSteps({
   planSent,
   nextCheck,
   onReschedule,
+  onMarkCompleted,
   onViewNotes,
 }: Props) {
   const { dictionary, locale } = useLocale();
@@ -156,23 +171,30 @@ export function ConsultationSteps({
     : outcome?.outcome === "ready_for_plan" && nextCheck
       ? c.due.replace("{date}", yangonDateDay(nextCheck, locale))
       : "";
+  const callActions: StepAction[] = [
+    { label: c.reschedule, onClick: onReschedule },
+  ];
+  if (onMarkCompleted) {
+    callActions.push({
+      label: c.markCompleted,
+      onClick: onMarkCompleted,
+      primary: true,
+    });
+  }
   const steps = [
     { done: !!booking || !!completed, title: d.steps.book, detail: bookDetail },
     {
       done: !!completed && !booking,
       title: c.call,
       detail: callDetail,
-      action:
-        booking
-          ? { label: c.reschedule, onClick: onReschedule }
-          : undefined,
+      actions: booking ? callActions : undefined,
     },
     {
       done: !!outcome || !!planSent,
       title: c.record,
       detail: recordDetail,
-      action: outcome
-        ? { label: c.viewNotes, onClick: onViewNotes }
+      actions: outcome
+        ? [{ label: c.viewNotes, onClick: onViewNotes }]
         : undefined,
     },
     { done: !!planSent, title: c.plan, detail: planDetail },
@@ -202,7 +224,7 @@ export function ConsultationSteps({
               }
               title={step.title}
               detail={step.detail}
-              action={step.action}
+              actions={step.actions}
             />
           ))}
         </ol>

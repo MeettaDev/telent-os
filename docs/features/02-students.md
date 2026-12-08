@@ -40,6 +40,7 @@ Build one step at a time, back to back; one UAT after 02.4.
 **Acceptance.**
 - [ ] The 3 real students show (2 onboarded students + the test student); staff never appear.
 - [ ] Search, whose-turn filter and paging run on the server and survive reload and Back.
+- [ ] **Reload** refreshes the current list query and keeps the selected filters and page when that page still exists.
 - [ ] Non-staff get 401 from the route.
 
 ### 02.2 Add student and claim on Google sign-in
@@ -79,6 +80,7 @@ Checked read-only on 2026-12-01: no mixed-case emails, no duplicate (`providerId
 **Acceptance.**
 - [ ] `/students/<id>` shows real onboarding, saved universities and journey; `/students/MM-2026-0150` is 404.
 - [ ] Setting a next action persists across reload and another browser; a stale save gets a clear message.
+- [ ] **Reload** refreshes the current student and visible section data while keeping the selected tab and stage.
 - [ ] Hidden panels leave no gaps; phone width and Myanmar look right.
 
 ### 02.5 Student detail layout (done 2026-12-02)
@@ -212,7 +214,7 @@ Grilled 2026-12-02 (user) from the designs `meetta/consultation-steps.png`, `con
 | # | Step | Done when | Detail line | Button |
 |---|---|---|---|---|
 | 1 | Book the first consultation | an open or completed booking exists | day · time · mode | — |
-| 2 | Consultation call | the booking is `completed` | open: blue "day · time · with <owner>"; done: "Completed <date> · <staff>" | **Reschedule** while the booking is open (scheduled or delayed) |
+| 2 | Consultation call | the booking is `completed` | open: blue "day · time · with <owner>"; done: "Completed <date> · <staff>" | **Reschedule** while the booking is open (scheduled or delayed). **Mark as completed** once it starts opens **Record outcome** on that booking with Completed selected. |
 | 3 | Record the outcome | a `completed` outcome row exists for the completed booking, or a plan was sent | "<outcome> · <route label>"; "Not recorded" when a plan was sent without one | **View notes** when an outcome row exists |
 | 4 | Write your plan | a plan was sent | open: blue "Due <next check>" when the latest completed outcome is Ready for a plan; done: "Sent vN" | — |
 

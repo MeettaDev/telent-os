@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { StudentStatusBadge } from "@/features/students/components/detail/StudentStatusBadge";
@@ -20,10 +20,12 @@ import { useLocale } from "@/providers/locale-provider";
 export function StudentDetailHeader({
   student,
   banner,
+  reloadAction,
   onSetNext,
 }: {
   student: StudentDetail;
   banner: DetailBannerState;
+  reloadAction: ReactNode;
   onSetNext: (opener: HTMLElement) => void;
 }) {
   const { dictionary, locale } = useLocale();
@@ -110,6 +112,7 @@ export function StudentDetailHeader({
         ]}
         actions={
           <>
+            {reloadAction}
             <Link
               href={"/students/" + student.id + "/plan"}
               className={

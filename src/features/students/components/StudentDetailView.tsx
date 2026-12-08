@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useIsFetching, useQueryClient, type QueryFilters } from "@tanstack/react-query";
 import {
   notFound,
   usePathname,
@@ -16,6 +17,7 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BannerAction } from "@/features/students/components/detail/BannerAction";
 import { OutcomeNotesSheet } from "@/features/students/components/detail/OutcomeNotesSheet";
+import { RecordOutcomeSheet } from "@/features/students/components/detail/RecordOutcomeSheet";
 import { RescheduleDialog } from "@/features/students/components/detail/RescheduleDialog";
 import { ActivityCard } from "@/features/students/components/detail/ActivityCard";
 import { ConsultationSteps } from "@/features/students/components/detail/ConsultationSteps";
@@ -33,6 +35,7 @@ import { EditIntakeDialog } from "@/features/students/components/EditIntakeDialo
 import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
 import { NextActionDialog } from "@/features/students/components/NextActionDialog";
 import { StudentDetailHeader } from "@/features/students/components/StudentDetailHeader";
+import { StudentReloadButton } from "@/features/students/components/StudentReloadButton";
 import {
   ContactIntake,
   NextActionCard,
@@ -48,6 +51,7 @@ import {
 } from "@/features/students/lib/detail-labels";
 import {
   isNotFoundError,
+  studentKeys,
   useStudent,
   useStudentChecklist,
 } from "@/features/students/queries";
@@ -85,6 +89,13 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const s = dictionary.students;
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
   const { data, error, isError, refetch } = useStudent(id);
+  const queryClient = useQueryClient();
+  const studentQueries: QueryFilters = {
+    queryKey: studentKeys.all,
+    // Student-specific keys use the ID after the resource name.
+    predicate: ({ queryKey }) => queryKey[2] === id,
+  };
+  const isFetching = useIsFetching(studentQueries) > 0;
   // Same query as the stage card: the stepper's "by <date>" lines come from the task due dates.
   const checklist = useStudentChecklist(id, "active").data?.checklist ?? null;
   // The journey as it was when the dialog opened: a refetch never closes or reopens the dialog.
@@ -92,6 +103,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const [editingStudent, setEditingStudent] = useState(false);
   const [editingIntake, setEditingIntake] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
+  const [recordingCallOutcome, setRecordingCallOutcome] = useState(false);
   const [viewingNotes, setViewingNotes] = useState(false);
   // The Set next action button the card hangs under.
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -107,6 +119,13 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
     : null;
   const now = useNowAt(data?.openBooking?.startsAt);
   if (id === null || (isError && isNotFoundError(error))) notFound();
+  const reloadAction = (
+    <StudentReloadButton
+      fetching={isFetching}
+      onReload={() => queryClient.invalidateQueries(studentQueries, { throwOnError: true })}
+      errorMessage={s.detailLoadError}
+    />
+  );
   if (!data) {
     const breadcrumbs = [{ label: t.breadcrumb, href: "/students" }];
     const back = { href: "/students", label: t.breadcrumb };
@@ -117,6 +136,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
             title={t.breadcrumb}
             breadcrumbs={breadcrumbs}
             back={back}
+            actions={reloadAction}
           />
           <div role="alert" className="px-4 py-12 text-center">
             <p className="text-sm text-muted-foreground">{s.detailLoadError}</p>
@@ -138,6 +158,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
           title={<SkeletonBlock className="h-8 w-48 max-w-full" />}
           breadcrumbs={breadcrumbs}
           back={back}
+          actions={reloadAction}
         />
         <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
           <SkeletonBlock className="h-20 rounded-2xl" />
@@ -254,6 +275,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
       <StudentDetailHeader
         student={data}
         banner={banner}
+        reloadAction={reloadAction}
         onSetNext={(element) => {
           opener.current = element;
           setAnchor(element);
@@ -338,7 +360,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                   </>
                 )}
                 {journey && stage === "consultation" && (
-                  <div id="student-stage-panel" role="tabpanel">
+                  <div id="student-stage-panel" role="tabpanel" tabIndex={-1}>
                     <ConsultationSteps
                       booking={
                         openBooking
@@ -366,6 +388,14 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                         opener.current = element;
                         setRescheduling(true);
                       }}
+                      onMarkCompleted={
+                        openBooking && Date.parse(openBooking.startsAt) <= now
+                          ? (element) => {
+                              opener.current = element;
+                              setRecordingCallOutcome(true);
+                            }
+                          : undefined
+                      }
                       onViewNotes={(element) => {
                         opener.current = element;
                         setViewingNotes(true);
@@ -452,6 +482,17 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
         open={rescheduling}
         onOpenChange={setRescheduling}
         returnFocus={() => opener.current?.focus()}
+      />
+      <RecordOutcomeSheet
+        student={data}
+        open={recordingCallOutcome}
+        onOpenChange={setRecordingCallOutcome}
+        returnFocus={() => {
+          const target = opener.current?.isConnected
+            ? opener.current
+            : document.getElementById("student-stage-panel");
+          target?.focus();
+        }}
       />
       <OutcomeNotesSheet
         student={data}
