@@ -72,7 +72,9 @@ export function StudentDetailHeader({
   }, [startsAt]);
   // 16.2: a deactivated student's page is read-only; a past booking's outcome can still be recorded.
   const readOnly = student.deactivation !== null;
-  const canRecord = recordOutcomeTarget(student, now, "header") !== null;
+  // A walk-in writes a new outcome, which the server refuses on a deactivated student.
+  const outcomeTarget = recordOutcomeTarget(student, now, "header");
+  const canRecord = outcomeTarget !== null && !(readOnly && outcomeTarget.kind === "walkIn");
   const initial = (Array.from(student.name.trim())[0] ?? "?").toUpperCase();
   const channels: Record<string, string> = s.addChannels;
   const channel = student.journey?.contactChannel;
@@ -166,6 +168,10 @@ export function StudentDetailHeader({
               mode={readOnly ? "reactivate" : "deactivate"}
               expectedKind={student.deactivation?.kind}
             />
+            {student.deactivation?.kind === "self" && (
+              // Decision 3: staff may deactivate a self-deleted student, so signing in no longer restores it.
+              <DeactivateStudentDialog student={student} mode="deactivate" />
+            )}
           </>
         }
       >
