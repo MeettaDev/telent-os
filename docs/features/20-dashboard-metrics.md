@@ -33,7 +33,7 @@ Grilled 2026-12-08. Design: the user's screenshot of Today and the sidebar (2026
 
 #### Screen
 
-**Header.** The title is today's Yangon date as in the design ("2026-12-08 Tue", Myanmar weekday in Myanmar); the description line goes. Search and **Add student** stay as they are.
+**Header.** The title is today's Yangon date as in the design ("2026-12-08 Tue", Myanmar weekday in Myanmar); the description line goes. **Add student** stays as it is. Search works like the Universities search (user, 2026-12-08): it filters the Do first queue in place by student name as you type (short wait, spinner, then a clear × button), lives in the URL as `?q=` next to `?owner=me`, and leaves tiles and sidebar counts unchanged; no match shows “No queue items for “{q}”.” It no longer opens the Students list.
 
 **Tiles** (five, the design's order). Each opens the list whose total it matches; the number is "…" while loading and "–" on error, as today.
 

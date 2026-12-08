@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Plus, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { LoaderCircle, Plus, Search, X } from "lucide-react";
 import { AppSidebar } from "@/common/components/AppSidebar";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { AddStudentDialog } from "@/features/students/components/AddStudentDialo
 import { ActionQueue } from "@/features/dashboard/components/ActionQueue";
 import { useDashboard } from "@/features/dashboard/queries";
 import { headerDate } from "@/features/dashboard/lib/format";
+import { withParam } from "@/features/dashboard/lib/url";
 import { SummaryMetrics } from "@/features/dashboard/components/SummaryMetrics";
 import {
   MAX_SEARCH_LENGTH,
@@ -25,7 +26,25 @@ export function MyWorkDashboard() {
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const router = useRouter();
-  const [search, setSearch] = useState("");
+  // As on Universities: the search filters this page's queue, lives in the URL, and the clear button
+  // or a spinner sits in the field. The queue is already loaded, so the wait is short.
+  const params = useSearchParams();
+  const q = normalizeSearch(params.get("q") ?? "");
+  const [input, setInput] = useState(q);
+  // A search that changed from outside (Back, a link) replaces the typed text.
+  const [seenQ, setSeenQ] = useState(q);
+  if (q !== seenQ) {
+    setSeenQ(q);
+    setInput(q);
+  }
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = normalizeSearch(input);
+      if (next !== q) router.replace(withParam(params, "q", next), { scroll: false });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [input, q, params, router]);
+  const searching = normalizeSearch(input) !== q;
 
   return (
     <div className="flex min-h-dvh bg-background">
@@ -44,24 +63,27 @@ export function MyWorkDashboard() {
                 <Input
                   type="search"
                   placeholder={t.searchPlaceholder}
-                  className="pl-10"
-                  value={search}
+                  className="pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
+                  value={input}
                   maxLength={MAX_SEARCH_LENGTH}
-                  onChange={(event) => setSearch(event.target.value)}
-                  onKeyDown={(event) => {
-                    // Enter opens the Students list with this search.
-                    if (
-                      event.key !== "Enter" ||
-                      event.nativeEvent.isComposing ||
-                      event.keyCode === 229 // Safari IME
-                    )
-                      return;
-                    const q = normalizeSearch(search);
-                    router.push(
-                      q ? `/students?q=${encodeURIComponent(q)}` : "/students",
-                    );
-                  }}
+                  onChange={(event) => setInput(event.target.value)}
+                  aria-busy={searching}
                 />
+                {!searching && input && (
+                  <button
+                    type="button"
+                    aria-label={t.clearSearch}
+                    className="absolute right-2 top-1.5 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onClick={() => setInput("")}
+                  >
+                    <X aria-hidden="true" className="size-4" />
+                  </button>
+                )}
+                {searching && (
+                  <span role="status" aria-label={t.searching} className="absolute right-3 top-3 text-muted-foreground">
+                    <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+                  </span>
+                )}
               </label>
               <Button
                 ref={addButton}

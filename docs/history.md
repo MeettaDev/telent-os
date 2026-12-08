@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — Today search works like Universities (admin)
+
+- `MyWorkDashboard.tsx`, `ActionQueue.tsx`, new `src/features/dashboard/lib/url.ts` (+ test): the Today search now filters the Do first queue in place by student name as you type (300 ms wait with a spinner, then a clear ×), kept in the URL as `?q=` alongside `?owner=me`; tiles and sidebar counts don't change; no match shows "No queue items for “{q}”.". Enter no longer opens the Students list. New `today.*` keys in both dictionaries (Myanmar drafted).
+- Validation: typecheck, lint, 1370 tests pass; checked signed in at 1440 and 375 px (filter, clear, Mine and search kept together, no sideways scroll).
+
 ## 2026-12-08 — 20 Dashboard metrics retro
 
 - Keep: edge-cases reviews the status table before the docs are shown (it caught all 3 blocking gaps: chat rows without a journey, consultation rows vs the tile, no real refresh); backend posts its zod contract first so ux and ui build against a fixed shape.

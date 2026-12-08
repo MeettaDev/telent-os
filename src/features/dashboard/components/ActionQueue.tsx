@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/card";
 import { QueueRow } from "@/features/dashboard/components/QueueRow";
 import { useDashboard } from "@/features/dashboard/queries";
 import { dashboardGroups } from "@/features/dashboard/types";
+import { matchesName, withParam } from "@/features/dashboard/lib/url";
+import { normalizeSearch } from "@/features/students/hooks/useStudentsUrlState";
 import { Pill } from "@/features/students/components/StudentsToolbar";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
@@ -18,7 +20,9 @@ export function ActionQueue() {
   const t = dictionary.today;
   const me = useStaffSession();
   const router = useRouter();
-  const mine = useSearchParams().get("owner") === "me";
+  const params = useSearchParams();
+  const mine = params.get("owner") === "me";
+  const q = normalizeSearch(params.get("q") ?? "");
   // Opening Today always refetches; the sidebar's observer keeps the 60 s rule.
   const { data, isError, refetch } = useDashboard({ staleTime: 0 });
   // The "Waiting 5h" lines follow the clock; the minute tick keeps them current between refetches.
@@ -29,9 +33,11 @@ export function ActionQueue() {
   }, []);
 
   const setOwner = (value: boolean) =>
-    router.replace(value ? "?owner=me" : window.location.pathname, { scroll: false });
+    router.replace(withParam(params, "owner", value ? "me" : ""), { scroll: false });
 
-  const rows = data?.rows.filter((row) => !mine || row.journey?.owner?.id === me.id);
+  const rows = data?.rows.filter(
+    (row) => (!mine || row.journey?.owner?.id === me.id) && matchesName(row.student.name, q),
+  );
   return (
     <section aria-labelledby="queue-title" className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -73,7 +79,9 @@ export function ActionQueue() {
         </Card>
       ) : rows.length === 0 ? (
         <Card className="p-3 lg:p-4">
-          <p className="text-sm text-muted-foreground">{t.queueMineEmpty}</p>
+          <p className="text-sm text-muted-foreground">
+            {q ? t.searchNoMatch.replace("{q}", q) : t.queueMineEmpty}
+          </p>
         </Card>
       ) : (
         dashboardGroups.map((group) => {

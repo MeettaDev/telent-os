@@ -1387,7 +1387,10 @@
   },
   "today": {
     "title": "Today",
-    "searchPlaceholder": "Search students by name or email",
+    "searchPlaceholder": "Search the queue by student name",
+    "searchNoMatch": "No queue items for “{q}”.",
+    "clearSearch": "Clear search",
+    "searching": "Updating search",
     "addStudent": "Add student",
     "summaryLabel": "Today’s summary",
     "doFirst": "Do first",
