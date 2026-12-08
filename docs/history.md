@@ -813,3 +813,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - The six stage tabs (Consultation … Study & career) are smaller: each pill fits its label on one line (no wrap), 24 px number circle, sub-line in 12 px, tighter padding; height 84 → 54 px on desktop. Narrow screens still scroll sideways.
 - Validation: typecheck, lint; tests pass except `booking-purpose.test.ts`, which flags another session's uncommitted `student-accounts.ts`. Checked on test student 21 in en light, my dark and 375 px.
+
+## 2026-12-08 — Stage tabs: equal pills (user)
+
+- The six stage tabs are now equal-width pills with equal gaps across the full width, content centred, each with a light outline (selected: blue border on a light blue tint); the strip is fully rounded from `sm` up. A long label wraps to two lines inside its pill. Checked on test student 21 in en light, my dark and 375 px.

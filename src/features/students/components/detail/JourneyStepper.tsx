@@ -52,12 +52,12 @@ export function JourneyStepper({
       timeZone: "Asia/Yangon",
     }).format(new Date(iso));
   return (
-    <Card className="overflow-hidden">
+    <Card className="overflow-hidden sm:rounded-full">
       <CardContent className="overflow-x-auto px-2 py-1.5 sm:px-2.5 sm:py-2">
         <div
           role="tablist"
           aria-label={d.stepperLabel}
-          className="flex w-max min-w-full justify-between gap-1"
+          className="grid min-w-3xl grid-cols-6 gap-1.5"
         >
           {journeyStages.map((item, index) => {
             const done = index < current;
@@ -102,8 +102,8 @@ export function JourneyStepper({
                     ?.focus();
                 }}
                 className={cn(
-                  "flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-start sm:px-3 sm:py-2 transition-colors hover:bg-primary-tint/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isSelected ? "border-primary" : "border-transparent",
+                  "flex cursor-pointer items-center justify-center gap-2 rounded-full border px-2.5 py-1.5 text-start sm:px-3 sm:py-2 transition-colors hover:bg-primary-tint/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isSelected ? "border-primary bg-primary-tint/40" : "border-border",
                 )}
               >
                 <span
