@@ -53,11 +53,11 @@ export function JourneyStepper({
     }).format(new Date(iso));
   return (
     <Card className="overflow-hidden">
-      <CardContent className="overflow-x-auto px-2 py-1.5 sm:px-3 sm:py-3">
+      <CardContent className="overflow-x-auto px-2 py-1.5 sm:px-2.5 sm:py-2">
         <div
           role="tablist"
           aria-label={d.stepperLabel}
-          className="grid min-w-4xl grid-cols-6 gap-1"
+          className="flex w-max min-w-full justify-between gap-1"
         >
           {journeyStages.map((item, index) => {
             const done = index < current;
@@ -102,14 +102,14 @@ export function JourneyStepper({
                     ?.focus();
                 }}
                 className={cn(
-                  "flex cursor-pointer items-center gap-3 rounded-full border px-3 py-1.5 text-start sm:px-4 sm:py-3 transition-colors hover:bg-primary-tint/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-start sm:px-3 sm:py-2 transition-colors hover:bg-primary-tint/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected ? "border-primary" : "border-transparent",
                 )}
               >
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "flex size-7 shrink-0 sm:size-8 items-center justify-center rounded-full text-sm font-semibold",
+                    "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
                     done
                       ? "bg-emerald-700 text-white"
                       : now
@@ -131,14 +131,14 @@ export function JourneyStepper({
                     {t.stages[stageKey(item)]}
                   </span>
                   {now && currentLabel && !date && (
-                    <span className="block text-xs font-medium leading-4 text-primary-hover sm:text-sm sm:leading-5">
+                    <span className="block text-xs font-medium leading-4 text-primary-hover">
                       {currentLabel}
                     </span>
                   )}
                   {date && (
                     <span
                       className={cn(
-                        "block text-xs leading-4 sm:text-sm sm:leading-5",
+                        "block text-xs leading-4",
                         done
                           ? "text-emerald-700 dark:text-emerald-300"
                           : now
