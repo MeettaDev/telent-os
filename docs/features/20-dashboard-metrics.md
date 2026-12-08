@@ -1,6 +1,6 @@
 # 20 — Dashboard metrics
 
-> Grilled 2026-12-08 (20.1). Docs approved by the user 2026-12-08.
+> 20.1 committed 2026-12-08 (telent-os `807ffd8`): UAT passed, compact page signed off by the user. Retro next.
 
 Platform: Admin (`telent-os`) · Other side: none
 
