@@ -10,7 +10,8 @@ let like: typeof import("./students").like;
 let NEEDS_ACTION: typeof import("./students").NEEDS_ACTION;
 let OPEN_CHANGE_REQUEST: typeof import("./students").OPEN_CHANGE_REQUEST;
 let WAITING_REVIEW: typeof import("./students").WAITING_REVIEW;
-let studentsSummaryResponse: typeof import("./students").studentsSummaryResponse;
+let PLAN_TO_WRITE: typeof import("./students").PLAN_TO_WRITE;
+let ACTIVE_STUDENT: typeof import("./students").ACTIVE_STUDENT;
 let sqlStudentReader: typeof import("./students").sqlStudentReader;
 let reviewStepKeys: readonly string[];
 
@@ -19,10 +20,11 @@ before(async () => {
   ({
     studentsListResponse,
     like,
-    studentsSummaryResponse,
     NEEDS_ACTION,
     OPEN_CHANGE_REQUEST,
     WAITING_REVIEW,
+    PLAN_TO_WRITE,
+    ACTIVE_STUDENT,
     sqlStudentReader,
   } = await import("./students"));
   ({ reviewStepKeys } = await import("./evidence-review"));
@@ -119,6 +121,8 @@ test("bad params are a 400 code without reading", async () => {
     "review=submitted",
     "deactivated=0",
     "deactivated=true",
+    "plans=0",
+    "plans=true",
   ]) {
     const response = await get(query);
     assert.equal(response.status, 400, query);
@@ -300,62 +304,6 @@ test("attention=1 asks the reader for students needing a next action", async () 
   ]);
 });
 
-const summary = () =>
-  studentsSummaryResponse({ getStaff: async () => staff, reader });
-
-test("summary: non-staff get 401 JSON without reading", async () => {
-  staff = null;
-  const response = await summary();
-  assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { error: "unauthorized" });
-  assert.equal(response.headers.get("Cache-Control"), "no-store");
-  assert.deepEqual(calls, []);
-});
-
-test("summary: noNextAction is the total of the attention=1 list", async () => {
-  const response = await summary();
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get("Cache-Control"), "no-store");
-  assert.deepEqual(await response.json(), {
-    noNextAction: 12,
-    changeRequests: 12,
-    documentsToReview: 12,
-  });
-  // The same reader filters as the list links, so the tiles and the lists always agree.
-  assert.deepEqual(calls, [
-    {
-      offset: 0,
-      limit: 0,
-      q: undefined,
-      turn: undefined,
-      attention: true,
-      changes: false,
-      review: false,
-      owner: undefined,
-    },
-    {
-      offset: 0,
-      limit: 0,
-      q: undefined,
-      turn: undefined,
-      attention: false,
-      changes: true,
-      review: false,
-      owner: undefined,
-    },
-    {
-      offset: 0,
-      limit: 0,
-      q: undefined,
-      turn: undefined,
-      attention: false,
-      changes: false,
-      review: true,
-      owner: undefined,
-    },
-  ]);
-});
-
 test("changes=1 asks the reader for students with a pending change request", async () => {
   await get("changes=1");
   assert.deepEqual(calls, [
@@ -370,36 +318,6 @@ test("changes=1 asks the reader for students with a pending change request", asy
       owner: undefined,
     },
   ]);
-});
-
-test("summary: the Change requests tile equals the total of /students?changes=1", async () => {
-  // A reader whose totals depend on the filter, as the SQL's do.
-  const byFilter: StudentReader = {
-    async list({ attention, changes, review }) {
-      return {
-        rows: [],
-        total: review ? 2 : changes ? 3 : attention ? 12 : 40,
-      };
-    },
-  };
-  const tile = await (
-    await studentsSummaryResponse({
-      getStaff: async () => staff,
-      reader: byFilter,
-    })
-  ).json();
-  const list = studentsListSchema.parse(
-    await (
-      await studentsListResponse(new URLSearchParams("changes=1"), {
-        getStaff: async () => staff,
-        reader: byFilter,
-      })
-    ).json(),
-  );
-  assert.equal(tile.changeRequests, list.total);
-  assert.equal(tile.changeRequests, 3);
-  assert.equal(tile.noNextAction, 12);
-  assert.equal(tile.documentsToReview, 2);
 });
 
 test("review=waiting asks the reader for students with a document to review", async () => {
@@ -513,4 +431,42 @@ test("list SQL: the default keeps deactivated students out; the filter keeps onl
     assert.doesNotMatch(text, /u\."deactivatedAt" IS NULL/);
   }
   assert.match(listDefault, /u\."deactivatedAt" IS NOT NULL AS deactivated/);
+});
+
+// 20.1 Plans tile: plans to write or open change requests.
+test("plans=1 asks the reader for plans to write or open change requests; without it the range has no flag", async () => {
+  await get("plans=1&owner=me");
+  await get("");
+  assert.equal((calls[0] as { plans?: unknown }).plans, true);
+  assert.equal((calls[0] as { owner: unknown }).owner, 1);
+  assert.equal("plans" in (calls[1] as object), false);
+});
+
+test("plan-to-write SQL: an active journey with a completed consultation and no plan row", () => {
+  const text = PLAN_TO_WRITE.sql.replace(/\s+/g, " ");
+  assert.match(text, /j\.id IS NOT NULL/);
+  assert.match(text, /EXISTS \(SELECT 1 FROM booking b WHERE b\.journey_id = j\.id AND b\.status = 'completed' AND b\.purpose = 'consultation'\)/);
+  assert.match(text, /NOT EXISTS \(SELECT 1 FROM student_plans sp WHERE sp\.journey_id = j\.id\)/);
+});
+
+test("ACTIVE_STUDENT is 16's deactivated filter", () => {
+  assert.equal(ACTIVE_STUDENT.sql, 'u."deactivatedAt" IS NULL');
+});
+
+test("list SQL with plans: plan to write OR a pending change request, active students only", async () => {
+  const texts: string[] = [];
+  const client = {
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      texts.push(Prisma.sql(strings, ...values).sql.replace(/\s+/g, " "));
+      return texts.length % 2 === 0 ? [{ total: 0 }] : [];
+    },
+  } as unknown as Parameters<typeof sqlStudentReader>[0];
+  await sqlStudentReader(client).list({
+    offset: 0, limit: 5, q: undefined, turn: undefined, attention: false, changes: false, review: false, owner: undefined, plans: true,
+  });
+  const plan = PLAN_TO_WRITE.sql.replace(/\s+/g, " ");
+  for (const text of texts) {
+    assert.ok(text.includes(`AND (${plan} OR EXISTS (SELECT 1 FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending'))`), text);
+    assert.match(text, /u\."deactivatedAt" IS NULL/);
+  }
 });

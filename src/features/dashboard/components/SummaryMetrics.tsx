@@ -3,38 +3,27 @@
 import Link from "next/link";
 import type { Dictionary } from "@/common/i18n/dictionaries";
 import { Card, CardContent } from "@/components/ui/card";
-import { yangonToday } from "@/features/consultations/lib/yangon";
-import { useConsultationsToday } from "@/features/consultations/queries";
 import { useQueryClient } from "@tanstack/react-query";
-import { studentKeys, useStudentsSummary } from "@/features/students/queries";
-import { cn } from "@/lib/utils";
-
-const tones = {
-  primary: "text-primary-hover",
-  destructive: "text-destructive",
-  muted: "text-muted-foreground",
-};
+import { useDashboard } from "@/features/dashboard/queries";
+import { studentKeys } from "@/features/students/queries";
 
 function MetricTile({
   href,
   label,
   value,
   isError,
-  hint,
-  tone,
   onNavigate,
 }: {
   href: string;
   label: string;
-  value: number | undefined;
+  /** undefined = loading; null = no answer (shown as –). */
+  value: number | null | undefined;
   isError: boolean;
-  hint: string;
-  tone: keyof typeof tones;
   onNavigate?: () => void;
 }) {
   return (
     <Card className="relative transition-colors focus-within:ring-2 focus-within:ring-primary/30 hover:bg-muted/40">
-      <CardContent className="p-4 lg:p-6">
+      <CardContent className="flex flex-col items-center gap-1 px-3 py-3.5 text-center">
         <h2 className="text-sm font-semibold text-muted-foreground">
           <Link
             href={href}
@@ -44,66 +33,64 @@ function MetricTile({
             {label}
           </Link>
         </h2>
-        <p className="mt-1 text-2xl font-semibold tabular-nums">
-          {value !== undefined ? value : isError ? "–" : "…"}
+        <p className="text-2xl font-bold leading-tight tabular-nums">
+          {value === null ? "–" : value !== undefined ? value : isError ? "–" : "…"}
         </p>
-        <p className={cn("mt-1 text-sm font-semibold", tones[tone])}>{hint}</p>
       </CardContent>
     </Card>
   );
 }
 
 export function SummaryMetrics({ dictionary }: { dictionary: Dictionary }) {
-  const consultations = useConsultationsToday();
-  const summary = useStudentsSummary();
+  // Opening Today always refetches (staleTime 0); the tiles and the queue share this one read.
+  const dashboard = useDashboard({ staleTime: 0 });
   const queryClient = useQueryClient();
   const copy = dictionary.today.metrics;
-  const noAction = summary.data?.noNextAction;
-  const changes = summary.data?.changeRequests;
-  const toReview = summary.data?.documentsToReview;
+  const counts = dashboard.data?.counts;
+  // The list may be cached from before a change arrived: refetch so its total matches the tile.
+  const refreshStudents = () =>
+    void queryClient.invalidateQueries({ queryKey: studentKeys.all });
   return (
     <section
       aria-label={dictionary.today.summaryLabel}
-      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      className="grid grid-cols-3 gap-2 md:grid-cols-5"
     >
       <MetricTile
-        href={`/consultations?day=${yangonToday()}`}
+        href="/students?review=waiting"
+        label={copy.reviews.label}
+        value={counts?.reviews}
+        isError={dashboard.isError}
+        onNavigate={refreshStudents}
+      />
+      <MetricTile
+        href="/inbox"
+        label={copy.chatReplies.label}
+        value={counts?.chatReplies}
+        isError={dashboard.isError}
+      />
+      <MetricTile
+        href={
+          dashboard.data
+            ? `/consultations?day=${dashboard.data.today}`
+            : "/consultations"
+        }
         label={copy.consultations.label}
-        value={consultations.data?.count}
-        isError={consultations.isError}
-        hint={copy.consultations.hint}
-        tone="primary"
+        value={counts?.consultations}
+        isError={dashboard.isError}
+      />
+      <MetricTile
+        href="/students?plans=1"
+        label={copy.plans.label}
+        value={counts?.plans}
+        isError={dashboard.isError}
+        onNavigate={refreshStudents}
       />
       <MetricTile
         href="/students?attention=1"
         label={copy.noAction.label}
-        value={noAction}
-        isError={summary.isError}
-        hint={copy.noAction.hint}
-        tone={noAction === 0 ? "muted" : "destructive"}
-      />
-      <MetricTile
-        href="/students?changes=1"
-        label={copy.changeRequests.label}
-        value={changes}
-        isError={summary.isError}
-        hint={copy.changeRequests.hint}
-        tone={changes === 0 ? "muted" : "destructive"}
-        // The list may be cached from before a request arrived: refetch so its total matches this tile.
-        onNavigate={() =>
-          void queryClient.invalidateQueries({ queryKey: studentKeys.all })
-        }
-      />
-      <MetricTile
-        href="/students?review=waiting"
-        label={copy.documentsToReview.label}
-        value={toReview}
-        isError={summary.isError}
-        hint={copy.documentsToReview.hint}
-        tone={toReview === 0 ? "muted" : "destructive"}
-        onNavigate={() =>
-          void queryClient.invalidateQueries({ queryKey: studentKeys.all })
-        }
+        value={counts?.noNextAction}
+        isError={dashboard.isError}
+        onNavigate={refreshStudents}
       />
     </section>
   );

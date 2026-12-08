@@ -27,13 +27,14 @@ export function StudentJourneys() {
     turn,
     attention: list.attention,
     changes: list.changes,
+    plans: list.plans,
     review: list.review,
     deactivated: list.deactivated,
     owner: list.owner,
   });
   // Mine or Unassigned alone gets its own empty text; any other filter or search keeps the generic one.
   const aloneOwner =
-    !list.q && list.turn === "all" && !list.attention && !list.changes && !list.review && !list.deactivated
+    !list.q && list.turn === "all" && !list.attention && !list.changes && !list.plans && !list.review && !list.deactivated
       ? list.owner
       : undefined;
   const emptyText =
@@ -63,6 +64,7 @@ export function StudentJourneys() {
         turn,
         attention: list.attention,
         changes: list.changes,
+        plans: list.plans,
         review: list.review,
         deactivated: list.deactivated,
         owner: list.owner,
@@ -70,7 +72,7 @@ export function StudentJourneys() {
       data,
     );
     update({ page: data.page });
-  }, [data, list.page, list.pageSize, list.q, list.attention, list.changes, list.review, list.deactivated, list.owner, turn, queryClient, update]);
+  }, [data, list.page, list.pageSize, list.q, list.attention, list.changes, list.plans, list.review, list.deactivated, list.owner, turn, queryClient, update]);
 
   return (
     <main id="main-content">
@@ -106,6 +108,8 @@ export function StudentJourneys() {
             onClearAttention={() => list.update({ attention: false })}
             changes={list.changes}
             onClearChanges={() => list.update({ changes: false })}
+            plans={list.plans}
+            onClearPlans={() => list.update({ plans: false })}
             review={list.review}
             onClearReview={() => list.update({ review: false })}
             deactivated={list.deactivated}

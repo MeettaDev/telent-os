@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AddStudentDialog } from "@/features/students/components/AddStudentDialog";
 import { ActionQueue } from "@/features/dashboard/components/ActionQueue";
-import { AppActivityPanel } from "@/features/dashboard/components/AppActivityPanel";
+import { useDashboard } from "@/features/dashboard/queries";
+import { headerDate } from "@/features/dashboard/lib/format";
 import { SummaryMetrics } from "@/features/dashboard/components/SummaryMetrics";
-import { WaitingPanel } from "@/features/dashboard/components/WaitingPanel";
 import {
   MAX_SEARCH_LENGTH,
   normalizeSearch,
@@ -19,7 +19,8 @@ import {
 import { useLocale } from "@/providers/locale-provider";
 
 export function MyWorkDashboard() {
-  const { dictionary } = useLocale();
+  const { dictionary, locale } = useLocale();
+  const dashboard = useDashboard({ staleTime: 0 });
   const t = dictionary.today;
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -31,11 +32,10 @@ export function MyWorkDashboard() {
       <AppSidebar />
       <main id="main-content" className="min-w-0 flex-1">
         <WorkspacePageHeader
-          title={t.title}
-          description={t.description}
+          title={dashboard.data ? headerDate(dashboard.data.today, locale) : t.title}
           actions={
             <>
-              <label className="relative min-w-0 basis-full sm:w-80 sm:flex-1 sm:basis-auto">
+              <label className="relative min-w-0 flex-1 sm:w-80 sm:flex-none">
                 <Search
                   aria-hidden="true"
                   className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
@@ -66,22 +66,19 @@ export function MyWorkDashboard() {
               <Button
                 ref={addButton}
                 type="button"
-                className="w-full sm:w-auto"
+                aria-label={t.addStudent}
+                className="max-sm:size-10 max-sm:px-0"
                 onClick={() => setAdding(true)}
               >
                 <Plus aria-hidden="true" />
-                {t.addStudent}
+                <span className="max-sm:sr-only">{t.addStudent}</span>
               </Button>
             </>
           }
         />
-        <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
+        <div className="space-y-4 px-4 pb-6 md:px-6 xl:px-8">
           <SummaryMetrics dictionary={dictionary} />
-          <ActionQueue dictionary={dictionary} />
-          <div className="grid items-start gap-4 xl:grid-cols-2">
-            <WaitingPanel dictionary={dictionary} />
-            <AppActivityPanel dictionary={dictionary} />
-          </div>
+          <ActionQueue />
         </div>
       </main>
       {adding && (

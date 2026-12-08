@@ -160,24 +160,6 @@ export const messageSchema = z.object({
   author: z.string(),
   action: messageActionSchema.optional(),
 });
-export const workspaceSchema = z.object({
-  students: z.array(studentSchema),
-  reviews: z.record(z.string(), z.array(paperSchema)),
-  documents: z.record(z.string(), documentStatusSchema),
-  history: z.record(z.string(), z.array(historySchema)),
-  messages: z.record(z.string(), z.array(messageSchema)),
-});
-
-// Recover missing dates without dropping unrelated saved students and edits.
-export const storedWorkspaceSchema = workspaceSchema.extend({
-  students: z.array(
-    studentSchema.extend({
-      start: studentSchema.shape.start.catch(""),
-      nextCheck: dateSchema.nullable().catch(null),
-      intake: studentSchema.shape.intake.catch(undefined),
-    }),
-  ),
-});
 
 export type Actor = z.infer<typeof actorSchema>;
 export type Student = z.infer<typeof studentSchema>;
@@ -185,6 +167,5 @@ export type PaperReview = z.infer<typeof paperSchema>;
 export type DocumentId = (typeof documentIds)[number];
 export type DocumentStatus = z.infer<typeof documentStatusSchema>;
 export type HistoryEvent = z.infer<typeof historySchema>;
-export type WorkspaceData = z.infer<typeof workspaceSchema>;
 export type StudentMessage = z.infer<typeof messageSchema>;
 export type MessageAction = z.infer<typeof messageActionSchema>;

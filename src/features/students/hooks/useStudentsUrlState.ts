@@ -32,13 +32,14 @@ type ListState = {
   turn: StudentsTurn;
   attention: boolean;
   changes: boolean;
+  plans: boolean;
   review: boolean;
   deactivated: boolean;
   owner: StudentsOwner;
 };
 
 /**
- * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1&changes=1&review=waiting&deactivated=1&owner=me|none`. Invalid values fall back to
+ * Students list state lives in the URL: `?page=&pageSize=&q=&filter=&attention=1&changes=1&plans=1&review=waiting&deactivated=1&owner=me|none`. Invalid values fall back to
  * the defaults, which are left out of the URL. Written with `router.replace`; a new search, turn
  * or page size goes back to page 1.
  */
@@ -52,6 +53,7 @@ export function useStudentsUrlState() {
   const turn = params.get("filter") ?? "all";
   const attention = params.get("attention") === "1";
   const changes = params.get("changes") === "1";
+  const plans = params.get("plans") === "1";
   const review = params.get("review") === "waiting";
   const deactivated = params.get("deactivated") === "1";
   const owner = params.get("owner");
@@ -66,6 +68,7 @@ export function useStudentsUrlState() {
       : "all",
     attention,
     changes,
+    plans,
     review,
     deactivated,
     owner: owner === "me" || owner === "none" ? owner : undefined,
@@ -87,6 +90,8 @@ export function useStudentsUrlState() {
         set("attention", patch.attention ? "1" : "", "");
       if (patch.changes !== undefined)
         set("changes", patch.changes ? "1" : "", "");
+      if (patch.plans !== undefined)
+        set("plans", patch.plans ? "1" : "", "");
       if (patch.review !== undefined)
         set("review", patch.review ? "waiting" : "", "");
       if (patch.deactivated !== undefined)

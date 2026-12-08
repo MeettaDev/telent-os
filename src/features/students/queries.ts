@@ -3,7 +3,7 @@ import type { reviewDocuments, ReviewDocumentId } from "./review-documents";
 import type { Actor } from "./types/student";
 import { staffOptionsSchema } from "./types/create";
 import { studentDetailSchema } from "./types/detail";
-import { studentsListSchema, studentsSummarySchema } from "./types/list";
+import { studentsListSchema } from "./types/list";
 import { clearPlanDrafts } from "./lib/plan-form";
 import { planPageSchema } from "./types/plan";
 import { longTermGoalsSchema } from "./types/long-term-goals";
@@ -31,6 +31,7 @@ type StudentsListParams = {
   turn?: Actor;
   attention?: boolean;
   changes?: boolean;
+  plans?: boolean;
   review?: boolean;
   deactivated?: boolean;
   owner?: "me" | "none";
@@ -47,7 +48,7 @@ class ResponseError extends Error {
 export const studentKeys = {
   all: ["students"] as const,
   // `attention: false` and omitted share one cache entry.
-  list: ({ attention, changes, review, deactivated, ...params }: StudentsListParams) =>
+  list: ({ attention, changes, plans, review, deactivated, ...params }: StudentsListParams) =>
     [
       ...studentKeys.all,
       "list",
@@ -55,13 +56,13 @@ export const studentKeys = {
         ...params,
         attention: attention || undefined,
         changes: changes || undefined,
+        plans: plans || undefined,
         review: review || undefined,
         deactivated: deactivated || undefined,
       },
     ] as const,
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
-  summary: () => [...studentKeys.all, "summary"] as const,
   plan: (id: number) => [...studentKeys.all, "plan", id] as const,
   review: (id: number, document: ReviewDocumentId, stage?: string) =>
     [...studentKeys.all, "review", id, document, stage ?? ""] as const,
@@ -104,6 +105,7 @@ export function useStudentsList({
   turn,
   attention,
   changes,
+  plans,
   review,
   deactivated,
   owner,
@@ -118,6 +120,7 @@ export function useStudentsList({
       turn,
       attention,
       changes,
+      plans,
       review,
       deactivated,
       owner,
@@ -136,6 +139,7 @@ export function useStudentsList({
       if (turn) params.set("turn", turn);
       if (attention) params.set("attention", "1");
       if (changes) params.set("changes", "1");
+      if (plans) params.set("plans", "1");
       if (review) params.set("review", "waiting");
       if (deactivated) params.set("deactivated", "1");
       if (owner) params.set("owner", owner);
@@ -145,30 +149,6 @@ export function useStudentsList({
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return studentsListSchema.parse(await response.json());
-    },
-  });
-}
-
-/**
- * My Work's "No next action" count from GET /api/students/summary; it links to /students?attention=1.
- * Journeys change from the mobile app (and the Yangon day rolls over), so it refreshes on its own.
- */
-export function useStudentsSummary() {
-  const queryClient = useQueryClient();
-  return useQuery({
-    queryKey: studentKeys.summary(),
-    staleTime: 60_000,
-    refetchOnMount: true,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: false,
-    retry: noRetry4xx,
-    queryFn: async () => {
-      const response = await fetch("/api/students/summary", {
-        cache: "no-store",
-      });
-      if (response.status === 401) signInAgain(queryClient);
-      if (!response.ok) throw new ResponseError(response.status);
-      return studentsSummarySchema.parse(await response.json());
     },
   });
 }

@@ -15,7 +15,7 @@ import { dbDetailStore, rawDetail } from "./student-detail";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
-import { googleImage, like } from "./students";
+import { ACTIVE_STUDENT, googleImage, like } from "./students";
 
 // Inbox thread list (13.1): every student from Neon, left-joined with their Stream channel, then
 // filtered (Waiting, Mine, search) and paged on the server. Any active staff member sees every thread.
@@ -93,12 +93,12 @@ export async function inboxThreadsResponse(
   {
     getStaff,
     students = sqlInboxStudents(db),
-    threads = (ids, viewerId) => chat.channelThreads(ids, viewerId),
+    threads,
     logError = defaultLogError,
   }: {
     getStaff: GetStaff;
     students?: (q: string) => Promise<InboxStudent[]>;
-    threads?: (channelIds: string[], viewerId: number) => Promise<ChannelThread[]>;
+    threads?: ReadThreads;
     logError?: LogError;
   },
 ): Promise<Response> {
@@ -116,17 +116,13 @@ export async function inboxThreadsResponse(
   const { filter, q } = parsed.data;
 
   const found = await students(q);
-  let channels: ChannelThread[];
+  let rows: InboxThread[];
   try {
-    // shortcut: reads every matching student's channel per request (one Stream call per 30
-    // students). Fine for hundreds of students; past that, keep last-message state in Neon.
-    channels = await threads(found.map((s) => channelIdOf(s.id)), staff.userId);
+    rows = await readThreadRows(found, staff.userId, threads);
   } catch (error) {
     logError(`inbox.threads_failed by=${staff.userId}`, error);
     return Response.json({ error: "chat_unavailable" }, { status: 503, headers });
   }
-  const byChannel = new Map(channels.map((c) => [c.channelId, c]));
-  const rows = found.map((s) => threadOf(s, byChannel.get(channelIdOf(s.id))));
   const waitingCount = rows.filter((row) => row.waiting).length;
 
   const shown = rows
@@ -148,6 +144,24 @@ export async function inboxThreadsResponse(
   return Response.json(body, { headers });
 }
 
+type ReadThreads = (channelIds: string[], viewerId: number) => Promise<ChannelThread[]>;
+
+/**
+ * Each student's thread row; `row.waiting` is the Inbox's Waiting filter. Shared by the Inbox list
+ * and the 20.1 dashboard (Chat replies). Throws when Stream fails.
+ */
+export async function readThreadRows(
+  found: InboxStudent[],
+  viewerId: number,
+  threads: ReadThreads = (ids, viewer) => chat.channelThreads(ids, viewer),
+): Promise<InboxThread[]> {
+  // shortcut: reads every matching student's channel per request (one Stream call per 30
+  // students). Fine for hundreds of students; past that, keep last-message state in Neon.
+  const channels = await threads(found.map((s) => channelIdOf(s.id)), viewerId);
+  const byChannel = new Map(channels.map((c) => [c.channelId, c]));
+  return found.map((s) => threadOf(s, byChannel.get(channelIdOf(s.id))));
+}
+
 /** Students (never staff, never deactivated: 16.1) whose name matches, with their active journey's owner. */
 export const sqlInboxStudents =
   (client: Pick<typeof db, "$queryRaw">) =>
@@ -156,7 +170,7 @@ export const sqlInboxStudents =
       SELECT u.id, u.name::text, u.image, j.owner_id AS "ownerId"
       FROM users u
         LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
-      WHERE u.role = 'student' AND u."deactivatedAt" IS NULL ${q ? Prisma.sql`AND u.name ILIKE ${like(q)}` : Prisma.empty}`;
+      WHERE u.role = 'student' AND ${ACTIVE_STUDENT} ${q ? Prisma.sql`AND u.name ILIKE ${like(q)}` : Prisma.empty}`;
 
 // Conversation header and side panel (13.1), from the student pages' existing reads.
 

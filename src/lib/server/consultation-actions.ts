@@ -46,6 +46,12 @@ const sql = Prisma.sql;
 const STARTED = sql`b.starts_at <= now() AS started, b.starts_at AS "startsAt"`;
 const OPEN = sql`b.status IN ('scheduled', 'delayed')`;
 const ANY_PURPOSE = sql`b.purpose IN ('consultation', 'interview_practice')`;
+/**
+ * A booking the Consultations count counts (open, either purpose, on the grid hours), on booking `b`;
+ * callers add the day window. Shared with the 20.1 dashboard's Consultation and Outcome rows.
+ */
+export const ANY_PURPOSE_COUNTED = sql`${OPEN} AND ${ANY_PURPOSE}
+  AND extract(hour FROM b.starts_at AT TIME ZONE ${YANGON}) BETWEEN ${gridHours.first} AND ${gridHours.last}`;
 
 const change: Record<
   BookingAction | "link",
@@ -95,10 +101,9 @@ export const sqlStore = (
   async todayOpen() {
     const [row] = await client.$queryRaw<Array<{ count: number }>>`
       SELECT count(*)::int AS count FROM booking b
-      WHERE ${OPEN} AND ${ANY_PURPOSE}
+      WHERE ${ANY_PURPOSE_COUNTED}
         AND b.starts_at >= (now() AT TIME ZONE ${YANGON})::date::timestamp AT TIME ZONE ${YANGON}
-        AND b.starts_at < ((now() AT TIME ZONE ${YANGON})::date + 1)::timestamp AT TIME ZONE ${YANGON}
-        AND extract(hour FROM b.starts_at AT TIME ZONE ${YANGON}) BETWEEN ${gridHours.first} AND ${gridHours.last}`;
+        AND b.starts_at < ((now() AT TIME ZONE ${YANGON})::date + 1)::timestamp AT TIME ZONE ${YANGON}`;
     return row?.count;
   },
   completePractice: (bookingId, userId) =>

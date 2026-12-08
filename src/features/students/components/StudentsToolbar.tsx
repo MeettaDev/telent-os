@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 const SEARCH_DELAY_MS = 1800;
 
-function Pill({
+export function Pill({
   on,
   onClick,
   children,
@@ -52,6 +52,8 @@ export function StudentsToolbar({
   onClearAttention,
   changes,
   onClearChanges,
+  plans,
+  onClearPlans,
   review,
   onClearReview,
   deactivated,
@@ -72,6 +74,9 @@ export function StudentsToolbar({
   /** The My Work "Change requests" filter is on. */
   changes: boolean;
   onClearChanges: () => void;
+  /** The Today "Plans" filter is on. */
+  plans: boolean;
+  onClearPlans: () => void;
   /** The My Work "Documents to review" filter is on. */
   review: boolean;
   onClearReview: () => void;
@@ -188,6 +193,21 @@ export function StudentsToolbar({
               {t.filters.changes}
               <X aria-hidden="true" className="size-4" />
               <span className="sr-only">{t.filters.removeChanges}</span>
+            </Button>
+          )}
+          {plans && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                onClearPlans();
+                searchInput.current?.querySelector("input")?.focus();
+              }}
+              className="h-9 rounded-full border-primary-hover px-4 text-sm text-primary-hover"
+            >
+              {t.filters.plans}
+              <X aria-hidden="true" className="size-4" />
+              <span className="sr-only">{t.filters.removePlans}</span>
             </Button>
           )}
           {review && (

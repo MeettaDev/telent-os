@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { actorSchema, dateSchema } from "./student";
 
-// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=&deactivated=
+// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=&deactivated=&plans=
 
 export const journeyStages = [
   "consultation",
@@ -37,6 +37,11 @@ export const studentsListQuerySchema = z.object({
     .literal("1")
     .optional()
     .transform((c) => c === "1"),
+  // plans=1 (20.1 Plans tile): a plan to write (completed consultation, no plan) or a pending change request.
+  plans: z
+    .literal("1")
+    .optional()
+    .transform((p) => p === "1"),
   // review=waiting: the active checklist has a step whose latest attempt is submitted (07.2 tile).
   review: z
     .literal("waiting")
@@ -81,14 +86,6 @@ export const studentsListSchema = z.object({
   total: z.number().int(),
   page: z.number().int(),
   pageSize: z.number().int(),
-});
-
-/** GET /api/students/summary (02.4, 05.4, 07.2): the totals behind /students?attention=1, ?changes=1 and ?review=waiting. */
-export const studentsSummarySchema = z.object({
-  noNextAction: z.number().int(),
-  changeRequests: z.number().int(),
-  // 07.2: the total of /students?review=waiting.
-  documentsToReview: z.number().int(),
 });
 
 export type StudentsListQuery = z.infer<typeof studentsListQuerySchema>;

@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — 20.1 Today dashboard, Do first queue and sidebar counts (admin)
+
+- `GET /api/dashboard` (`src/lib/server/dashboard.ts`, staff only, no-store): five tiles (Reviews, Chat replies, Consultations, Plans, No next action), the Do first queue grouped Overdue / Today / Tomorrow / Later / No next action with a 2-day promise, and sidebar counts (Today = queue rows, Students, Inbox), in one read. Counts reuse the Students list SQL (`ACTIVE_STUDENT`, `WAITING_ATTEMPTS`, `PLAN_TO_WRITE`, `NEEDS_ACTION`), the Inbox's `readThreadRows` (5 s Stream limit, `chatReplies: null` on failure) and the Consultations rule (`ANY_PURPOSE_COUNTED`), so every tile equals its list. New `/students?plans=1` filter.
+- Today page: All / Mine pills (`?owner=me`), Claim on unowned rows through 15.3's `changeOwner`, the compact layout the user asked for (centred tiles, one-line rows on desktop, two-line rows on phones). Sidebar badges, a dot when collapsed.
+- Mocks removed: the localStorage `students-store` and its seed `students/mocks/students-data.ts` (no mock or `persist(` left in `src/features`), the empty Waiting and Activity panels, `/api/students/summary`. Inbox and Students now share 16's deactivated filter.
+- Validation: typecheck, lint (one existing warning), 1368 tests pass, `dashboard.db.test.ts` 4/4 rolled back, `npm run build` passes. Security and edge-cases reviews: nothing blocking, non-blocking fixed. Agent UAT passed on test student 95 (Claim and a real stale refusal; owner back to 7; six append-only owner-history rows). Not seen live: Consultation/Outcome rows, Stream down. Next: area 20 retro.
+
 ## 2026-12-08 — 16 Account deletion retro
 
 - Keep: edge-cases reviews the status table and stale/simultaneous cases before docs are approved; the agent UAT runs before the user's iOS walkthrough; commits stage only the area's own paths in a shared checkout.

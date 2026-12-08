@@ -1387,37 +1387,85 @@
   },
   "today": {
     "title": "Today",
-    "description": "What needs you today",
     "searchPlaceholder": "Search students by name or email",
     "addStudent": "Add student",
     "summaryLabel": "Today’s summary",
     "doFirst": "Do first",
     "queueEmpty": "Nothing is waiting on you here yet. Items from students will appear in this list.",
+    "queueMineEmpty": "Nothing on your students right now.",
+    "chatDown": "Chat replies couldn’t load.",
+    "queueError": "Couldn’t load your queue.",
+    "queueRetry": "Try again",
+    "ownerFilter": "Show",
+    "all": "All",
+    "mine": "Mine",
     "metrics": {
+      "reviews": {
+        "label": "Reviews"
+      },
+      "chatReplies": {
+        "label": "Chat replies"
+      },
       "consultations": {
-        "label": "Consultations",
-        "hint": "open calls today"
+        "label": "Consultations"
+      },
+      "plans": {
+        "label": "Plans"
       },
       "noAction": {
-        "label": "No next action",
-        "hint": "set a next action and a date"
-      },
-      "changeRequests": {
-        "label": "Change requests",
-        "hint": "students waiting for a reply"
-      },
-      "documentsToReview": {
-        "label": "Documents to review",
-        "hint": "waiting for your decision"
+        "label": "No next action"
       }
     },
-    "waiting": {
-      "title": "Waiting on others",
-      "empty": "Nothing is being waited on yet."
+    "groups": {
+      "overdue": "Overdue",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "later": "Later",
+      "noNextAction": "No next action"
     },
-    "activity": {
-      "title": "From the app · no action needed",
-      "empty": "No student activity to show yet."
+    "row": {
+      "reviewTitle": "Review {step} · {task}",
+      "reviewCount": "{count} waiting",
+      "chatTitle": "Reply in Chat",
+      "chatText": "“{text}”",
+      "consultation": "Consultation call · {mode}",
+      "interview": "Interview practice · {mode}",
+      "online": "Online",
+      "office": "Office",
+      "outcomeDetail": "Record the outcome",
+      "planTitle": "Write the plan",
+      "planDetail": "Consultation {date}",
+      "changeTitle": "Answer the change request",
+      "changeDetail": "Asked {date}",
+      "noActionTitle": "Set the next action",
+      "noActionNothing": "Nothing scheduled",
+      "promised": "Promised {date}",
+      "waiting": "Waiting {duration}",
+      "checkWas": "Check was {date}",
+      "noDate": "No date",
+      "was": "Was {date} {time}",
+      "todayAt": "Today {time}",
+      "tomorrowAt": "Tomorrow {time}",
+      "minutes": "{n}m",
+      "hours": "{n}h",
+      "days": "{n}d"
+    },
+    "action": {
+      "openReview": "Open review",
+      "reply": "Reply",
+      "openConsultations": "Open in Consultations",
+      "recordOutcome": "Record outcome",
+      "openPlan": "Open plan",
+      "setNextAction": "Set next action",
+      "claim": "Claim",
+      "claiming": "Claiming…",
+      "claimLabel": "Claim {name}"
+    },
+    "claim": {
+      "success": "You own {name} now",
+      "stale": "Someone changed this student a moment ago. The list is updated.",
+      "failed": "Couldn’t claim this student. Try again.",
+      "network": "Could not claim. Check your connection and try again."
     }
   },
   "inboxWorkspace": {
@@ -2332,6 +2380,8 @@
       "removeAttention": "Remove filter",
       "changes": "Change requested",
       "removeChanges": "Remove filter",
+      "plans": "Plans to write or answer",
+      "removePlans": "Remove filter",
       "review": "Documents to review",
       "removeReview": "Remove filter",
       "deactivated": "Deactivated"
