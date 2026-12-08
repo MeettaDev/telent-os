@@ -12,6 +12,7 @@ import {
   readableStepKeys,
   reviewDocumentOfStep,
 } from "@/features/students/review-documents";
+import { isLegalizedStage } from "@/shared/evidence/stage-status";
 import { bankFresh } from "@/shared/visa/reuse";
 import {
   currentStageOf,
@@ -23,14 +24,13 @@ import {
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { postChatEvent } from "./chat-events";
 import type { GetStaff } from "./evidence-review";
+import { closedStatus, historyOf, legalizedStage } from "./evidence-review-papers";
 import {
   alreadyDecided,
-  closedStatus,
   fail,
-  historyOf,
   paperDecision,
   type PaperPlan,
-} from "./evidence-review-papers";
+} from "./evidence-review-paper-decision";
 import {
   deriveVisa,
   issueDateWindow,
@@ -140,7 +140,29 @@ async function settleStep(
   const settled = companion
     ? settle(decided, companion.id, { unlock: true, outcomeOf })
     : decided;
-  const after = settle(settled, stepId, { unlock: done, outcomeOf });
+  let after = settle(settled, stepId, { unlock: done, outcomeOf });
+  // 08.4: a Legalized stage this unlocks takes the stage rule over its (carried) papers; a
+  // completed one settles again so the next stage opens.
+  const opened = new Set<string>();
+  for (;;) {
+    const next = after.steps.find(
+      (s) =>
+        isLegalizedStage(s.key) &&
+        s.status === "current" &&
+        !opened.has(s.id) &&
+        before.steps.find((b) => b.id === s.id)?.status === "locked",
+    );
+    if (!next) break;
+    opened.add(next.id);
+    const { papers, attempts } = await tx.paperStep(next.id);
+    const status = legalizedStage(papers, attempts.map(historyOf));
+    if (status === "current" || status === "locked") continue;
+    after = settle(
+      { ...after, steps: after.steps.map((s) => (s.id === next.id ? { ...s, status } : s)) },
+      next.id,
+      { unlock: status === "completed", outcomeOf },
+    );
+  }
   return {
     tasks: changed(before.tasks, after.tasks, stepId),
     steps: changed(before.steps, after.steps, stepId),

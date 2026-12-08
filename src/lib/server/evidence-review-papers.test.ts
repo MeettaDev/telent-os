@@ -60,6 +60,8 @@ const paperAttempt = (
 let journey: LockedJourney | null;
 let attempt: AttemptState | null;
 let paperStep: PaperStepState;
+/** Other stage steps' papers and attempts, by step id (paperStep for the rest). */
+let otherSteps: Map<string, PaperStepState>;
 let own: ReviewAt[];
 let checklist: Checklist;
 let writes: DecideWrite[];
@@ -103,8 +105,9 @@ const store: DecideStore = {
       async reviewAt() {
         return null;
       },
-      async paperStep() {
-        return structuredClone(paperStep);
+      async paperStep(id) {
+        const other = otherSteps.get(id) ?? { papers: paperStep.papers, attempts: [] };
+        return structuredClone(id === attempt?.stepId ? paperStep : other);
       },
       async paperReviews() {
         return own;
@@ -138,6 +141,7 @@ const step = (
 });
 
 beforeEach(() => {
+  otherSteps = new Map();
   visaFacts = null;
   outcomeKeys = new Map();
   journey = {
@@ -386,7 +390,7 @@ test("rule 2: attempt 2 with the one fixed paper approved completes the step ove
   assert.equal(writes[0].stepStatus, "completed");
 });
 
-test("rule 2: a required paper never sent (To do) keeps the step from completing", async () => {
+test("rule 2 (08.4 stage rule): a required paper never sent (To do) keeps the step current", async () => {
   paperStep.papers.push({
     id: "aaaaaaaa-0000-4000-8000-000000000004",
     code: "birth-certificate",
@@ -397,7 +401,7 @@ test("rule 2: a required paper never sent (To do) keeps the step from completing
   attempt = { ...attempt!, reviewCount: 2 };
   await decide(input({ paperId: P.father }));
   assert.equal(writes[0].attemptStatus, "approved");
-  assert.equal(writes[0].stepStatus, "changes_requested");
+  assert.equal(writes[0].stepStatus, "current");
 });
 
 // ---------- rule 3: reopen ----------
@@ -436,12 +440,21 @@ test("rule 3: reopen on a closed approved attempt with no open attempt: attempt 
   assert.equal(writes[0].stepStatus, null);
 });
 
-test("rule 3: reopen of an older approved attempt while a newer attempt is open: the review only; attempt and step unchanged", async () => {
+test("rule 3 (08.4): reopen of an approved paper while another paper's attempt is open: attempt and step changes_requested", async () => {
   closedAttempt1("approved", "submitted");
   paperStep.attempts.push(paperAttempt(A2, 2, "submitted", ["employment-letter"]));
   const result = await decide(reopenInput());
   assert.deepEqual(result, { ok: true, reviewId: "review-new", sequence: 3 });
   assert.equal(writes[0].review.status, "changes_requested");
+  assert.equal(writes[0].attemptStatus, "changes_requested");
+  assert.equal(writes[0].stepStatus, "changes_requested");
+});
+
+test("rule 3 (08.3, not Legalized): reopen while another attempt is open is the review only", async () => {
+  closedAttempt1("approved", "submitted");
+  attempt = { ...attempt!, stepKey: "bank-balance:upload" };
+  paperStep.attempts.push(paperAttempt(A2, 2, "submitted", ["employment-letter"]));
+  assert.equal((await decide(reopenInput())).ok, true);
   assert.equal(writes[0].attemptStatus, null);
   assert.equal(writes[0].stepStatus, null);
 });
@@ -476,13 +489,155 @@ test("rule 3: STAGE_COMPLETED after the stage completed; approving a closed pape
   assert.deepEqual(writes, []);
 });
 
-test("rule 3: an older attempt when a newer one holds the paper is STALE_ATTEMPT", async () => {
+test("rule 3 (08.4): reopen of a paper in an open attempt is PAPER_CHECKING", async () => {
   closedAttempt1("changes_requested", "submitted");
+  paperStep.attempts.push(paperAttempt(A2, 2, "submitted", ["your-nrc"]));
+  assert.deepEqual(await decide(reopenInput()), {
+    ok: false,
+    code: "PAPER_CHECKING",
+  });
+  assert.deepEqual(await decide(reopenInput({ submissionId: A2, expectedPaperCount: 0 })), {
+    ok: false,
+    code: "PAPER_CHECKING",
+  });
+  assert.deepEqual(writes, []);
+});
+
+test("rule 3 (08.3, not Legalized): an older attempt when a newer one holds the paper is STALE_ATTEMPT", async () => {
+  closedAttempt1("changes_requested", "submitted");
+  attempt = { ...attempt!, stepKey: "bank-balance:upload" };
   paperStep.attempts.push(paperAttempt(A2, 2, "submitted", ["your-nrc"]));
   assert.deepEqual(await decide(reopenInput()), {
     ok: false,
     code: "STALE_ATTEMPT",
   });
+});
+
+// ---------- 08.4: one paper per attempt, several open on one stage ----------
+
+/** Originals with one open one-paper attempt per code (A1 your-nrc, A2 fathers-nrc). */
+const twoOpen = () => {
+  paperStep.attempts = [
+    paperAttempt(A1, 1, "submitted", ["your-nrc"]),
+    paperAttempt(A2, 2, "submitted", ["fathers-nrc"]),
+  ];
+};
+
+test("08.4: approving one of two open papers closes only its attempt; the stage stays submitted", async () => {
+  twoOpen();
+  await decide(input());
+  assert.equal(writes[0].attemptStatus, "approved");
+  assert.equal(writes[0].stepStatus, null);
+  assert.deepEqual(writes[0].steps, []);
+});
+
+test("08.4: a Fix while another paper is open makes the stage changes_requested at once", async () => {
+  twoOpen();
+  await decide(fixInput());
+  assert.equal(writes[0].attemptStatus, "changes_requested");
+  assert.equal(writes[0].stepStatus, "changes_requested");
+});
+
+test("08.4: approving the last open required paper with every required Approved completes the stage, Notary opens", async () => {
+  paperStep.attempts = [
+    paperAttempt(A1, 1, "approved", ["your-nrc"], [{ paperCode: "your-nrc", status: "approved" }]),
+    paperAttempt(A2, 2, "submitted", ["fathers-nrc"]),
+  ];
+  attempt = { ...attempt!, id: A2 };
+  await decide(input({ submissionId: A2, paperId: P.father }));
+  assert.equal(writes[0].attemptStatus, "approved");
+  assert.equal(writes[0].stepStatus, "completed");
+  assert.deepEqual(writes[0].steps, [{ id: "S-notary", status: "current" }]);
+});
+
+test("08.4: an optional paper still Checking keeps the stage from completing", async () => {
+  paperStep.attempts = [
+    paperAttempt(A1, 1, "approved", ["your-nrc"], [{ paperCode: "your-nrc", status: "approved" }]),
+    paperAttempt(A2, 2, "submitted", ["fathers-nrc"]),
+    paperAttempt("33333333-3333-4333-8333-333333333333", 3, "submitted", ["employment-letter"]),
+  ];
+  attempt = { ...attempt!, id: A2 };
+  await decide(input({ submissionId: A2, paperId: P.father }));
+  assert.equal(writes[0].attemptStatus, "approved");
+  assert.equal(writes[0].stepStatus, null);
+});
+
+test("08.4: a Fix on a one-paper attempt closes it; switching it to Approve is STALE_ATTEMPT", async () => {
+  twoOpen();
+  await decide(fixInput());
+  paperStep.attempts[0].status = "changes_requested";
+  decided(A1, "your-nrc", "changes_requested");
+  attempt = { ...attempt!, status: "changes_requested", stepStatus: "changes_requested", reviewCount: 1 };
+  own = [{ id: "r1", sequence: 1, reviewerId: REVIEWER, reviewerName: "Su", status: "changes_requested", reviewedAt: "2026-12-02T05:01:00.000Z" }];
+  assert.deepEqual(await decide(input({ expectedPaperCount: 1 })), { ok: false, code: "STALE_ATTEMPT" });
+  assert.equal(writes.length, 1);
+});
+
+test("08.4: a decision on a completed or locked stage never moves the step", async () => {
+  twoOpen();
+  attempt = { ...attempt!, stepStatus: "completed" };
+  await decide(fixInput());
+  assert.equal(writes[0].attemptStatus, "changes_requested");
+  assert.equal(writes[0].stepStatus, null);
+  writes = [];
+  attempt = { ...attempt, stepStatus: "locked" };
+  await decide(fixInput());
+  assert.equal(writes[0].stepStatus, null);
+});
+
+test("08.4: reopen of a one-paper approved attempt while another paper is open: attempt and stage changes_requested", async () => {
+  paperStep.attempts = [
+    paperAttempt(A1, 1, "approved", ["your-nrc"], [{ paperCode: "your-nrc", status: "approved" }]),
+    paperAttempt(A2, 2, "submitted", ["fathers-nrc"]),
+  ];
+  attempt = { ...attempt!, status: "approved", stepStatus: "submitted", reviewCount: 1 };
+  own = [{ id: "r1", sequence: 1, reviewerId: REVIEWER, reviewerName: "Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" }];
+  await decide(reopenInput());
+  assert.equal(writes[0].attemptStatus, "changes_requested");
+  assert.equal(writes[0].stepStatus, "changes_requested");
+});
+
+test("08.4: a Legalized stage that unlocks takes the stage rule over its carried papers", async () => {
+  // Notary was carried locked with your-nrc flagged and fathers-nrc approved.
+  otherSteps.set("S-notary", {
+    papers: paperStep.papers,
+    attempts: [
+      paperAttempt(A2, 1, "changes_requested", ["your-nrc", "fathers-nrc"], [
+        { paperCode: "your-nrc", status: "changes_requested" },
+        { paperCode: "fathers-nrc", status: "approved" },
+      ]),
+    ],
+  });
+  decided(A1, "your-nrc", "approved");
+  decided(A1, "employment-letter", "approved");
+  attempt = { ...attempt!, reviewCount: 2 };
+  await decide(input({ paperId: P.father }));
+  assert.equal(writes[0].stepStatus, "completed");
+  assert.deepEqual(writes[0].steps, [{ id: "S-notary", status: "changes_requested" }]);
+});
+
+test("08.4: an unlocked stage whose carried papers are all Approved completes and opens the next one", async () => {
+  checklist.steps.push(
+    step("S-mofa", "legalized-papers:stage-mofa", "locked", [{ key: "legalized-papers:stage-notary" }]),
+  );
+  otherSteps.set("S-notary", {
+    papers: paperStep.papers,
+    attempts: [
+      paperAttempt(A2, 1, "approved", ["your-nrc", "fathers-nrc"], [
+        { paperCode: "your-nrc", status: "approved" },
+        { paperCode: "fathers-nrc", status: "approved" },
+      ]),
+    ],
+  });
+  otherSteps.set("S-mofa", { papers: paperStep.papers, attempts: [] });
+  decided(A1, "your-nrc", "approved");
+  decided(A1, "employment-letter", "approved");
+  attempt = { ...attempt!, reviewCount: 2 };
+  await decide(input({ paperId: P.father }));
+  assert.deepEqual(writes[0].steps, [
+    { id: "S-notary", status: "completed" },
+    { id: "S-mofa", status: "current" },
+  ]);
 });
 
 // ---------- concurrency, retries, stale ----------
@@ -549,10 +704,10 @@ test("intent: A opens Fix on a decided paper, B closes the attempt with the last
   assert.equal(writes.length, 1);
 });
 
-test("intent: reopen on an open attempt, or reopen with Approve, is STALE_ATTEMPT; a missing intent is INVALID", async () => {
+test("intent: reopen on an open attempt is PAPER_CHECKING, reopen with Approve STALE_ATTEMPT; a missing intent is INVALID", async () => {
   decided(A1, "your-nrc", "approved");
   own = [{ id: "r1", sequence: 1, reviewerId: REVIEWER, reviewerName: "Su", status: "approved", reviewedAt: "2026-12-02T05:01:00.000Z" }];
-  assert.deepEqual(await decide(reopenInput()), { ok: false, code: "STALE_ATTEMPT" });
+  assert.deepEqual(await decide(reopenInput()), { ok: false, code: "PAPER_CHECKING" });
   closedAttempt1("changes_requested", "changes_requested");
   assert.deepEqual(
     await decide(reopenInput({ decision: "approved" })),

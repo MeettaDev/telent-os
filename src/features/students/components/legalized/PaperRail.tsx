@@ -35,32 +35,37 @@ export function PaperRail({
   const p = dictionary.studentWorkspace.review.legalized;
   const reuse = dictionary.studentWorkspace.review.reuse;
   const sources = dictionary.studentWorkspace.review.reuseSource;
-  const rows = step.papers.map((paper) => {
+  // Checking first, then Fix needed, To do, Approved; the sort is stable, so each group keeps the template order.
+  const rank = { checking: 0, changes_requested: 1, to_do: 2, approved: 3 };
+  const sorted = [...step.papers].sort(
+    (a, b) => rank[a.status] - rank[b.status],
+  );
+  const rows = sorted.map((paper) => {
     const kind = railKind(step, paper);
-    const label =
-      paper.reusedFrom
-        ? reuse.approvedFrom.replace(
-            "{source}",
-            sources[paper.reusedFrom.source],
-          )
-        : paper.tooOld
-          ? reuse.tooOld
-              .replace(
-                "{date}",
-                paper.tooOld.issuedOn
-                  ? reviewDate(paper.tooOld.issuedOn, locale)
-                  : "—",
-              )
-              .replace("{embassy}", reviewDate(paper.tooOld.anchorDate, locale))
-          : kind === "ok"
-        ? p.paperOk
-        : kind === "fix"
-          ? p.paperFix
-          : kind === "new"
-            ? p.paperNew
-            : kind === "notSent"
-              ? p.paperNotSent
-              : p.paperApproved.replace("{n}", String(paper.target?.attempt ?? ""));
+    const label = paper.reusedFrom
+      ? reuse.approvedFrom.replace("{source}", sources[paper.reusedFrom.source])
+      : paper.tooOld
+        ? reuse.tooOld
+            .replace(
+              "{date}",
+              paper.tooOld.issuedOn
+                ? reviewDate(paper.tooOld.issuedOn, locale)
+                : "—",
+            )
+            .replace("{embassy}", reviewDate(paper.tooOld.anchorDate, locale))
+        : // Legalized papers carry their own v{n}, so the stage's attempt number would only confuse.
+          kind === "ok" || (kind === "approvedEarlier" && step.stageCount > 1)
+          ? p.paperOk
+          : kind === "fix"
+            ? p.paperFix
+            : kind === "new"
+              ? p.paperNew
+              : kind === "notSent"
+                ? p.paperNotSent
+                : p.paperApproved.replace(
+                    "{n}",
+                    String(paper.target?.attempt ?? ""),
+                  );
     return { paper, kind, label, title: localized(paper.title, locale) };
   });
   const ok = rows.filter((row) => isOk(row.kind)).length;
@@ -80,7 +85,8 @@ export function PaperRail({
         >
           {rows.map(({ paper, label, title }) => (
             <option key={paper.code} value={paper.code}>
-              {title} · {paper.versions > 0 ? `v${paper.versions} · ` : ""}{label}
+              {title} · {paper.versions > 0 ? `v${paper.versions} · ` : ""}
+              {label}
             </option>
           ))}
         </NativeSelect>

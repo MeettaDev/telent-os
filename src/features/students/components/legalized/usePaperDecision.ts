@@ -44,7 +44,8 @@ export function usePaperDecision(
       if (
         code === "ALREADY_DECIDED" ||
         code === "STALE_ATTEMPT" ||
-        code === "STAGE_COMPLETED"
+        code === "STAGE_COMPLETED" ||
+        code === "PAPER_CHECKING"
       ) {
         await queryClient.invalidateQueries({ queryKey: studentKeys.all });
         const by = result.decidedBy;
@@ -53,16 +54,18 @@ export function usePaperDecision(
             ? p.errors.staleAttempt
             : code === "STAGE_COMPLETED"
               ? p.errors.stageCompleted
-              : by
-                ? p.errors.alreadyDecided
-                    .replace("{name}", by.name)
-                    .replace(
-                      "{decision}",
-                      by.status === "approved"
-                        ? t.passport.decisionApproved
-                        : t.passport.decisionFix,
-                    )
-                : p.errors.alreadyDecidedUnknown,
+              : code === "PAPER_CHECKING"
+                ? p.errors.paperChecking
+                : by
+                  ? p.errors.alreadyDecided
+                      .replace("{name}", by.name)
+                      .replace(
+                        "{decision}",
+                        by.status === "approved"
+                          ? t.passport.decisionApproved
+                          : t.passport.decisionFix,
+                      )
+                  : p.errors.alreadyDecidedUnknown,
         );
         return null;
       }

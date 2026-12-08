@@ -101,6 +101,8 @@ export function sqlReviewReader(run: RunSql): ReviewReader {
     async steps(studentId, taskKey, stepKeys) {
       return run(sql`
         SELECT s.id::text AS id, s.step_key AS key, s.status::text AS status, s.content, s.config,
+          EXISTS (SELECT 1 FROM submission a WHERE a.task_step_id = s.id AND a.status = 'submitted')
+            AS open,
           c.plan_snapshot->>'university' AS school, c.plan_snapshot->>'program' AS course,
           c.plan_snapshot->>'topik' AS level
         FROM student_journeys j
@@ -183,6 +185,8 @@ const stepRow = z.object({
   id: z.string(),
   key: z.string(),
   status: z.enum(workflowStatuses),
+  /** The step has a `submitted` attempt (08.4: one per paper, any stage status). */
+  open: z.boolean().default(false),
   content: z.object({
     title: text,
     guidance: z.array(text).default([]),
@@ -290,13 +294,14 @@ const signAttempts = (attempts: AttemptRow[], deps: Deps) =>
   );
 
 /**
- * The stage shown: `stage` when given; else the first submitted; else the first not completed
- * (a locked task shows Originals); the last only when every stage is completed.
+ * The stage shown: `stage` when given; else the first with an open attempt (08.4: read from the
+ * attempts, not the step status); else the first not completed (a locked task shows Originals);
+ * the last only when every stage is completed.
  */
 function pickStage(steps: StepRow[], stage: string | undefined) {
   if (stage !== undefined) return steps.find((s) => s.key === stage) ?? null;
   return (
-    steps.find((s) => s.status === "submitted") ??
+    steps.find((s) => s.open) ??
     steps.find((s) => s.status !== "completed") ??
     steps.at(-1) ??
     null

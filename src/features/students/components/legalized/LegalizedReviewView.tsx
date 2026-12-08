@@ -100,18 +100,26 @@ export function LegalizedReviewView({
     ? (step.papers.find((item) => item.code === picked) ?? firstPaper(step))
     : undefined;
   // One-step documents (bank papers, visa papers) have no stage line and no switcher.
-  const stageLine = step && step.stageCount > 1
-    ? l.headerStage
-        .replace("{stage}", localized(step.title, locale))
-        .replace("{n}", String(step.stageIndex))
-        .replace("{total}", String(step.stageCount))
-    : "";
+  const stageLine =
+    step && step.stageCount > 1
+      ? l.headerStage
+          .replace("{stage}", localized(step.title, locale))
+          .replace("{n}", String(step.stageIndex))
+          .replace("{total}", String(step.stageCount))
+      : "";
   const header = (actions?: React.ReactNode) => (
     <WorkspacePageHeader
       title={t.review.title + " · " + docName}
       description={
         name
-          ? [name, stageLine, newest && p.attempt.replace("{n}", String(newest.attempt))]
+          ? [
+              name,
+              stageLine,
+              // Legalized sends each paper as its own attempt: the header names the selected paper's version.
+              step && step.stageCount > 1
+                ? paper && paper.versions > 0 && "v" + paper.versions
+                : newest && p.attempt.replace("{n}", String(newest.attempt)),
+            ]
               .filter(Boolean)
               .join(" · ")
           : undefined
@@ -177,7 +185,9 @@ export function LegalizedReviewView({
       </main>
     );
   const badge = (
-    <Badge variant={stageVariant[step.status]}>{l.stageStatus[step.status]}</Badge>
+    <Badge variant={stageVariant[step.status]}>
+      {l.stageStatus[step.status]}
+    </Badge>
   );
   const switcher = (
     <StageSwitcher
@@ -186,25 +196,34 @@ export function LegalizedReviewView({
       currentKey={step.key}
     />
   );
-  if (!newest || !paper)
+  // A stage with papers shows its rail even before anything is sent; a locked or carried stage has nothing to decide.
+  if (
+    !paper ||
+    (!newest && (step.status === "locked" || step.status === "completed"))
+  )
     return (
       <main id="main-content">
         {header(badge)}
         {switcher}
         {card(
           null,
-          (step.status === "locked"
-            ? l.locked
-            : step.status === "completed"
-              ? l.noAttempt
-              : l.waiting
-          ).replace("{name}", data.student.name),
+          (step.status === "locked" ? l.locked : l.noAttempt).replace(
+            "{name}",
+            data.student.name,
+          ),
         )}
       </main>
     );
   const attempt = targetAttempt(step, paper);
   const files = attempt?.files.filter((file) => file.paperCode === paper.code);
   const previous = previousUpload(step, paper);
+  // Legalized papers go by their own versions (v1, v2…), not the stage's attempt numbers.
+  const version = (a: { attempt: number }) =>
+    step.stageCount > 1
+      ? step.attempts.filter(
+          (x) => x.papers.includes(paper.code) && x.attempt <= a.attempt,
+        ).length
+      : a.attempt;
   return (
     <main id="main-content">
       {header(badge)}
@@ -228,13 +247,11 @@ export function LegalizedReviewView({
             key={paper.code}
             paper={paper}
             current={
-              attempt && files
-                ? { attempt: attempt.attempt, files }
-                : null
+              attempt && files ? { attempt: version(attempt), files } : null
             }
             previous={
               previous
-                ? { attempt: previous.attempt.attempt, files: previous.files }
+                ? { attempt: version(previous.attempt), files: previous.files }
                 : null
             }
             freshUrl={freshUrl}

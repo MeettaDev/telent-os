@@ -1,11 +1,13 @@
 import "server-only";
 import { z } from "zod";
 import type { TemplateTree } from "@/features/task-templates/tree-schema";
+import { isLegalizedStage } from "@/shared/evidence/stage-status";
 import {
   closedStatus,
   historyOf,
   paperStatusOf,
   stageComplete,
+  legalizedStage,
   stageRequirement,
   type PaperHistory,
 } from "./evidence-review-papers";
@@ -68,6 +70,7 @@ function asCarried(a: PaperAttempt, codes: ReadonlySet<string>): PaperHistory {
  * carried (asCarried; attempts left with no paper are not carried): an open attempt keeps it
  * submitted; else every required paper Approved is completed (stageComplete), any required paper
  * Fix needed is changes_requested, and anything else starts by the 05.1 rule (undefined).
+ * 08.4 Legalized: the shared stageStatus instead (several open attempts, one per paper).
  */
 export function paperStatus(
   s: Step,
@@ -77,6 +80,10 @@ export function paperStatus(
   const carried = attempts
     .map((a) => asCarried(a, codes))
     .filter((a) => a.papers.length > 0);
+  if (isLegalizedStage(s.key)) {
+    const stage = legalizedStage(s.papers, carried);
+    return stage === "current" || stage === "locked" ? undefined : stage;
+  }
   if (carried.some((a) => a.status === "submitted")) return "submitted";
   if (stageComplete(s.papers, carried)) return "completed";
   const required = s.papers.filter(

@@ -411,16 +411,16 @@ test("review=waiting asks the reader for students with a document to review", as
   ]);
 });
 
-test("review SQL: a step of the active checklist whose latest attempt is submitted", () => {
+test("review SQL: a step of the active checklist whose latest attempt is submitted; any submitted attempt on a Legalized stage (08.4)", () => {
   const text = WAITING_REVIEW.sql.replace(/\s+/g, " ");
   assert.match(text, /ct\.checklist_id = j\.active_checklist_id/);
   // Only steps staff can open on a review page count.
   assert.match(text, /s\.step_key IN \(\?(,\?)*\)/);
-  assert.deepEqual(WAITING_REVIEW.values, [...reviewStepKeys]);
+  assert.deepEqual(WAITING_REVIEW.values, [...reviewStepKeys, "legalized-papers:stage-%"]);
   assert.match(text, /a\.status = 'submitted'/);
   assert.match(
     text,
-    /a\.attempt = \(SELECT max\(b\.attempt\) FROM submission b WHERE b\.task_step_id = s\.id\)/,
+    /\(s\.step_key LIKE \? OR a\.attempt = \(SELECT max\(b\.attempt\) FROM submission b WHERE b\.task_step_id = s\.id\)\)/,
   );
 });
 

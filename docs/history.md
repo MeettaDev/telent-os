@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — 08.4 Review Legalized papers as they arrive (admin)
+
+- Legalized stages only: decide and reopen take the shared stage rule (`src/shared/evidence/stage-status.ts`, byte-identical copy of meetta-v3); one outcome function for 08.3 and Legalized (`evidence-review-papers.ts`, decision rules in `evidence-review-paper-decision.ts`); reopen of a paper in an open attempt → `PAPER_CHECKING`; a stage that unlocks takes the stage rule and completes on through if all approved (`settleStep`); carry-over takes the stage rule and keeps a stage behind an uncompleted one locked (`plan-confirmation.ts`); `pickStage` by open attempt; Documents to review counts any open attempt on a Legalized stage (prefix constant).
+- Review page: rail lists every paper (Checking, Fix needed, To do "Not sent yet", Approved "v{n} · OK"), header "<stage> · stage n of 4 · v{n}", Compare uses each paper's versions; `PAPER_CHECKING` notice (en/my).
+- Validation: typecheck, lint, tests 1294 pass; `npm run build` passed; rolled-back papers DB test 9/9 on test student 1286 (13 as the other student); UAT passed 2026-12-08.
+- Follow-up: the Legalized stage chip reads "Not sent" while some papers are Checking.
+
 ## 2026-12-08 — Area 10 small fix: turn pill on staff steps
 
 - The student page's stage card shows Meetta's turn on a current task whose open steps are all staff's or the school's (application sent, the school's result, the certificate), from the new `actor` field on checklist steps (`task_steps.actor`, read in `student-checklist.ts`; rule `staffTurn` in `stage-task-subtitle.ts`, unit-tested).

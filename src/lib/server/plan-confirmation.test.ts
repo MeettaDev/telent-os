@@ -1210,6 +1210,43 @@ test("paper carry-over: only required papers decide; optional and pending_decisi
   assert.equal(notaryOf(rows)?.status, "completed");
 });
 
+test("paper carry-over (08.4): Legalized takes stageStatus: two open attempts and a required To do paper is current", () => {
+  const open = notaryWith(
+    "submitted",
+    paperAttempt(1, "submitted", ["nrc"]),
+    paperAttempt(2, "submitted", ["household"]),
+  );
+  // police (required) was never sent.
+  const rows = mod.copyRows(legalizedTree(), [originalsDone(), open]);
+  assert.equal(notaryOf(rows)?.status, "current");
+  assert.deepEqual(rows.submissions.map((s) => s.status), ["submitted", "submitted"]);
+  // Every required paper sent: submitted.
+  const sent = mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open]);
+  assert.equal(notaryOf(sent)?.status, "submitted");
+  // A Fix among them: changes_requested even with another paper open.
+  const fix = notaryWith(
+    "changes_requested",
+    paperAttempt(1, "changes_requested", ["nrc"], { nrc: "changes_requested" }),
+    paperAttempt(2, "submitted", ["household"]),
+  );
+  assert.equal(
+    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), fix]))?.status,
+    "changes_requested",
+  );
+});
+
+test("paper carry-over (08.4 rule 0): a Legalized stage whose previous stage isn't completed stays locked; its attempts carry", () => {
+  const open = notaryWith(
+    "submitted",
+    paperAttempt(1, "changes_requested", ["nrc"], { nrc: "changes_requested" }),
+    paperAttempt(2, "submitted", ["household"]),
+  );
+  // Originals not carried: it starts current, so Notary's prerequisite is unmet.
+  const rows = mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [open]);
+  assert.equal(notaryOf(rows)?.status, "locked");
+  assert.equal(rows.submissions.length, 2);
+});
+
 test("paper carry-over: an open submitted attempt keeps the step submitted, unless all its papers were dropped", () => {
   const open = notaryWith(
     "submitted",
@@ -1219,7 +1256,7 @@ test("paper carry-over: an open submitted attempt keeps the step submitted, unle
     }),
     paperAttempt(2, "submitted", ["nrc"]),
   );
-  const rows = mod.copyRows(legalizedTree(), [originalsDone(), open]);
+  const rows = mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open]);
   assert.equal(notaryOf(rows)?.status, "submitted");
   assert.equal(rows.submissions.length, 2);
   const tree = legalizedTree([paper("household")]);
@@ -1323,13 +1360,14 @@ test("paper carry-over (08.3): an open attempt whose remaining papers are all de
   ];
   // Every required paper approved → attempt approved, step completed.
   assert.deepEqual(
-    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [open(approvedBoth)])),
+    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open(approvedBoth)])),
     { status: "completed", attempts: ["approved"] },
   );
   // A Fix among them → attempt and step changes_requested.
   assert.deepEqual(
     notaryOf(
       mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [
+        originalsDone(),
         open([approvedBoth[0], { paperCode: "household", status: "changes_requested" }]),
       ]),
     ),
@@ -1337,7 +1375,7 @@ test("paper carry-over (08.3): an open attempt whose remaining papers are all de
   );
   // A paper still undecided keeps the attempt open and the step submitted.
   assert.deepEqual(
-    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [open([approvedBoth[0]])])),
+    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open([approvedBoth[0]])])),
     { status: "submitted", attempts: ["submitted"] },
   );
 });

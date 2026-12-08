@@ -17,7 +17,7 @@ Staff review the Photo ×2 attempt as a whole, and review Legalized papers paper
 
 ## Steps
 
-The ordered step list lives in [08-photo-legalized-papers.md](../../../meetta-v3/docs/features/08-photo-legalized-papers.md#steps). This doc details steps 08.3.
+The ordered step list lives in [08-photo-legalized-papers.md](../../../meetta-v3/docs/features/08-photo-legalized-papers.md#steps). This doc details steps 08.3 and 08.4.
 
 ### 08.3 Per-paper review
 
@@ -53,6 +53,42 @@ The ordered step list lives in [08-photo-legalized-papers.md](../../../meetta-v3
 - [ ] Tile and filter count Photo, Application form and Legalized waiting steps and match.
 - [ ] en and my, light and dark, desktop and 375 px.
 - [ ] Test data: decisions are permanent; only on the UAT student, noted in history.
+
+### 08.4 Review papers as they arrive
+
+**Builds with mobile 08.4.** Rules, stage status, status table and stale actions: [mobile 08.4](../../../meetta-v3/docs/features/08-photo-legalized-papers.md#084-legalized-per-paper-sending). Base commit telent-os `dev` `25be601`.
+
+**Scope.** Students now send each Legalized paper as its own attempt, so a stage can have several open attempts. Staff decide each paper as soon as it arrives; the page and the decide rules stop assuming one open attempt per stage.
+
+**Decide and reopen (`evidence-review-papers.ts`, `evidence-review-tx.ts`).**
+- Rule 1 (open attempt) and the close test (`closedStatus`) are unchanged.
+- Rule 2 (step after a close) and rule 3 (reopen) write the step status from the shared stage rule (`src/shared/evidence/stage-status.ts`, byte-identical with meetta-v3 `shared/evidence/`): completed when every required paper is Approved and none is Checking; else `changes_requested` if any required paper is Fix needed; else `current` if any is To do; else `submitted`. Completion still unlocks the next stage by `checklist-status.ts`.
+- Only `legalized-papers:stage-*` steps take these rules (shared `isLegalizedStage`); visa papers and other paper-scope steps keep 08.3 unchanged (security B3).
+- Reopen: allowed while the stage is not `completed` (`STAGE_COMPLETED`) and the paper is in no open attempt (`PAPER_CHECKING`, security B1); appends the Fix review to the newest active-checklist attempt containing the paper; a closed `approved` attempt moves to `changes_requested`; the step takes the stage rule. The "another attempt is open → review only" branch goes: other open attempts hold other papers. Rule 5 (journey lock, `clock_timestamp()`) stays.
+- Paper status for the stage rule comes from the shared `paperStatus` (any open attempt → Checking; decisions on an open attempt count only once it closes), replacing `paperStatusOf` for Legalized (edge-cases 6).
+- Carry-over (05.1 confirm, `plan-confirmation-papers.ts`): a Legalized carried step takes `stageStatus` (edge-cases 4).
+- A Fix on a one-paper attempt closes it; it can't be switched to Approve (the student resends). Approve can still be reopened.
+- A decision on an attempt of a `completed` stage never moves the step back (an old batch attempt can't be open on a completed stage under the rule).
+
+**Read and page (`evidence-review.ts`, `DocumentReviewView` Legalized sections).**
+- Stage shown: the first stage with an open attempt, else the current one (`pickStage` reads attempts, not `step.status === 'submitted'`, edge-cases 9); the stage switcher stays.
+- Left rail: every paper of the stage with its status (Checking first, then Fix needed, To do, Approved) and `v{n}` = that paper's attempt count; selecting a Checking paper opens its open attempt; Approve / Fix act on that attempt. To do papers show "Not sent yet" and no actions.
+- Header: "<stage> · stage n of 4" and the selected paper's `v{n}` (replaces "attempt N" for the stage).
+- History: unchanged (every attempt with its papers, files and decisions).
+- Documents to review tile and `/students?review=waiting` (`students.ts` `WAITING_REVIEW`): for `legalized-papers:stage-*` steps count any `submitted` attempt (today only the latest attempt counts, so an older open paper drops off; edge-cases 3); other steps keep the latest-attempt clause (completed arrival steps hold two old open attempts). Tile and filter share the SQL.
+
+**Files (one editor each).**
+- backend (telent-os): `src/shared/evidence/stage-status.ts` (copy of the meetta-v3 file, + test), `src/lib/server/evidence-review-papers.ts`, `evidence-review-tx.ts`, `evidence-review.ts` (`pickStage`), `students.ts` (`WAITING_REVIEW`), `plan-confirmation-papers.ts` (carry-over) (+ tests, rolled-back DB test: two open attempts on one stage, decide each, reopen with another open).
+- ux (telent-os): `DocumentReviewView` Legalized sections (rail with all papers, header), keys under `studentWorkspace.review.legalized.*` (en/my).
+- ui (telent-os): look check at desktop and 375 px, light and dark.
+
+**Acceptance checks.**
+- [x] Two papers sent separately on the 08.4 test student's Originals → both in the rail as Checking; deciding one doesn't touch the other's attempt.
+- [x] Approve the last open required paper with every required Approved → stage completed, Notary current.
+- [x] Fix one paper while another is open → stage `changes_requested` at once; student sees the Fix.
+- [x] Reopen an approved paper while other attempts are open → paper Fix needed, stage `changes_requested`.
+- [x] Tile and filter counts match with several open attempts on one stage.
+- [x] en and my, light and dark, desktop and 375 px; `npm run build`.
 
 ## User flow
 1. Documents row shows Photo / Legalized papers `Checking` when a step has a `submitted` attempt.

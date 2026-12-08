@@ -322,6 +322,8 @@ export const decideCodes = [
   "PAPER_SCOPE_MISMATCH",
   "PAPER_NOT_IN_ATTEMPT",
   "STAGE_COMPLETED",
+  // 08.4: reopen of a Legalized paper that is in an open attempt.
+  "PAPER_CHECKING",
   // 09.0
   "ISSUE_DATE_REQUIRED",
   "ISSUE_DATE_INVALID",

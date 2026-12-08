@@ -542,6 +542,15 @@ test("read: ?stage picks another stage; an unknown stage is 404; no submitted st
   assert.equal(open.step?.key, "legalized-papers:stage-originals");
 });
 
+test("read (08.4): the first stage with an open attempt is shown, whatever its step status", async () => {
+  legalizedFixture();
+  // Originals is current with nothing open; Notary (carried, locked) holds an open attempt.
+  stageSteps[0] = { ...(stageSteps[0] as object), status: "current", open: false };
+  stageSteps[1] = { ...(stageSteps[1] as object), status: "locked", open: true };
+  const body = paperDocumentReviewSchema.parse(await (await legalized()).json());
+  assert.equal(body.step?.key, "legalized-papers:stage-notary");
+});
+
 test("read: no Legalized steps on the checklist gives stages [] and step null", async () => {
   stageSteps = [];
   assert.deepEqual(await (await legalized()).json(), {

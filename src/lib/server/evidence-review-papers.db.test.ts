@@ -2,6 +2,7 @@
 // rolled back (no rows remain). Uses UAT student 13's Legalized papers task: a stage step with no
 // attempts is made `submitted` and given a seeded attempt inside the transaction, so the tests don't
 // depend on the live Originals attempt. Run: npm run review:db-test (skipped by npm test).
+// REVIEW_DB_STUDENT=<id> runs it on another test student (08.4: the per-paper test student).
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { z } from "zod";
@@ -14,7 +15,7 @@ const opts = {
   concurrency: false,
 };
 
-const STUDENT = 13;
+const STUDENT = Number(process.env.REVIEW_DB_STUDENT ?? 13);
 
 type Mods = {
   sql: typeof import("./sql");
@@ -68,6 +69,8 @@ type Fixture = {
   required: string[];
   /** Seeds attempt max+1 (`submitted`, submitted_at = clock_timestamp()) holding these papers. */
   send(codes: string[]): Promise<string>;
+  /** The stage before this one in the task (status untouched), or null. */
+  previous(): Promise<Fixture | null>;
 };
 
 async function rolledBack(
@@ -99,7 +102,16 @@ async function fixture(run: RunSql): Promise<Fixture> {
       AND NOT EXISTS (SELECT 1 FROM submission a WHERE a.task_step_id = s.id)
     ORDER BY s.sort_order DESC LIMIT 1`),
   );
-  assert.ok(step, "student 13 needs a Legalized stage with no attempts");
+  assert.ok(step, `student ${STUDENT} needs a Legalized stage with no attempts`);
+  await run(
+    sql`UPDATE task_steps SET status = 'submitted', completed_at = NULL WHERE id = ${String(step.stepId)}::uuid`,
+  );
+  return stage(run, step);
+}
+
+/** A stage step's papers and seeding helpers. */
+async function stage(run: RunSql, step: Record<string, unknown>): Promise<Fixture> {
+  const sql = m.Prisma.sql;
   const journeyId = String(step.journeyId);
   const taskId = String(step.taskId);
   const stepId = String(step.stepId);
@@ -118,9 +130,6 @@ async function fixture(run: RunSql): Promise<Fixture> {
         COALESCE(config->'slots', '[]'::jsonb) AS slots
       FROM task_papers WHERE task_step_id = ${stepId}::uuid`),
     );
-  await run(
-    sql`UPDATE task_steps SET status = 'submitted', completed_at = NULL WHERE id = ${stepId}::uuid`,
-  );
   const paper = (code: string) => {
     const p = papers.find((x) => x.code === code);
     assert.ok(p, `paper ${code}`);
@@ -134,6 +143,16 @@ async function fixture(run: RunSql): Promise<Fixture> {
     papers,
     paper,
     required: papers.filter((p) => p.requirement === "required").map((p) => p.code),
+    async previous() {
+      const [prev] = rowsOf(
+        await run(sql`
+        SELECT ${journeyId} AS "journeyId", p.task_id::text AS "taskId", p.id::text AS "stepId",
+          p.step_key AS "stepKey"
+        FROM task_steps s JOIN task_steps p ON p.task_id = s.task_id AND p.sort_order < s.sort_order
+        WHERE s.id = ${stepId}::uuid ORDER BY p.sort_order DESC LIMIT 1`),
+      );
+      return prev ? stage(run, prev) : null;
+    },
     async send(codes) {
       const [a] = rowsOf(
         await run(sql`
@@ -312,7 +331,7 @@ test("db: a flagged optional paper doesn't block completion", opts, async (t) =>
   });
 });
 
-test("db rule 5: a reopen after a newer send stamps clock_timestamp() and changes no status, so the student sees nothing until that attempt closes; then the step is changes_requested and the paper Fix needed", opts, async () => {
+test("db rule 5 (08.4): a reopen after a newer send of other papers stamps clock_timestamp(); the attempt and stage move to changes_requested at once", opts, async () => {
   await rolledBack(async (run, store, fx) => {
     const [one, two, ...others] = fx.required;
     // Attempt 1 holds two papers: both approved → attempt approved; the rest are To do.
@@ -321,7 +340,8 @@ test("db rule 5: a reopen after a newer send stamps clock_timestamp() and change
     await m.actions.decide(decision(fx, a1, two), reviewer, store);
     let s = await statuses(run, fx);
     assert.deepEqual(s.attempts, { 1: "approved" });
-    assert.equal(s.step, others.length > 0 ? "changes_requested" : "completed");
+    // 08.4 stage rule: required papers still To do keep the stage current.
+    assert.equal(s.step, others.length > 0 ? "current" : "completed");
     if (others.length === 0) return;
 
     // The student sends attempt 2 (stamped later than this transaction began, as a send that
@@ -342,20 +362,69 @@ test("db rule 5: a reopen after a newer send stamps clock_timestamp() and change
     );
     assert.equal(stamp.later, true);
     s = await statuses(run, fx);
-    // The older attempt's status is left as is: the student reads attempt statuses unfiltered.
-    assert.deepEqual(s.attempts, { 1: "approved", 2: "submitted" });
-    assert.equal(s.step, "submitted");
-    // Hidden from the student: only attempt 1's two approvals show.
-    assert.deepEqual(await studentVisible(run, fx), [`1:${one}:approved`, `1:${two}:approved`]);
+    assert.deepEqual(s.attempts, { 1: "changes_requested", 2: "submitted" });
+    assert.equal(s.step, "changes_requested");
 
-    // Approving all of attempt 2 closes it, but the reopened paper keeps the stage open.
+    // Approving all of attempt 2 closes it; the reopened paper keeps the stage open.
     for (const code of others)
       assert.equal((await m.actions.decide(decision(fx, a2, code), reviewer, store)).ok, true);
     s = await statuses(run, fx);
-    assert.deepEqual(s.attempts, { 1: "approved", 2: "approved" });
+    assert.deepEqual(s.attempts, { 1: "changes_requested", 2: "approved" });
     assert.equal(s.step, "changes_requested");
-    // Now visible: the paper's latest decision is Fix needed.
-    assert.equal((await studentVisible(run, fx)).filter((r) => r.includes(`:${one}:`)).at(-1), `1:${one}:changes_requested`);
+  });
+});
+
+test("db 08.4: one paper per attempt, several open on one stage: decide each, PAPER_CHECKING, reopen while another is open, last approval completes", opts, async () => {
+  await rolledBack(async (run, store, fx) => {
+    const [one, two, three, ...rest] = fx.required;
+    assert.ok(three, "needs three required papers");
+    await run(m.Prisma.sql`UPDATE task_steps SET status = 'current' WHERE id = ${fx.stepId}::uuid`);
+    const a1 = await fx.send([one]);
+    const a2 = await fx.send([two]);
+    // Approving one closes only its attempt; the other stays open; To do papers keep the stage current.
+    assert.equal((await m.actions.decide(decision(fx, a1, one), reviewer, store)).ok, true);
+    let s = await statuses(run, fx);
+    assert.deepEqual(s.attempts, { 1: "approved", 2: "submitted" });
+    assert.equal(s.step, "current");
+    // A paper in an open attempt can't be reopened.
+    assert.deepEqual(
+      await m.actions.decide(fixOf(fx, a2, two, { intent: "reopen" }), reviewer, store),
+      { ok: false, code: "PAPER_CHECKING" },
+    );
+    // A Fix while nothing else is open: stage changes_requested at once.
+    assert.equal((await m.actions.decide(fixOf(fx, a2, two), reviewer, store)).ok, true);
+    s = await statuses(run, fx);
+    assert.deepEqual(s.attempts, { 1: "approved", 2: "changes_requested" });
+    assert.equal(s.step, "changes_requested");
+    // The Fix closed the one-paper attempt: it can't be switched to Approve.
+    assert.deepEqual(
+      await m.actions.decide(decision(fx, a2, two, { expectedPaperCount: 1 }), reviewer, store),
+      { ok: false, code: "STALE_ATTEMPT" },
+    );
+    // Reopen an approved paper while another paper's attempt is open.
+    const a3 = await fx.send([three]);
+    assert.equal(
+      (await m.actions.decide(fixOf(fx, a1, one, { expectedPaperCount: 1, intent: "reopen" }), reviewer, store)).ok,
+      true,
+    );
+    s = await statuses(run, fx);
+    assert.deepEqual(s.attempts, { 1: "changes_requested", 2: "changes_requested", 3: "submitted" });
+    assert.equal(s.step, "changes_requested");
+    // Resend the two, send the rest one by one, approve each: the last approval completes.
+    const open = [
+      [a3, three],
+      [await fx.send([one]), one],
+      [await fx.send([two]), two],
+    ];
+    for (const code of rest) open.push([await fx.send([code]), code]);
+    for (const [id, code] of open) {
+      s = await statuses(run, fx);
+      assert.notEqual(s.step, "completed", `before ${code}`);
+      assert.equal((await m.actions.decide(decision(fx, id, code), reviewer, store)).ok, true, code);
+    }
+    s = await statuses(run, fx);
+    assert.equal(s.step, "completed");
+    assert.equal(s.stepDone, true);
   });
 });
 
@@ -438,11 +507,15 @@ test("db: NOT_FOUND for a staff id or another student's id with a valid submissi
       await m.actions.decide({ ...decision(fx, a1, code), studentId: reviewer }, reviewer, store),
       { ok: false, code: "NOT_FOUND" },
     );
-    const [other] = rowsOf(
-      await run(m.Prisma.sql`
+    // On another test student, UAT student 13 is the other student; on 13, the first other one.
+    const [other] =
+      STUDENT !== 13
+        ? [{ id: 13 }]
+        : rowsOf(
+            await run(m.Prisma.sql`
       SELECT j.student_id AS id FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
       WHERE j.status = 'active' AND j.student_id <> ${STUDENT} ORDER BY j.student_id LIMIT 1`),
-    );
+          );
     assert.ok(other, "needs a second student with an active journey");
     assert.deepEqual(
       await m.actions.decide({ ...decision(fx, a1, code), studentId: Number(other.id) }, reviewer, store),
@@ -460,4 +533,33 @@ test("db: NOT_FOUND for a staff id or another student's id with a valid submissi
       { ok: false, code: "PAPER_NOT_IN_ATTEMPT" },
     );
   });
+});
+
+test("db 08.4: completing a stage unlocks the next by the stage rule over its carried papers (Fix → changes_requested; all Approved → completed)", opts, async (t) => {
+  for (const flagged of [true, false]) {
+    await rolledBack(async (run, store, fx) => {
+      const prev = await fx.previous();
+      if (!prev) return t.skip("the fixture stage is the first one");
+      const [first, ...others] = fx.required;
+      // This stage sits locked with its papers already decided (as a carried stage would).
+      await run(m.Prisma.sql`UPDATE task_steps SET status = 'locked' WHERE id = ${fx.stepId}::uuid`);
+      const a1 = await fx.send(fx.required);
+      for (const code of others)
+        assert.equal((await m.actions.decide(decision(fx, a1, code), reviewer, store)).ok, true, code);
+      const last = flagged ? fixOf(fx, a1, first) : decision(fx, a1, first);
+      assert.equal((await m.actions.decide(last, reviewer, store)).ok, true);
+      let s = await statuses(run, fx);
+      assert.equal(s.step, "locked", "a decision never moves a locked stage");
+      // The previous stage completes with one open attempt: this stage unlocks by the stage rule.
+      await run(m.Prisma.sql`UPDATE task_steps SET status = 'submitted', completed_at = NULL WHERE id = ${prev.stepId}::uuid`);
+      const b1 = await prev.send(prev.required);
+      for (const code of prev.required)
+        assert.equal((await m.actions.decide(decision(prev, b1, code), reviewer, store)).ok, true, code);
+      assert.equal((await statuses(run, prev)).step, "completed");
+      s = await statuses(run, fx);
+      assert.equal(s.step, flagged ? "changes_requested" : "completed");
+      assert.equal(s.stepDone, !flagged);
+      if (!flagged && s.nextStep !== null) assert.equal(s.nextStep, "current");
+    });
+  }
 });

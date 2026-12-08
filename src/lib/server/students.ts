@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { actorSchema } from "@/features/students/types/student";
+import { LEGALIZED_STAGE_PREFIX } from "@/shared/evidence/stage-status";
 import {
   journeyStages,
   studentsListQuerySchema,
@@ -65,12 +66,15 @@ export const NEEDS_ACTION = Prisma.sql`AND j.id IS NOT NULL
 export const OPEN_CHANGE_REQUEST = Prisma.sql`AND EXISTS (SELECT 1 FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending')`;
 
 // 07.2: a reviewable step (one staff can open: reviewStepKeys) of the active checklist whose
-// latest attempt waits for staff. Passport now; 08–11 add theirs to reviewDocuments.
+// latest attempt waits for staff. Passport now; 08–11 add theirs to reviewDocuments. 08.4: a
+// Legalized stage (shared isLegalizedStage) counts any submitted attempt, one per paper; other
+// steps keep the latest attempt (completed arrival steps hold old open attempts).
 export const WAITING_REVIEW = Prisma.sql`AND EXISTS (SELECT 1 FROM student_checklist_tasks ct
     JOIN task_steps s ON s.task_id = ct.task_id AND s.step_key IN (${Prisma.join([...reviewStepKeys])})
     JOIN submission a ON a.task_step_id = s.id AND a.status = 'submitted'
   WHERE ct.checklist_id = j.active_checklist_id
-    AND a.attempt = (SELECT max(b.attempt) FROM submission b WHERE b.task_step_id = s.id))`;
+    AND (s.step_key LIKE ${`${LEGALIZED_STAGE_PREFIX}%`}
+      OR a.attempt = (SELECT max(b.attempt) FROM submission b WHERE b.task_step_id = s.id)))`;
 
 // Search text is matched literally: escape LIKE's wildcards and its escape character.
 export const like = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;

@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { isLegalizedStage } from "@/shared/evidence/stage-status";
 import {
   planStatuses,
   type ConfirmationMethod,
@@ -552,10 +553,13 @@ export function copyRows(
         (isPaper(s) && mayCarry(t, s) && previousStep(t, s)?.attempts.length)
           ? previousStep(t, s)
           : undefined;
+      const initial = statusOf(s.key, parent?.status ?? taskStatus, s.prerequisites);
+      // 08.4 rule 0: a Legalized stage behind an uncompleted stage stays locked.
       const status =
-        carried === "submitted" || carried === "changes_requested"
+        (carried === "submitted" || carried === "changes_requested") &&
+        !(isLegalizedStage(s.key) && initial === "locked")
           ? carried
-          : statusOf(s.key, parent?.status ?? taskStatus, s.prerequisites);
+          : initial;
       placed.set(s.key, { id, status });
       steps.push({
         id,
