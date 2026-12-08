@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — Area 10 small fix: turn pill on staff steps
+
+- The student page's stage card shows Meetta's turn on a current task whose open steps are all staff's or the school's (application sent, the school's result, the certificate), from the new `actor` field on checklist steps (`task_steps.actor`, read in `student-checklist.ts`; rule `staffTurn` in `stage-task-subtitle.ts`, unit-tested).
+- Decided (user, 2026-12-08): the Myanmar admin keeps English dates. Chrome has no Burmese date data, so every `my-MM` formatter falls back to English app-wide; no own formatter.
+- Validation: typecheck, lint, tests (1297 pass, 0 fail), build. Not seen live: no test student has a staff-only open task right now.
+
 ## 2026-12-07 — 12 Arrival, study & career retro
 
 - Keep: a rolled-back dry run before every SQL apply; the agent UAT before the user's check, on a reset test student; commits that stage only the area's own hunks in shared files (history, locales).

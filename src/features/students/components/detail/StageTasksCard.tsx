@@ -5,7 +5,7 @@ import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { stageSubtitle } from "@/features/students/components/detail/stage-task-subtitle";
+import { stageSubtitle, staffTurn } from "@/features/students/components/detail/stage-task-subtitle";
 import { stageKey } from "@/features/students/lib/detail-labels";
 import {
   groupStageTasks,
@@ -169,8 +169,11 @@ function TaskRow({
             : [stepsText, opensText, row.status === "changes_requested" ? d.needsChanges : null]
                 .filter(Boolean)
                 .join(" · ");
-  const turn =
-    group === "checking" || group === "todo" || group === "longTerm"
+  // A current task whose open steps staff or the school act on (application sent, result, certificate) is Meetta's turn.
+  const meettaTurn = group === "checking" || (group === "todo" && staffTurn(task?.steps ?? []));
+  const turn = meettaTurn
+    ? turnVariant.checking
+    : group === "todo" || group === "longTerm"
       ? turnVariant[group]
       : null;
   // A multi-stage task stays "current" while one stage is with staff: show it as waiting for review.
@@ -199,7 +202,7 @@ function TaskRow({
       <p className="order-3 col-span-full text-sm @xl:order-none @xl:col-span-1">
         {turn ? (
           <Badge variant={turn} className="text-xs">
-            {group === "checking" ? d.turns.meetta : d.turns.student}
+            {meettaTurn ? d.turns.meetta : d.turns.student}
           </Badge>
         ) : (
           <span className="text-muted-foreground">—</span>

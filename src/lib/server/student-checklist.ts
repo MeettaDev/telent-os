@@ -9,7 +9,7 @@ import {
   type StudentChecklistPage,
 } from "@/features/students/types/checklist";
 import { journeyStages } from "@/features/students/types/list";
-import { kindSchema, requirementSchema, type Text } from "@/features/task-templates/schemas";
+import { actorSchema, kindSchema, requirementSchema, type Text } from "@/features/task-templates/schemas";
 import { reviewDocumentOfStep, taskRowStepKeys } from "@/features/students/review-documents";
 import { opensOnForRead } from "@/shared/checklist/status";
 import { topikTarget } from "@/shared/goals/targets";
@@ -60,6 +60,7 @@ type StepRow = {
   step_key: string;
   parent_step_id: string | null;
   kind: string;
+  actor: string;
   status: string;
   due_at: Date | null;
   completed_at: Date | null;
@@ -144,7 +145,7 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         ORDER BY t.stage, t.sort_order, t.task_key`,
       client.$queryRaw<StepRow[]>`
         SELECT s.id::text AS id, s.task_id::text AS task_id, s.step_key,
-          s.parent_step_id::text AS parent_step_id, s.kind::text AS kind, s.status::text AS status,
+          s.parent_step_id::text AS parent_step_id, s.kind::text AS kind, s.actor::text AS actor, s.status::text AS status,
           s.due_at, s.completed_at, s.content->'title' AS content, s.config->>'opensAt' AS opens_at
         FROM task_steps s
         JOIN student_checklist_tasks ct ON ct.task_id = s.task_id
@@ -293,6 +294,7 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
         id: step.id,
         stepKey: step.step_key,
         kind: kindSchema.parse(step.kind),
+        actor: actorSchema.parse(step.actor),
         status: status.parse(step.status),
         dueAt: iso(step.due_at),
         completedAt: iso(step.completed_at),

@@ -29,3 +29,21 @@ export function stageSubtitle(input: {
     ? "notSent"
     : "progress";
 }
+
+/** The open work: each current step, or its current sub-steps when it has some (to any depth). */
+const openSteps = (steps: ChecklistStep[]): ChecklistStep[] =>
+  steps
+    .filter((step) => step.status === "current")
+    .flatMap((step) => {
+      const open = openSteps(step.steps);
+      return open.length > 0 ? open : [step];
+    });
+
+/**
+ * Whose turn a current task is: Meetta's when every open step is one staff or the school acts on
+ * (application sent, the school's result, the certificate), else the student's.
+ */
+export function staffTurn(steps: ChecklistStep[]): boolean {
+  const open = openSteps(steps);
+  return open.length > 0 && open.every((step) => step.actor !== "student");
+}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { kindSchema, requirementSchema, textSchema } from "@/features/task-templates/schemas";
+import { actorSchema, kindSchema, requirementSchema, textSchema } from "@/features/task-templates/schemas";
 import { journeyStages } from "./list";
 
 // Checklist process view contract (feature doc 06.3): GET /api/students/[id]/checklist?view=active|previous
@@ -20,6 +20,8 @@ export type ChecklistStep = {
   id: string;
   stepKey: string;
   kind: z.infer<typeof kindSchema>;
+  /** Who acts on the step (task_steps.actor): student, meetta or university. */
+  actor: z.infer<typeof actorSchema>;
   status: (typeof workflowStatuses)[number];
   /** ISO strings or null. */
   dueAt: string | null;
@@ -36,6 +38,7 @@ export const checklistStepSchema: z.ZodType<ChecklistStep> = z.object({
   id: z.string(),
   stepKey: z.string(),
   kind: kindSchema,
+  actor: actorSchema,
   status: z.enum(workflowStatuses),
   dueAt: z.string().nullable(),
   completedAt: z.string().nullable(),

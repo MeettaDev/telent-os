@@ -49,6 +49,7 @@ const step = (over: Partial<TreeRows["steps"][number]>): TreeRows["steps"][numbe
   step_key: "k",
   parent_step_id: null,
   kind: "upload",
+  actor: "student",
   status: "locked",
   due_at: null,
   completed_at: null,
@@ -220,7 +221,7 @@ test("checklist: content is mapped by name; the snapshot and extra keys never le
     "completedAt", "content", "dueAt", "id", "latestAttempt", "stage", "status", "steps", "taskKey",
   ]);
   assert.deepEqual(Object.keys(raw.checklist.tasks[1].steps[0]).sort(), [
-    "completedAt", "content", "dueAt", "id", "kind", "opensOn", "papers", "status", "stepKey", "steps",
+    "actor", "completedAt", "content", "dueAt", "id", "kind", "opensOn", "papers", "status", "stepKey", "steps",
   ]);
   assert.deepEqual(Object.keys(raw.checklist).sort(), [
     "assignedAt", "id", "planVersion", "program", "readOnly", "school", "tasks", "templateRevision", "view",

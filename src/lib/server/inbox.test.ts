@@ -278,7 +278,7 @@ type Step = Task["steps"][number];
 
 const text = (en: string) => ({ en, mm: "" });
 const step = (stepKey: string, status: Step["status"], steps: Step[] = []): Step => ({
-  id: stepKey, stepKey, kind: "upload", status, dueAt: null, completedAt: null, content: { title: text(stepKey) }, papers: [], steps,
+  id: stepKey, stepKey, kind: "upload", actor: "student", status, dueAt: null, completedAt: null, content: { title: text(stepKey) }, papers: [], steps,
 });
 const task = (taskKey: string, status: Task["status"], steps: Step[]): Task => ({
   id: taskKey, taskKey, stage: "documents", status, dueAt: null, completedAt: null, content: { title: text(taskKey) }, steps, latestAttempt: null,

@@ -22,6 +22,7 @@ const step = (
   id,
   stepKey: id,
   kind,
+  actor: "student",
   status,
   dueAt: null,
   completedAt: null,
