@@ -45,9 +45,9 @@
   --card-foreground: #0f172a;
   --muted: #f1f5f9;
   --muted-foreground: #64748b;
-  --primary: #16a3d1;
-  --primary-hover: #0c789f;
-  --primary-tint: #dff2fb;
+  --primary: #0686ef;
+  --primary-hover: #005fae;
+  --primary-tint: #e3f1ff;
   --primary-foreground: #ffffff;
   --border: #d8e2ed;
   --input: #d8e2ed;
@@ -57,7 +57,7 @@
   --overdue: #fff7f7;
   --warning: #a65a00;
   --success: #059669;
-  --chart-1: #16a3d1;
+  --chart-1: var(--primary);
   --chart-2: #54b690;
   --chart-3: #f2b84b;
 }
@@ -69,8 +69,8 @@
   --card-foreground: #eef5f7;
   --muted: #222d35;
   --muted-foreground: #a7b3bc;
-  --primary-tint: #143646;
-  --primary-hover: #73d5f3;
+  --primary-tint: #132e49;
+  --primary-hover: #82c6ff;
   --border: #34434b;
   --input: #41525c;
   --destructive: #ff9a9a;
@@ -104,6 +104,9 @@
   select,
   textarea {
     font: inherit;
+  }
+  :is(button, [role="button"], [role="tab"]):not(:disabled, [aria-disabled="true"]) {
+    cursor: pointer;
   }
 }
 
