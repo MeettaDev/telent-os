@@ -33,6 +33,8 @@ export const staleCodes: ReadonlyArray<OutcomeErrorCode | "NETWORK"> = [
   "NO_JOURNEY",
   "OPEN_BOOKING",
   "ALREADY_DONE",
+  // 16.1: the student's account is closed (a move or walk-in).
+  "STUDENT_DEACTIVATED",
 ];
 
 /**
@@ -66,8 +68,12 @@ export function useOutcomeSave() {
   return { save, pending };
 }
 
-/** The message for an error code; a network failure reads as the generic one. */
+/**
+ * The message for an error code; a network failure reads as the generic one. STUDENT_DEACTIVATED
+ * (16.1) reads `closed`, the shared `errors.studentDeactivated`.
+ */
 export const errorMessage = (
   errors: Record<string, string>,
   code: OutcomeErrorCode | "NETWORK",
-) => errors[code] ?? errors.failed;
+  closed: string,
+) => (code === "STUDENT_DEACTIVATED" ? closed : (errors[code] ?? errors.failed));

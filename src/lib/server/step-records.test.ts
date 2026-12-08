@@ -561,3 +561,35 @@ test("arrival_itinerary with another student's id → NOT_FOUND; nothing written
   assert.equal(inserted.length, 0);
   assert.equal((await itinerary({ studentId: 1111 })).ok, true);
 });
+
+// 16.1: the journey lock throws for a deactivated student; the action answers the code, nothing written.
+test("16.1: recordStepOutcome on a deactivated student → STUDENT_DEACTIVATED; a booking completion is let through", async () => {
+  const { StudentDeactivatedError } = await import("./student-active");
+  const seen: { allowDeactivated?: boolean }[] = [];
+  const closedTx: StepRecordTx = {
+    ...tx,
+    async lockJourneyOfStep(_stepId, _studentId, options) {
+      seen.push(options ?? {});
+      if (!options?.allowDeactivated) throw new StudentDeactivatedError();
+      return null;
+    },
+  };
+  const closedStore: StepRecordStore = { transact: (fn) => fn(closedTx) };
+  set("visa-number", "current");
+  assert.deepEqual(
+    await recordStepOutcome(
+      { stepId: sid("visa-number"), kind: "visa_result", outcome: "approved", details: {}, requestId: uuid(960), expectedLatestId: null },
+      { getStaff: async () => ({ userId: STAFF }), store: closedStore },
+    ),
+    { ok: false, code: "STUDENT_DEACTIVATED" },
+  );
+  // completePractice (a past practice booking) passes fromCompleteBooking: the lock lets it through.
+  await recordInTx(
+    closedTx,
+    { stepId: sid("visa-number"), kind: "practice_done", outcome: null, details: { bookingId: uuid(1) }, requestId: uuid(961), expectedLatestId: null },
+    STAFF,
+    { fromCompleteBooking: true },
+  );
+  assert.deepEqual(seen, [{ allowDeactivated: false }, { allowDeactivated: true }]);
+  assert.equal(inserted.length, 0);
+});

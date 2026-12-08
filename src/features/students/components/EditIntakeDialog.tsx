@@ -90,7 +90,7 @@ export function EditIntakeDialog({
         onClose();
         return;
       }
-      if (result.code === "STALE" || result.code === "NOT_FOUND") {
+      if (result.code === "STALE" || result.code === "NOT_FOUND" || result.code === "STUDENT_DEACTIVATED") {
         // Show what the other person saved, and make this form read-only.
         void queryClient.invalidateQueries({ queryKey: studentKeys.all });
         setDone(true);
@@ -100,6 +100,8 @@ export function EditIntakeDialog({
           ? s.errors.stale
           : result.code === "NOT_FOUND"
             ? s.errors.notFound
+            : result.code === "STUDENT_DEACTIVATED"
+              ? dictionary.errors.studentDeactivated
             : result.code === "FORBIDDEN"
               ? s.errors.forbidden
               : s.errors.failed,

@@ -28,6 +28,7 @@ import {
 } from "@/shared/steps/record-kinds";
 import { Prisma } from "./generated/prisma/client";
 import { dbTransact, type RunSql } from "./sql";
+import { assertJourneyStudentActive, isStudentDeactivated } from "./student-active";
 import { visaPapersStatus } from "./visa-papers";
 
 // Staff step records (09.0, feature doc 09 "Staff records"): the transaction-level core every staff
@@ -138,8 +139,16 @@ export type LockedJourney = {
 };
 
 export type StepRecordTx = {
-  /** Locks the active journey holding step `stepId` (FOR UPDATE); null when none. */
-  lockJourneyOfStep(stepId: string, studentId?: number): Promise<LockedJourney | null>;
+  /**
+   * Locks the active journey holding step `stepId` (FOR UPDATE); null when none. Then throws
+   * StudentDeactivatedError for a deactivated student (16.1) unless `allowDeactivated` (a past
+   * booking's completion, the one exception).
+   */
+  lockJourneyOfStep(
+    stepId: string,
+    studentId?: number,
+    options?: { allowDeactivated?: boolean },
+  ): Promise<LockedJourney | null>;
   step(journeyId: string, stepId: string): Promise<StepOnJourney | null>;
   /** The row a requestId wrote, with its step_record_files ids in sort_order. */
   recordByRequest(stepId: string, requestId: string): Promise<(RecordRow & { fileIds: string[] }) | null>;
@@ -187,6 +196,8 @@ export type StepRecordStore = { transact<T>(fn: (tx: StepRecordTx) => Promise<T>
 
 export const recordCodes = [
   "UNAUTHORIZED",
+  // 16.1: the student's account is closed.
+  "STUDENT_DEACTIVATED",
   "INVALID",
   "NOT_FOUND",
   "STALE",
@@ -282,7 +293,7 @@ export async function recordInTx(
   // GENERIC_SHARED kinds (12.1 flight details) go through recordStepOutcome.
   if (isSharedKind(kind) && !sharedKind && !isGenericShared(kind)) return fail("INVALID");
 
-  const journey = await tx.lockJourneyOfStep(input.stepId, input.studentId);
+  const journey = await tx.lockJourneyOfStep(input.stepId, input.studentId, { allowDeactivated: fromCompleteBooking });
   if (!journey) return fail("NOT_FOUND");
   const step = await tx.step(journey.journeyId, input.stepId);
   if (!step) return fail("NOT_FOUND");
@@ -572,7 +583,7 @@ export async function checklistTopikTarget(run: RunSql, checklistId: string): Pr
 
 export function sqlStepRecordTx(run: RunSql): StepRecordTx {
   return {
-    async lockJourneyOfStep(stepId, studentId) {
+    async lockJourneyOfStep(stepId, studentId, options) {
       await run(sql`SELECT set_config('lock_timeout', '5s', true) AS lock_timeout`);
       const locked = await run(sql`
         SELECT j.id FROM task_steps s JOIN tasks t ON t.id = s.task_id
@@ -583,6 +594,8 @@ export function sqlStepRecordTx(run: RunSql): StepRecordTx {
         FOR UPDATE OF j`);
       if (locked.length === 0) return null;
       const { id } = z.object({ id: z.string() }).parse(locked[0]);
+      // 16.1: after the journey lock, the student's users row (FOR SHARE).
+      if (!options?.allowDeactivated) await assertJourneyStudentActive(run, id);
       // Its own statement after the lock, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId",
@@ -697,6 +710,11 @@ export async function recordStepOutcome(
   if (!staff) return fail("UNAUTHORIZED");
   const kind = z.object({ kind: z.enum(actionKinds) }).safeParse(input);
   if (!kind.success) return fail("INVALID");
-  return store.transact((tx) => recordInTx(tx, input, staff.userId));
+  try {
+    return await store.transact((tx) => recordInTx(tx, input, staff.userId));
+  } catch (error) {
+    if (isStudentDeactivated(error)) return fail("STUDENT_DEACTIVATED");
+    throw error;
+  }
 }
 

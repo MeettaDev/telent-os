@@ -147,7 +147,9 @@ export type OutcomeErrorCode =
   | "OPEN_BOOKING"
   | "ALREADY_DONE"
   /** 09.0: an interview-practice booking is cancelled and rebooked by the student, not moved. */
-  | "PRACTICE_NOT_RESCHEDULABLE";
+  | "PRACTICE_NOT_RESCHEDULABLE"
+  /** 16.1: the student's account is closed (a move or walk-in; a past booking's outcome still records). */
+  | "STUDENT_DEACTIVATED";
 
 export type OutcomeResult = OutcomeSuccess | { ok: false; code: OutcomeErrorCode };
 

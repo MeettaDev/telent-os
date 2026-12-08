@@ -41,6 +41,7 @@ import {
 } from "@/shared/goals/targets";
 import { OUTCOME_KINDS, PROGRAM_SCOPED_TASKS } from "@/shared/steps/record-kinds";
 import { inRun, sameApplicationRun } from "./step-records";
+import { assertJourneyStudentActive } from "./student-active";
 
 /**
  * A change request is pending on the current plan version of journey `j` (alias required). It blocks
@@ -735,6 +736,8 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
       await run(
         sql`SELECT 1 AS locked FROM student_plans WHERE journey_id = ${journeyId} FOR UPDATE`,
       );
+      // 16.1: after the journey lock, a deactivated student's plan can't be confirmed.
+      await assertJourneyStudentActive(run, journeyId);
       // Its own statement after the locks, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT j.student_id AS "studentId", j.status = 'active' AS active,

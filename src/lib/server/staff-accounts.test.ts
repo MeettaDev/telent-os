@@ -95,3 +95,34 @@ test("deactivate, role change and reset rerun their transaction once after a dea
   await assert.rejects(accounts.setStaffAccountDeactivated(1, 2, "deactivate", t1.deps), timeout);
   assert.equal(t1.calls(), 1);
 });
+
+// 16.1 backstops: a deactivated student is never treated as deactivated staff.
+test("16.1: createStaffAccount with a deactivated student's email is emailUnavailable, not staffDeactivated", async () => {
+  const studentRow: Transact = (fn) => fn(async () => [{ id: 9, role: "student", deactivated: true }]);
+  await assert.rejects(
+    accounts.createStaffAccount(newAdmin, { source: "cli" }, { transact: studentRow, hash: deps.hash }),
+    { code: "emailUnavailable" },
+  );
+  const staffRow: Transact = (fn) => fn(async () => [{ id: 9, role: "admin", deactivated: true }]);
+  await assert.rejects(
+    accounts.createStaffAccount(newAdmin, { source: "cli" }, { transact: staffRow, hash: deps.hash }),
+    { code: "staffDeactivated" },
+  );
+});
+
+test("16.1: the reactivate UPDATE only matches a staff row", async () => {
+  const seen: string[] = [];
+  const transact: Transact = (fn) =>
+    fn(async (query) => {
+      seen.push(query.sql.replace(/\s+/g, " "));
+      if (query.sql.includes("FOR NO KEY UPDATE"))
+        return [
+          { id: 1, role: "super_admin", deactivated: false },
+          { id: 2, role: "admin", deactivated: true },
+        ];
+      return query.sql.includes("UPDATE users") ? [{ id: 2 }] : [];
+    });
+  await accounts.setStaffAccountDeactivated(1, 2, "reactivate", { transact });
+  const update = seen.find((s) => s.includes("UPDATE users"));
+  assert.match(update ?? "", /WHERE id = \? AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NOT NULL/);
+});

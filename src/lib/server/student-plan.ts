@@ -25,6 +25,7 @@ import {
 } from "./plan-confirmation";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
+import { guardedWrite, isStudentDeactivated, STUDENT_DEACTIVATED } from "./student-active";
 
 // Plan form read and send (feature doc 04.2). Any staff member may do both. Sending never
 // touches student_checklists or tasks (area 05 copies the checklist on confirmation).
@@ -165,7 +166,8 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
     const ids = r.backupProgramIds;
     // One statement: every check, the version guard and the write see the same snapshot.
     // A lost race (both tabs insert, or both update one version) writes nothing here.
-    const [row] = await client.$queryRaw<SendOutcome[]>`
+    // 16.1: behind the student's journey lock and the deactivated check (throws StudentDeactivatedError).
+    const [row] = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<SendOutcome[]>`
       WITH j AS (
         SELECT id FROM (SELECT j.id FROM student_journeys j
             JOIN users u ON u.id = j.student_id AND u.role = 'student'
@@ -225,13 +227,13 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
         EXISTS (SELECT 1 FROM m) AS program,
         (SELECT count(*) FROM bk) = cardinality(${ids}::text[]) AS backups,
         EXISTS (SELECT 1 FROM v) AS visa,
-        (SELECT status FROM cur) AS "planStatus", (SELECT version FROM cur) AS "planVersion"`;
+        (SELECT status FROM cur) AS "planStatus", (SELECT version FROM cur) AS "planVersion"`);
     return row;
   },
   async decline(r) {
     // The status read sees the statement's snapshot; the UPDATE re-checks `pending` under the
     // row lock, so a concurrent decline or replacement makes this one write nothing.
-    const [row] = await client.$queryRaw<DeclineOutcome[]>`
+    const [row] = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<DeclineOutcome[]>`
       WITH j AS (SELECT j.id FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
           WHERE j.student_id = ${r.studentId}::int AND j.status = 'active'),
         rc AS (SELECT rc.id, rc.status::text AS status FROM route_change_requests rc JOIN j ON rc.journey_id = j.id
@@ -239,14 +241,14 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
         upd AS (UPDATE route_change_requests t SET status = 'declined', resolved_by = ${r.staffId}::int,
             resolved_at = now(), resolution_note = ${r.messageToStudent}
           FROM rc WHERE t.id = rc.id AND t.status = 'pending' RETURNING t.id)
-      SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status`;
+      SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status`);
     return row;
   },
   async withdraw(r) {
     // plan_snapshot is to_jsonb(student_plans) taken at send (status 'sent', no confirmation): the
     // plan fields come from it; the confirmation from the checklist's assignment. A student assignee
     // confirmed in the app (student_acceptance), staff for them (admin_confirmation).
-    const [row] = await client.$queryRaw<WithdrawOutcome[]>`
+    const [row] = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<WithdrawOutcome[]>`
       WITH j AS (SELECT j.id, j.student_id, j.active_checklist_id FROM student_journeys j
           JOIN users u ON u.id = j.student_id AND u.role = 'student'
           WHERE j.student_id = ${r.studentId}::int AND j.status = 'active'
@@ -281,7 +283,7 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
         EXISTS (SELECT 1 FROM cur, c WHERE cur.status = 'sent' AND cur.version > c.plan_version) AS replacement,
         (SELECT version FROM cur) AS "planVersion",
         EXISTS (SELECT 1 FROM plan_withdrawals w, j, cur
-          WHERE w.journey_id = j.id AND w.restored_version = cur.version) AS withdrawn`;
+          WHERE w.journey_id = j.id AND w.restored_version = cur.version) AS withdrawn`);
     return row;
   },
 });
@@ -420,6 +422,7 @@ export function createPlanActions({
     try {
       seen = await store.send(row);
     } catch (error) {
+      if (isStudentDeactivated(error)) return STUDENT_DEACTIVATED;
       logError(`plan.send_failed student=${row.studentId} journey=${row.journeyId} by=${row.staffId}`, error);
       return { ok: false, code: "FAILED" };
     }
@@ -466,6 +469,7 @@ export function createPlanActions({
       await postEvent(studentId, { kind: "plan_confirmed", journeyId, version: planVersion, actorId: staff.userId });
       return { ok: true, checklistId, planVersion, templateRevision };
     } catch (error) {
+      if (isStudentDeactivated(error)) return STUDENT_DEACTIVATED;
       logError(
         `plan.confirm_failed student=${studentId} journey=${journeyId} version=${expectedPlanVersion} by=${staff.userId}`,
         error,
@@ -484,6 +488,7 @@ export function createPlanActions({
     try {
       seen = await store.decline(row);
     } catch (error) {
+      if (isStudentDeactivated(error)) return STUDENT_DEACTIVATED;
       logError(`plan.decline_failed student=${row.studentId} request=${row.requestId} by=${row.staffId}`, error);
       return { ok: false, code: "FAILED" };
     }
@@ -504,6 +509,7 @@ export function createPlanActions({
     try {
       seen = await store.withdraw({ ...row, staffId: staff.userId });
     } catch (error) {
+      if (isStudentDeactivated(error)) return STUDENT_DEACTIVATED;
       logError(`plan.withdraw_failed student=${row.studentId} by=${staff.userId}`, error);
       return { ok: false, code: "FAILED" };
     }

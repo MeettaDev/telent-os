@@ -5,10 +5,12 @@ import type { DuplicateMatch } from "@/features/students/types/create";
 import type { IntakeStore } from "./student-intake-actions";
 
 let mod: typeof import("./student-intake-actions");
+let active: typeof import("./student-active");
 
 before(async () => {
   Object.assign(process.env, testEnv);
   mod = await import("./student-intake-actions");
+  active = await import("./student-active");
 });
 
 let calls: unknown[][];
@@ -19,9 +21,9 @@ let updated: boolean | Error;
 let byEmail: { role: string; signedUp: boolean; match: DuplicateMatch | null } | null;
 let byName: DuplicateMatch | null;
 let student: { claimed: boolean } | null;
-let intakeUpdated: boolean;
+let intakeUpdated: boolean | Error;
 let revision: { revision: number } | null;
-let contact: { name: string; inserted: boolean } | null;
+let contact: { name: string; inserted: boolean } | null | Error;
 
 const uniqueViolation = () => Object.assign(new Error("duplicate"), { code: "23505" });
 
@@ -41,6 +43,7 @@ const store: IntakeStore = {
   },
   async updateIntake(row) {
     calls.push(["updateIntake", row]);
+    if (intakeUpdated instanceof Error) throw intakeUpdated;
     return intakeUpdated;
   },
   async journeyRevision(journeyId, studentId) {
@@ -49,6 +52,7 @@ const store: IntakeStore = {
   },
   async recordContact(row) {
     calls.push(["recordContact", row]);
+    if (contact instanceof Error) throw contact;
     return contact;
   },
   async updateUnclaimed(row) {
@@ -478,9 +482,12 @@ test("recordContact: invalid input is INVALID", async () => {
 // The guards live in the SQL itself; keep them from being dropped in an edit.
 test("sqlStore: the SQL keeps its guards", async () => {
   const sql: string[] = [];
+  // 16.1 guard statements come as prebuilt Prisma.Sql; the writes as tagged templates.
+  const guards: string[] = [];
   const client = {
-    $queryRaw: async (strings: TemplateStringsArray) => {
-      sql.push(strings.join("$").replace(/\s+/g, " "));
+    $queryRaw: async (strings: TemplateStringsArray | { sql: string }) => {
+      if ("sql" in strings) guards.push(strings.sql.replace(/\s+/g, " "));
+      else sql.push(strings.join("$").replace(/\s+/g, " "));
       return [];
     },
   } as unknown as Parameters<typeof mod.sqlStore>[0];
@@ -517,6 +524,16 @@ test("sqlStore: the SQL keeps its guards", async () => {
   });
   await sqlStore.staffOptions("");
   const [create, record, intake, options] = sql;
+  // recordContact and updateIntake each lock the student's journeys, then read the users row.
+  assert.equal(guards.length, 4);
+  assert.match(guards[0], /FROM student_journeys .* ORDER BY id FOR UPDATE/);
+  assert.match(guards[1], /FROM users WHERE id = \?::int FOR SHARE/);
+  // 16.1 review: updateUnclaimed then updates the users row, so it locks it FOR NO KEY UPDATE up
+  // front (no FOR SHARE -> update upgrade when the student has no journey to serialize on).
+  guards.length = 0;
+  await sqlStore.updateUnclaimed({ studentId: 41, name: "A", email: "a@gmail.com" });
+  assert.match(guards[0], /FROM student_journeys .* ORDER BY id FOR UPDATE/);
+  assert.match(guards[1], /FROM users WHERE id = \?::int FOR NO KEY UPDATE/);
   // An active staff owner, locked so a racing deactivation waits for this insert (or wins first).
   assert.match(
     create,
@@ -601,4 +618,17 @@ test("13.1 createStudent: no channel when nothing was created", async () => {
   byName = match;
   await actions().createStudent(input());
   assert.deepEqual(ensured, []);
+});
+
+// 16.1: the stores check the student under the journey lock and throw; the actions answer the code.
+test("16.1: intake edit, contact and unclaimed edit on a deactivated student are STUDENT_DEACTIVATED, nothing logged", async () => {
+  intakeUpdated = new active.StudentDeactivatedError();
+  contact = new active.StudentDeactivatedError();
+  updated = new active.StudentDeactivatedError();
+  const refused = { ok: false, code: "STUDENT_DEACTIVATED" };
+  assert.deepEqual(await actions().updateIntake(intake()), refused);
+  assert.deepEqual(await actions().recordContact(contactInput()), refused);
+  assert.deepEqual(await actions().updateUnclaimedStudent(edit()), refused);
+  assert.deepEqual(calls.map(([name]) => name), ["updateIntake", "recordContact", "updateUnclaimed"]);
+  assert.deepEqual(logged, []);
 });

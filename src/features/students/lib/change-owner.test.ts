@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import { StudentDeactivatedError } from "@/lib/server/student-deactivated";
 import { changeOwnerWith, type ChangeOwnerRow } from "./change-owner";
 
 // The Change owner rules (feature doc 15.3) with fake collaborators; the SQL, its history row and
 // the races run against Neon in src/lib/server/staff-accounts.db.test.ts.
 let staff: { userId: number } | null;
-let written: { from: number | null; to: number | null } | null;
+let written: { from: number | null; to: number | null } | null | Error;
 let current: { revision: number; ownerId: number | null } | null;
 let calls: unknown[][];
 let logged: string[];
@@ -22,6 +23,7 @@ const changeOwner = changeOwnerWith({
   getStaff: async () => staff,
   changeOwner: async (row: ChangeOwnerRow, staffId: number) => {
     calls.push(["changeOwner", row, staffId]);
+    if (written instanceof Error) throw written;
     return written;
   },
   journeyOwner: async (journeyId: string, studentId: number) => {
@@ -118,4 +120,16 @@ test("same revision, different owner, nothing written: the new owner isn't activ
   current = { revision: 4, ownerId: 7 };
   assert.deepEqual(await changeOwner(input()), { ok: false, code: "OWNER_UNAVAILABLE" });
   assert.deepEqual(logged, []);
+});
+
+test("16.1: a deactivated student is STUDENT_DEACTIVATED, with no further read and no log", async () => {
+  written = new StudentDeactivatedError();
+  assert.deepEqual(await changeOwner(input()), { ok: false, code: "STUDENT_DEACTIVATED" });
+  assert.deepEqual(calls.map(([name]) => name), ["changeOwner"]);
+  assert.deepEqual(logged, []);
+});
+
+test("16.1: any other store error still throws", async () => {
+  written = new Error("boom");
+  await assert.rejects(changeOwner(input()), { message: "boom" });
 });

@@ -158,6 +158,8 @@ export const topikStudentErrors = [
   "ALREADY_REGISTERED",
   "CERTIFICATE_HELD",
   "NOT_YET_OPEN",
+  // 16.1: the student's account is closed (copy: errors.studentDeactivated).
+  "STUDENT_DEACTIVATED",
 ] as const;
 export type TopikStudentError = (typeof topikStudentErrors)[number];
 export type TopikStudentResult =

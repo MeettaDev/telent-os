@@ -30,6 +30,7 @@ export function AskForFileDrawer({ open, onOpenChange, studentId, studentName }:
     try {
       const result = await undo.mutateAsync({ requestId });
       if (result.ok) toast.success(t.undone);
+      else if (result.code === "STUDENT_DEACTIVATED") toast.error(dictionary.errors.studentDeactivated);
       else toast.error(result.code === "TOO_LATE" ? t.tooLate : t.undoFailed);
     } catch {
       toast.error(t.undoFailed);

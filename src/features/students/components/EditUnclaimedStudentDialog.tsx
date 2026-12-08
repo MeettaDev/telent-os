@@ -64,7 +64,7 @@ export function EditUnclaimedStudentDialog({
         return;
       }
       // The row changed under us (signed up, removed): show the fresh list too.
-      if (result.code === "CLAIMED" || result.code === "NOT_FOUND")
+      if (result.code === "CLAIMED" || result.code === "NOT_FOUND" || result.code === "STUDENT_DEACTIVATED")
         void queryClient.invalidateQueries({ queryKey: studentKeys.all });
       setFailure(result);
     },
@@ -78,13 +78,15 @@ export function EditUnclaimedStudentDialog({
         ? s.addErrors.emailInUse
         : code === "NOT_FOUND"
           ? s.editErrors.notFound
+          : code === "STUDENT_DEACTIVATED"
+            ? dictionary.errors.studentDeactivated
           : code === "FORBIDDEN"
             ? s.addErrors.forbidden
             : code
               ? s.addErrors.failed
               : null;
   const formId = prefix + "form";
-  const done = code === "CLAIMED" || code === "NOT_FOUND";
+  const done = code === "CLAIMED" || code === "NOT_FOUND" || code === "STUDENT_DEACTIVATED";
 
   return (
     <StudentDialogFrame

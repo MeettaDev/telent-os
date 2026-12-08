@@ -60,6 +60,8 @@ export function usePlanSend(
         PLAN_CONFIRMED: p.errorConfirmed,
         FORBIDDEN: p.errorForbidden,
         FAILED: p.errorFailed,
+        // 16.1: shared copy.
+        STUDENT_DEACTIVATED: dictionary.errors.studentDeactivated,
       };
       setError(messages[result.code] ?? p.errorNetwork);
       // Reload the latest plan; the typed values stay because they live in this component.

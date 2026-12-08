@@ -246,10 +246,11 @@ export type SetNextActionInput = z.input<typeof setNextActionInputSchema>;
 /**
  * STALE: someone changed the journey since it was read; reload and try again.
  * OWNER_UNAVAILABLE: the picked owner is deactivated or no longer staff.
+ * STUDENT_DEACTIVATED (16.1): the student's account is closed.
  */
 export type SetNextActionResult =
   | { ok: true }
-  | { ok: false; code: "STALE" | "INVALID" | "NOT_FOUND" | "FORBIDDEN" | "OWNER_UNAVAILABLE" };
+  | { ok: false; code: "STALE" | "INVALID" | "NOT_FOUND" | "FORBIDDEN" | "OWNER_UNAVAILABLE" | "STUDENT_DEACTIVATED" };
 
 export type ChangeOwnerInput = z.input<typeof changeOwnerInputSchema>;
 export type OwnerChangeReason = (typeof ownerChangeReasons)[number];
@@ -261,4 +262,4 @@ export type OwnerChangeReason = (typeof ownerChangeReasons)[number];
  */
 export type ChangeOwnerResult =
   | { ok: true }
-  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "STALE" | "OWNER_UNAVAILABLE" };
+  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "STALE" | "OWNER_UNAVAILABLE" | "STUDENT_DEACTIVATED" };

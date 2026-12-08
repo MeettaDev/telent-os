@@ -172,7 +172,8 @@ export type SendPlanResult =
         | "STALE_PLAN"
         | "PLAN_CONFIRMED"
         | "FORBIDDEN"
-        | "FAILED";
+        | "FAILED"
+        | "STUDENT_DEACTIVATED";
     };
 
 /**
@@ -205,7 +206,7 @@ export type ConfirmForStudentInput = z.input<typeof confirmForStudentInputSchema
 /** Retrying a confirmed version returns the same checklist. FAILED: the server could not finish (try again). */
 export type ConfirmForStudentResult =
   | { ok: true; checklistId: string; planVersion: number; templateRevision: number }
-  | { ok: false; code: ConfirmCode | "FORBIDDEN" | "INVALID" | "FAILED" };
+  | { ok: false; code: ConfirmCode | "FORBIDDEN" | "INVALID" | "FAILED" | "STUDENT_DEACTIVATED" };
 
 /** Decline the pending change request (05.4). The message is shown to the student in the app. */
 export const declineChangeRequestInputSchema = z.strictObject({
@@ -226,7 +227,7 @@ export type DeclineChangeRequestInput = z.input<typeof declineChangeRequestInput
  */
 export type DeclineChangeRequestResult =
   | { ok: true }
-  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "ALREADY_RESOLVED" | "FAILED" };
+  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "ALREADY_RESOLVED" | "FAILED" | "STUDENT_DEACTIVATED" };
 
 /** 09.0 (10.2's Rejected → Accepted warning): withdraw a replacement plan sent over a confirmed checklist. */
 export const withdrawPlanReplacementInputSchema = z.strictObject({
@@ -242,4 +243,4 @@ export type WithdrawPlanReplacementInput = z.input<typeof withdrawPlanReplacemen
  */
 export type WithdrawPlanReplacementResult =
   | { ok: true; version: number }
-  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "STALE_VERSION" | "FAILED" };
+  | { ok: false; code: "FORBIDDEN" | "INVALID" | "NOT_FOUND" | "STALE_VERSION" | "FAILED" | "STUDENT_DEACTIVATED" };

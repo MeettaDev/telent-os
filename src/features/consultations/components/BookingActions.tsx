@@ -33,9 +33,12 @@ export function BookingActions({
   booking: ConsultationBooking;
   startsAt: string;
 }) {
-  const t = useLocale().dictionary.consultations;
-  const errors: Record<BookingActionError | "INVALID_LINK" | "failed", string> =
-    t.errors;
+  const { dictionary } = useLocale();
+  const t = dictionary.consultations;
+  const errors: Record<BookingActionError | "INVALID_LINK" | "failed", string> = {
+    ...t.errors,
+    STUDENT_DEACTIVATED: dictionary.errors.studentDeactivated,
+  };
   const { run: runAction, pending } = useStaffAction<Step>(errors);
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { StudentDeactivatedError } from "./student-deactivated";
 import { before, beforeEach, test } from "node:test";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { testEnv } from "./auth-test-utils";
@@ -36,11 +37,17 @@ let journeyActive: boolean;
 let logged: string[];
 let posted: [number, ChatEvent][];
 let postResult: "sent" | "failed";
+/** 16.1: the student carries the deactivated marker. */
+let closed: boolean;
 
 const store: OutcomeStore = {
   async transact(fn) {
     events.push("begin");
     const result = await fn({
+      async guardStudent(studentId) {
+        events.push(`guard:${studentId}`);
+        if (closed) throw new StudentDeactivatedError();
+      },
       async lockBooking(studentId, bookingId) {
         events.push(`lock:${studentId}:${bookingId}`);
         return booking;
@@ -76,6 +83,9 @@ const store: OutcomeStore = {
         nextActions.push({ journeyId, staffId, next });
         return journeyActive;
       },
+      async studentClosed() {
+        return closed;
+      },
     });
     events.push("commit");
     return result;
@@ -107,6 +117,7 @@ beforeEach(() => {
   logged = [];
   posted = [];
   postResult = "sent";
+  closed = false;
 });
 
 const actions = () =>
@@ -417,6 +428,7 @@ test("reschedule moves the same booking and records moved with old and new times
   assert.deepEqual(result, { ok: true, next: null, kept: true });
   assert.deepEqual(events, [
     "begin",
+    "guard:21",
     `lock:21:${BOOKING}`,
     `slot:${NEW}:${BOOKING}`,
     `setBooking:${BOOKING}:${JSON.stringify({ startsAt: NEW })}`,
@@ -507,6 +519,7 @@ test("walk-in creates the completed booking and the outcome together", async () 
   assert.deepEqual(result, { ok: true, next: { key: "checkBack", due: "2026-11-04" }, kept: false });
   assert.deepEqual(events, [
     "begin",
+    "guard:21",
     "lockJourney:21",
     `walkInState:j-1:${STARTS}`,
     `insertWalkIn:${JSON.stringify({ journeyId: "j-1", mode: "office", startsAt: STARTS, staffId: STAFF })}`,
@@ -681,4 +694,46 @@ test("13.3 refused, retried, rolled-back or forbidden saves post nothing", async
   staff = null;
   await actions().recordOutcome(completed()); // FORBIDDEN
   assert.deepEqual(posted, []);
+});
+
+// 16.1 (user decision): a past booking's outcome still records on a deactivated student; moving a
+// booking or a walk-in is refused after the journey and student locks, before the booking lock.
+test("16.1: a past booking's outcome, no-show and change of outcome still record on a deactivated student", async () => {
+  closed = true;
+  const kept = { ok: true, next: null, kept: true };
+  assert.deepEqual(await actions().recordOutcome(completed()), kept);
+  assert.equal(outcomes.length, 1);
+  booking = { ...booking!, status: "no_show", latest: null };
+  assert.deepEqual(await actions().recordOutcome(noShow()), kept);
+  booking = { ...booking!, status: "completed" };
+  assert.deepEqual(await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now" }), kept);
+  assert.equal(outcomes.length, 3);
+  assert.ok(!events.some((e) => e.startsWith("guard:")), "record never asks");
+  // Security review: only the outcome is saved; no next action and no owner fill.
+  assert.deepEqual(nextActions, []);
+});
+
+test("sqlOutcomeTx: studentClosed locks the journey as the next-action UPDATE would, then reads the student", async () => {
+  const seen: string[] = [];
+  const answers: unknown[][] = [[{ id: "j-1" }], [{ deactivated: true }]];
+  const tx = mod.sqlOutcomeTx(async (query) => {
+    seen.push(query.sql);
+    return answers.shift() ?? [];
+  });
+  assert.equal(await tx.studentClosed("j-1"), true);
+  assert.match(seen[0], /FROM student_journeys/);
+  assert.match(seen[0], /FOR NO KEY UPDATE/);
+  assert.match(seen[1], /JOIN users u/);
+});
+
+test("16.1: reschedule and walk-in on a deactivated student are STUDENT_DEACTIVATED, nothing written or posted", async () => {
+  closed = true;
+  const refused = { ok: false, code: "STUDENT_DEACTIVATED" };
+  assert.deepEqual(await actions().rescheduleBooking(move()), refused);
+  assert.deepEqual(await actions().recordOutcome(move({ result: "moved" })), refused);
+  assert.deepEqual(await actions().recordWalkIn(walk()), refused);
+  assert.deepEqual(events, ["begin", "guard:21", "begin", "guard:21", "begin", "guard:21"]);
+  assert.deepEqual(outcomes, []);
+  assert.deepEqual(posted, []);
+  assert.deepEqual(logged, []);
 });

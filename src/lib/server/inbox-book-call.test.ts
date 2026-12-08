@@ -144,3 +144,23 @@ test("the guarded insert finding nothing: completed consultation, else SLOT_UNAV
   assert.deepEqual(await run(book()), { ok: false, code: "CONSULTATION_COMPLETED" });
   assert.deepEqual(events, []);
 });
+
+// 16.1: the insert runs behind the student's journey lock and users FOR SHARE, in one transaction.
+test("16.1: sqlBookCallStore.book locks the journeys, then refuses a deactivated student before the insert", async () => {
+  const seen: string[] = [];
+  const answers: unknown[][] = [[{ id: "j-7" }], [{ deactivated: true }]];
+  const run = async (query: { sql: string }) => {
+    seen.push(query.sql.replace(/\s+/g, " "));
+    return answers.shift() ?? [];
+  };
+  let transactions = 0;
+  const store = mod.sqlBookCallStore(run, async (fn) => {
+    transactions++;
+    return fn(run);
+  });
+  assert.equal(await store.book(7, "online", new Date(NOW + 86_400_000)), null);
+  assert.equal(transactions, 1);
+  assert.equal(seen.length, 2);
+  assert.match(seen[0], /FROM student_journeys .* ORDER BY id FOR UPDATE/);
+  assert.match(seen[1], /FROM users WHERE id = \?::int FOR SHARE/);
+});

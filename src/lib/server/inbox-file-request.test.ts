@@ -214,6 +214,8 @@ let streamDown: boolean;
 let sendDown: boolean;
 let lookupMisses: number;
 let restoreFails: number;
+/** 16.1: the student is deactivated by the time restoreDue holds the journey lock (a racing delete). */
+let closedUnderLock: boolean;
 let now: number;
 
 beforeEach(() => {
@@ -230,6 +232,7 @@ beforeEach(() => {
   sendDown = false;
   lookupMisses = 0;
   restoreFails = 0;
+  closedUnderLock = false;
   now = NOW;
 });
 
@@ -241,7 +244,11 @@ const store: FileRequestStore = {
       const c = rowsFor.get(studentId)?.checklist;
       if (c) c.steps = c.steps.map((s) => (s.id === stepId ? { ...s, dueAt } : s));
     }),
-  restoreDue: async (studentId, stepId, expected, previous) => {
+  restoreDue: async (studentId, stepId, expected, previous, options) => {
+    if (options?.refuseDeactivated && (closedUnderLock || rowsFor.get(studentId)?.studentActive === false)) {
+      const { StudentDeactivatedError } = await import("./student-deactivated");
+      throw new StudentDeactivatedError();
+    }
     if (restoreFails > 0) {
       restoreFails -= 1;
       throw new Error("connection lost");
@@ -484,6 +491,38 @@ test("undo within 15 s soft-deletes the card and restores the previous due date 
   assert.deepEqual(await mod.createUndoFileRequest(d)({ requestId }), { ok: true });
   assert.deepEqual(deleted, [messageId()]);
   assert.equal(restores.length, 2);
+});
+
+test("16.1 undo on a deactivated student: STUDENT_DEACTIVATED before the card is deleted; nothing restored", async () => {
+  const d = deps();
+  await mod.createAskForFile(d)(ask());
+  rowsFor.get(7)!.studentActive = false;
+  assert.deepEqual(await mod.createUndoFileRequest(d)({ requestId }), { ok: false, code: "STUDENT_DEACTIVATED" });
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(restores, []);
+});
+
+test("16.1 undo racing a delete: the restore refuses under the journey lock; the date stays", async () => {
+  const d = deps();
+  await mod.createAskForFile(d)(ask());
+  closedUnderLock = true;
+  assert.deepEqual(await mod.createUndoFileRequest(d)({ requestId }), { ok: false, code: "STUDENT_DEACTIVATED" });
+  assert.deepEqual(restores, []);
+});
+
+test("16.1 sqlFileRequestStore.restoreDue with refuseDeactivated: journey lock, then the users row FOR SHARE, no UPDATE", async () => {
+  const seen: string[] = [];
+  const run = async (query: { sql: string }) => {
+    seen.push(query.sql);
+    if (/FROM users WHERE id/.test(query.sql)) return [{ deactivated: true }];
+    return [];
+  };
+  const store = mod.sqlFileRequestStore(run, (fn) => fn(run));
+  const { StudentDeactivatedError } = await import("./student-deactivated");
+  await assert.rejects(store.restoreDue(7, "s", "2026-12-10T17:29:59.000Z", null, { refuseDeactivated: true }), StudentDeactivatedError);
+  assert.match(seen[0], /FOR UPDATE OF j/);
+  assert.match(seen[1], /FROM users WHERE id/);
+  assert.ok(!seen.some((q) => /UPDATE task_steps/.test(q)));
 });
 
 test("undo: the restore failing once answers CHAT_FAILED; the retry restores the previous date", async () => {

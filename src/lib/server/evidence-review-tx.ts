@@ -16,6 +16,7 @@ import {
   type PaperAttempt,
 } from "./plan-confirmation-papers";
 import { dbTransact, type RunSql } from "./sql";
+import { assertStudentActive } from "./student-active";
 import { fillPlaceholders } from "./student-checklist";
 import { checklistTopikTarget, latestRecord, outcomesOf } from "./step-records";
 import { loadVisaFacts, type VisaAttempt, type VisaFacts } from "./visa-papers";
@@ -181,6 +182,8 @@ export function sqlDecideTx(run: RunSql): DecideTx {
         SELECT j.id FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
         WHERE j.student_id = ${studentId}::int AND j.status = 'active' FOR UPDATE OF j`);
       if (locked.length === 0) return null;
+      // 16.1: after the journey lock, the student's users row (FOR SHARE).
+      await assertStudentActive(run, studentId);
       // Its own statement after the lock, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId",

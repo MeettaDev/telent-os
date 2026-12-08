@@ -5,7 +5,8 @@ import { postChatEvent, type PostResult } from "./chat-events";
 import { consultationDates, consultationTimes, consultationTimezone, isSlotInWindow, toStartsAt, yangonDate } from "./consultation-slots";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
-import { runDb, type RunSql } from "./sql";
+import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
+import { isStudentDeactivated, lockStudentThenCheck } from "./student-active";
 
 // Book a call (13.4): staff book a consultation for a student from the same open slots the student
 // sees, under the same rules as meetta-v3 server/consultation (handler-factory.ts bookings, and
@@ -172,7 +173,8 @@ const studentRow = z.object({
   openPurpose: z.enum(["consultation", "interview_practice"]).nullable(),
 });
 
-export const sqlBookCallStore = (run: RunSql): BookCallStore => ({
+/** `transact`: book's own transaction (default: the caller's, e.g. a db test's rolled-back one). */
+export const sqlBookCallStore = (run: RunSql, transact: Transact = (fn) => fn(run)): BookCallStore => ({
   async student(studentId) {
     const [raw] = await run(sql`
       SELECT (u."deactivatedAt" IS NULL) AS active, j.id AS "journeyId",
@@ -213,7 +215,11 @@ export const sqlBookCallStore = (run: RunSql): BookCallStore => ({
     const local = sql`(${start} AT TIME ZONE ${zone})`;
     const today = sql`(now() AT TIME ZONE ${zone})::date`;
     try {
-      const [row] = await run(sql`
+      const row = await transact(async (tx) => {
+        // 16.1: the student's journeys, then their users row FOR SHARE (the mobile delete's order),
+        // so a racing delete either waits for this booking (and cancels it) or wins and refuses it.
+        await lockStudentThenCheck(tx, studentId);
+        const [inserted] = await tx(sql`
         INSERT INTO booking AS b (journey_id, mode, starts_at, timezone, purpose)
         SELECT j.id, ${mode}, ${start}, ${consultationTimezone}, 'consultation'
         FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student' AND u."deactivatedAt" IS NULL
@@ -225,14 +231,23 @@ export const sqlBookCallStore = (run: RunSql): BookCallStore => ({
           AND NOT ${blockOverlaps(start)}
           AND NOT EXISTS (SELECT 1 FROM booking c WHERE c.journey_id = j.id AND c.status = 'completed' AND c.purpose = 'consultation')
         RETURNING b.id::text AS id, b.starts_at AS "startsAt", b.mode, b.status::text AS status`);
+        return inserted;
+      });
       return row ? bookedRow.parse(row) : null;
     } catch (error) {
       // Either partial unique index (per slot, per journey); the Neon adapter drops the name, so the caller re-reads.
       if (isUniqueViolation(error)) return "CONFLICT";
+      // Nothing inserted; the caller's re-read answers STUDENT_DEACTIVATED.
+      if (isStudentDeactivated(error)) return null;
       throw error;
     }
   },
 });
 
-export const bookCallDeps = (getStaff: GetStaff): Deps => ({ getStaff, store: sqlBookCallStore(runDb), now: Date.now, postChatEvent });
+export const bookCallDeps = (getStaff: GetStaff): Deps => ({
+  getStaff,
+  store: sqlBookCallStore(runDb, dbTransact),
+  now: Date.now,
+  postChatEvent,
+});
 

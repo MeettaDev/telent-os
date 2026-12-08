@@ -13,6 +13,7 @@ import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { dbTransact, type RunSql } from "./sql";
 import { applicationStartSql, latestRecord, recordInTx, sqlStepRecordTx } from "./step-records";
+import { guardedWrite, isStudentDeactivated } from "./student-active";
 
 // Staff actions on a booking and the My Work tile count (feature doc 03.5). Both purposes take the
 // actions; Complete on an interview practice (09.0, 10 Q9) runs completePractice instead.
@@ -66,13 +67,25 @@ export const sqlStore = (
   client: Pick<typeof db, "$queryRaw">,
 ): BookingStore => ({
   async update(action, bookingId, userId, link) {
-    const rows = await client.$queryRaw<unknown[]>`
-      WITH b AS (
-        UPDATE booking b ${change[action](userId, link ?? null)} AND b.id = ${bookingId}::uuid
-          AND ${ANY_PURPOSE}
-        RETURNING b.*)
-      ${bookingSelect(sql`b`, STARTED)}`;
-    return rows[0] ?? null;
+    const write = async (c: Pick<typeof db, "$queryRaw">) => {
+      const rows = await c.$queryRaw<unknown[]>`
+        WITH b AS (
+          UPDATE booking b ${change[action](userId, link ?? null)} AND b.id = ${bookingId}::uuid
+            AND ${ANY_PURPOSE}
+          RETURNING b.*)
+        ${bookingSelect(sql`b`, STARTED)}`;
+      return rows[0] ?? null;
+    };
+    // 16.1: Delayed and the meeting link serve a call still to come, so a deactivated student
+    // refuses them (journeys, then users: the delete's order). Complete and No-show on a past
+    // booking still record (user decision).
+    if (action !== "delayed" && action !== "link") return write(client);
+    const [owner] = await client.$queryRaw<unknown[]>(sql`
+      SELECT j.student_id AS "studentId" FROM booking b JOIN student_journeys j ON j.id = b.journey_id
+      WHERE b.id = ${bookingId}::uuid AND ${ANY_PURPOSE}`);
+    const parsed = z.object({ studentId: z.number().int() }).safeParse(owner);
+    if (!parsed.success) return write(client);
+    return guardedWrite(client, parsed.data.studentId, write);
   },
   async find(bookingId) {
     const rows = await client.$queryRaw<unknown[]>`
@@ -249,7 +262,13 @@ export function createBookingActions({
         : bookingActionInputSchema.safeParse(input);
     if (!parsed.success) return { ok: false, code: "INVALID" };
     const { bookingId, link } = { link: undefined, ...parsed.data };
-    const updated = await store.update(action, bookingId, staff.userId, link);
+    let updated: unknown;
+    try {
+      updated = await store.update(action, bookingId, staff.userId, link);
+    } catch (error) {
+      if (isStudentDeactivated(error)) return { ok: false, code: "STUDENT_DEACTIVATED" };
+      throw error;
+    }
     if (!updated) {
       const found = await store.find(bookingId);
       const practice = stateRow.safeParse(found);

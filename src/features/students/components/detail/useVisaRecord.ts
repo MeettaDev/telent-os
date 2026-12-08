@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { recordStepOutcome } from "@/app/(workspace)/students/step-record-actions";
 import { studentKeys } from "@/features/students/queries";
+import { useLocale } from "@/providers/locale-provider";
 import type { RecordCode } from "@/lib/server/step-records";
 
 // Saves one visa step record for the embassy details and result dialogs (feature doc 11.2):
@@ -25,7 +26,14 @@ export type VisaSaveInput = {
 
 type SaveResult = { ok: true } | { ok: false; code: RecordCode | "failed" };
 
-const CLOSE_ON: readonly string[] = ["STEP_NOT_OPEN", "LOCKED_AFTER_HAND_IN", "LOCKED_AFTER_ARRIVAL", "NOT_FOUND", "UNAUTHORIZED"];
+const CLOSE_ON: readonly string[] = [
+  "STEP_NOT_OPEN",
+  "LOCKED_AFTER_HAND_IN",
+  "LOCKED_AFTER_ARRIVAL",
+  "NOT_FOUND",
+  "UNAUTHORIZED",
+  "STUDENT_DEACTIVATED",
+];
 
 export function useVisaRecord({
   saved,
@@ -40,6 +48,7 @@ export function useVisaRecord({
   onStale: () => void;
 }) {
   const queryClient = useQueryClient();
+  const { dictionary } = useLocale();
   const busy = useRef(false);
   const sent = useRef<{ key: string; id: string } | null>(null);
   const [pending, setPending] = useState(false);
@@ -77,7 +86,9 @@ export function useVisaRecord({
       onClose();
       return null;
     }
-    const message = errors[result.code] ?? errors.failed;
+    // 16.1: the closed-account copy is shared, not a visa error.
+    const message =
+      result.code === "STUDENT_DEACTIVATED" ? dictionary.errors.studentDeactivated : (errors[result.code] ?? errors.failed);
     if (result.code === "STALE" || CLOSE_ON.includes(result.code)) {
       toast.error(message);
       if (result.code === "STALE") onStale();

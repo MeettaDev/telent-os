@@ -7,16 +7,18 @@ import { Prisma } from "./generated/prisma/client";
 import type { DetailStore, NextActionRow } from "./student-detail";
 
 let mod: typeof import("./student-detail");
+let active: typeof import("./student-active");
 
 before(async () => {
   Object.assign(process.env, testEnv);
   mod = await import("./student-detail");
+  active = await import("./student-active");
 });
 
 let calls: unknown[][];
 let staff: { userId: number } | null;
 let found: unknown;
-let updated: boolean;
+let updated: boolean | Error;
 let current: { revision: number; ownerId: number | null } | null;
 let logged: string[];
 
@@ -176,6 +178,7 @@ const store: DetailStore = {
   },
   async setNextAction(row, staffId) {
     calls.push(["setNextAction", row, staffId]);
+    if (updated instanceof Error) throw updated;
     return updated;
   },
   async changeOwner() {
@@ -497,6 +500,13 @@ test("setNextAction: no staff session is FORBIDDEN before anything is read", asy
   assert.deepEqual(calls, []);
 });
 
+test("setNextAction: a deactivated student (checked under the write's locks) is STUDENT_DEACTIVATED, nothing else read", async () => {
+  updated = new active.StudentDeactivatedError();
+  assert.deepEqual(await actions().setNextAction(input()), { ok: false, code: "STUDENT_DEACTIVATED" });
+  assert.deepEqual(calls.map(([name]) => name), ["setNextAction"]);
+  assert.deepEqual(logged, []);
+});
+
 test("setNextAction: invalid input is INVALID without a write", async () => {
   const yesterday = new Date(Date.now() - 86_400_000 * 2).toISOString().slice(0, 10);
   for (const bad of [
@@ -597,9 +607,13 @@ test("sqlDetailStore: setNextAction takes only an active staff owner, locked aga
     3,
   );
   assert.match(
-    seen[0].sql,
+    seen[2].sql,
     /EXISTS \( SELECT 1 FROM users WHERE id = \$::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)/,
   );
+  // 16.1: the student's journeys, then the users row, before the write (the mobile delete's order).
+  assert.match(seen[0].sql, /FROM student_journeys WHERE student_id = \$::int AND status = 'active' ORDER BY id FOR UPDATE/);
+  assert.match(seen[1].sql, /"deactivatedAt" IS NOT NULL AS deactivated FROM users WHERE id = \$::int FOR SHARE/);
+  assert.deepEqual(seen[1].values, [21]);
 });
 
 // The rule lives in the SQL: a self-signed-up student came in by the app, whatever staff record later.
@@ -653,11 +667,11 @@ test("sqlDetailStore 15.3: setNextAction writes its history row from RETURNING o
     { studentId: 21, journeyId: "j-1", expectedRevision: 4, customAction: null, nextCheck: null, turn: "meetta", ownerId: 7 },
     3,
   );
-  const sql = flat(seen[0]);
+  const sql = flat(seen[2]);
   assert.match(sql, /AND revision = \$ AND \(\$::int IS NULL OR EXISTS/);
   assert.match(sql, /RETURNING id, old\.owner_id AS f, new\.owner_id AS t\)/);
   assert.match(sql, /INSERT INTO student_owner_changes \(journey_id, from_owner_id, to_owner_id, reason, changed_by\) SELECT id, f, t, \$::owner_change_reason, \$::int FROM c WHERE f IS DISTINCT FROM t/);
-  assert.deepEqual(seen[0].values.slice(-2), ["next_action", 3], "reason, and changed_by is the session user");
+  assert.deepEqual(seen[2].values.slice(-2), ["next_action", 3], "reason, and changed_by is the session user");
 });
 
 test("sqlDetailStore 15.3: changeOwner is one statement that touches only owner and revision", async () => {
@@ -666,8 +680,8 @@ test("sqlDetailStore 15.3: changeOwner is one statement that touches only owner 
     await mod.sqlDetailStore(client).changeOwner({ studentId: 21, journeyId: "j-1", expectedRevision: 4, ownerId: 9 }, 3),
     null,
   );
-  assert.equal(seen.length, 1);
-  const sql = flat(seen[0]);
+  assert.equal(seen.length, 3, "guard (2) + one write statement");
+  const sql = flat(seen[2]);
   assert.match(sql, /UPDATE student_journeys SET owner_id = \$::int, revision = revision \+ 1 WHERE/);
   assert.match(sql, /AND status = 'active' AND revision = \$ AND owner_id IS DISTINCT FROM \$::int/);
   assert.match(
@@ -675,7 +689,7 @@ test("sqlDetailStore 15.3: changeOwner is one statement that touches only owner 
     /EXISTS \( SELECT 1 FROM users WHERE id = \$::int AND role IN \('admin', 'super_admin'\) AND "deactivatedAt" IS NULL FOR SHARE\)/,
   );
   assert.match(sql, /SELECT id, f, t, \$::owner_change_reason, \$::int FROM c WHERE f IS DISTINCT FROM t/);
-  assert.deepEqual(seen[0].values.slice(-2), ["change_owner", 3]);
+  assert.deepEqual(seen[2].values.slice(-2), ["change_owner", 3]);
   assert.doesNotMatch(sql, /next_actor|custom_action|next_check/);
 });
 

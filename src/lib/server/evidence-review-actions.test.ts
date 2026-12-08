@@ -840,3 +840,34 @@ test("chat (paper scope): a bank-balance close with the issue date posts each pa
     line("paper_approved", "rev-2", "Paper C"),
   ]);
 });
+
+// 16.1: the journey lock throws for a deactivated student; the decision rolls back, no chat event.
+test("16.1: a decision on a deactivated student is STUDENT_DEACTIVATED, nothing written or posted", async () => {
+  const { StudentDeactivatedError } = await import("./student-active");
+  const closed: DecideStore = {
+    transact: (fn) =>
+      store.transact((tx) =>
+        fn({
+          ...tx,
+          async lockJourney() {
+            throw new StudentDeactivatedError();
+          },
+        }),
+      ),
+  };
+  const posted: unknown[] = [];
+  const before = writes.length;
+  assert.deepEqual(
+    await mod.decideSubmission(approve(), {
+      getStaff: async () => ({ userId: REVIEWER }),
+      store: closed,
+      postEvent: async (...args) => {
+        posted.push(args);
+        return "sent" as const;
+      },
+    }),
+    { ok: false, code: "STUDENT_DEACTIVATED" },
+  );
+  assert.equal(writes.length, before);
+  assert.deepEqual(posted, []);
+});

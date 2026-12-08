@@ -37,11 +37,11 @@ import type { ApplicationRecord } from "./application-types";
 
 type Code =
   | "UNAUTHORIZED" | "NOT_FOUND" | "STEP_NOT_OPEN" | "STALE" | "RECORD_LOCKED"
-  | "RECEIPT_MISSING" | "FILE_REQUIRED" | "FILE_INVALID" | "PLAN_PENDING" | "INVALID";
+  | "RECEIPT_MISSING" | "FILE_REQUIRED" | "FILE_INVALID" | "PLAN_PENDING" | "INVALID" | "STUDENT_DEACTIVATED";
 type Outcome = { ok: true; recordId: string } | { ok: false; code: Code };
 
 /** Errors that mean the step moved on or the sheet's `latest` is old: the sheet closes and the page refetches. */
-const closing: Code[] = ["STALE", "RECORD_LOCKED", "STEP_NOT_OPEN", "NOT_FOUND", "UNAUTHORIZED"];
+const closing: Code[] = ["STALE", "RECORD_LOCKED", "STEP_NOT_OPEN", "NOT_FOUND", "UNAUTHORIZED", "STUDENT_DEACTIVATED"];
 
 export type RecordApplicationSheetProps = {
   open: boolean;
@@ -113,6 +113,8 @@ function RecordForm({
   const app = dictionary.studentWorkspace.application;
   const t = app.sheet;
   const message = (code: string) => {
+    // 16.1: shared copy, not an application error.
+    if (code === "STUDENT_DEACTIVATED") return dictionary.errors.studentDeactivated;
     const text: unknown = Object.entries(app.errors).find(([key]) => key === code)?.[1];
     return typeof text === "string" ? text : app.errors.failed;
   };

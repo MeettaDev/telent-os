@@ -51,7 +51,9 @@ export type StaffUploadCode =
   | "FILE_TOO_LARGE"
   | "UPLOAD_MISMATCH"
   | "TOO_MANY_PENDING"
-  | "UNAVAILABLE";
+  | "UNAVAILABLE"
+  // 16.1: the student's account is closed.
+  | "STUDENT_DEACTIVATED";
 export type CreateStaffUploadResult =
   | {
       ok: true;
@@ -99,6 +101,8 @@ export type StaffStep = {
   id: string; taskId: string; taskKey: string; stepKey: string; journeyId: string; status: string;
   /** Status of application-result on the same task (null: none). */
   resultStatus: string | null;
+  /** 16.1: the student carries the deactivated marker. */
+  studentDeactivated: boolean;
 };
 export type StaffFile = {
   id: string;
@@ -119,7 +123,7 @@ export type StaffUploadStore = {
   pendingCount(stepId: string): Promise<number>;
   insert(file: Omit<StaffFile, "completedAt"> & { journeyId: string; taskId: string; taskStepId: string }): Promise<void>;
   /** A file on the student's journey uploaded by staff, or null. */
-  file(studentId: number, fileId: string): Promise<StaffFile | null>;
+  file(studentId: number, fileId: string): Promise<(StaffFile & { studentDeactivated: boolean }) | null>;
   /** Stamps completed_at once; returns it. */
   complete(fileId: string): Promise<string | null>;
   /** Removes an unattached, incomplete row (a failed upload). */
@@ -136,7 +140,7 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
         SELECT s.id::text, s.task_id::text AS "taskId", t.task_key AS "taskKey", s.step_key AS "stepKey",
           t.journey_id AS "journeyId", s.status::text AS status,
           (SELECT r.status::text FROM task_steps r WHERE r.task_id = t.id AND r.step_key = 'application-result'
-            LIMIT 1) AS "resultStatus"
+            LIMIT 1) AS "resultStatus", u."deactivatedAt" IS NOT NULL AS "studentDeactivated"
         FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
           JOIN student_checklist_tasks ct ON ct.checklist_id = j.active_checklist_id AND ct.journey_id = j.id
           JOIN tasks t ON t.id = ct.task_id
@@ -146,6 +150,7 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
         ? z.object({
             id: z.string(), taskId: z.string(), taskKey: z.string(), stepKey: z.string(),
             journeyId: z.string(), status: z.string(), resultStatus: z.string().nullable(),
+            studentDeactivated: z.boolean(),
           }).parse(row)
         : null;
     },
@@ -176,7 +181,8 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
     async file(studentId, fileId) {
       const [row] = await run(sql`
         SELECT e.id::text, e.name, e.storage_key AS "storageKey", e.mime_type AS "mimeType",
-          e.size_bytes::int AS "sizeBytes", e.completed_at AS "completedAt", e.uploaded_by AS "uploadedBy"
+          e.size_bytes::int AS "sizeBytes", e.completed_at AS "completedAt", e.uploaded_by AS "uploadedBy",
+          (SELECT st."deactivatedAt" IS NOT NULL FROM users st WHERE st.id = j.student_id) AS "studentDeactivated"
         FROM evidence_files e JOIN student_journeys j ON j.id = e.journey_id
           JOIN users s ON s.id = e.uploaded_by AND s.role IN ('admin', 'super_admin')
         WHERE e.id = ${fileId}::uuid AND j.student_id = ${studentId}::int`);
@@ -184,6 +190,7 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
         ? z.object({
             id: z.string(), name: z.string(), storageKey: z.string(), mimeType: z.string(),
             sizeBytes: z.number().int(), completedAt: iso.nullable(), uploadedBy: z.number().int(),
+            studentDeactivated: z.boolean(),
           }).parse(row)
         : null;
     },
@@ -218,6 +225,9 @@ export async function createStaffUpload(input: unknown, deps: Deps): Promise<Cre
   const store = deps.store ?? sqlStaffUploadStore(runDb);
   const step = await store.step(studentId, stepId);
   if (!step || !(STAFF_FILE_STEPS as readonly string[]).includes(step.stepKey)) return fail("NOT_FOUND");
+  // 16.1: a plain read, no lock: an upload is only staged; the record that attaches it is refused
+  // under the journey lock (step-records), and the 24 h cleanup removes an unattached row.
+  if (step.studentDeactivated) return fail("STUDENT_DEACTIVATED");
   // Record result uploads the invoice before Save, while tuition is still locked (10.2).
   const invoiceBeforeResult = step.stepKey === "acceptance-tuition" && step.resultStatus === "current";
   if (step.status === "locked" && !invoiceBeforeResult) return fail("STEP_NOT_OPEN");
@@ -256,6 +266,7 @@ export async function completeStaffUpload(input: unknown, deps: Deps): Promise<C
   const store = deps.store ?? sqlStaffUploadStore(runDb);
   const file = await store.file(parsed.data.studentId, parsed.data.fileId);
   if (!file || file.uploadedBy !== staff.userId) return fail("NOT_FOUND");
+  if (file.studentDeactivated) return fail("STUDENT_DEACTIVATED");
   const done = (completedAt: string) =>
     ({ ok: true, file: { id: file.id, name: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, completedAt } }) as const;
   if (file.completedAt) return done(file.completedAt);

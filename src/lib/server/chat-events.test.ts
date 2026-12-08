@@ -188,3 +188,12 @@ test("a Stream failure or missing secret is logged with kind, base id and code o
   ]);
   assert.ok(logged.every((line) => !/secret|Nang Mya|Father|test-secret/i.test(line)));
 });
+
+// 16.1: every server-side event checks the student first (a past booking's outcome still records on
+// a deactivated student, but posts nothing into the frozen channel).
+test("16.1: an event for a deactivated student is skipped even when the channel exists, nothing sent", async () => {
+  students.delete(7);
+  assert.equal(await post(7, staffEvents[0][0]), "skipped");
+  assert.deepEqual(sent, []);
+  assert.deepEqual(ensured, []);
+});

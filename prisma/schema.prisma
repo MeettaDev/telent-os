@@ -570,6 +570,8 @@ model users {
   staff_audit_events_staff_audit_events_actor_idTousers               staff_audit_events[]      @relation("staff_audit_events_actor_idTousers")
   staff_audit_events_staff_audit_events_target_idTousers              staff_audit_events[]      @relation("staff_audit_events_target_idTousers")
   step_records                                                        step_records[]
+  student_account_events_student_account_events_actor_idTousers       student_account_events[]  @relation("student_account_events_actor_idTousers")
+  student_account_events_student_account_events_student_idTousers     student_account_events[]  @relation("student_account_events_student_idTousers")
   student_checklists                                                  student_checklists[]
   student_contacts_student_contacts_recorded_byTousers                student_contacts[]        @relation("student_contacts_recorded_byTousers")
   student_contacts_student_contacts_student_idTousers                 student_contacts[]        @relation("student_contacts_student_idTousers")
@@ -1014,6 +1016,19 @@ model chat_reply_templates {
   users_chat_reply_templates_updated_byTousers  users?    @relation("chat_reply_templates_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([created_at(sort: Desc), id], map: "chat_reply_templates_active", where: raw("(archived_at IS NULL)"))
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model student_account_events {
+  id                                             Int      @id @default(autoincrement())
+  student_id                                     Int?
+  actor_id                                       Int?
+  action                                         String
+  created_at                                     DateTime @default(now()) @db.Timestamptz(6)
+  users_student_account_events_actor_idTousers   users?   @relation("student_account_events_actor_idTousers", fields: [actor_id], references: [id], onUpdate: NoAction)
+  users_student_account_events_student_idTousers users?   @relation("student_account_events_student_idTousers", fields: [student_id], references: [id], onUpdate: NoAction)
+
+  @@index([student_id, created_at], map: "student_account_events_student_idx")
 }
 
 enum account_role {

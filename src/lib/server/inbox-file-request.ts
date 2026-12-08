@@ -20,6 +20,7 @@ import { paperStatusOf, stageRequirement } from "./evidence-review-papers";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
+import { assertStudentActive, isStudentDeactivated } from "./student-active";
 import { fillPlaceholders, type HeaderRow } from "./student-checklist";
 import { deriveVisa, loadVisaFacts, type VisaAttempt } from "./visa-papers";
 
@@ -46,7 +47,7 @@ export type AskForFileResult =
   | { ok: false; code: "CHAT_FAILED"; dueAt: string | null };
 export type UndoFileRequestResult =
   | { ok: true }
-  | { ok: false; code: "FORBIDDEN" | "TOO_LATE" | "NOT_FOUND" | "CHAT_FAILED" };
+  | { ok: false; code: "FORBIDDEN" | "TOO_LATE" | "NOT_FOUND" | "CHAT_FAILED" | "STUDENT_DEACTIVATED" };
 
 /** One attempt of a step as the rules read it (reviews without a paper code are attempt scope). */
 export type StepAttempt = {
@@ -97,8 +98,17 @@ export type FileRequestStore = {
     studentId: number,
     fn: (rows: FileRows | null, setDue: (stepId: string, dueAt: string) => Promise<void>) => Promise<T>,
   ): Promise<T>;
-  /** Under the journey lock: due_at = previous only while it still equals `expected`. */
-  restoreDue(studentId: number, stepId: string, expected: string, previous: string | null): Promise<boolean>;
+  /**
+   * Under the journey lock: due_at = previous only while it still equals `expected`.
+   * `refuseDeactivated` (staff Undo, 16.1): throws StudentDeactivatedError for a deactivated student.
+   */
+  restoreDue(
+    studentId: number,
+    stepId: string,
+    expected: string,
+    previous: string | null,
+    options?: { refuseDeactivated?: boolean },
+  ): Promise<boolean>;
 };
 
 const OPEN = new Set(["current", "changes_requested"]);
@@ -382,12 +392,15 @@ export function createUndoFileRequest(deps: Deps) {
       // A repeat after a lost response skips the window and the delete; the restore is compare-and-set.
       if (!card.deleted) {
         if (deps.now() - card.createdAt > UNDO_WINDOW_MS) return { ok: false, code: "TOO_LATE" };
+        // 16.1: refused before the card goes; restoreDue checks again under the journey lock.
+        if ((await deps.store.read(studentId))?.studentActive === false) return { ok: false, code: "STUDENT_DEACTIVATED" };
         await stream.softDelete(messageId);
       }
       const { taskStepId, dueAt, previousDueAt } = action.data;
-      await deps.store.restoreDue(studentId, taskStepId, dueAt, previousDueAt ?? null);
+      await deps.store.restoreDue(studentId, taskStepId, dueAt, previousDueAt ?? null, { refuseDeactivated: true });
       return { ok: true };
     } catch (error) {
+      if (isStudentDeactivated(error)) return { ok: false, code: "STUDENT_DEACTIVATED" };
       deps.log(`inbox.file_request_undo_failed by=${staff.userId} ${errorTag(error)}`);
       return { ok: false, code: "CHAT_FAILED" };
     }
@@ -518,9 +531,10 @@ export const sqlFileRequestStore = (run: RunSql, transact: Transact, now: () => 
         await tx(sql`UPDATE task_steps SET due_at = ${dueAt}::timestamptz WHERE id = ${stepId}::uuid`);
       });
     }),
-  restoreDue: (studentId, stepId, expected, previous) =>
+  restoreDue: (studentId, stepId, expected, previous, options) =>
     transact(async (tx) => {
       await tx(lockJourney(studentId));
+      if (options?.refuseDeactivated) await assertStudentActive(tx, studentId);
       const rows = await tx(sql`
         UPDATE task_steps s SET due_at = ${previous}::timestamptz
         FROM student_checklist_tasks ct JOIN student_journeys j

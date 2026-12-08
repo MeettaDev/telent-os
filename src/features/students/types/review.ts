@@ -331,6 +331,8 @@ export const decideCodes = [
   "NOT_REVIEWABLE",
   "LATER_STEP_STARTED",
   "RECORD_LOCKED",
+  // 16.1: the student's account is closed.
+  "STUDENT_DEACTIVATED",
 ] as const;
 
 export type ReviewText = z.infer<typeof textSchema>;

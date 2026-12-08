@@ -79,6 +79,13 @@ export function NextActionDialog({
         void queryClient.invalidateQueries({ queryKey: studentKeys.all });
         setDone(true);
       }
+      if (result.code === "STUDENT_DEACTIVATED") {
+        // 16.1: the student's account is closed: refresh (they leave the lists), form read-only.
+        void queryClient.invalidateQueries({ queryKey: studentKeys.all });
+        setDone(true);
+        setError(dictionary.errors.studentDeactivated);
+        return;
+      }
       if (result.code === "OWNER_UNAVAILABLE") {
         // The picked owner was deactivated: show it on the field and refresh the options.
         void queryClient.invalidateQueries({

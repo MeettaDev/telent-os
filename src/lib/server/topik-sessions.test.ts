@@ -585,3 +585,21 @@ test("a Students row: result derived against her current target, entered by the 
     { level: null, total: null, result: null, by: { role: "student" }, open: false },
   );
 });
+
+// 16.1: the journey lock throws for a deactivated student; the save rolls back and answers the code.
+test("16.1: Record student and Enter result on a deactivated student → STUDENT_DEACTIVATED, nothing written", async () => {
+  const { StudentDeactivatedError } = await import("./student-active");
+  const original = ttx.lockStudentJourney;
+  ttx.lockStudentJourney = async () => {
+    throw new StudentDeactivatedError();
+  };
+  try {
+    const before = recs.length;
+    assert.deepEqual(await add({ sessionId: UPCOMING }), { ok: false, error: "STUDENT_DEACTIVATED" });
+    assert.deepEqual(await result({ level: 2 }), { ok: false, error: "STUDENT_DEACTIVATED" });
+    assert.equal(recs.length, before);
+    assert.deepEqual(lines, []);
+  } finally {
+    ttx.lockStudentJourney = original;
+  }
+});

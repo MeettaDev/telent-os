@@ -69,7 +69,11 @@ export function DeclineChangeDialog({
         await queryClient.invalidateQueries({ queryKey: studentKeys.all });
         return;
       }
-      const text = t.errors[result.code];
+      // 16.1: the student's account is closed (the request is frozen).
+      const text =
+        result.code === "STUDENT_DEACTIVATED"
+          ? dictionary.errors.studentDeactivated
+          : t.errors[result.code];
       setError(text);
       toast.error(text);
     },

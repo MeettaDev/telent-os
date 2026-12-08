@@ -23,6 +23,7 @@ import { Prisma } from "./generated/prisma/client";
 import { googleImage, OPEN_CHANGE_REQUEST, signUpOf } from "./students";
 import type { ChangeOwnerRow } from "@/features/students/lib/change-owner";
 import { withOwnerHistory } from "./owner-history";
+import { guardedWrite, isStudentDeactivated, STUDENT_DEACTIVATED } from "./student-active";
 
 // Student detail read and set next action (feature doc 02.3). Any staff member may do both.
 
@@ -183,7 +184,8 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
     // One statement: the revision check, the staff-owner check, the write and its owner history row
     // (15.3, only when the owner changed) happen together. FOR SHARE makes a racing deactivation wait
     // (it then clears this owner) or win first (refused here).
-    const rows = await client.$queryRaw<unknown[]>(
+    // 16.1: behind the student's journey lock and the deactivated check (throws StudentDeactivatedError).
+    const rows = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<unknown[]>(
       withOwnerHistory(
       Prisma.sql`
         UPDATE student_journeys SET custom_action = ${r.customAction}, next_check = ${r.nextCheck}::date,
@@ -194,13 +196,13 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
       staffId,
       Prisma.sql`SELECT id FROM c`,
       ),
-    );
+    ));
     return rows.length > 0;
   },
   async changeOwner(r, staffId) {
     // 15.3, one statement: only owner_id and revision change; nothing matches when the journey is
     // missing, stale, already has this owner, or the new owner isn't active staff (FOR SHARE, as above).
-    const [row] = await client.$queryRaw<{ f: number | null; t: number | null }[]>(
+    const [row] = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<{ f: number | null; t: number | null }[]>(
       withOwnerHistory(
       Prisma.sql`
         UPDATE student_journeys SET owner_id = ${r.ownerId}::int, revision = revision + 1
@@ -211,7 +213,7 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
       staffId,
       Prisma.sql`SELECT f, t FROM c`,
       ),
-    );
+    ));
     return row ? { from: row.f, to: row.t } : null;
   },
   async journeyOwner(journeyId, studentId) {
@@ -382,7 +384,14 @@ export function createDetailActions({
     const parsed = setNextActionInputSchema.safeParse(input);
     if (!parsed.success) return { ok: false, code: "INVALID" };
     const { studentId, journeyId, expectedRevision, turn, ownerId } = parsed.data;
-    if (await store.setNextAction(parsed.data, staff.userId)) {
+    let written: boolean;
+    try {
+      written = await store.setNextAction(parsed.data, staff.userId);
+    } catch (error) {
+      if (isStudentDeactivated(error)) return STUDENT_DEACTIVATED;
+      throw error;
+    }
+    if (written) {
       log(
         `student.next_action_set student=${studentId} journey=${journeyId} by=${staff.userId}` +
           ` turn=${turn} owner=${ownerId ?? "none"}`,

@@ -16,6 +16,7 @@ import {
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
+import { guardedWrite, refusingDeactivated } from "./student-active";
 import { like } from "./students";
 
 // Add student and edit an unclaimed student (02.2); duplicate check, intake edit and contact
@@ -50,7 +51,10 @@ export type IntakeStore = {
   matchByEmail(email: string): Promise<{ role: string; signedUp: boolean; match: DuplicateMatch | null } | null>;
   /** The oldest `role = 'student'` user whose name matches, ignoring case and repeated spaces. */
   matchByName(name: string): Promise<DuplicateMatch | null>;
-  /** Conditional update of the active journey at `expectedRevision`; false when nothing matched. */
+  /**
+   * Conditional update of the active journey at `expectedRevision`; false when nothing matched.
+   * This and the two writes below throw StudentDeactivatedError for a deactivated student (16.1).
+   */
   updateIntake(row: IntakeRow): Promise<boolean>;
   /** The active journey's current revision when it belongs to the student, else null. */
   journeyRevision(journeyId: string, studentId: number): Promise<{ revision: number } | null>;
@@ -118,13 +122,14 @@ export const sqlStore = (client: Pick<typeof db, "$queryRaw">): IntakeStore => (
     return row ? matchShape.parse(row) : null;
   },
   async updateIntake(r) {
-    const rows = await client.$queryRaw<unknown[]>`
+    // 16.1: behind the student's journey lock and the deactivated check (throws StudentDeactivatedError).
+    const rows = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<unknown[]>`
       UPDATE student_journeys SET phone = ${r.phone}, contact_channel = ${r.contactChannel},
         contact_person = ${r.contactPerson}, came_in_by = ${r.cameInBy}, heard_from = ${r.heardFrom},
         revision = revision + 1
       WHERE id = ${r.journeyId} AND student_id = ${r.studentId} AND status = 'active'
         AND revision = ${r.expectedRevision}
-      RETURNING id`;
+      RETURNING id`);
     return rows.length > 0;
   },
   async journeyRevision(journeyId, studentId) {
@@ -135,22 +140,22 @@ export const sqlStore = (client: Pick<typeof db, "$queryRaw">): IntakeStore => (
   },
   async recordContact(r) {
     // The role guard sits in the insert itself, so a staff id never gets a row.
-    const [row] = await client.$queryRaw<{ name: string; inserted: boolean }[]>`
+    const [row] = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<{ name: string; inserted: boolean }[]>`
       WITH s AS (SELECT id, name::text FROM users WHERE id = ${r.studentId} AND role = 'student'),
       ins AS (
         INSERT INTO student_contacts (student_id, channel, note, recorded_by, request_id)
         SELECT s.id, ${r.channel}, ${r.note}, ${r.recordedBy}, ${r.requestId}::uuid FROM s
         ON CONFLICT (student_id, request_id) DO NOTHING
         RETURNING id)
-      SELECT s.name, EXISTS (SELECT 1 FROM ins) AS inserted FROM s`;
+      SELECT s.name, EXISTS (SELECT 1 FROM ins) AS inserted FROM s`);
     return row ?? null;
   },
   async updateUnclaimed({ studentId, name, email }) {
-    const rows = await client.$queryRaw<unknown[]>`
+    const rows = await guardedWrite(client, studentId, (c) => c.$queryRaw<unknown[]>`
       UPDATE users SET name = ${name}, email = ${email}, "updatedAt" = now()
       WHERE id = ${studentId} AND role = 'student'
         AND "createdById" IS NOT NULL AND "claimedAt" IS NULL
-      RETURNING id`;
+      RETURNING id`, { usersLock: "update" });
     return rows.length > 0;
   },
   async findStudent(studentId) {
@@ -309,7 +314,13 @@ export function createIntakeActions({
     return { ok: true, studentName: saved.name };
   }
 
-  return { createStudent, updateUnclaimedStudent, updateIntake, recordContact };
+  // 16.1: a store write on a deactivated student throws; each answers STUDENT_DEACTIVATED.
+  return {
+    createStudent,
+    updateUnclaimedStudent: refusingDeactivated(updateUnclaimedStudent),
+    updateIntake: refusingDeactivated(updateIntake),
+    recordContact: refusingDeactivated(recordContact),
+  };
 }
 
 const headers = { "Cache-Control": "no-store" };

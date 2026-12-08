@@ -97,13 +97,15 @@ export async function createStaffAccount(input: NewStaff, by: AuditSource, deps:
       const [existing] = roleRows.parse(
         await run(sql`SELECT ${ROLE_COLUMNS} FROM users WHERE email = ${staff.email}`),
       );
-      if (existing?.deactivated) {
-        throw new StaffAccountError("This person is deactivated. Reactivate them instead.", "staffDeactivated");
-      }
       if (existing) {
-        throw staffRoleSchema.safeParse(existing.role).success
-          ? staffExists()
-          : new StaffAccountError("This email can't be used for a staff account.", "emailUnavailable");
+        // Role first (16.1): a deactivated student's email is never "deactivated staff".
+        if (!staffRoleSchema.safeParse(existing.role).success) {
+          throw new StaffAccountError("This email can't be used for a staff account.", "emailUnavailable");
+        }
+        if (existing.deactivated) {
+          throw new StaffAccountError("This person is deactivated. Reactivate them instead.", "staffDeactivated");
+        }
+        throw staffExists();
       }
       // Raw SQL, not the Better Auth adapter, so the audit row shares this transaction; the rows mirror Better Auth's credential account (verified in staff-accounts.db.test.ts).
       const [{ id }] = z.array(z.object({ id: z.number() })).length(1).parse(
@@ -218,7 +220,7 @@ export async function setStaffAccountDeactivated(
             RETURNING id`
         : sql`
             UPDATE users SET "deactivatedAt" = NULL, "deactivatedById" = NULL, "updatedAt" = now()
-            WHERE id = ${userId} AND "deactivatedAt" IS NOT NULL
+            WHERE id = ${userId} AND role IN ('admin', 'super_admin') AND "deactivatedAt" IS NOT NULL
             RETURNING id`,
     );
     // Unreachable while the target row is locked above; kept so a changed lock can't write silently.

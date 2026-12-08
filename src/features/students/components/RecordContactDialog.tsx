@@ -72,10 +72,13 @@ export function RecordContactDialog({
         onClose();
         return;
       }
-      if (result.code === "INVALID") setLocked(true);
+      if (result.code === "INVALID" || result.code === "STUDENT_DEACTIVATED") setLocked(true);
+      if (result.code === "STUDENT_DEACTIVATED") void queryClient.invalidateQueries({ queryKey: studentKeys.all });
       setError(
         result.code === "NOT_FOUND"
           ? s.errors.notFound
+          : result.code === "STUDENT_DEACTIVATED"
+            ? dictionary.errors.studentDeactivated
           : result.code === "FORBIDDEN"
             ? s.errors.forbidden
             : s.errors.failed,

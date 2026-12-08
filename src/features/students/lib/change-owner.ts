@@ -1,5 +1,6 @@
 import "server-only";
 import type { z } from "zod";
+import { isStudentDeactivated, STUDENT_DEACTIVATED } from "@/lib/server/student-deactivated";
 import { changeOwnerInputSchema, type ChangeOwnerResult } from "../types/detail";
 
 // Change owner (feature doc 15.3). Any active staff member may change any student's owner.
@@ -11,7 +12,7 @@ type Deps = {
   /**
    * One statement: sets the owner and bumps the revision, with its history row by `staffId`.
    * The old and new owner when it wrote; null when nothing matched (missing, stale, same owner,
-   * or the new owner isn't active staff).
+   * or the new owner isn't active staff). Throws StudentDeactivatedError for a deactivated student.
    */
   changeOwner: (row: ChangeOwnerRow, staffId: number) => Promise<{ from: number | null; to: number | null } | null>;
   /** The student's active journey with this id, or null. */
@@ -27,7 +28,14 @@ export function changeOwnerWith(deps: Deps) {
     const parsed = changeOwnerInputSchema.safeParse(input);
     if (!parsed.success) return { ok: false, code: "INVALID" };
     const { studentId, journeyId, expectedRevision, ownerId } = parsed.data;
-    const changed = await deps.changeOwner(parsed.data, staff.userId);
+    let changed: Awaited<ReturnType<Deps["changeOwner"]>>;
+    try {
+      changed = await deps.changeOwner(parsed.data, staff.userId);
+    } catch (error) {
+      // 16.1: the store refuses a deactivated student under its locks.
+      if (isStudentDeactivated(error)) return STUDENT_DEACTIVATED;
+      throw error;
+    }
     if (changed) {
       // IDs only.
       deps.log(

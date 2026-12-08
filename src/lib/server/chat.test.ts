@@ -19,12 +19,14 @@ type FakeUser = ChatUser & { deactivated?: true; revokedBefore?: number };
 type Fake = {
   users: Map<string, FakeUser>;
   channels: Map<string, Set<string>>;
+  /** 16.1: channel ids frozen on Stream. */
+  frozen: Set<string>;
   calls: string[];
   fail: Set<string>;
 };
 
 let fake: Fake;
-let students: Map<number, { id: number; name: string }>;
+let students: Map<number, { id: number; name: string; deactivated: boolean }>;
 let staff: Map<number, { id: number; name: string; active: boolean }>;
 let logged: string[];
 let nowMs: number;
@@ -59,7 +61,12 @@ function fakeGateway(): ChatGateway {
     async getOrCreateChannel(channelId, memberIds) {
       step(`getOrCreateChannel ${channelId}`);
       if (!fake.channels.has(channelId)) fake.channels.set(channelId, new Set(memberIds));
-      return { memberIds: [...fake.channels.get(channelId)!] };
+      return { memberIds: [...fake.channels.get(channelId)!], frozen: fake.frozen.has(channelId) };
+    },
+    async setChannelFrozen(channelId, frozen) {
+      step(`setChannelFrozen ${channelId} ${frozen}`);
+      if (frozen) fake.frozen.add(channelId);
+      else fake.frozen.delete(channelId);
     },
     async addMembers(channelId, ids) {
       step(`addMembers ${channelId} ${ids.join(",")}`);
@@ -119,10 +126,10 @@ const directory: ChatDirectory = {
 let chat: ReturnType<typeof import("./chat").createChat>;
 
 beforeEach(() => {
-  fake = { users: new Map(), channels: new Map(), calls: [], fail: new Set() };
+  fake = { users: new Map(), channels: new Map(), frozen: new Set(), calls: [], fail: new Set() };
   students = new Map([
-    [7, { id: 7, name: "Nang Mya" }],
-    [8, { id: 8, name: "Ko Aung" }],
+    [7, { id: 7, name: "Nang Mya", deactivated: false }],
+    [8, { id: 8, name: "Ko Aung", deactivated: false }],
   ]);
   staff = new Map([
     [1, { id: 1, name: "Hsu Wai", active: true }],
@@ -310,4 +317,43 @@ test("chatMessageOf: a staff author's valid card previews as 📎 <paper> (13.4)
   assert.equal(mod.chatMessageOf({ ...base, user: { id: "7", role: "user" }, custom }).actionPreview, undefined);
   assert.equal(mod.chatMessageOf({ ...base, user: { id: "7", role: "user" }, custom: staffGuideMessage.custom }).actionPreview, undefined);
   assert.equal(mod.chatMessageOf({ ...base, user: { id: "12", role: "staff" }, custom: { meetta_action: { kind: "x" } } }).actionPreview, undefined);
+});
+
+// 16.1: mirror of meetta-v3 ensureStudentChannel's `frozen`: written only when it differs, so a
+// failed freeze or unfreeze repairs itself on the next staff chat open.
+test("ensureStudentChannel freezes a deactivated student's channel and unfreezes a restored one, writing only a change", async () => {
+  await chat.ensureStudentChannel(7);
+  assert.ok(!fake.calls.some((c) => c.startsWith("setChannelFrozen")), "an active student's open channel is left alone");
+  students.set(7, { id: 7, name: "Nang Mya", deactivated: true });
+  fake.calls = [];
+  await chat.ensureStudentChannel(7);
+  assert.deepEqual(fake.calls.filter((c) => c.startsWith("setChannelFrozen")), ["setChannelFrozen student-7 true"]);
+  assert.equal(fake.frozen.has("student-7"), true);
+  fake.calls = [];
+  await chat.ensureStudentChannel(7);
+  assert.ok(!fake.calls.some((c) => c.startsWith("setChannelFrozen")), "already frozen: no write");
+  students.set(7, { id: 7, name: "Nang Mya", deactivated: false });
+  await chat.ensureStudentChannel(7);
+  assert.equal(fake.frozen.has("student-7"), false);
+});
+
+test("16.1 ensureStudentChannel re-reads the student right before the freeze: a delete during the Stream calls still freezes", async () => {
+  let reads = 0;
+  const racing = mod.createChat({
+    gateway: fakeGateway,
+    directory: {
+      ...directory,
+      async student(id) {
+        reads += 1;
+        const s = students.get(id);
+        // Active at the first read; the delete commits while the members are reconciled.
+        return s ? { ...s, deactivated: reads > 1 } : null;
+      },
+    },
+    log: (line) => void logged.push(line),
+    now: () => nowMs,
+  });
+  await racing.ensureStudentChannel(7);
+  assert.equal(reads, 2);
+  assert.equal(fake.frozen.has("student-7"), true);
 });

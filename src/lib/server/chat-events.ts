@@ -97,14 +97,15 @@ export function createChatEvents({
     } catch (error) {
       if (!isNotFound(error)) throw error;
     }
-    // Channel never created (e.g. a staff-added student): ensure it, retry once.
-    if (!(await activeStudent(studentId))) return "skipped";
+    // Channel never created (e.g. a staff-added student): ensure it, retry once (post checked the student).
     const channel = await ensureChannel(studentId);
     if (!channel) return "skipped";
     return send(channel.channelId, message);
   }
 
   async function post(studentId: number, event: ChatEvent): Promise<PostResult> {
+    // 16.1: nothing goes to a deactivated student's (frozen) channel.
+    if (!(await activeStudent(studentId))) return "skipped";
     const key = secret();
     const result = await sendOne(studentId, event, key);
     if (event.kind === "consultation_booked" && result !== "skipped") {

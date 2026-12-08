@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — 16.1 Account deletion: deleted students hidden and refused (admin)
+
+- Students list, Mine, attention, Inbox search, TOPIK rows and every count leave out students with `"deactivatedAt"` set; the detail page still opens. About 20 staff writes refuse `STUDENT_DEACTIVATED` ("This student's account is closed.", `errors.studentDeactivated`) after their journey lock, through `student-active.ts` (journeys `FOR UPDATE` then users, retried once on deadlock). Recording a past booking's outcome stays allowed and saves only the outcome. Staff chat open keeps a deleted student's channel frozen. Area 15 backstops: reactivate filters staff roles; create-staff never answers `staffDeactivated` for a student email.
+- Validation: typecheck, lint (one existing warning), 1330 tests pass, `student-deactivated.db.test.ts` 13/13 rolled back, build passes; security and edge-cases reviews closed. Stream: no role may post in a frozen channel. Next: 16.2.
+
 ## 2026-12-08 — 08.4 Review Legalized papers as they arrive (admin)
 
 - Legalized stages only: decide and reopen take the shared stage rule (`src/shared/evidence/stage-status.ts`, byte-identical copy of meetta-v3); one outcome function for 08.3 and Legalized (`evidence-review-papers.ts`, decision rules in `evidence-review-paper-decision.ts`); reopen of a paper in an open attempt → `PAPER_CHECKING`; a stage that unlocks takes the stage rule and completes on through if all approved (`settleStep`); carry-over takes the stage rule and keeps a stage behind an uncompleted one locked (`plan-confirmation.ts`); `pickStage` by open attempt; Documents to review counts any open attempt on a Legalized stage (prefix constant).

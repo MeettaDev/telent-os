@@ -126,15 +126,18 @@ function ChangeOwnerForm({
         document.getElementById(ownerField.id)?.focus();
         return;
       }
-      // The student changed or is gone: show the latest and make this form read-only.
+      // The student changed, is gone or closed their account (16.1): show the latest, read-only.
       const gone = result.code === "NOT_FOUND";
-      setDone(gone || result.code === "STALE");
+      const closed = result.code === "STUDENT_DEACTIVATED";
+      setDone(gone || closed || result.code === "STALE");
       setError(
         result.code === "STALE"
           ? s.detailDialogStale
           : gone
             ? s.detailDialogGone
-            : s.addErrors.failed,
+            : closed
+              ? dictionary.errors.studentDeactivated
+              : s.addErrors.failed,
       );
     },
   });

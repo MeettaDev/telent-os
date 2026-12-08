@@ -19,7 +19,7 @@ const FILE = "00000000-0000-4000-8000-0000000000f1";
 const staffIn = async () => ({ userId: STAFF });
 const nobody = async () => null;
 
-function fakes(over: { step?: Partial<StaffStep> | null; head?: ObjectHead | null; copyOk?: boolean } = {}) {
+function fakes(over: { step?: Partial<StaffStep> | null; head?: ObjectHead | null; copyOk?: boolean; closed?: boolean } = {}) {
   const files = new Map<string, StaffFile & { journeyId: string }>();
   const objects = new Map<string, ObjectHead>();
   const removed: string[] = [];
@@ -27,11 +27,14 @@ function fakes(over: { step?: Partial<StaffStep> | null; head?: ObjectHead | nul
     step: async () =>
       over.step === null
         ? null
-        : { id: STEP, taskId: "t1", taskKey: "university-application", stepKey: "acceptance-tuition", journeyId: "j1", status: "current", resultStatus: null, ...over.step },
+        : { id: STEP, taskId: "t1", taskKey: "university-application", stepKey: "acceptance-tuition", journeyId: "j1", status: "current", resultStatus: null, studentDeactivated: false, ...over.step },
     folder: async () => "42-aung-aung",
     pendingCount: async () => [...files.values()].filter((f) => !f.completedAt).length,
     insert: async (f) => void files.set(f.id, { ...f, completedAt: null }),
-    file: async (_s, id) => files.get(id) ?? null,
+    file: async (_s, id) => {
+      const f = files.get(id);
+      return f ? { ...f, studentDeactivated: over.closed ?? false } : null;
+    },
     complete: async (id) => {
       const f = files.get(id);
       if (!f) return null;
@@ -210,4 +213,23 @@ test("create: TOO_MANY_PENDING past 10 unfinished uploads on the step", async ()
   const deps = { getStaff: staffIn, ...f, newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}` };
   for (let i = 0; i < mod.STAFF_PENDING_MAX; i++) assert.equal((await mod.createStaffUpload(create, deps)).ok, true);
   assert.deepEqual(await mod.createStaffUpload(create, deps), { ok: false, code: "TOO_MANY_PENDING" });
+});
+
+// 16.1: no new upload and no completion for a deactivated student (the record that attaches the file
+// is refused under the journey lock as well).
+test("16.1: create and complete on a deactivated student → STUDENT_DEACTIVATED, no row, no R2 call", async () => {
+  const f = fakes({ step: { studentDeactivated: true } });
+  assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...f }), { ok: false, code: "STUDENT_DEACTIVATED" });
+  assert.equal(f.files.size, 0);
+  const g = fakes({ head: fitting, closed: true });
+  await g.store.insert({
+    id: FILE, journeyId: "j1", taskId: "t1", taskStepId: STEP, storageKey: "students/42-aung-aung/university-application/f.pdf",
+    name: "invoice.pdf", mimeType: "application/pdf", sizeBytes: 1000, uploadedBy: STAFF,
+  });
+  assert.deepEqual(
+    await mod.completeStaffUpload({ studentId: STUDENT, fileId: FILE }, { getStaff: staffIn, ...g }),
+    { ok: false, code: "STUDENT_DEACTIVATED" },
+  );
+  assert.equal(g.files.get(FILE)?.completedAt, null);
+  assert.deepEqual(g.removed, []);
 });

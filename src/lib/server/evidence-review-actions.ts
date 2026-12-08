@@ -23,6 +23,7 @@ import {
 } from "./checklist-status";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { postChatEvent } from "./chat-events";
+import { isStudentDeactivated } from "./student-active";
 import type { GetStaff } from "./evidence-review";
 import { closedStatus, historyOf, legalizedStage } from "./evidence-review-papers";
 import {
@@ -432,7 +433,14 @@ export async function decideSubmission(
   const staff = await getStaff();
   if (!staff) return fail("UNAUTHORIZED");
   const written: Written[] = [];
-  const result = await decide(input, staff.userId, store, written);
+  let result: DecideResult;
+  try {
+    result = await decide(input, staff.userId, store, written);
+  } catch (error) {
+    // 16.1: thrown under the journey lock; the transaction rolled back, so nothing is posted.
+    if (isStudentDeactivated(error)) return fail("STUDENT_DEACTIVATED");
+    throw error;
+  }
   for (const w of written) await postEvent(w.studentId, w.event);
   return result;
 }

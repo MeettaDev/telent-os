@@ -17,7 +17,7 @@ import { useFlightRecord } from "./useFlightRecord";
 
 /** Refusals after which the card reloads and the dialog reopens on the latest; any other closes it. */
 const RELOAD = ["STALE", "REQUEST_REUSED"];
-const CLOSE = ["STEP_NOT_OPEN", "NOT_FOUND", "UNAUTHORIZED"];
+const CLOSE = ["STEP_NOT_OPEN", "NOT_FOUND", "UNAUTHORIZED", "STUDENT_DEACTIVATED"];
 
 /**
  * Flight details (feature doc 12.1): add or change the itinerary at any time while Arrival is
@@ -74,7 +74,11 @@ export function FlightDetailsEditor({
       onClose();
       return;
     }
-    const message = codeMessages[result.code] ?? t.errors.failed;
+    // 16.1: the closed-account copy is shared, not an arrival error.
+    const message =
+      result.code === "STUDENT_DEACTIVATED"
+        ? dictionary.errors.studentDeactivated
+        : (codeMessages[result.code] ?? t.errors.failed);
     if (RELOAD.includes(result.code)) {
       toast.error(message);
       onStale();

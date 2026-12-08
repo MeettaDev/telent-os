@@ -106,7 +106,7 @@ function RescheduleForm({
       onClose();
       return;
     }
-    const message = errorMessage(t.errors, result.code);
+    const message = errorMessage(t.errors, result.code, dictionary.errors.studentDeactivated);
     if (staleCodes.includes(result.code)) {
       toast.error(message);
       onClose();

@@ -125,17 +125,17 @@ export type CreateStudentResult =
 /** STALE: the journey changed since it was read (same revision as Set next action). */
 export type UpdateIntakeResult =
   | { ok: true }
-  | { ok: false; code: "STALE" | "NOT_FOUND" | "INVALID" | "FORBIDDEN" };
+  | { ok: false; code: "STALE" | "NOT_FOUND" | "INVALID" | "FORBIDDEN" | "STUDENT_DEACTIVATED" };
 
 /** `studentName` (from the server row) is for the toast; a retried requestId is also ok. */
 export type RecordContactResult =
   | { ok: true; studentName: string }
-  | { ok: false; code: "NOT_FOUND" | "INVALID" | "FORBIDDEN" };
+  | { ok: false; code: "NOT_FOUND" | "INVALID" | "FORBIDDEN" | "STUDENT_DEACTIVATED" };
 
 /** CLAIMED: the student already uses the app (signed in), so name and email are theirs. */
 export type UpdateUnclaimedStudentResult =
   | { ok: true }
-  | { ok: false; code: "CLAIMED" | "EMAIL_IN_USE" | "NOT_FOUND" | "INVALID" | "FORBIDDEN" };
+  | { ok: false; code: "CLAIMED" | "EMAIL_IN_USE" | "NOT_FOUND" | "INVALID" | "FORBIDDEN" | "STUDENT_DEACTIVATED" };
 
 /** GET /api/staff-options?q= → up to 10 staff (admin, super_admin) by name. */
 export const staffOptionSchema = z.object({ id: z.number().int(), name: z.string() });

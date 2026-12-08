@@ -22,10 +22,14 @@ import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
 import { withOwnerHistory } from "./owner-history";
+import { isStudentDeactivated, lockStudentThenCheck } from "./student-active";
 
 // Consultation outcome, reschedule and walk-in (feature doc 02.7; walk-in keeps 04.1's rules).
 // Each write is one transaction that locks first: the booking row for record, change and reschedule,
 // the journey row for a walk-in. Staff ids come only from the session. Any staff member may act.
+// 16.1 (user decision): Completed, No-show and Change outcome on a past booking still record for a
+// deactivated student, outcome only: no next action and no owner fill (studentClosed). A move and a
+// walk-in are refused (guardStudent, before the booking).
 
 type GetStaff = () => Promise<{ userId: number } | null>;
 type BookingStatus = "scheduled" | "delayed" | "completed" | "cancelled" | "no_show";
@@ -75,6 +79,12 @@ export type OutcomeRow = {
 };
 
 export type OutcomeTx = {
+  /**
+   * 16.1: locks the student's active journeys, then reads their users row FOR SHARE (the mobile
+   * delete's order); throws StudentDeactivatedError for a deactivated student. Called first, before
+   * any booking lock.
+   */
+  guardStudent(studentId: number): Promise<void>;
   /** Locks the booking of `studentId`'s active journey (role = 'student'); null when none matches. */
   lockBooking(studentId: number, bookingId: string): Promise<LockedBooking | null>;
   /** Locks `studentId`'s newest active journey (role = 'student'); null when none. */
@@ -92,6 +102,12 @@ export type OutcomeTx = {
   insertOutcome(row: OutcomeRow): Promise<void>;
   /** null clears the next action. False when the journey is no longer active (nothing updated). */
   setNextAction(journeyId: string, staffId: number, next: { text: string; due: string } | null): Promise<boolean>;
+  /**
+   * 16.1: locks the journey as setNextAction's UPDATE would (a held delete makes it wait), then
+   * whether its student is deactivated. A deactivated student's outcome skips the next action and
+   * the owner fill.
+   */
+  studentClosed(journeyId: string): Promise<boolean>;
 };
 
 export type OutcomeStore = { transact<T>(fn: (tx: OutcomeTx) => Promise<T>): Promise<T> };
@@ -136,6 +152,10 @@ const lockTimeout = sql`SELECT set_config('lock_timeout', '5s', true) AS lock_ti
 /** The SQL for one transaction. To prove it by hand, run it on Neon and throw at the end. */
 export function sqlOutcomeTx(run: RunSql): OutcomeTx {
   return {
+    async guardStudent(studentId) {
+      await run(lockTimeout);
+      await lockStudentThenCheck(run, studentId);
+    },
     async lockBooking(studentId, bookingId) {
       await run(lockTimeout);
       const locked = await run(sql`
@@ -240,6 +260,14 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
       );
       return rows.length > 0;
     },
+    async studentClosed(journeyId) {
+      await run(sql`SELECT id FROM student_journeys WHERE id = ${journeyId} FOR NO KEY UPDATE`);
+      // Its own statement after the lock, so it sees a delete we waited on.
+      const [row] = await run(sql`
+        SELECT u."deactivatedAt" IS NOT NULL AS deactivated
+        FROM student_journeys j JOIN users u ON u.id = j.student_id WHERE j.id = ${journeyId}`);
+      return Reflect.get(Object(row), "deactivated") === true;
+    },
   };
 }
 
@@ -285,6 +313,7 @@ export function createOutcomeActions({
       done = await store.transact(fn);
     } catch (error) {
       if (error instanceof JourneyChanged) return { ok: false, code: "BOOKING_CHANGED" };
+      if (isStudentDeactivated(error)) return { ok: false, code: "STUDENT_DEACTIVATED" };
       throw error;
     }
     if (done.logLine) log(done.logLine);
@@ -323,6 +352,8 @@ export function createOutcomeActions({
     });
     const result = success(saved, b.planSent);
     if (result.ok && !result.kept) {
+      // 16.1 (security review): a deactivated student's past outcome saves only the outcome.
+      if (await tx.studentClosed(b.journeyId)) return { ok: true, next: null, kept: true };
       const next = result.next && { text: nextActionText[result.next.key], due: result.next.due };
       if (!(await tx.setNextAction(b.journeyId, staffId, next))) throw new JourneyChanged();
     }
@@ -399,6 +430,8 @@ export function createOutcomeActions({
     const kept: OutcomeResult = { ok: true, next: null, kept: true };
     try {
       return await transact(async (tx): Promise<Done> => {
+        // 16.1: a move puts a booking in the future: refused for a deactivated student.
+        await tx.guardStudent(studentId);
         const b = await tx.lockBooking(studentId, bookingId);
         if (!b) return fail("NOT_FOUND");
         if (b.purpose !== "consultation") return fail("PRACTICE_NOT_RESCHEDULABLE");
@@ -449,6 +482,8 @@ export function createOutcomeActions({
     if (Date.parse(startsAt) > now()) return Promise.resolve({ ok: false, code: "INVALID" });
     const saved: Saved = { result: "completed", outcome: input.outcome, routeId: input.routeId, notes: input.notes };
     return transact(async (tx): Promise<Done> => {
+      // 16.1: a walk-in is a new consultation: refused for a deactivated student.
+      await tx.guardStudent(input.studentId);
       const j = await tx.lockJourney(input.studentId);
       if (!j) return fail("NO_JOURNEY");
       const state = await tx.walkInState(j.journeyId, startsAt);

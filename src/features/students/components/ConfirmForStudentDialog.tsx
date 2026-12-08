@@ -68,6 +68,12 @@ export function ConfirmForStudentDialog({
       // The plan changed under us: reload it so the page shows what is true now.
       if (result.code !== "FAILED" && result.code !== "NETWORK")
         void queryClient.invalidateQueries({ queryKey: studentKeys.all });
+      if (result.code === "STUDENT_DEACTIVATED") {
+        // 16.1: the student's account is closed; nothing to confirm.
+        toast.error(dictionary.errors.studentDeactivated);
+        onClose();
+        return;
+      }
       const message = c.errors[result.code];
       if (result.code === "STALE_PLAN" || result.code === "PLAN_NOT_SENT") {
         // Close so the tick can't carry over to the newer version.

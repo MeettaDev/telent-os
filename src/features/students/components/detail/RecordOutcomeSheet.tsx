@@ -292,7 +292,7 @@ function OutcomeForm({
       onClose();
       return;
     }
-    const message = errorMessage(t.errors, response.code);
+    const message = errorMessage(t.errors, response.code, dictionary.errors.studentDeactivated);
     if (staleCodes.includes(response.code)) {
       toast.error(message);
       onClose();

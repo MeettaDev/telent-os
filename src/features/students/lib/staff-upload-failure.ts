@@ -1,6 +1,9 @@
 import type { StaffUploadCode } from "@/lib/server/staff-uploads";
 
-/** What a staff upload screen does after a failed call; `message` is a `studentWorkspace.staffUpload` key. */
+/**
+ * What a staff upload screen does after a failed call; `message` is a `studentWorkspace.staffUpload`
+ * key, except `studentDeactivated` (16.1), which reads `errors.studentDeactivated`.
+ */
 export type StaffUploadFailure = {
   action: "restart" | "retry" | "stop";
   message:
@@ -10,7 +13,8 @@ export type StaffUploadFailure = {
     | "tooLarge"
     | "tooMany"
     | "stale"
-    | "failed";
+    | "failed"
+    | "studentDeactivated";
 };
 
 /**
@@ -39,6 +43,8 @@ export function staffUploadFailure(
       return { action: "stop", message: "tooLarge" };
     case "TOO_MANY_PENDING":
       return { action: "stop", message: "tooMany" };
+    case "STUDENT_DEACTIVATED":
+      return { action: "stop", message: "studentDeactivated" };
     default:
       return { action: "stop", message: "failed" };
   }

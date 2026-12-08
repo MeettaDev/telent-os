@@ -5,6 +5,7 @@ import { actionSchemas } from "@/features/students/lib/application-records";
 import type { StaffKind } from "@/shared/steps/record-kinds";
 import { Prisma } from "./generated/prisma/client";
 import { dbTransact, type RunSql } from "./sql";
+import { isStudentDeactivated } from "./student-active";
 import {
   recordInTx,
   sameApplicationRun,
@@ -140,6 +141,8 @@ async function act<I extends Common>(spec: Spec<I>, raw: unknown, deps: Deps): P
     return { ok: true, recordId: out.recordId };
   } catch (error) {
     if (error instanceof Abort) return { ok: false, code: error.code };
+    // 16.1: thrown by the journey lock for a deactivated student.
+    if (isStudentDeactivated(error)) return { ok: false, code: "STUDENT_DEACTIVATED" };
     throw error;
   }
 }

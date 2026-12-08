@@ -226,5 +226,5 @@ test("09.4 error keys are topikCalendar.students.errors.<CODE>", async () => {
   const { topikStudentErrorKey, topikStudentErrors } = await import("./schema");
   assert.equal(topikStudentErrorKey("STALE"), "topikCalendar.students.errors.STALE");
   assert.equal(topikStudentErrorKey("NOT_YET_OPEN"), "topikCalendar.students.errors.NOT_YET_OPEN");
-  assert.equal(topikStudentErrors.length, 10);
+  assert.equal(topikStudentErrors.length, 11);
 });

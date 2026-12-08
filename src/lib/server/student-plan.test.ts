@@ -719,3 +719,28 @@ test("withdrawPlanReplacement: no replacement out → NOT_FOUND; another version
   withdrawOutcome = { version: null, replacement: true, planVersion: 5, withdrawn: false };
   assert.deepEqual(await actions().withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), { ok: false, code: "STALE_VERSION" });
 });
+
+// 16.1: the stores (and confirmPlan) check the student under the journey lock and throw.
+test("16.1: send, confirm, decline and withdraw on a deactivated student are STUDENT_DEACTIVATED, no event, nothing logged", async () => {
+  const { StudentDeactivatedError } = await import("./student-active");
+  const closed = async (): Promise<never> => {
+    throw new StudentDeactivatedError();
+  };
+  const errors: string[] = [];
+  const refusing = mod.createPlanActions({
+    getStaff: async () => staff,
+    store: { ...store, send: closed, decline: closed, withdraw: closed },
+    log: (l) => logged.push(l),
+    logError: (line) => void errors.push(line),
+    confirm: closed,
+    postEvent,
+  });
+  const refused = { ok: false, code: "STUDENT_DEACTIVATED" };
+  assert.deepEqual(await refusing.sendPlan(input()), refused);
+  assert.deepEqual(await refusing.confirmForStudent(confirmInput()), refused);
+  assert.deepEqual(await refusing.declineChangeRequest(declineInput()), refused);
+  assert.deepEqual(await refusing.withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), refused);
+  assert.deepEqual(events, []);
+  assert.deepEqual(logged, []);
+  assert.deepEqual(errors, [], "a refusal is not a failure");
+});

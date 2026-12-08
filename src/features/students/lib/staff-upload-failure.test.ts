@@ -14,3 +14,8 @@ test("NOT_FOUND on create stops: the step is gone", () => {
 test("UNAVAILABLE offers a retry", () => {
   assert.deepEqual(staffUploadFailure("UNAVAILABLE", false), { action: "retry", message: "retry" });
 });
+
+test("16.1: a deactivated student stops with the shared closed-account copy", () => {
+  assert.deepEqual(staffUploadFailure("STUDENT_DEACTIVATED", false), { action: "stop", message: "studentDeactivated" });
+  assert.deepEqual(staffUploadFailure("STUDENT_DEACTIVATED", true), { action: "stop", message: "studentDeactivated" });
+});

@@ -30,6 +30,7 @@ import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
 import { staffJson } from "./staff-json";
 import { recordInTx, sqlStepRecordTx, type RecordCode, type RecordRow, type StepRecordTx } from "./step-records";
 import { like } from "./students";
+import { assertStudentActive, isStudentDeactivated } from "./student-active";
 import { currentRegistrations } from "./topik-current-registrations";
 
 // TOPIK calendar (09.1, feature doc 09 "09.1 TOPIK calendar page"): staff add, edit, retire and
@@ -76,7 +77,10 @@ export { currentRegistrations };
 export const listSql = (includeRetired: boolean) => sql`
   WITH ${currentRegistrations},
   picked AS (
-    SELECT session_id, count(*)::int AS n FROM current_registration GROUP BY session_id
+    -- 16.1: a deactivated student is not counted.
+    SELECT x.session_id, count(*)::int AS n FROM current_registration x
+      JOIN student_journeys j ON j.id = x.journey_id JOIN users u ON u.id = j.student_id
+    WHERE u."deactivatedAt" IS NULL GROUP BY x.session_id
   )
   SELECT s.id::text, s.label,
     ${date("s.registration_closes_on")} AS "registrationClosesOn",
@@ -250,7 +254,10 @@ export type LockedTopikSession = {
 };
 
 export type TopikStaffTx = StepRecordTx & {
-  /** Locks the student's active journey FOR UPDATE; null without one or without an active checklist. */
+  /**
+   * Locks the student's active journey FOR UPDATE; null without one or without an active checklist.
+   * Throws StudentDeactivatedError for a deactivated student (16.1).
+   */
   lockStudentJourney(studentId: number): Promise<{ journeyId: string; activeChecklistId: string } | null>;
   /** The TOPIK task's steps on the checklist. */
   topikSteps(checklistId: string): Promise<TopikStepRow[]>;
@@ -346,6 +353,8 @@ export function createTopikStudentActions(deps: {
       });
     } catch (error) {
       if (error instanceof Refused) return error.result;
+      // 16.1: thrown under the journey lock for a deactivated student.
+      if (isStudentDeactivated(error)) return { ok: false, error: "STUDENT_DEACTIVATED" };
       // lock_timeout behind another writer on her journey or the session: reload and retry.
       if (isLockTimeout(error)) return { ok: false, error: "STALE" };
       throw error;
@@ -476,6 +485,8 @@ export function sqlTopikStaffTx(run: RunSql): TopikStaffTx {
         FOR UPDATE OF j`);
       if (!locked) return null;
       const { id } = z.object({ id: z.string() }).parse(locked);
+      // 16.1: after the journey lock, the student's users row (FOR SHARE).
+      await assertStudentActive(run, studentId);
       // Its own statement after the lock: sees what a plan confirm we waited on committed.
       const [row] = await run(sql`
         SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId"
@@ -541,7 +552,7 @@ const studentRowsFrom = (filter: Prisma.Sql) => sql`
       WHERE r.journey_id = x.journey_id AND r.kind = 'topik_score' AND r.recorded_at > x.recorded_at
       ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1) sc ON true
     JOIN users w ON w.id = COALESCE(sc.recorded_by, x.recorded_by)
-  WHERE true ${filter}`;
+  WHERE su."deactivatedAt" IS NULL ${filter}`;
 
 const studentRowSchema = z.object({
   studentId: z.number().int(),

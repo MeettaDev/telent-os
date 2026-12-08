@@ -126,6 +126,8 @@ export const bookingActionErrorSchema = z.enum([
   "NOT_ONLINE",
   "INVALID",
   "FORBIDDEN",
+  // 16.1: Delayed and the meeting link on a deactivated student's booking.
+  "STUDENT_DEACTIVATED",
 ]);
 export type BookingActionError = z.infer<typeof bookingActionErrorSchema>;
 /** Every staff action returns the booking as the day sheet shows it, or an error code. */

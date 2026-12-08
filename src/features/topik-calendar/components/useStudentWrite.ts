@@ -34,6 +34,7 @@ export function useStudentWrite(
   const [error, setError] = useState("");
 
   function describe(result: Extract<StudentWriteResult, { ok: false }>) {
+    if (result.error === "STUDENT_DEACTIVATED") return dictionary.errors.studentDeactivated;
     const key = topikStudentErrorKey(result.error).split(".").pop() ?? "failed";
     const text = (t.errors as Record<string, string>)[key] ?? t.errors.failed;
     return text

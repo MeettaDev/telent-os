@@ -47,8 +47,10 @@ export type ChatGateway = {
   findUsers(ids: string[]): Promise<{ id: string; deactivated: boolean }[]>;
   /** Sets name and role only; keeps deactivation and token revocation. */
   updateUsersPartial(users: ChatUser[]): Promise<void>;
-  /** Creates the channel (by `meetta`) with these members when missing; returns its current member ids. */
-  getOrCreateChannel(channelId: string, memberIds: string[]): Promise<{ memberIds: string[] }>;
+  /** Creates the channel (by `meetta`) with these members when missing; returns its current member ids and frozen flag. */
+  getOrCreateChannel(channelId: string, memberIds: string[]): Promise<{ memberIds: string[]; frozen: boolean }>;
+  /** 16.1: nobody can send in a frozen channel; history stays. */
+  setChannelFrozen(channelId: string, frozen: boolean): Promise<void>;
   addMembers(channelId: string, userIds: string[]): Promise<void>;
   removeMembers(channelId: string, userIds: string[]): Promise<void>;
   /** Every `student_chat` channel id, or only those `memberId` belongs to. */
@@ -67,8 +69,8 @@ export type ChatGateway = {
 
 /** The Neon reads chat needs. */
 export type ChatDirectory = {
-  /** A `role = 'student'` user, else null. */
-  student(id: number): Promise<{ id: number; name: string } | null>;
+  /** A `role = 'student'` user, else null. `deactivated`: "deactivatedAt" is set (16.1). */
+  student(id: number): Promise<{ id: number; name: string; deactivated: boolean } | null>;
   /** Users with role admin or super_admin and no deactivatedAt. */
   activeStaff(): Promise<{ id: number; name: string }[]>;
   /** A staff user (any state), else null. */
@@ -116,7 +118,9 @@ export function createChat({
    * then reconciles members on every call: the student and each active staff member, all plain
    * channel members, nobody else. Staff users are written only when missing from the channel
    * (see writeStaffUsers); a staff member deactivated on Stream is left out. Null when the id is
-   * not a student.
+   * not a student. 16.1: the channel's frozen flag follows the student's "deactivatedAt" (re-read
+   * just before the write), written only when it differs, so a failed freeze or unfreeze repairs
+   * itself.
    */
   async function ensureStudentChannel(studentId: number): Promise<{ channelId: string } | null> {
     const student = await directory.student(studentId);
@@ -126,7 +130,7 @@ export function createChat({
     const studentUserId = String(student.id);
     await stream.upsertUsers([{ id: studentUserId, name: student.name, role: "user" }]);
     const channelId = channelIdOf(student.id);
-    const { memberIds } = await stream.getOrCreateChannel(channelId, [studentUserId]);
+    const { memberIds, frozen } = await stream.getOrCreateChannel(channelId, [studentUserId]);
     const current = new Set(memberIds);
     const wanted = [studentUserId, ...staff.map((s) => String(s.id))];
     const addStaff = await writeStaffUsers(stream, staff.filter((s) => !current.has(String(s.id))));
@@ -134,6 +138,10 @@ export function createChat({
     const extra = memberIds.filter((id) => !wanted.includes(id));
     if (add.length > 0) await stream.addMembers(channelId, add);
     if (extra.length > 0) await stream.removeMembers(channelId, extra);
+    // Re-read right before the write, so a delete or restore that committed during the Stream calls
+    // above still lands (a stale read would leave the channel open for a closed account).
+    const closed = (await directory.student(studentId))?.deactivated ?? student.deactivated;
+    if (frozen !== closed) await stream.setChannelFrozen(channelId, closed);
     return { channelId };
   }
 
@@ -309,7 +317,13 @@ export function streamGateway(env: Record<string, string | undefined> = process.
         members: { limit: 100 },
         messages: { limit: 0 },
       });
-      return { memberIds: response.members.map((member) => member.user_id) };
+      return {
+        memberIds: response.members.map((member) => member.user_id),
+        frozen: Boolean(response.channel?.frozen),
+      };
+    },
+    async setChannelFrozen(channelId, frozen) {
+      await channel(channelId).updateChannelPartial({ set: { frozen } });
     },
     async addMembers(channelId, userIds) {
       await channel(channelId).update({ add_members: userIds.map((user_id) => ({ user_id, channel_role: "channel_member" })) });
@@ -387,8 +401,8 @@ export function streamGateway(env: Record<string, string | undefined> = process.
 /** The SQL directory on a client. */
 export const sqlChatDirectory = (client: Pick<typeof db, "$queryRaw">): ChatDirectory => ({
   async student(id) {
-    const [row] = await client.$queryRaw<{ id: number; name: string }[]>`
-      SELECT id, name::text FROM users WHERE id = ${id} AND role = 'student'`;
+    const [row] = await client.$queryRaw<{ id: number; name: string; deactivated: boolean }[]>`
+      SELECT id, name::text, "deactivatedAt" IS NOT NULL AS deactivated FROM users WHERE id = ${id} AND role = 'student'`;
     return row ?? null;
   },
   async activeStaff() {

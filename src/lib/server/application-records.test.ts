@@ -452,3 +452,19 @@ test("N4: a replayed Accepted result doesn't touch the invoice again, even with 
   assert.deepEqual(await mod.recordApplicationResult(input, deps()), first);
   assert.equal(records.filter((r) => r.kind === "tuition_invoice").length, 1);
 });
+
+// 16.1: the journey lock throws for a deactivated student; nothing committed, nothing logged.
+test("16.1: an application record on a deactivated student → STUDENT_DEACTIVATED", async () => {
+  const { StudentDeactivatedError } = await import("./student-active");
+  const closed: ApplicationStore = {
+    async transact() {
+      throw new StudentDeactivatedError();
+    },
+  };
+  const before = logs.length;
+  assert.deepEqual(
+    await mod.recordApplicationSent({ ...common("application-submit"), sentOn: "2027-01-10" }, { ...deps(), store: closed }),
+    { ok: false, code: "STUDENT_DEACTIVATED" },
+  );
+  assert.equal(logs.length, before);
+});

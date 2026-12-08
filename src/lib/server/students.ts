@@ -30,7 +30,7 @@ export type StudentReader = {
   list(range: ListRange): Promise<{ rows: unknown[]; total: number }>;
 };
 
-/** Students (never staff) matching the search and turn, joined to their active journey. */
+/** Students (never staff, never deactivated: 16.1) matching the search and turn, joined to their active journey. */
 const studentsFrom = ({
   q,
   turn,
@@ -42,7 +42,7 @@ const studentsFrom = ({
   FROM users u
     LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
     LEFT JOIN users o ON o.id = j.owner_id
-  WHERE u.role = 'student'
+  WHERE u.role = 'student' AND u."deactivatedAt" IS NULL
     ${q ? Prisma.sql`AND (u.name ILIKE ${like(q)} OR u.email ILIKE ${like(q)})` : Prisma.empty}
     ${turn ? Prisma.sql`AND j.next_actor = ${turn}::next_actor` : Prisma.empty}
     ${attention ? NEEDS_ACTION : Prisma.empty}

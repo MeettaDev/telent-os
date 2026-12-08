@@ -32,9 +32,16 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 // A written row as the store returns it, with starts_at (13.3 chat event).
 const written = (overrides: Record<string, unknown> = {}) => ({ ...row(overrides), startsAt: new Date("2026-10-05T03:30:00.000Z") });
 
+/** 16.1: the booking's student carries the deactivated marker (the store's guard throws). */
+let closed = false;
+
 const store: BookingStore = {
   async update(action, bookingId, userId, link) {
     calls.push(["update", action, bookingId, userId, link]);
+    if (closed && (action === "delayed" || action === "link")) {
+      const { StudentDeactivatedError } = await import("./student-deactivated");
+      throw new StudentDeactivatedError();
+    }
     return updated;
   },
   async find(bookingId) {
@@ -64,6 +71,7 @@ beforeEach(async () => {
   practiceDone = null;
   posted = [];
   postResult = "sent";
+  closed = false;
   mod = await import("./consultation-actions");
   const { createStaffGuards } = await import("./staff");
   ({ getStaff } = createStaffGuards(() =>
@@ -381,4 +389,47 @@ test("13.3 a chat failure never changes the result", async () => {
   const result = await actions().completeBooking({ bookingId: ID });
   assert.equal((result as { ok: boolean }).ok, true);
   assert.equal(posted.length, 1);
+});
+
+// 16.1 (review fix): Delayed and the meeting link are for a call still to come, so a deactivated
+// student's booking refuses them; Complete and No-show on a past booking still record.
+test("16.1 Delayed and the meeting link on a deactivated student: STUDENT_DEACTIVATED, no state read, nothing posted", async () => {
+  await signInAs("admin@meetta.test");
+  closed = true;
+  const refused = { ok: false, code: "STUDENT_DEACTIVATED" };
+  assert.deepEqual(await actions().markDelayed({ bookingId: ID }), refused);
+  assert.deepEqual(await actions().setMeetingLink({ bookingId: ID, link: "https://meet.google.com/abc-defg-hij" }), refused);
+  assert.deepEqual(calls.map((c) => c[0]), ["update", "update"]);
+  assert.deepEqual(posted, []);
+  updated = written({ status: "completed" });
+  assert.equal(((await actions().completeBooking({ bookingId: ID })) as { ok: boolean }).ok, true);
+});
+
+test("16.1 sqlStore: Delayed and the link lock the student (journeys, then users) before the booking UPDATE; Complete doesn't", async () => {
+  const seen: string[] = [];
+  let deactivated = true;
+  const client = {
+    $queryRaw: async (query: TemplateStringsArray | { sql: string }) => {
+      const text = ("sql" in query ? query.sql : query.join("$")).replace(/\s+/g, " ");
+      seen.push(text);
+      if (/AS "studentId"/.test(text)) return [{ studentId: 21 }];
+      if (/FROM users WHERE id/.test(text)) return [{ deactivated }];
+      return [];
+    },
+  } as unknown as Parameters<typeof mod.sqlStore>[0];
+  const { StudentDeactivatedError } = await import("./student-deactivated");
+  for (const action of ["delayed", "link"] as const) {
+    seen.length = 0;
+    await assert.rejects(mod.sqlStore(client).update(action, ID, 7, null), StudentDeactivatedError);
+    assert.match(seen[1], /FROM student_journeys/);
+    assert.match(seen[2], /FROM users WHERE id/);
+    assert.ok(!seen.some((q) => /UPDATE booking/.test(q)), "no booking row changes");
+  }
+  deactivated = false;
+  seen.length = 0;
+  await mod.sqlStore(client).update("delayed", ID, 7, null);
+  assert.ok(seen.some((q) => /UPDATE booking/.test(q)));
+  seen.length = 0;
+  await mod.sqlStore(client).update("complete", ID, 7, null);
+  assert.equal(seen.length, 1, "Complete on a past booking takes no student guard");
 });

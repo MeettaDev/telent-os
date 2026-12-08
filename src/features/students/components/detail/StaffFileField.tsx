@@ -111,7 +111,10 @@ export function StaffFileField({
       set({
         phase: "failed",
         name: file.name,
-        message: failures[failure.message] ?? failures.failed,
+        message:
+          failure.message === "studentDeactivated"
+            ? dictionary.errors.studentDeactivated
+            : (failures[failure.message] ?? failures.failed),
         resume:
           failure.action === "retry" ? { file, fileId, upload } : null,
       });

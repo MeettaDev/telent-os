@@ -66,6 +66,8 @@ export function useDecision(
       if (code === "FEEDBACK_REQUIRED") return p.errors.feedbackRequired;
       if (code === "UNAUTHORIZED" || code === "NOT_FOUND")
         return p.errors.notAllowed;
+      // 16.1: the student's account is closed.
+      if (code === "STUDENT_DEACTIVATED") return dictionary.errors.studentDeactivated;
       return decideErrorText(dictionary.studentWorkspace.review, code) ?? p.errors.generic;
     } catch {
       return p.errors.generic;

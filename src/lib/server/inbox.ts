@@ -148,7 +148,7 @@ export async function inboxThreadsResponse(
   return Response.json(body, { headers });
 }
 
-/** Students (never staff) whose name matches, with their active journey's owner. */
+/** Students (never staff, never deactivated: 16.1) whose name matches, with their active journey's owner. */
 export const sqlInboxStudents =
   (client: Pick<typeof db, "$queryRaw">) =>
   (q: string): Promise<InboxStudent[]> =>
@@ -156,7 +156,7 @@ export const sqlInboxStudents =
       SELECT u.id, u.name::text, u.image, j.owner_id AS "ownerId"
       FROM users u
         LEFT JOIN student_journeys j ON j.student_id = u.id AND j.status = 'active'
-      WHERE u.role = 'student' ${q ? Prisma.sql`AND u.name ILIKE ${like(q)}` : Prisma.empty}`;
+      WHERE u.role = 'student' AND u."deactivatedAt" IS NULL ${q ? Prisma.sql`AND u.name ILIKE ${like(q)}` : Prisma.empty}`;
 
 // Conversation header and side panel (13.1), from the student pages' existing reads.
 
