@@ -65,12 +65,9 @@ const runChangeOwner = changeOwnerWith({
 // 16.2: any active staff member deactivates or reactivates a student (requireStaff redirects otherwise).
 const studentAccountDeps = {
   requireStaff,
-  setDeactivated: (
-    actorId: number,
-    studentId: number,
-    action: "deactivate" | "reactivate",
-    expectedKind?: "self" | "staff",
-  ) => setStudentAccountDeactivated(actorId, studentId, action, undefined, expectedKind),
+  deactivate: (actorId: number, studentId: number) => setStudentAccountDeactivated(actorId, studentId, "deactivate"),
+  reactivate: (actorId: number, studentId: number, expectedKind: "self" | "staff") =>
+    setStudentAccountDeactivated(actorId, studentId, "reactivate", { expectedKind }),
   log: (line: string) => console.info(line),
   chat: studentAccountChat({
     ensureStudentChannel: (studentId) => chat.ensureStudentChannel(studentId),

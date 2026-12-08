@@ -160,7 +160,6 @@ export const detailPlanSchema = z.object({
   confirmationMethod: z.enum(confirmationMethods).nullable(),
 });
 
-/** GET /api/students/[id] */
 /** 16.2: the student page's read-only banner. */
 export const studentDeactivationSchema = z.object({
   at: z.iso.datetime(),
@@ -169,6 +168,7 @@ export const studentDeactivationSchema = z.object({
 });
 export type StudentDeactivation = z.infer<typeof studentDeactivationSchema>;
 
+/** GET /api/students/[id] */
 export const studentDetailSchema = studentListRowSchema
   .pick({
     id: true,

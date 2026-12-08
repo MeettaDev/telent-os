@@ -17,6 +17,7 @@ import type { VisaCase } from "@/lib/server/visa-case";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { EmbassyDetailsDialog } from "./EmbassyDetailsDialog";
+import { showsAction } from "./shows-action";
 import { VisaResultDialog } from "./VisaResultDialog";
 import { visaRows, type VisaAction, type VisaBadge, type VisaRow } from "./visa-card-rows";
 
@@ -245,7 +246,7 @@ function VisaRowItem({
       <Badge variant={badgeVariant[row.badge]} className="justify-self-end text-xs @xl:justify-self-start">
         {t.badge[row.badge]}
       </Badge>
-      {row.action && !(readOnly && !("href" in row.action)) ? (
+      {row.action && showsAction(readOnly, row.action) ? (
         <ActionControl action={row.action} title={title} onOpen={onOpen} />
       ) : (
         <span aria-hidden="true" className="hidden @xl:block" />

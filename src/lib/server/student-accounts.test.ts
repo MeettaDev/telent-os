@@ -33,13 +33,12 @@ beforeEach(async () => {
   Errors = accounts.StudentAccountError;
   const deps = {
     requireStaff: createStaffGuards(() => t.auth.api.getSession({ headers: requestHeaders })).requireStaff,
-    setDeactivated: (
-      actorId: number,
-      studentId: number,
-      action: "deactivate" | "reactivate",
-      expectedKind?: "self" | "staff",
-    ) => {
-      calls.push({ actorId, studentId, action, ...(expectedKind ? { expectedKind } : {}) });
+    deactivate: (actorId: number, studentId: number) => {
+      calls.push({ actorId, studentId, action: "deactivate" });
+      return outcome();
+    },
+    reactivate: (actorId: number, studentId: number, expectedKind: "self" | "staff") => {
+      calls.push({ actorId, studentId, action: "reactivate", expectedKind });
       return outcome();
     },
     log: (line: string) => void logged.push(line),
@@ -111,15 +110,16 @@ test("the action answers without waiting for Stream", async () => {
   assert.deepEqual(chatCalls, ["deactivated 1288"]);
 });
 
-test("a Stream failure is logged with ids and never fails the action", async () => {
+test("a Stream failure is logged with ids, the error name and code (no message), and never fails the action", async () => {
   const actor = await signInAs("admin");
   const failing = accounts.studentAccountActionWith(
     {
       requireStaff: createGuard(),
-      setDeactivated: async () => true,
+      deactivate: async () => true,
+      reactivate: async () => true,
       log: (line) => void logged.push(line),
       chat: {
-        studentDeactivated: async () => Promise.reject(new Error("stream down")),
+        studentDeactivated: async () => Promise.reject(Object.assign(new Error("stream down for a@b.test"), { code: 16 })),
         studentReactivated: async () => Promise.reject(new Error("stream down")),
       },
     },
@@ -127,7 +127,7 @@ test("a Stream failure is logged with ids and never fails the action", async () 
   );
   assert.deepEqual(await failing({ studentId: 1288 }), { ok: true });
   await tick();
-  assert.deepEqual(logged, [`student.deactivate actor=${actor} student=1288`, "student.deactivate_chat_failed student=1288"]);
+  assert.deepEqual(logged, [`student.deactivate actor=${actor} student=1288`, "student.deactivate_chat_failed student=1288 error=Error code=16"]);
 });
 
 function createGuard() {
@@ -209,14 +209,14 @@ test("setStudentAccountDeactivated reruns its transaction once after a deadlock 
     runs++;
     throw deadlock;
   };
-  await assert.rejects(accounts.setStudentAccountDeactivated(200, 1288, "deactivate", always), /deadlock/);
+  await assert.rejects(accounts.setStudentAccountDeactivated(200, 1288, "deactivate", { transact: always }), /deadlock/);
   assert.equal(runs, 2);
   runs = 0;
   const timeout: Transact = async () => {
     runs++;
     throw Object.assign(new Error("lock timeout"), { code: "55P03" });
   };
-  await assert.rejects(accounts.setStudentAccountDeactivated(200, 1288, "reactivate", timeout), /lock timeout/);
+  await assert.rejects(accounts.setStudentAccountDeactivated(200, 1288, "reactivate", { transact: timeout, expectedKind: "staff" }), /lock timeout/);
   assert.equal(runs, 1);
 });
 

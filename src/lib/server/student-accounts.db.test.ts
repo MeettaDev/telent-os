@@ -133,7 +133,7 @@ test("db: deactivate an active student: future booking cancelled, sessions gone,
   await rolledBack(async ({ run, inTx }) => {
     await addSession(run);
     const future = await addBooking(run, "future");
-    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", inTx), true);
+    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", { transact: inTx }), true);
     assert.equal(await bookingStatus(run, future), "cancelled");
     assert.equal(await sessionCount(run), 0);
     assert.equal((await marker(run)).by, ADMIN);
@@ -144,7 +144,7 @@ test("db: deactivate an active student: future booking cancelled, sessions gone,
 test("db: deactivate leaves a booking that already started for staff's outcome", opts, async () => {
   await rolledBack(async ({ run, inTx }) => {
     const past = await addBooking(run, "past");
-    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", inTx), true);
+    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", { transact: inTx }), true);
     assert.equal(await bookingStatus(run, past), "scheduled");
   });
 });
@@ -153,14 +153,14 @@ test("db: deactivate never rewrites a staff marker (no-op, no event), also a sec
   await rolledBack(async ({ run, inTx }) => {
     await setMarker(run, boss);
     const before = await marker(run);
-    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", inTx), false);
+    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", { transact: inTx }), false);
     assert.deepEqual(await marker(run), before);
     assert.deepEqual(await events(run), []);
   });
   await rolledBack(async ({ run, inTx }) => {
-    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", inTx), true);
+    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", { transact: inTx }), true);
     const first = await marker(run);
-    assert.equal(await m.accounts.setStudentAccountDeactivated(boss, STUDENT, "deactivate", inTx), false);
+    assert.equal(await m.accounts.setStudentAccountDeactivated(boss, STUDENT, "deactivate", { transact: inTx }), false);
     assert.deepEqual(await marker(run), first);
     assert.equal((await events(run)).length, 1);
   });
@@ -169,7 +169,7 @@ test("db: deactivate never rewrites a staff marker (no-op, no event), also a sec
 test("db: deactivate overwrites a self-delete with the caller's id and writes one event", opts, async () => {
   await rolledBack(async ({ run, inTx }) => {
     await setMarker(run, STUDENT);
-    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", inTx), true);
+    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", { transact: inTx }), true);
     assert.equal((await marker(run)).by, ADMIN);
     assert.deepEqual(await events(run), [{ actor: ADMIN, action: "deactivate" }]);
   });
@@ -179,13 +179,13 @@ test("db: reactivate clears either kind of marker with one event; an active stud
   for (const by of [boss, STUDENT]) {
     await rolledBack(async ({ run, inTx }) => {
       await setMarker(run, by);
-      assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", inTx, by === STUDENT ? "self" : "staff"), true);
+      assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", { transact: inTx, expectedKind: by === STUDENT ? "self" : "staff" }), true);
       assert.deepEqual(await marker(run), { at: null, by: null });
       assert.deepEqual(await events(run), [{ actor: ADMIN, action: "reactivate" }]);
     });
   }
   await rolledBack(async ({ run, inTx }) => {
-    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", inTx, "staff"), false);
+    assert.equal(await m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", { transact: inTx, expectedKind: "staff" }), false);
     assert.deepEqual(await events(run), []);
   });
 });
@@ -195,7 +195,7 @@ test("db: a staff or missing target is notFound; a deactivated caller is forbidd
     for (const action of ["deactivate", "reactivate"] as const) {
       for (const target of [ADMIN, 2_147_483_647]) {
         await assert.rejects(
-          m.accounts.setStudentAccountDeactivated(boss, target, action, inTx, "staff"),
+          m.accounts.setStudentAccountDeactivated(boss, target, action, { transact: inTx, expectedKind: "staff" }),
           (error) => error instanceof m.accounts.StudentAccountError && error.code === "notFound",
         );
       }
@@ -204,13 +204,13 @@ test("db: a staff or missing target is notFound; a deactivated caller is forbidd
       UPDATE users SET "deactivatedAt" = now(), "deactivatedById" = ${boss}::int WHERE id = ${ADMIN}`);
     for (const action of ["deactivate", "reactivate"] as const) {
       await assert.rejects(
-        m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, action, inTx, "staff"),
+        m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, action, { transact: inTx, expectedKind: "staff" }),
         (error) => error instanceof m.accounts.StudentAccountError && error.code === "forbidden",
       );
     }
     // A student is never a caller.
     await assert.rejects(
-      m.accounts.setStudentAccountDeactivated(STUDENT, STUDENT, "deactivate", inTx),
+      m.accounts.setStudentAccountDeactivated(STUDENT, STUDENT, "deactivate", { transact: inTx }),
       (error) => error instanceof m.accounts.StudentAccountError && error.code === "forbidden",
     );
     assert.deepEqual(await marker(run), { at: null, by: null });
@@ -224,10 +224,10 @@ test("db: a stale reactivate (the kind changed since the page loaded) is changed
   await rolledBack(async ({ run, inTx }) => {
     await setMarker(run, STUDENT);
     // Staff deactivate on top of the self-delete, then a reactivate from a page that still shows "self".
-    assert.equal(await m.accounts.setStudentAccountDeactivated(boss, STUDENT, "deactivate", inTx), true);
+    assert.equal(await m.accounts.setStudentAccountDeactivated(boss, STUDENT, "deactivate", { transact: inTx }), true);
     const staffMarker = await marker(run);
     await assert.rejects(
-      m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", inTx, "self"),
+      m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", { transact: inTx, expectedKind: "self" }),
       (error) => error instanceof m.accounts.StudentAccountError && error.code === "changed",
     );
     assert.deepEqual(await marker(run), staffMarker);
@@ -236,7 +236,7 @@ test("db: a stale reactivate (the kind changed since the page loaded) is changed
   await rolledBack(async ({ run, inTx }) => {
     await setMarker(run, STUDENT);
     await assert.rejects(
-      m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", inTx, "staff"),
+      m.accounts.setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", { transact: inTx, expectedKind: "staff" }),
       (error) => error instanceof m.accounts.StudentAccountError && error.code === "changed",
     );
     assert.equal((await marker(run)).by, STUDENT);
@@ -254,7 +254,7 @@ test("db: a reactivate waiting on a held staff deactivate re-reads the kind afte
     .$transaction(
       async (tx) => {
         const run: RunSql = (query) => tx.$queryRaw<unknown[]>(query);
-        await m.accounts.setStudentAccountDeactivated(boss, STUDENT, "deactivate", (work) => work(run));
+        await m.accounts.setStudentAccountDeactivated(boss, STUDENT, "deactivate", { transact: (work) => work(run) });
         held.open();
         await release.opened;
         throw new Rollback();
@@ -265,7 +265,10 @@ test("db: a reactivate waiting on a held staff deactivate re-reads the kind afte
   await held.opened;
   let pid = 0;
   const reactivation = m.accounts
-    .setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", heldTransact((p) => (pid = p), () => {}, Promise.resolve()), "self")
+    .setStudentAccountDeactivated(ADMIN, STUDENT, "reactivate", {
+      transact: heldTransact((p) => (pid = p), () => {}, Promise.resolve()),
+      expectedKind: "self",
+    })
     .catch((error: unknown) => error);
   try {
     assert.equal(await waitsOnLock(() => pid), true, "the reactivate should wait on the held deactivate");
@@ -339,7 +342,7 @@ test("db: a held mobile-style delete makes a staff deactivate wait, then it fini
 
   let pid = 0;
   const deactivation = m.accounts
-    .setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", heldTransact((p) => (pid = p), () => {}, Promise.resolve()))
+    .setStudentAccountDeactivated(ADMIN, STUDENT, "deactivate", { transact: heldTransact((p) => (pid = p), () => {}, Promise.resolve()) })
     .catch((error: unknown) => error);
   try {
     assert.equal(await waitsOnLock(() => pid), true, "the staff deactivate should wait on the held delete");
@@ -375,7 +378,7 @@ for (const order of ["staff deactivation holds first", "student deactivation hol
           ADMIN,
           STUDENT,
           "deactivate",
-          heldTransact((p) => (studentPid = p), studentHeld.open, studentGo.opened),
+          { transact: heldTransact((p) => (studentPid = p), studentHeld.open, studentGo.opened) },
         )
         .catch((error: unknown) => error);
 

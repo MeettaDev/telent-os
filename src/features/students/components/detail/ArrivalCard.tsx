@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { arrivalRows } from "./arrival-card-rows";
 import { FlightDetailsEditor } from "./FlightDetailsEditor";
+import { showsAction } from "./shows-action";
 
 /** One arrival row as the card draws it (12.1): the Visa card's layout. */
 export type ArrivalRowView = {
@@ -59,7 +60,7 @@ export function ArrivalCardView({
 
 function ArrivalRow({ row, readOnly }: { row: ArrivalRowView; readOnly: boolean }) {
   // 16.2: a deactivated student keeps the View link; the Add and Change button goes.
-  const action = readOnly && row.action && !row.action.href ? null : row.action;
+  const action = showsAction(readOnly, row.action) ? row.action : null;
   const wrap = "col-span-full @xl:col-span-1 @xl:justify-self-end";
   return (
     <li

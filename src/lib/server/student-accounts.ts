@@ -8,8 +8,9 @@ import {
 } from "@/features/students/types/detail";
 import { isNotFound as isStreamNotFound } from "./chat-attachments";
 import { Prisma } from "./generated/prisma/client";
-import { isDeadlock, isLockTimeout } from "./pg-errors";
+import { isLockTimeout, prop } from "./pg-errors";
 import { dbTransact, type RunSql, type Transact } from "./sql";
+import { retryOnceOnDeadlock } from "./student-active";
 
 // 16.2: any active staff member deactivates or reactivates a student. One marker for both kinds
 // (16.1): "deactivatedById" = the student's own id means deleted by the student; a staff id means
@@ -98,27 +99,18 @@ export async function setStudentAccountDeactivated(
   actorId: number,
   studentId: number,
   action: StudentAccountAction,
-  transact: Transact = dbTransact,
-  expectedKind?: DeactivationKind,
+  { transact = dbTransact, expectedKind }: { transact?: Transact; expectedKind?: DeactivationKind } = {},
 ): Promise<boolean> {
-  const once = () => transact((run) => writeStudentAccount(run, actorId, studentId, action, expectedKind));
-  try {
-    return await once();
-  } catch (error) {
-    if (!isDeadlock(error)) throw error;
-    return once();
-  }
+  return retryOnceOnDeadlock(() =>
+    transact((run) => writeStudentAccount(run, actorId, studentId, action, expectedKind)),
+  );
 }
 
 type Deps = {
   /** Redirects (throws) for a signed-out or deactivated caller. */
   requireStaff: () => Promise<{ userId: number }>;
-  setDeactivated: (
-    actorId: number,
-    studentId: number,
-    action: StudentAccountAction,
-    expectedKind?: DeactivationKind,
-  ) => Promise<boolean>;
+  deactivate: (actorId: number, studentId: number) => Promise<boolean>;
+  reactivate: (actorId: number, studentId: number, expectedKind: DeactivationKind) => Promise<boolean>;
   log: (line: string) => void;
   /** After commit, not awaited. Must never undo the change; ensureStudentChannel repairs a miss. */
   chat: {
@@ -131,15 +123,12 @@ type Deps = {
 export function studentAccountActionWith(deps: Deps, action: StudentAccountAction) {
   return async (input: unknown): Promise<DeactivateStudentResult> => {
     const staff = await deps.requireStaff();
-    const parsed = (action === "reactivate" ? reactivateStudentInputSchema : studentAccountInputSchema).safeParse(input);
-    if (!parsed.success) return { ok: false, error: "invalid" };
-    const { studentId } = parsed.data;
-    const reactivation = reactivateStudentInputSchema.safeParse(parsed.data);
+    const parsed = action === "deactivate" ? parseDeactivate(deps, input) : parseReactivate(deps, input);
+    if (!parsed) return { ok: false, error: "invalid" };
+    const { studentId, write } = parsed;
     let changed: boolean;
     try {
-      changed = reactivation.success && action === "reactivate"
-        ? await deps.setDeactivated(staff.userId, studentId, action, reactivation.data.expectedKind)
-        : await deps.setDeactivated(staff.userId, studentId, action);
+      changed = await write(staff.userId);
     } catch (error) {
       if (error instanceof StudentAccountError) return { ok: false, error: error.code };
       if (isLockTimeout(error)) return { ok: false, error: "busy" };
@@ -149,9 +138,36 @@ export function studentAccountActionWith(deps: Deps, action: StudentAccountActio
     if (changed) deps.log(`student.${action} actor=${staff.userId} student=${studentId}`);
     // Also when nothing changed: a rerun repairs a freeze or unfreeze that failed.
     const sync = action === "deactivate" ? deps.chat.studentDeactivated : deps.chat.studentReactivated;
-    void sync(studentId).catch(() => deps.log(`student.${action}_chat_failed student=${studentId}`));
+    void sync(studentId).catch((error: unknown) =>
+      deps.log(`student.${action}_chat_failed student=${studentId} ${errorTag(error)}`),
+    );
     return { ok: true };
   };
+}
+
+type ParsedWrite = { studentId: number; write: (actorId: number) => Promise<boolean> } | null;
+
+function parseDeactivate(deps: Deps, input: unknown): ParsedWrite {
+  const parsed = studentAccountInputSchema.safeParse(input);
+  if (!parsed.success) return null;
+  const { studentId } = parsed.data;
+  return { studentId, write: (actorId) => deps.deactivate(actorId, studentId) };
+}
+
+function parseReactivate(deps: Deps, input: unknown): ParsedWrite {
+  const parsed = reactivateStudentInputSchema.safeParse(input);
+  if (!parsed.success) return null;
+  const { studentId, expectedKind } = parsed.data;
+  return { studentId, write: (actorId) => deps.reactivate(actorId, studentId, expectedKind) };
+}
+
+/** The error's name and code for a log line; never its message, which can hold an email. */
+function errorTag(error: unknown): string {
+  const name = prop(error, "name");
+  const code = prop(error, "code");
+  const safe = (value: unknown) =>
+    (typeof value === "string" && /^[\w.-]{1,40}$/.test(value)) || typeof value === "number" ? value : "none";
+  return `error=${safe(name)} code=${safe(code)}`;
 }
 
 type ChatHooks = {
