@@ -765,6 +765,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - UAT accepted on new test student 1240 (permanent test data). Lessons: reserve one untouched test student per area until its own UAT (student 13 was spent on a handover); the top lead owns shared dev servers and a build-slot queue (the mobile server died 3 times mid-UAT); the grill checks that template content an area reads exists (missing step guidance left the fix dialog with only "Other" and an empty "How to prepare" card); every teammate, reviewers included, tests only on the named test records.
 - Open: hide the empty "How to prepare" card (after the shared-screen freeze); TOPIK and bank guidance lines (user's content list); deferred refactors in `telent-os/docs/features/09-topik-bank-balance-review.md` "Area review follow-ups".
 
+## 2026-12-07 — White text on primary buttons
+
+- Restored the shared primary foreground to white in both themes. Verified the Add student button in the browser and checked the shared token in the loaded CSS.
+- Typecheck passed. Lint reported one Inbox test warning. The full suite missed the catalog import timing threshold, and the timing test passed on its own.
+
 ## 2026-12-07 — 11 Visa retro
 
 - Keep: one-off data repairs run as a dry run first through the app's own code and need the user's yes; the agent UAT runs before the user's checks.
@@ -777,3 +782,18 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Result dialog: the "already sent new papers" warning now comes from the server (`visaResult.resent` in `visa-case.ts`) and is hidden while visa papers wait for review (the save fails `PAPERS_WAITING` then). Read-only review pages (`decide: false`, the Embassy receipt) drop the "1 paper · 0 OK" count and the paper status (`ReviewPapers` `readOnly`).
 - Area review: the visa case reads run in parallel and the embassy attempt count reuses the latest-attempt read (N3); save outcomes (toast, close, reload on `STALE`) live in `useVisaRecord` (N5); the card's detail line is `detailText` with the Yangon date helpers (N6; dates now show the weekday like the embassy date); `resentSinceMoreDocuments` moved to the server (N7). Skipped N4: reusing the `queries.ts` fetch helpers means exporting them from a shared file other areas are editing. The duplicate result/appointment/papers reads inside `loadVisaFacts` stay (shared 09.0 module, other callers).
 - Validation: typecheck, lint (one existing Inbox warning), tests 1262 pass / 0 fail, build.
+
+## 2026-12-07 — 02.7 Consultation call outcome shortcut
+
+- After an open call starts, **Mark as completed** on the student’s Consultation call row opens **Record outcome** with Completed selected. Saving uses the existing outcome flow.
+- Typecheck passed, lint had one existing Inbox warning, and 1263 tests passed. In Chrome, the shortcut was hidden on both completed test records. The open-call click-through is pending an eligible test booking.
+
+## 2026-12-07 — Reload on Students and Student detail
+
+- Added header reload buttons. The list reloads its current query, and detail reloads the current student's data. Both keep the current URL and show progress while fetching.
+- Verified in Chrome with the list search and page size set and with the Profile tab selected. Typecheck and 1263 tests passed. Lint reported one existing Inbox warning.
+
+## 2026-12-07 — Pointer cursor on admin controls
+
+- Added a shared cursor rule for enabled buttons and tabs, including the student detail tabs and journey stepper.
+- Verified the compiled CSS. Typecheck and 1264 tests passed. Lint reported one existing Inbox warning. The browser could not start in the workspace sandbox.
