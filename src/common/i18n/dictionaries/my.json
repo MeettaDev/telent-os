@@ -3189,6 +3189,9 @@
     "sent": "ပို့ပြီး v{version}",
     "reschedule": "အချိန် ပြောင်းရန်",
     "markCompleted": "ပြီးစီးကြောင်း မှတ်ရန်",
+    "markCompletedAt": "ခေါ်ဆိုချိန် {time} ရောက်မှ နှိပ်နိုင်ပါမည်",
+    "createPlan": "အစီအစဉ် ဖန်တီးရန်",
+    "recordAction": "မှတ်တမ်းတင်ရန်",
     "viewNotes": "မှတ်စုများ ကြည့်ရန်",
     "banner": {
       "recordOutcome": "{name} ၏ ရလဒ်ကို မှတ်တမ်းတင်ရန်",

@@ -3189,6 +3189,9 @@
     "sent": "Sent v{version}",
     "reschedule": "Reschedule",
     "markCompleted": "Mark as completed",
+    "markCompletedAt": "Opens when the call starts at {time}",
+    "createPlan": "Create plan",
+    "recordAction": "Record",
     "viewNotes": "View notes",
     "banner": {
       "recordOutcome": "Record the outcome for {name}",

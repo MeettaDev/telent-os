@@ -802,3 +802,9 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - Added a shared cursor rule for enabled buttons and tabs, including the student detail tabs and journey stepper.
 - Verified the compiled CSS. Typecheck and 1264 tests passed. Lint reported one existing Inbox warning. The browser could not start in the workspace sandbox.
+
+## 2026-12-08 — Consultation step buttons and header button size
+
+- Consultation card on the student page: step 2 always shows **Mark as completed** next to Reschedule while a booking is open; before the start time it is greyed out with "Opens when the call starts at <time>" (the server still refuses before start). Step 3 shows **Record** while it is the current step (call completed, no outcome) and opens Record outcome. Step 4 shows **Create plan** (the plan page) while it is the current step.
+- Reload, Plan, Record contact, Record outcome, Set next action and the step buttons share one size (`pillActionClass`: 36 px, rounded, 14 px text). The Students list Reload keeps its own size.
+- Validation: typecheck, lint (one existing Inbox warning), 1330 tests pass. Signed in on test student 21 (Create plan; every header and step button 36 px) in en light, my dark and 375 px. Not seen live: the open-call and Record states (no test student has an open booking or a completed call without an outcome).

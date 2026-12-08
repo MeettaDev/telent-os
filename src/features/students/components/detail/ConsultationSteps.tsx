@@ -1,6 +1,7 @@
 "use client";
+import Link from "next/link";
 import { Check } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   yangonDateDay,
@@ -26,18 +27,29 @@ type Props = {
   planSent: { version: number } | null;
   /** The journey's next check (Yangon day), shown on step 4 while the plan is due. */
   nextCheck: string | null;
+  /** The plan page, linked from step 4 while it is the current step. */
+  planHref: string;
+  /** The open booking's start time has passed: Mark as completed is enabled. */
+  callStarted: boolean;
   /** Buttons pass their element so the opener can take focus back. */
   onReschedule: (opener: HTMLElement) => void;
-  onMarkCompleted?: (opener: HTMLElement) => void;
+  onMarkCompleted: (opener: HTMLElement) => void;
+  /** Step 3 while current: Record outcome on the completed call. */
+  onRecordOutcome: (opener: HTMLElement) => void;
   onViewNotes: (opener: HTMLElement) => void;
 };
 
 type StepState = "done" | "current" | "later";
 type StepAction = {
   label: string;
-  onClick: (opener: HTMLElement) => void;
   primary?: boolean;
-};
+  /** Shown but not clickable yet; the hint says when it opens. */
+  disabledHint?: string;
+} & ({ onClick: (opener: HTMLElement) => void } | { href: string });
+
+// One size for every step action and the student header's buttons.
+export const pillActionClass =
+  "h-auto min-h-9 max-w-full rounded-full px-4 py-1.5 text-sm whitespace-normal";
 
 // Design: green check when done, blue number for the first open step, grey number after it.
 function Step({
@@ -88,21 +100,44 @@ function Step({
       </div>
       {actions && (
         <div className="flex min-w-0 flex-wrap gap-2 max-sm:ml-9 sm:justify-end">
-          {actions.map((action) => (
-            <Button
-              key={action.label}
-              type="button"
-              variant={action.primary ? "default" : "outline"}
-              size="sm"
-              className={cn(
-                "h-auto min-h-9 max-w-full rounded-full py-1.5 text-sm whitespace-normal",
-                !action.primary && "border-primary/60",
-              )}
-              onClick={(event) => action.onClick(event.currentTarget)}
-            >
-              {action.label}
-            </Button>
-          ))}
+          {actions.map((action) => {
+            const className = cn(
+              pillActionClass,
+              !action.primary && "border-primary/60",
+            );
+            const variant = action.primary ? "default" : "outline";
+            if ("href" in action)
+              return (
+                <Link
+                  key={action.label}
+                  href={action.href}
+                  className={cn(buttonVariants({ variant, size: "sm" }), className)}
+                >
+                  {action.label}
+                </Link>
+              );
+            const hint = action.disabledHint;
+            return (
+              <Button
+                key={action.label}
+                type="button"
+                variant={variant}
+                size="sm"
+                className={cn(
+                  className,
+                  hint && "cursor-not-allowed opacity-50",
+                )}
+                aria-disabled={hint ? true : undefined}
+                title={hint}
+                aria-description={hint}
+                onClick={(event) => {
+                  if (!hint) action.onClick(event.currentTarget);
+                }}
+              >
+                {action.label}
+              </Button>
+            );
+          })}
         </div>
       )}
     </li>
@@ -116,8 +151,11 @@ export function ConsultationSteps({
   outcome: latestOutcome,
   planSent,
   nextCheck,
+  planHref,
+  callStarted,
   onReschedule,
   onMarkCompleted,
+  onRecordOutcome,
   onViewNotes,
 }: Props) {
   const { dictionary, locale } = useLocale();
@@ -171,17 +209,25 @@ export function ConsultationSteps({
     : outcome?.outcome === "ready_for_plan" && nextCheck
       ? c.due.replace("{date}", yangonDateDay(nextCheck, locale))
       : "";
+  // Mark as completed shows on the open call; the server refuses it before the start time.
   const callActions: StepAction[] = [
     { label: c.reschedule, onClick: onReschedule },
-  ];
-  if (onMarkCompleted) {
-    callActions.push({
+    {
       label: c.markCompleted,
       onClick: onMarkCompleted,
       primary: true,
-    });
-  }
-  const steps = [
+      disabledHint:
+        booking && !callStarted
+          ? c.markCompletedAt.replace("{time}", time(booking.startsAt))
+          : undefined,
+    },
+  ];
+  const steps: {
+    done: boolean;
+    title: string;
+    detail: string;
+    actions?: StepAction[];
+  }[] = [
     { done: !!booking || !!completed, title: d.steps.book, detail: bookDetail },
     {
       done: !!completed && !booking,
@@ -204,6 +250,12 @@ export function ConsultationSteps({
   const firstOpen = steps.findIndex(
     (step, index) => !step.done && (index < 3 || planDue),
   );
+  if (firstOpen === 2)
+    steps[2].actions = [
+      { label: c.recordAction, onClick: onRecordOutcome, primary: true },
+    ];
+  if (firstOpen === 3)
+    steps[3].actions = [{ label: c.createPlan, href: planHref, primary: true }];
   return (
     <Card>
       <CardHeader className="pb-4">

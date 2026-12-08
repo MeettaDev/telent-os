@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { StudentStatusBadge } from "@/features/students/components/detail/StudentStatusBadge";
+import { pillActionClass } from "@/features/students/components/detail/ConsultationSteps";
 import { RecordContactDialog } from "@/features/students/components/RecordContactDialog";
 import { RecordOutcomeSheet } from "@/features/students/components/detail/RecordOutcomeSheet";
 import { recordOutcomeTarget } from "@/features/students/lib/consultation-outcome";
@@ -15,6 +16,7 @@ import {
 import type { DetailBannerState } from "@/features/students/lib/detail-banner";
 import { cameInByChannels } from "@/features/students/types/create";
 import type { StudentDetail } from "@/features/students/types/detail";
+import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 
 export function StudentDetailHeader({
@@ -115,10 +117,10 @@ export function StudentDetailHeader({
             {reloadAction}
             <Link
               href={"/students/" + student.id + "/plan"}
-              className={
-                buttonVariants({ variant: "outline", size: "sm" }) +
-                " rounded-full px-4 text-sm"
-              }
+              className={cn(
+                buttonVariants({ variant: "outline", size: "sm" }),
+                pillActionClass,
+              )}
             >
               {s.planLink}
             </Link>
@@ -127,7 +129,7 @@ export function StudentDetailHeader({
               type="button"
               size="sm"
               variant="outline"
-              className="rounded-full px-4 text-sm"
+              className={pillActionClass}
               onClick={() => setContactOpen(true)}
             >
               {dictionary.recordContact.button}
@@ -138,7 +140,7 @@ export function StudentDetailHeader({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="rounded-full px-4 text-sm"
+                className={pillActionClass}
                 onClick={() => setRecording(true)}
               >
                 {dictionary.recordOutcome.title}
@@ -147,7 +149,8 @@ export function StudentDetailHeader({
             {student.journey && (
               <Button
                 type="button"
-                className="rounded-full px-6 text-sm"
+                size="sm"
+                className={pillActionClass}
                 onClick={(event) => onSetNext(event.currentTarget)}
               >
                 {s.detailSetNext}

@@ -20,7 +20,10 @@ import { OutcomeNotesSheet } from "@/features/students/components/detail/Outcome
 import { RecordOutcomeSheet } from "@/features/students/components/detail/RecordOutcomeSheet";
 import { RescheduleDialog } from "@/features/students/components/detail/RescheduleDialog";
 import { ActivityCard } from "@/features/students/components/detail/ActivityCard";
-import { ConsultationSteps } from "@/features/students/components/detail/ConsultationSteps";
+import {
+  ConsultationSteps,
+  pillActionClass,
+} from "@/features/students/components/detail/ConsultationSteps";
 import { DetailBanner } from "@/features/students/components/detail/DetailBanner";
 import { JourneyStepper } from "@/features/students/components/detail/JourneyStepper";
 import { stageDueDates } from "@/features/students/lib/stage-tasks";
@@ -124,6 +127,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
       fetching={isFetching}
       onReload={() => queryClient.invalidateQueries(studentQueries, { throwOnError: true })}
       errorMessage={s.detailLoadError}
+      className={pillActionClass}
     />
   );
   if (!data) {
@@ -388,14 +392,19 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                         opener.current = element;
                         setRescheduling(true);
                       }}
-                      onMarkCompleted={
-                        openBooking && Date.parse(openBooking.startsAt) <= now
-                          ? (element) => {
-                              opener.current = element;
-                              setRecordingCallOutcome(true);
-                            }
-                          : undefined
+                      planHref={planHref}
+                      callStarted={
+                        !!openBooking &&
+                        Date.parse(openBooking.startsAt) <= now
                       }
+                      onMarkCompleted={(element) => {
+                        opener.current = element;
+                        setRecordingCallOutcome(true);
+                      }}
+                      onRecordOutcome={(element) => {
+                        opener.current = element;
+                        setRecordingCallOutcome(true);
+                      }}
                       onViewNotes={(element) => {
                         opener.current = element;
                         setViewingNotes(true);
