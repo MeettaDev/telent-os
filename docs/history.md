@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — 16 Account deletion: area review and UAT passed (admin)
+
+- Area review fixes: reactivate parses once with options last, the shared deadlock retry, chat failures log the error name and code, one `showsAction` helper for read-only cards. UAT fixes: no walk-in Record outcome on a deactivated student; a self-deleted student offers Deactivate as well as Reactivate (so the "changed" error is reachable).
+- UAT passed (agent, admin + Expo web; user, iOS). Follow-ups: fold the 13 hand-written STUDENT_DEACTIVATED catches into `refusingDeactivated` (N1) and make `guardedWrite`'s transaction boundary explicit (N5); one `npm run build` waits for area 20's build slot.
+- Validation: typecheck, lint, 1365 tests pass; `student-accounts.db.test.ts` 11/11 rolled back. Next: area 16 retro.
+
 ## 2026-12-08 — Students list: Reload button matches Add student (admin)
 
 - `StudentReloadButton`: on the Students list the Reload button now uses the default size (h-10, px-4) and the same mobile sizing as Add student; the student detail header keeps its smaller pill size beside its sibling buttons.
