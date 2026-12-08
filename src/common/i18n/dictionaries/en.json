@@ -165,6 +165,7 @@
     "listSearchClear": "Clear search",
     "listError": "Could not load students. Please try again.",
     "listRetry": "Try again",
+    "reload": "Reload",
     "listCount": "{count} students",
     "listCountOne": "{count} student",
     "addTitle": "Add student",
@@ -722,6 +723,14 @@
       "name": "Name",
       "email": "Email address",
       "role": "Role"
+    },
+    "editName": {
+      "title": "Edit name",
+      "description": "This name appears on your Talent OS profile.",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "success": "Name updated.",
+      "failed": "Couldn't update your name. Try again."
     },
     "password": {
       "trigger": "Change password",
@@ -3179,6 +3188,7 @@
     "due": "Due {date}",
     "sent": "Sent v{version}",
     "reschedule": "Reschedule",
+    "markCompleted": "Mark as completed",
     "viewNotes": "View notes",
     "banner": {
       "recordOutcome": "Record the outcome for {name}",

@@ -35,6 +35,7 @@ Build one step at a time; each starts with its own grill, which fills in the ste
 | 01.3 | Admin | Add staff (admin or super admin) |
 | 01.4 | Admin | Change own password (My account at `/settings`) |
 | 01.5 | Admin | Super admin resets a staff password |
+| 01.6 | Admin | Change own display name in My account |
 
 ### 01.1 Admin sign-in and server layer
 
@@ -116,6 +117,17 @@ Status: committed on `dev` 2026-11-30; signed-in checks go to the area UAT. No s
   - [ ] Tests: action denies an admin and a signed-out caller, refuses a student target and the caller's own ID, and ends the target's sessions.
   - [ ] A super admin resets an admin's password; the admin's open session goes to `/login` on the next click; the new password works.
   - [ ] Copy in en and my; checks pass.
+
+### 01.6 Change own display name
+
+Scope confirmed by the user 2026-12-07. Admin base `64dfcb9`. The existing Name row in My account gets an **Edit name** button that opens a dialog matching Change password. Prefill the current name. **Save changes** trims and validates with the shared staff name rule (1–100 characters). Cancel discards the draft. A failed save keeps the dialog available for retry. English and Myanmar use the same form and states.
+
+The Server Action derives the target from `requireStaff()` and updates only the active caller's `users.name` and `updatedAt`. The latest successful save wins if the same staff member edits on two devices. The refreshed workspace shows the new name in My account and the profile menu. Email sign-in and existing sessions continue to work.
+
+Files: Settings view, edit dialog and Server Action in `src/features/settings/`, focused Server Action tests, and the two dictionaries. Admin only.
+
+- [ ] Tests cover validation, signed-out denial, caller-only updates and an account deactivated during the save.
+- [ ] Save a display name in My account and verify it in the profile menu and after reload, then restore the UAT account's original name. Check Cancel and the validation message at desktop and phone width in both themes and languages.
 
 ## User flow
 1. Staff opens any workspace URL. With no admin session cookie, the proxy redirects to `/login?next=<path>`.

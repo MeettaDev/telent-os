@@ -7,6 +7,7 @@ import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { ChangePasswordDialog } from "@/features/settings/components/ChangePasswordDialog";
+import { EditNameDialog } from "@/features/settings/components/EditNameDialog";
 import { StudentWorkspace } from "@/features/students/components/StudentWorkspace";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -15,7 +16,15 @@ export function MyAccountView() {
   const t = dictionary.settings.account;
   const { name, email, role } = useStaffSession();
   const rows = [
-    { label: t.name, value: name },
+    {
+      label: t.name,
+      value: (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <span className="min-w-0">{name}</span>
+          <EditNameDialog name={name} />
+        </div>
+      ),
+    },
     { label: t.email, value: email },
     {
       label: t.role,
