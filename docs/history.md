@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — 20 Dashboard metrics retro
+
+- Keep: edge-cases reviews the status table before the docs are shown (it caught all 3 blocking gaps: chat rows without a journey, consultation rows vs the tile, no real refresh); backend posts its zod contract first so ux and ui build against a fixed shape.
+- Slowed us: sharing telent-os with area 16 (paused Students files, another session's hunks inside `inbox.ts`, a history entry committed by the wrong session, an unknown edit to the tiles mid-pass). Fix in `../AGENTS.md` Git: claim your step's files in the shared notes before building, and stage only your own hunks.
+- Grill gaps, now in `../docs/grill-checklist.md`: ask for density with each screenshot (the compact request came after UAT), and map every design value to a real column ("Booked via app" had none).
+- Team unchanged.
+
 ## 2026-12-08 — 20.1 Today dashboard, Do first queue and sidebar counts (admin)
 
 - `GET /api/dashboard` (`src/lib/server/dashboard.ts`, staff only, no-store): five tiles (Reviews, Chat replies, Consultations, Plans, No next action), the Do first queue grouped Overdue / Today / Tomorrow / Later / No next action with a 2-day promise, and sidebar counts (Today = queue rows, Students, Inbox), in one read. Counts reuse the Students list SQL (`ACTIVE_STUDENT`, `WAITING_ATTEMPTS`, `PLAN_TO_WRITE`, `NEEDS_ACTION`), the Inbox's `readThreadRows` (5 s Stream limit, `chatReplies: null` on failure) and the Consultations rule (`ANY_PURPOSE_COUNTED`), so every tile equals its list. New `/students?plans=1` filter.
