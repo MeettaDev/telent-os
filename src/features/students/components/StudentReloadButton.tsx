@@ -15,7 +15,7 @@ export function StudentReloadButton({
   fetching: boolean;
   onReload: () => Promise<unknown>;
   errorMessage: string;
-  /** Replaces the list page's sizing (the detail header passes its own). */
+  /** The list page leaves this out and matches Add student (default size); the detail header passes its own. */
   className?: string;
 }) {
   const label = useLocale().dictionary.students.reload;
@@ -23,8 +23,8 @@ export function StudentReloadButton({
     <Button
       type="button"
       variant="outline"
-      size="sm"
-      className={cn("shrink-0", className ?? "pointer-coarse:h-11")}
+      size={className ? "sm" : "default"}
+      className={cn("shrink-0", className ?? "flex-1 sm:flex-none")}
       disabled={fetching}
       aria-busy={fetching}
       onClick={() => void onReload().catch(() => toast.error(errorMessage))}

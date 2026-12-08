@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-08 — Students list: Reload button matches Add student (admin)
+
+- `StudentReloadButton`: on the Students list the Reload button now uses the default size (h-10, px-4) and the same mobile sizing as Add student; the student detail header keeps its smaller pill size beside its sibling buttons.
+- Validation: typecheck, lint (one existing warning), 1354 tests pass. Not checked in a browser.
+
 ## 2026-12-08 — 16.2 Staff deactivate and reactivate students (admin)
 
 - Any admin or super_admin can Deactivate an active or self-deleted student and Reactivate either kind from the student page (`DeactivateStudentDialog.tsx`, actions in `students/actions.ts`, server in `student-accounts.ts`). Deactivate cancels future bookings, deletes sessions, freezes chat and revokes Stream tokens (a student with no Stream user counts as done); each action writes one `student_account_events` row. Reactivate sends the kind the page showed and returns `changed` when another staff member got there first.
