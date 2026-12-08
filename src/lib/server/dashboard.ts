@@ -384,7 +384,8 @@ async function readDashboard(
       consultations,
       plans,
       noNextAction,
-      queue: rows.length,
+      // Sidebar badge: only what needs staff now (overdue, today, no next action), not tomorrow or later.
+      queue: rows.filter((r) => r.group === "overdue" || r.group === "today" || r.group === "noNextAction").length,
       students: studentsTotal,
     },
     rows,

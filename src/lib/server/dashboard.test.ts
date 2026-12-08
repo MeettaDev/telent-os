@@ -153,7 +153,7 @@ test("rows land in their group by the server's Yangon day and sort by group, due
   );
 });
 
-test("counts reuse the Students list filters and the Consultations count; queue is the row count", async () => {
+test("counts reuse the Students list filters and the Consultations count; queue counts only overdue, today and no-next-action rows", async () => {
   const { counts, rows } = await body();
   assert.deepEqual(counts, {
     reviews: 2,
@@ -161,7 +161,7 @@ test("counts reuse the Students list filters and the Consultations count; queue 
     consultations: 2,
     plans: 2,
     noNextAction: 1,
-    queue: rows.length,
+    queue: rows.filter((r) => r.group === "overdue" || r.group === "today" || r.group === "noNextAction").length,
     students: 40,
   });
   const ranges = calls.filter((c) => c.startsWith("list:")).map((c) => JSON.parse(c.slice(5)));
@@ -227,7 +227,7 @@ test("Stream failing: still answers, chatReplies null and no chat rows", async (
   const { counts, rows } = await body({ waiting: async () => Promise.reject(new Error("stream down")) });
   assert.equal(counts.chatReplies, null);
   assert.equal(rows.some((r) => r.kind === "chat"), false);
-  assert.equal(counts.queue, rows.length);
+  assert.equal(counts.queue, rows.filter((r) => r.group === "overdue" || r.group === "today" || r.group === "noNextAction").length);
   assert.equal(logged.length, 1);
   assert.match(logged[0], /^dashboard\.chat_failed by=7/);
   assert.ok(!calls.some((c) => c.startsWith("chatFacts")));
@@ -248,7 +248,7 @@ test("the chat facts read failing: still answers, chatReplies null and no chat r
   });
   assert.equal(counts.chatReplies, null);
   assert.equal(rows.some((r) => r.kind === "chat"), false);
-  assert.equal(counts.queue, rows.length);
+  assert.equal(counts.queue, rows.filter((r) => r.group === "overdue" || r.group === "today" || r.group === "noNextAction").length);
   assert.equal(logged.length, 1);
   assert.match(logged[0], /^dashboard\.chat_failed by=7/);
 });

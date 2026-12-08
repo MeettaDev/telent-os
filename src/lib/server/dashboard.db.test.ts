@@ -102,7 +102,10 @@ test("db: tiles equal their rows on the real data (reviews, plans = plan + chang
     assert.equal(d.counts.reviews, count("review"));
     assert.equal(d.counts.plans, count("plan") + count("changeRequest"));
     assert.equal(d.counts.noNextAction, count("noNextAction"));
-    assert.equal(d.counts.queue, d.rows.length);
+    assert.equal(
+      d.counts.queue,
+      d.rows.filter((r) => r.group === "overdue" || r.group === "today" || r.group === "noNextAction").length,
+    );
     // One row per student per kind (bookings aside, keyed by booking).
     assert.equal(new Set(d.rows.map((r) => r.key)).size, d.rows.length);
   });
