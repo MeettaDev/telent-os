@@ -34,6 +34,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - `StudentReloadButton`: on the Students list the Reload button now uses the default size (h-10, px-4) and the same mobile sizing as Add student; the student detail header keeps its smaller pill size beside its sibling buttons.
 - Validation: typecheck, lint (one existing warning), 1354 tests pass. Not checked in a browser.
 
+## 2026-12-08 — Inbox: staff-caused status lines end Waiting (admin)
+
+- `threadOf` (`src/lib/server/inbox.ts`): a thread is no longer Waiting when a staff-caused event (consultation booked, moved, cancelled, completed or missed, plan sent or confirmed by staff, paper approved or fix requested; payload has `actorId`) is newer than the student's last message. `chatMessageOf` marks these with `staffEvent`. Student and system events (student booking, plan change request, paper received, introduction) and deleted events change nothing; the preview is still the last real message. The Today page's Chat replies use the same read.
+- Validation: typecheck, lint (one existing warning), 1368 tests pass (new: staff event ends Waiting, newer student message restores it, deleted event answers nothing, `staffEvent` flag).
+
 ## 2026-12-08 — 16.2 Staff deactivate and reactivate students (admin)
 
 - Any admin or super_admin can Deactivate an active or self-deleted student and Reactivate either kind from the student page (`DeactivateStudentDialog.tsx`, actions in `students/actions.ts`, server in `student-accounts.ts`). Deactivate cancels future bookings, deletes sessions, freezes chat and revokes Stream tokens (a student with no Stream user counts as done); each action writes one `student_account_events` row. Reactivate sends the kind the page showed and returns `changed` when another staff member got there first.

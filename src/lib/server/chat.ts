@@ -2,7 +2,7 @@ import "server-only";
 import { nsToMs, StreamClient, type MessageResponse } from "@stream-io/node-sdk";
 import { attachmentSummary, type AttachmentSummary } from "@/features/inbox/lib/attachment-summary";
 import { chatActionOf } from "@/features/inbox/lib/chat-actions";
-import { chatEventField, isMeettaEvent, type ChatEvent } from "@/features/inbox/lib/chat-events";
+import { chatEventField, chatEventOf, isMeettaEvent, type ChatEvent } from "@/features/inbox/lib/chat-events";
 import { db } from "./db";
 import { prop } from "./pg-errors";
 
@@ -29,6 +29,8 @@ export type ChatMessage = {
   attachments: AttachmentSummary;
   /** A 13.3 event or card: from `meetta` with the chatEventField present. Never the preview, never Waiting. */
   event: boolean;
+  /** An event a staff member caused (a valid payload with `actorId`): it answers the student, so it ends Waiting. */
+  staffEvent?: boolean;
   /** A staff action card's thread preview (chatActionOf): "📎 <paper>" (13.4) or "📘 <guide>" (13.5), English titles. */
   actionPreview?: string;
 };
@@ -269,6 +271,8 @@ type StreamMessage = Pick<MessageResponse, "id" | "text" | "type" | "attachments
 /** A node-sdk message as the Inbox needs it. */
 export function chatMessageOf(m: StreamMessage): ChatMessage {
   const action = chatActionOf(m);
+  const caused = isMeettaEvent(m) ? chatEventOf(m) : null;
+  const staffEvent = caused !== null && "actorId" in caused && caused.actorId !== undefined;
   return {
     id: m.id,
     userId: m.user.id,
@@ -279,6 +283,7 @@ export function chatMessageOf(m: StreamMessage): ChatMessage {
     attachments: attachmentSummary(m.attachments),
     // The shared rule (author `meetta` + field present, parsed or not; never `silent`).
     event: isMeettaEvent(m),
+    ...(staffEvent ? { staffEvent: true } : {}),
     ...(action ? { actionPreview: `${action.kind === "guide" ? "📘" : "📎"} ${action.title.en}` } : {}),
   };
 }

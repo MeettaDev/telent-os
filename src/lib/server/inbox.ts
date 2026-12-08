@@ -59,7 +59,9 @@ function compare(a: Key, b: Key) {
 
 /**
  * The newest non-deleted message decides the row; system and staff authors are never the student.
- * 13.3 events and cards are skipped, so they never become the preview or change Waiting.
+ * 13.3 events and cards are skipped, so they never become the preview. An event a staff member
+ * caused (booked, plan sent, paper approved...) newer than the student's message answers it, so the
+ * thread is no longer Waiting; events the student or the system caused never change Waiting.
  */
 function threadOf(student: InboxStudent, channel: ChannelThread | undefined): InboxThread {
   const last = channel?.messages.find((m) => !m.deleted && !m.event) ?? null;
@@ -77,7 +79,8 @@ function threadOf(student: InboxStudent, channel: ChannelThread | undefined): In
       fromStudent,
       attachments: last.attachments,
     },
-    waiting: fromStudent,
+    // The newest message that is not an event, or a staff-caused event, decides: only the first is a student.
+    waiting: fromStudent && last !== null && !channel?.messages.some((m) => !m.deleted && m.staffEvent && m.at > last.at),
     ownerId: student.ownerId,
   };
 }

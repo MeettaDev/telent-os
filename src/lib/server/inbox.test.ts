@@ -232,6 +232,30 @@ test("attachments (13.2): an attachment-only student message makes the thread Wa
   assert.ok(threadsPageSchema.safeParse(body).success);
 });
 
+test("events: a staff-caused event newer than the student's message ends Waiting; a newer student message brings it back", async () => {
+  const event = (minutes: number, staffEvent?: boolean): ChatMessage => ({
+    ...msg("meetta", minutes, "Consultation booked"),
+    event: true,
+    ...(staffEvent ? { staffEvent } : {}),
+  });
+  channels = [
+    channel(10, msg("10", 1, "Question"), event(2, true)), // staff booked: answered
+    channel(11, msg("11", 1, "Question"), event(2)), // student or system event: still Waiting
+    channel(12, msg("12", 3, "Question"), event(2, true)), // staff event is older than the question: Waiting
+    channel(14, msg("14", 1, "Question"), event(2, true), msg("14", 3, "Another")), // student wrote again after: Waiting
+    channel(13, msg("13", 1, "Question"), { ...event(2, true), deleted: true }), // a deleted event answers nothing
+  ];
+  const { body } = await get("filter=all");
+  const waiting = (id: number) => body.threads.find((r: { studentId: number }) => r.studentId === id).waiting;
+  assert.equal(waiting(10), false);
+  assert.equal(waiting(11), true);
+  assert.equal(waiting(12), true);
+  assert.equal(waiting(14), true);
+  assert.equal(waiting(13), true);
+  // The preview is still the student's message, never the event.
+  assert.equal(body.threads.find((r: { studentId: number }) => r.studentId === 10).lastMessage.text, "Question");
+});
+
 test("events (13.3): a meetta event never becomes the preview nor changes Waiting; the welcome still does", async () => {
   const event = (minutes: number, text: string): ChatMessage => ({ ...msg("meetta", minutes, text), event: true });
   channels = [

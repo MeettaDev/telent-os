@@ -282,6 +282,17 @@ test("mintStaffToken upserts the staff user and returns a 1-hour token with iat"
   assert.deepEqual(fake.users.get("1"), { id: "1", name: "Hsu Wai", role: "staff" });
 });
 
+test("chatMessageOf: an event with an actorId is a staff event; one without, or a plain message, is not", () => {
+  const base = { id: "m1", text: "hi", created_at: 1_700_000_000_000 * 1_000_000, type: "regular", attachments: [], custom: {} };
+  const of = (userId: string, custom: Record<string, unknown>) =>
+    mod.chatMessageOf({ ...base, user: { id: userId }, custom });
+  const booked = { kind: "consultation_booked", bookingId: "b1", startsAt: "2026-12-10T03:00:00Z", mode: "online" };
+  assert.equal(of("meetta", { meetta_event: { ...booked, actorId: 7 } }).staffEvent, true);
+  assert.equal(of("meetta", { meetta_event: booked }).staffEvent, undefined);
+  assert.equal(of("meetta", { meetta_event: { kind: "from_the_future", actorId: 7 } }).staffEvent, undefined);
+  assert.equal(of("7", { meetta_event: { ...booked, actorId: 7 } }).staffEvent, undefined);
+});
+
 test("chatMessageOf (13.3): only a `meetta` message with meetta_event present is an event, parsed or not; `silent` never decides", () => {
   const base = { id: "m1", text: "hi", created_at: 1_700_000_000_000 * 1_000_000, type: "regular", attachments: [], custom: {} };
   const of = (userId: string, custom: Record<string, unknown>, extra: { silent?: boolean } = {}) =>

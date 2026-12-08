@@ -28,7 +28,7 @@ Model, grants, welcome, access and message states: [mobile 13.1](../../../meetta
 
 **Thread list (left column)**
 
-- Pills: **Waiting N** (the student sent the last message; system and staff messages never count), **All**, **Mine** (the student's journey owner is the session user, from 15.3; empty until assigned). Waiting is the default.
+- Pills: **Waiting N** (the student sent the last message; system and staff messages never count, and a status line a staff member caused after it, such as booked, plan sent or paper approved, answers the student and ends Waiting), **All**, **Mine** (the student's journey owner is the session user, from 15.3; empty until assigned). Waiting is the default.
 - Search by student name above the list.
 - Row: avatar initial, student name, time of last message (today: time; yesterday: "Yesterday"; older: date), and the last message's first two lines. Waiting rows show the time in the overdue colour, as in the design.
 - Sorted by last message, newest first; 30 per page, more on scroll. Students with no message yet appear only in All and in search.
@@ -162,7 +162,7 @@ Sending, editing, deleting, reactions and read state go from the browser to Stre
 
 ## Rules and edge cases
 - Any staff user can read and reply to any thread; the author is the staff member's own Stream user.
-- Waiting = the last message is from the student.
+- Waiting = the last message is from the student, unless a staff-caused event (an event payload with `actorId`) is newer. Events the student or the system caused never change Waiting.
 - Mine = `student_journeys.owner_id` is the session user.
 
 ## Decisions from grilling
