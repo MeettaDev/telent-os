@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import {
+  Building2,
   CalendarCheck,
   CalendarRange,
   CalendarDays,
@@ -48,6 +49,7 @@ const items = [
     href: "/universities",
     icon: Landmark,
   },
+  { key: "employers", href: "/employers", icon: Building2 },
   { key: "routes", href: "/routes", icon: Route },
   { key: "topikCalendar", href: "/topik-calendar", icon: CalendarRange },
   {

@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-09 — 21 Employers (admin)
+
+- New `/employers` list (route chips with counts, search on company and job, Retired toggle, compact fixed-width table), Add employer dialog (user's call 2026-12-09, Universities pattern), `/employers/[id]` read view with Edit in place, Retire and Restore; sidebar item between Universities and Routes. Server: `src/lib/server/employers.ts`, `/api/employers*`, `src/features/employers/**`; `catalog.ts` program saves keep a department an employer links.
+- Real data only (tables `employers`, `employer_routes`, `employer_departments`, applied 2026-12-08 after the user's approval; writer trigger, no delete); no mocks.
+- Validation: typecheck, lint, 1422 tests pass, `npm run build` passes; security and edge-cases: no blocking findings; area review's 9 cleanups done; agent UAT passed checks 1–9 (one width fix re-measured); user accepted 2026-12-09.
+- Left: signed-in student refusal only covered by unit tests (no telent-os student login); shared `hasPgCode` in `pg-errors.ts` (follow-up). Test rows: retired employers 13–61 named "UAT Employer …".
+
 ## 2026-12-08 — Today search works like Universities (admin)
 
 - `MyWorkDashboard.tsx`, `ActionQueue.tsx`, new `src/features/dashboard/lib/url.ts` (+ test): the Today search now filters the Do first queue in place by student name as you type (300 ms wait with a spinner, then a clear ×), kept in the URL as `?q=` alongside `?owner=me`; tiles and sidebar counts don't change; no match shows "No queue items for “{q}”.". Enter no longer opens the Students list. New `today.*` keys in both dictionaries (Myanmar drafted).

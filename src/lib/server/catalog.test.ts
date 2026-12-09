@@ -1077,3 +1077,44 @@ test("every save, retire and restore statement writes its history row in the sam
   for (const text of [statements[2], statements[3]])
     assert.match(text, /SELECT s\.university_id, s\.id,/);
 });
+
+test("a program save keeps a department link that a plan or an employer uses (21.1)", async () => {
+  const statements: string[] = [];
+  const writer = catalog.createEditWriter(async (query) => {
+    statements.push(query.text);
+    return [{ id: "p1", version: 2, valid: true, current: 1 }];
+  });
+  await writer.saveProgram({
+    id: "p1",
+    universityId: BigInt(7),
+    expectedVersion: 1,
+    program: {
+      name: "Korean",
+      routeId: "d4",
+      visaId: null,
+      degree: null,
+      departments: [],
+      fields: [],
+      topikRequirement: null,
+      minTopik: null,
+      bankProofKrw: null,
+      tuitionKrw: null,
+      applicationFeeKrw: null,
+      deadline: null,
+      rounds: null,
+      selection: null,
+      source: null,
+      note: null,
+      confirmed: false,
+      checkedAt: null,
+    },
+    userId: 5,
+  });
+  const unlink =
+    statements[0].match(/unlinked AS \(([\s\S]*?)RETURNING/)?.[1] ?? "";
+  assert.match(unlink, /NOT EXISTS \(SELECT 1 FROM university_assignments a/);
+  assert.match(
+    unlink,
+    /NOT EXISTS \(SELECT 1 FROM employer_departments ed\s+WHERE ed\.university_program_department_id = university_program_departments\.id\)/,
+  );
+});

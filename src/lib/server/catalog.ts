@@ -1145,6 +1145,9 @@ async function saveProgramRow(
         -- shortcut: a department used by a plan stays linked; 04 decides how staff see that
         AND NOT EXISTS (SELECT 1 FROM university_assignments a
           WHERE a.university_program_department_id = university_program_departments.id)
+        -- 21.1: an employer's linked department stays too (its FK would refuse the delete)
+        AND NOT EXISTS (SELECT 1 FROM employer_departments ed
+          WHERE ed.university_program_department_id = university_program_departments.id)
       RETURNING department_id
     ), linked AS (
       INSERT INTO university_program_departments (id, university_program_id, department_id)
