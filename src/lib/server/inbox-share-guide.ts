@@ -3,12 +3,11 @@ import { z } from "zod";
 import { jsonSafe } from "@/features/chat-content/lib/contract";
 import { chatActionSchema, type ChatAction } from "@/features/inbox/lib/chat-actions";
 import { channelIdOf, chat } from "./chat";
-import { chatActionMessageId, streamActionGateway, type ActionGateway, type CardMessage, type StoredCard } from "./chat-actions";
-import { isNotFound } from "./chat-attachments";
+import { chatActionMessageId, sendCardToStudent, type ActionGateway, type CardMessage, type StoredCard } from "./chat-actions";
 import { storedText } from "./chat-content";
 import { Prisma } from "./generated/prisma/client";
-import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
+import { errorTag, secret, streamActionGateway } from "./stream-gateway";
 
 // Share a guide (13.5): the staff member's own message carrying the guide card (title and summary as
 // shared; Read › opens the live guide). Fixed id from requestId, so a retry posts nothing twice.
@@ -47,7 +46,6 @@ type Deps = {
 
 /** The card keeps Myanmar only when staff wrote one (blank shows English). */
 const cardText = ({ en, mm }: Text) => (mm.trim() ? { en, mm } : { en });
-const errorTag = (error: unknown) => `error=${String(prop(error, "name") ?? "unknown")} code=${String(prop(error, "code") ?? "none")}`;
 
 export function createShareGuide(deps: Deps) {
   return async function shareGuide(raw: unknown): Promise<ShareGuideResult> {
@@ -85,16 +83,7 @@ export function createShareGuide(deps: Deps) {
       if (guide.archived) return { ok: false, code: "ARCHIVED" };
       const action: ChatAction = { kind: "guide", requestId, guideId, title: cardText(guide.title), summary: cardText(guide.summary) };
       const card: CardMessage = { id: messageId, text: note.trim() ? note : `📘 ${guide.title.en}`, userId: author, action };
-      let sent: "sent" | "duplicate";
-      try {
-        sent = await stream.sendCard(channelIdOf(studentId), card);
-      } catch (error) {
-        // A student whose channel was never created: ensure it, retry once.
-        if (!isNotFound(error)) throw error;
-        const channel = await deps.ensureChannel(studentId);
-        if (!channel) throw new Error("no student channel");
-        sent = await stream.sendCard(channel.channelId, card);
-      }
+      const sent = await sendCardToStudent(stream, deps.ensureChannel, studentId, card);
       // A duplicate here is a raced click (same card: ok) or a requestId reused for something else.
       if (sent === "sent" || same(await stream.getCard(messageId))) return ok;
       return { ok: false, code: "INVALID" };
@@ -121,11 +110,6 @@ export const sqlShareGuideStore = (run: RunSql): ShareGuideStore => ({
   },
 });
 
-const secret = () => {
-  const value = process.env.STREAM_API_SECRET;
-  if (!value) throw new Error("STREAM_API_SECRET is required");
-  return value;
-};
 let gateway: ActionGateway | null = null;
 
 /** The app's wiring: Neon, Stream from env. */

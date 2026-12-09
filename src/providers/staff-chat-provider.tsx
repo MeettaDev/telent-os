@@ -7,6 +7,7 @@ import { useStaffSession } from "@/common/auth/staff-session";
 import { inboxKeys } from "@/features/inbox/queries";
 import { createOutboxStore, flushOutbox, type OutboxStore } from "@/features/inbox/lib/outbox-store";
 import { ChatAccessError, connectStaffChat, disconnectStaffChat, onAccessDenied } from "@/features/inbox/lib/stream-client";
+import { refreshesThreadList } from "@/features/inbox/lib/thread-list-events";
 
 export type StaffChatState =
   | { status: "connecting"; client: null }
@@ -29,7 +30,8 @@ export function useStaffChat() {
   return useContext(StaffChatContext);
 }
 
-const listEvents = new Set(["message.new", "message.updated", "message.deleted", "notification.message_new"]);
+// Bursts of student messages coalesce into one thread-list refetch.
+const REFRESH_DEBOUNCE_MS = 1500;
 
 export function StaffChatProvider({ children }: { children: ReactNode }) {
   const { id } = useStaffSession();
@@ -59,11 +61,11 @@ export function StaffChatProvider({ children }: { children: ReactNode }) {
         const flushAll = () => outbox.channelIds().forEach((channelId) => void flushOutbox(client, outbox, channelId));
         stopNetwork = client.networkConnection.state.subscribe((net) => net.isOnline !== false && flushAll());
         stopRecovered = client.on("connection.recovered", flushAll).unsubscribe;
-        // A new, edited or deleted message anywhere refreshes the thread list (bursts coalesce).
+        // A student's or staff member's new, edited or deleted message anywhere refreshes the thread list.
         unsubscribe = client.on((event) => {
-          if (!listEvents.has(event.type)) return;
+          if (!refreshesThreadList(event)) return;
           clearTimeout(timer);
-          timer = setTimeout(() => void queryClient.invalidateQueries({ queryKey: inboxKeys.threads() }), 400);
+          timer = setTimeout(() => void queryClient.invalidateQueries({ queryKey: inboxKeys.threads() }), REFRESH_DEBOUNCE_MS);
         }).unsubscribe;
       })
       .catch((error: unknown) => {

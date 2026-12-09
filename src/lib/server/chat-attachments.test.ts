@@ -146,12 +146,3 @@ test("a file removal fails: the message is not deleted, unavailable, logged with
   failOn = "getMessage";
   assert.deepEqual(await run("own-text"), { ok: false, code: "unavailable" });
 });
-
-test("isNotFound: Stream's HTTP 404 or its code 16 (\"doesn't exist\"); anything else is a real failure", () => {
-  assert.equal(mod.isNotFound(Object.assign(new Error("x"), { metadata: { responseCode: 404 } })), true);
-  assert.equal(mod.isNotFound(Object.assign(new Error("x"), { code: 16, metadata: { responseCode: 400 } })), true);
-  assert.equal(mod.isNotFound(Object.assign(new Error("x"), { code: 4, metadata: { responseCode: 400 } })), false);
-  assert.equal(mod.isNotFound(Object.assign(new Error("x"), { metadata: { responseCode: 500 } })), false);
-  assert.equal(mod.isNotFound(new Error("network")), false);
-  assert.equal(mod.isNotFound(null), false);
-});

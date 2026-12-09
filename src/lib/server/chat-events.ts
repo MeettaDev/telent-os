@@ -11,9 +11,10 @@ import {
 import { channelIdOf, chat, type SystemMessage } from "./chat";
 import { db } from "./db";
 import { prop } from "./pg-errors";
+import { errorTag, isFrozen, isNotFound, secret } from "./stream-gateway";
 
 // Chat cards (13.3), telent-os side. Mirror of meetta-v3 server/chat/events.ts: keep identical
-// behaviour. An event is a message from `meetta` with a fixed id (a retry posts once), an English
+// behaviour (the missing-channel and frozen-channel repairs included). An event is a message from `meetta` with a fixed id (a retry posts once), an English
 // fallback text and the typed payload; each app renders it in the viewer's language.
 //
 // CONTRACT for the telent-os call sites (13.3 adds the plan and consultation calls; the evidence
@@ -58,15 +59,11 @@ export const chatEventMessageId = (event: ChatEvent, secret: string) => {
   const base = chatEventBaseId(event);
   return `${base}-${createHmac("sha256", secret).update(base).digest("hex").slice(0, 32)}`;
 };
-// Stream "not found" (the channel was never created): code 16 or HTTP 404.
-const isNotFound = (error: unknown) => prop(error, "code") === 16 || prop(error, "status") === 404;
-// Name and Stream code only: messages can carry ids, URLs or names.
-const errorTag = (error: unknown) =>
-  `error=${String(prop(error, "name") ?? "unknown")} code=${String(prop(error, "code") ?? "none")}`;
 
 export function createChatEvents({
   ensureChannel,
   activeStudent,
+  unfreeze,
   send,
   secret,
   timeoutMs = POST_TIMEOUT_MS,
@@ -75,6 +72,8 @@ export function createChatEvents({
   ensureChannel: Ensure;
   /** A `student` account that is not deactivated. */
   activeStudent: (studentId: number) => Promise<boolean>;
+  /** 16.1: lifts a frozen flag left behind by a failed unfreeze. */
+  unfreeze: (channelId: string) => Promise<void>;
   send: Send;
   /** STREAM_API_SECRET; keys the message ids. */
   secret: () => string;
@@ -92,12 +91,20 @@ export function createChatEvents({
       silent: event.kind !== "introduction",
       custom: { [chatEventField]: event },
     };
+    const channelId = channelIdOf(studentId);
     try {
-      return await send(channelIdOf(studentId), message);
+      return await send(channelId, message);
     } catch (error) {
+      // 16.1: still frozen after a restore (a failed unfreeze): unfreeze only if the student is still active, retry once.
+      if (isFrozen(error)) {
+        if (!(await activeStudent(studentId))) return "skipped";
+        await unfreeze(channelId);
+        return send(channelId, message);
+      }
       if (!isNotFound(error)) throw error;
     }
-    // Channel never created (e.g. a staff-added student): ensure it, retry once (post checked the student).
+    // Channel never created (e.g. a staff-added student): recheck the student, ensure it, retry once.
+    if (!(await activeStudent(studentId))) return "skipped";
     const channel = await ensureChannel(studentId);
     if (!channel) return "skipped";
     return send(channel.channelId, message);
@@ -154,10 +161,7 @@ export const { postChatEvent } = createChatEvents({
       SELECT 1 FROM users WHERE id = ${studentId} AND role = 'student' AND "deactivatedAt" IS NULL`;
     return rows.length > 0;
   },
+  unfreeze: (channelId) => chat.unfreezeChannel(channelId),
   send: (channelId, message) => chat.sendSystemMessage(channelId, message),
-  secret: () => {
-    const value = process.env.STREAM_API_SECRET;
-    if (!value) throw new Error("STREAM_API_SECRET is required");
-    return value;
-  },
+  secret,
 });

@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-09 — 13 Chat: area review and UAT (admin)
+
+- Area review fixes: staff deactivate revokes tokens and deactivates the Stream user before removing memberships (8 at a time); Add staff and Reactivate add memberships 8 at a time; `ensureStudentChannel` matches the mobile rule for deleted students; the thread list refreshes only on student or staff messages (1.5 s debounce); `chat-events` recovers frozen channels like mobile and `isNotFound` reads `metadata.responseCode`.
+- One Stream module `src/lib/server/stream-gateway.ts` (client, `secret()`, error predicates, shared `errorTag` that now logs HTTP status and network cause); `inbox-file-request`, `chat`, `inbox` and `inbox-book-call` split under 250 lines; `askForFile` loads every step's attempts in one query under the journey lock.
+- UAT passed (see meetta-v3 history, same date). Follow-ups: split `GuidesTemplatesView.tsx`, `InboxView.tsx`, `Conversation.tsx`, `AskForFileDrawer.tsx` (over 250 lines, hold the user's uncommitted Inbox restyle); at 375 px the sidebar and profile menu aren't reachable, the composer placeholder clips, the Myanmar Waiting pill wraps.
+- Validation: typecheck, lint, tests, build. Next: area 13 retro, then the area 19 grill.
+
 ## 2026-12-09 — 21 Employers retro
 
 - Keep: edge-cases reviews the doc before building (5 blocking gaps, incl. a new FK that would break Universities program saves); security dry-runs new SQL before the user approves it; the response shapes go in the doc so backend, ux and ui build at once.

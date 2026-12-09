@@ -8,6 +8,7 @@ import { staffFileRequestMessage, staffGuideMessage } from "@/features/inbox/lib
 // directory. The node-sdk adapter itself is checked against the dev Stream app during UAT.
 let mod: typeof import("./chat");
 
+
 before(async () => {
   Object.assign(process.env, testEnv);
   mod = await import("./chat");
@@ -23,6 +24,8 @@ type Fake = {
   frozen: Set<string>;
   calls: string[];
   fail: Set<string>;
+  /** Awaited inside addMembers/removeMembers/listChannelIds: holds or counts in-flight calls. */
+  gate?: () => Promise<void>;
 };
 
 let fake: Fake;
@@ -70,14 +73,17 @@ function fakeGateway(): ChatGateway {
     },
     async addMembers(channelId, ids) {
       step(`addMembers ${channelId} ${ids.join(",")}`);
+      await fake.gate?.();
       for (const id of ids) fake.channels.get(channelId)?.add(id);
     },
     async removeMembers(channelId, ids) {
       step(`removeMembers ${channelId} ${ids.join(",")}`);
+      await fake.gate?.();
       for (const id of ids) fake.channels.get(channelId)?.delete(id);
     },
     async listChannelIds(memberId) {
       step(`listChannelIds ${memberId ?? "all"}`);
+      await fake.gate?.();
       return [...fake.channels]
         .filter(([, members]) => memberId === undefined || members.has(memberId))
         .map(([id]) => id);
@@ -163,6 +169,7 @@ test("ensureStudentChannel reconciles: adds missing active staff and removes ina
 test("ensureStudentChannel creates the channel with the student only, then adds staff the same way as a repair", async () => {
   await chat.ensureStudentChannel(7);
   assert.deepEqual(fake.calls, [
+    "findUsers 7",
     "upsertUsers 7:user",
     "getOrCreateChannel student-7",
     "findUsers 1,2",
@@ -171,11 +178,35 @@ test("ensureStudentChannel creates the channel with the student only, then adds 
   ]);
 });
 
-test("ensureStudentChannel twice: the second call upserts only the student and reads the channel", async () => {
+test("ensureStudentChannel twice: the second call partially updates the student (no full upsert) and reads the channel", async () => {
   await chat.ensureStudentChannel(7);
   fake.calls = [];
+  fake.users.get("7")!.revokedBefore = 123;
   await chat.ensureStudentChannel(7);
-  assert.deepEqual(fake.calls, ["upsertUsers 7:user", "getOrCreateChannel student-7"]);
+  assert.deepEqual(fake.calls, ["findUsers 7", "updateUsersPartial 7", "getOrCreateChannel student-7"]);
+  assert.equal(fake.users.get("7")?.revokedBefore, 123);
+});
+
+test("16.1: a deactivated student opened from the Inbox gets no user write and stays deactivated and revoked", async () => {
+  await chat.ensureStudentChannel(7);
+  students.get(7)!.deactivated = true;
+  Object.assign(fake.users.get("7")!, { deactivated: true, revokedBefore: 123 });
+  fake.calls = [];
+  assert.deepEqual(await chat.ensureStudentChannel(7), { channelId: "student-7" });
+  // No Stream user read or write at all for a frozen (deactivated) student.
+  assert.equal(fake.calls.filter((c) => /^(findUsers|upsertUsers|updateUsersPartial) 7/.test(c)).length, 0);
+  assert.deepEqual(fake.users.get("7"), { id: "7", name: "Nang Mya", role: "user", deactivated: true, revokedBefore: 123 });
+  assert.ok(fake.frozen.has("student-7"));
+});
+
+test("a student deactivated on Stream only (marker clear) gets no user write and is not re-added", async () => {
+  await chat.ensureStudentChannel(7);
+  fake.channels.get("student-7")!.delete("7");
+  Object.assign(fake.users.get("7")!, { deactivated: true });
+  fake.calls = [];
+  await chat.ensureStudentChannel(7);
+  assert.deepEqual(fake.calls, ["findUsers 7", "getOrCreateChannel student-7"]);
+  assert.deepEqual(members("student-7"), ["1", "2"]);
 });
 
 test("re-adding an existing staff user updates name and role only, keeping token revocation", async () => {
@@ -245,6 +276,56 @@ test("staffDeactivated keeps going when one part fails: removal failing still re
   assert.equal(fake.users.get("2")?.revokedBefore, nowMs);
   assert.equal(fake.users.get("2")?.deactivated, true);
   assert.deepEqual(logged, ["chat.staff_remove_failed user=2 failed=1 error=Error code=99"]);
+});
+
+test("staffDeactivated ends access first: revoke, then deactivate, then the membership removal", async () => {
+  await chat.ensureStudentChannel(7);
+  fake.calls = [];
+  await chat.staffDeactivated(2);
+  const at = (prefix: string) => fake.calls.findIndex((c) => c.startsWith(prefix));
+  assert.ok(at("revokeTokens 2") === 0 && at("deactivateUser 2") === 1, fake.calls.join(" | "));
+  assert.ok(at("listChannelIds") > 1 && at("removeMembers") > 1);
+});
+
+test("staffDeactivated: a listing that throws still revoked and deactivated, and is logged", async () => {
+  await chat.ensureStudentChannel(7);
+  fake.fail.add("listChannelIds");
+  await chat.staffDeactivated(2);
+  assert.equal(fake.users.get("2")?.revokedBefore, nowMs);
+  assert.equal(fake.users.get("2")?.deactivated, true);
+  assert.deepEqual(logged, ["chat.staff_remove_failed user=2 error=Error code=99"]);
+});
+
+test("staffDeactivated: a hanging removal has already revoked and deactivated", async () => {
+  await chat.ensureStudentChannel(7);
+  fake.gate = () => new Promise<never>(() => {});
+  void chat.staffDeactivated(2);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(fake.users.get("2")?.revokedBefore, nowMs);
+  assert.equal(fake.users.get("2")?.deactivated, true);
+});
+
+test("channel-wide membership changes run in bounded parallel and log partial failures", async () => {
+  for (let id = 100; id < 130; id++) {
+    students.set(id, { id, name: `S${id}`, deactivated: false });
+    await chat.ensureStudentChannel(id);
+  }
+  let inFlight = 0;
+  let peak = 0;
+  fake.gate = async () => {
+    peak = Math.max(peak, ++inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    inFlight -= 1;
+  };
+  staff.set(4, { id: 4, name: "New Staff", active: true });
+  await chat.staffCreated(4);
+  assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
+  assert.equal(members("student-129").includes("4"), true);
+  peak = 0;
+  await chat.staffDeactivated(4);
+  assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
+  assert.equal(members("student-129").includes("4"), false);
+  assert.deepEqual(logged, []);
 });
 
 test("staffReactivated reactivates the Stream user before adding them back", async () => {

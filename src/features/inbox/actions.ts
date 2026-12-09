@@ -28,7 +28,8 @@ let gateway: AttachmentGateway | null = null;
  * message is ok. On ok, invalidate `inboxKeys` (thread previews).
  */
 export async function deleteStaffAttachmentMessage(messageId: string): Promise<DeleteAttachmentResult> {
-  const { createDeleteStaffAttachmentMessage, streamAttachmentGateway } = await import("@/lib/server/chat-attachments");
+  const { createDeleteStaffAttachmentMessage } = await import("@/lib/server/chat-attachments");
+  const { streamAttachmentGateway } = await import("@/lib/server/stream-gateway");
   return createDeleteStaffAttachmentMessage({
     getStaff,
     gateway: () => (gateway ??= streamAttachmentGateway()),

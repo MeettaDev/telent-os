@@ -22,6 +22,11 @@ const title = { en: "Father's NRC", mm: "" };
 let sent: { channelId: string; message: SystemMessage }[];
 let stored: Set<string>;
 let channels: Set<string>;
+/** 16.1: channels left frozen on Stream (a failed unfreeze after a restore). */
+let frozen: Set<string>;
+let unfrozen: string[];
+/** Answers of activeStudent after the first (the recheck before a repair); default: the same as the first. */
+let recheck: boolean[];
 let students: Set<number>;
 let ensured: number[];
 let logged: string[];
@@ -33,6 +38,9 @@ beforeEach(() => {
   sent = [];
   stored = new Set();
   channels = new Set(["student-7"]);
+  frozen = new Set();
+  unfrozen = [];
+  recheck = [];
   students = new Set([7, 8]);
   ensured = [];
   logged = [];
@@ -41,18 +49,30 @@ beforeEach(() => {
   secret = () => SECRET;
 });
 
-const events = () =>
-  mod.createChatEvents({
+let checked = new Set<number>();
+const events = () => {
+  checked = new Set();
+  return mod.createChatEvents({
     ensureChannel: async (id) => {
       ensured.push(id);
       channels.add(`student-${id}`);
       return { channelId: `student-${id}` };
     },
-    activeStudent: async (id) => students.has(id),
+    activeStudent: async (id) => {
+      const first = !checked.has(id);
+      checked.add(id);
+      return first || recheck.length === 0 ? students.has(id) : recheck.shift()!;
+    },
+    unfreeze: async (channelId) => {
+      unfrozen.push(channelId);
+      frozen.delete(channelId);
+    },
     send: async (channelId, message) => {
       if (hang) return new Promise<never>(() => {});
       if (failWith) throw Object.assign(new Error("secret request details Nang Mya"), failWith);
-      if (!channels.has(channelId)) throw Object.assign(new Error("channel missing"), { name: "StreamError", code: 16 });
+      // node-sdk errors carry the HTTP status in metadata.responseCode, not `status`.
+      if (!channels.has(channelId)) throw Object.assign(new Error("channel missing"), { name: "StreamError", metadata: { responseCode: 404 } });
+      if (frozen.has(channelId)) throw Object.assign(new Error("SendMessage failed: channel is frozen"), { name: "StreamError", code: 17 });
       sent.push({ channelId, message });
       if (stored.has(message.id)) return "duplicate";
       stored.add(message.id);
@@ -62,6 +82,7 @@ const events = () =>
     timeoutMs: 20,
     log: (line) => void logged.push(line),
   });
+};
 const post = (studentId: number, event: unknown) => events().postChatEvent(studentId, event as ChatEvent);
 
 test("message ids match meetta-v3's test vectors exactly", () => {
@@ -195,5 +216,28 @@ test("16.1: an event for a deactivated student is skipped even when the channel 
   students.delete(7);
   assert.equal(await post(7, staffEvents[0][0]), "skipped");
   assert.deepEqual(sent, []);
+  assert.deepEqual(ensured, []);
+});
+
+test("16.1: a channel left frozen after a restore is unfrozen (student still active) and the send retried once", async () => {
+  frozen.add("student-7");
+  assert.equal(await post(7, staffEvents[0][0]), "sent");
+  assert.deepEqual(unfrozen, ["student-7"]);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(logged, []);
+});
+
+test("16.1: frozen and deactivated by the recheck: skipped, never unfrozen", async () => {
+  frozen.add("student-7");
+  recheck = [false];
+  assert.equal(await post(7, staffEvents[0][0]), "skipped");
+  assert.deepEqual(unfrozen, []);
+  assert.deepEqual(sent, []);
+});
+
+test("channel missing and deactivated by the recheck: skipped, never ensured", async () => {
+  channels.clear();
+  recheck = [false];
+  assert.equal(await post(7, staffEvents[0][0]), "skipped");
   assert.deepEqual(ensured, []);
 });
