@@ -433,3 +433,22 @@ test("16.1 sqlStore: Delayed and the link lock the student (journeys, then users
   await mod.sqlStore(client).update("complete", ID, 7, null);
   assert.equal(seen.length, 1, "Complete on a past booking takes no student guard");
 });
+
+test("sqlStore: Complete on a consultation doesn't wait for the start time; No-show does (2026-12-09)", async () => {
+  const seen: string[] = [];
+  const client = {
+    // Nested Prisma.sql fragments arrive as values; keep their text too.
+    $queryRaw: async (query: TemplateStringsArray, ...values: unknown[]) => {
+      const parts = values.map((v) => (v && typeof v === "object" && "sql" in v ? String(v.sql) : "$"));
+      seen.push([query.join("$"), ...parts].join(" ").replace(/\s+/g, " "));
+      return [];
+    },
+  } as unknown as Parameters<typeof mod.sqlStore>[0];
+  await mod.sqlStore(client).update("complete", ID, 7, null);
+  const complete = seen.find((q) => /UPDATE booking/.test(q)) ?? "";
+  assert.match(complete, /status = 'completed'/);
+  assert.doesNotMatch(complete, /starts_at <= now\(\) AND/);
+  seen.length = 0;
+  await mod.sqlStore(client).update("no_show", ID, 7, null);
+  assert.match(seen.find((q) => /UPDATE booking/.test(q)) ?? "", /b\.starts_at <= now\(\) AND/);
+});

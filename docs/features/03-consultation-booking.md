@@ -54,12 +54,12 @@ The ordered step list lives in the [mobile doc](../../../meetta-v3/docs/features
 
 | Action | Input | Rule |
 |---|---|---|
-| `completeBooking` | `bookingId` | `scheduled`/`delayed` and started (`starts_at <= now()`) → `completed`, `completed_at = now()`, `completed_by` = session staff. Already completed → returns it. |
+| `completeBooking` | `bookingId` | `scheduled`/`delayed` (a consultation may complete before its start time, user 2026-12-09; a practice waits for it) → `completed`, `completed_at = now()`, `completed_by` = session staff. Already completed → returns it. |
 | `markNoShow` | `bookingId` | `scheduled`/`delayed` and started → `no_show`. Already no-show → returns it. |
 | `markDelayed` | `bookingId` | `scheduled` → `delayed` (still open, slot held). Already delayed → returns it. |
 | `setMeetingLink` | `bookingId`, `link: string \| null` | online booking in `scheduled`/`delayed`; `https://` URL ≤ 500 chars or null. |
 
-Errors: `NOT_FOUND`, `BOOKING_CLOSED` (cancelled, completed or no-show for a different action), `NOT_STARTED` (Complete/No-show before the start), `NOT_ONLINE`, `INVALID`, `FORBIDDEN`. Complete and No-show ask for confirmation ("can't be undone"); after any action the client invalidates `consultationKeys.all` and the dashboard key.
+Errors: `NOT_FOUND`, `BOOKING_CLOSED` (cancelled, completed or no-show for a different action), `NOT_STARTED` (No-show, or Complete on a practice, before the start), `NOT_ONLINE`, `INVALID`, `FORBIDDEN`. Complete and No-show ask for confirmation ("can't be undone"); after any action the client invalidates `consultationKeys.all` and the dashboard key.
 
 **Files.** `src/lib/server/consultations.ts` (+ tests), `src/app/(workspace)/consultations/actions.ts`, `BookingCard.tsx`, a confirm dialog, `SummaryMetrics.tsx` / `MyWorkDashboard.tsx`, `src/app/api/consultations/today/route.ts` (count), `my-work-data.ts` (drop the mock tile entry), dictionaries.
 

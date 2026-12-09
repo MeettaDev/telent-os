@@ -17,6 +17,7 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BannerAction } from "@/features/students/components/detail/BannerAction";
 import { OutcomeNotesSheet } from "@/features/students/components/detail/OutcomeNotesSheet";
+import { MarkCompletedDialog } from "@/features/students/components/detail/MarkCompletedDialog";
 import { RecordOutcomeSheet } from "@/features/students/components/detail/RecordOutcomeSheet";
 import { RescheduleDialog } from "@/features/students/components/detail/RescheduleDialog";
 import { ActivityCard } from "@/features/students/components/detail/ActivityCard";
@@ -108,6 +109,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const [editingIntake, setEditingIntake] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   const [recordingCallOutcome, setRecordingCallOutcome] = useState(false);
+  // The open booking Mark as completed was pressed on, fixed while its confirm is open.
+  const [completingCall, setCompletingCall] = useState<string | null>(null);
   const [viewingNotes, setViewingNotes] = useState(false);
   // The Set next action button the card hangs under.
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -435,7 +438,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                       }
                       onMarkCompleted={(element) => {
                         opener.current = element;
-                        setRecordingCallOutcome(true);
+                        setCompletingCall(openBooking?.id ?? null);
                       }}
                       onRecordOutcome={(element) => {
                         opener.current = element;
@@ -530,6 +533,17 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
         open={rescheduling}
         onOpenChange={setRescheduling}
         returnFocus={() => opener.current?.focus()}
+      />
+      <MarkCompletedDialog
+        bookingId={completingCall}
+        studentName={data.name}
+        onClose={() => setCompletingCall(null)}
+        returnFocus={() => {
+          const target = opener.current?.isConnected
+            ? opener.current
+            : document.getElementById("student-stage-panel");
+          target?.focus();
+        }}
       />
       <RecordOutcomeSheet
         student={data}

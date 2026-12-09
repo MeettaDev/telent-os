@@ -70,6 +70,8 @@ export function BookingActions({
   const hint = started ? undefined : `${bookingId}-hint`;
   const disabled = pending !== null;
   const practice = booking.purpose === "interview_practice";
+  // A consultation may complete before its start time; a practice and No-show wait for it.
+  const completeLocked = !started && practice;
   const copy =
     kind === "complete" && practice
       ? {
@@ -81,7 +83,7 @@ export function BookingActions({
         ? t.complete
         : t.noShow;
   function ask(next: Kind, event: React.MouseEvent<HTMLElement>) {
-    if (!started) return;
+    if (next === "complete" ? completeLocked : !started) return;
     opener.current = event.currentTarget;
     setKind(next);
     setOpen(true);
@@ -109,8 +111,8 @@ export function BookingActions({
           size="sm"
           className={lockedClass}
           disabled={disabled}
-          aria-disabled={!started}
-          aria-describedby={hint}
+          aria-disabled={completeLocked}
+          aria-describedby={completeLocked ? hint : undefined}
           onClick={(event) => ask("complete", event)}
         >
           {t.complete.action}
@@ -129,7 +131,7 @@ export function BookingActions({
       </div>
       {!started && (
         <p id={hint} className="text-sm text-muted-foreground">
-          {t.notStartedHint}
+          {practice ? t.notStartedHint : t.noShowNotStartedHint}
         </p>
       )}
       {booking.mode === "online" && (

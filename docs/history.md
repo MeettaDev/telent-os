@@ -9,6 +9,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - UAT passed (see meetta-v3 history, same date). Follow-ups: split `GuidesTemplatesView.tsx`, `InboxView.tsx`, `Conversation.tsx`, `AskForFileDrawer.tsx` (over 250 lines, hold the user's uncommitted Inbox restyle); at 375 px the sidebar and profile menu aren't reachable, the composer placeholder clips, the Myanmar Waiting pill wraps.
 - Validation: typecheck, lint, tests, build. Next: area 13 retro, then the area 19 grill.
 
+## 2026-12-09 — Mark as completed moves the student page to Record the outcome (small fix, admin)
+
+- Student page, Consultation card: **Mark as completed** now asks to confirm and completes the booking (`completeBooking`, `MarkCompletedDialog.tsx`), in place of opening the Record outcome sheet. Step 2 turns done and step 3 Record the outcome becomes current with its **Record** button. A booking closed elsewhere shows the existing error and refreshes (user, 2026-12-09).
+- `completeBooking` lets a consultation complete before its start time (user's choice); No-show and a practice still wait for it. Consultations page: Complete unlocks before the start for consultations, and the hint names only No-show (`noShowNotStartedHint`). 02 and 03 docs updated.
+- Validation: typecheck, lint (one existing Inbox warning), 1424 tests pass. On :3000 as UAT_ADMIN, test student 21 (two seeded bookings, both deleted afterwards): one past booking completed and step 3 became current, with Record opening the sheet; a cancelled-under-the-page booking showed "This booking is already closed."; a future booking completed early. Each Complete posts the normal "consultation completed" line to student 21's chat. Not run: `npm run build` (area 13 UAT on the shared dev server); the Consultations page and Myanmar not checked live.
+
 ## 2026-12-09 — 21 Employers retro
 
 - Keep: edge-cases reviews the doc before building (5 blocking gaps, incl. a new FK that would break Universities program saves); security dry-runs new SQL before the user approves it; the response shapes go in the doc so backend, ux and ui build at once.

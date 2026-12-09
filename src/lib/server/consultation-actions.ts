@@ -57,10 +57,11 @@ const change: Record<
   BookingAction | "link",
   (userId: number, link: string | null) => Prisma.Sql
 > = {
-  // A practice completes through completePractice.
+  // A practice completes through completePractice. A consultation may complete before its start
+  // time (user, 2026-12-09); No-show still waits for it.
   complete: (userId) =>
     sql`SET status = 'completed', completed_at = now(), completed_by = ${userId}
-      WHERE ${OPEN} AND b.starts_at <= now() AND b.purpose = 'consultation'`,
+      WHERE ${OPEN} AND b.purpose = 'consultation'`,
   no_show: () =>
     sql`SET status = 'no_show' WHERE ${OPEN} AND b.starts_at <= now() AND ${ANY_PURPOSE}`,
   delayed: () => sql`SET status = 'delayed' WHERE b.status = 'scheduled' AND ${ANY_PURPOSE}`,

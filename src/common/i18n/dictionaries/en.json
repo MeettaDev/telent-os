@@ -3125,6 +3125,7 @@
     },
     "noShowDone": "Call marked as no-show.",
     "notStartedHint": "Complete and No-show unlock once the call starts.",
+    "noShowNotStartedHint": "No-show unlocks once the call starts.",
     "save": "Save",
     "clear": "Clear",
     "cancel": "Cancel",
