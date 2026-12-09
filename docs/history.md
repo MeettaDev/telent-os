@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-09 — 21 Employers retro
+
+- Keep: edge-cases reviews the doc before building (5 blocking gaps, incl. a new FK that would break Universities program saves); security dry-runs new SQL before the user approves it; the response shapes go in the doc so backend, ux and ui build at once.
+- Slowed us: four UI polish rounds after building (header jump, Retired toggle, 10-staff picker cap, table width at 1280 px); Add page became a dialog only at acceptance; another session's broken file took the shared dev server down twice.
+- Changes: `docs/grill-checklist.md` adds add-flow page vs dialog, searchable capped pickers, new FKs into existing tables, and test-row names for undeletable records; `/build-feature` ui checks tables at 1280 px, one-step areas skip the separate diff review, and the lead checks staged shared files (`git show :<path>`) after partial-hunk staging (also in `../AGENTS.md` Git). Team unchanged.
+
 ## 2026-12-09 — 21 Employers (admin)
 
 - New `/employers` list (route chips with counts, search on company and job, Retired toggle, compact fixed-width table), Add employer dialog (user's call 2026-12-09, Universities pattern), `/employers/[id]` read view with Edit in place, Retire and Restore; sidebar item between Universities and Routes. Server: `src/lib/server/employers.ts`, `/api/employers*`, `src/features/employers/**`; `catalog.ts` program saves keep a department an employer links.
