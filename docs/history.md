@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-09 — 13 Chat retro
+
+- Keep: the area review before UAT (it caught 2 access bugs every step review missed, both from area 16 changing the deleted-student rule later); one backend per repo with the lead relaying mirrored contracts.
+- Slowed us: the area review hadn't run before UAT was paused; the uat agent tried mobile web on :8081 (it signs in only at :3005); the iOS dev app predated `expo-calendar`, and local Xcode builds break on the space in `code folders`.
+- Changed: `/build-feature` runs the area review right after the last step; workspace `AGENTS.md` (mobile web at :3005, rebuild the iOS dev app when a step adds a native library, the path-space note); grill checklist (a test student per flow, a clean-up path per record); the `uat` agent reads the admin server log before a server-side FAIL. Area 19's doc carries the silent-message and deleted-student rules. Team unchanged.
+
 ## 2026-12-09 — 13 Chat: area review and UAT (admin)
 
 - Area review fixes: staff deactivate revokes tokens and deactivates the Stream user before removing memberships (8 at a time); Add staff and Reactivate add memberships 8 at a time; `ensureStudentChannel` matches the mobile rule for deleted students; the thread list refreshes only on student or staff messages (1.5 s debounce); `chat-events` recovers frozen channels like mobile and `isNotFound` reads `metadata.responseCode`.
