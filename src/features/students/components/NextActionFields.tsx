@@ -48,9 +48,11 @@ export function useOwnerField(
 export function OwnerField({
   field,
   label,
+  menu,
 }: {
   field: ReturnType<typeof useOwnerField>;
   label: string;
+  menu?: boolean;
 }) {
   const { dictionary } = useLocale();
   const s = dictionary.students;
@@ -65,6 +67,7 @@ export function OwnerField({
         onChange={field.onChange}
         onTextChange={field.onTextChange}
         error={field.error ?? undefined}
+        menu={menu}
         labels={{
           placeholder: s.addOwnerSearch,
           empty: s.addOwnerEmpty,

@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-09 — Student page owner list looks like the dropdown menus (small fix, admin)
+
+- The owner suggestions in **Set next action** and **Change owner** now match the Universities Export menu: 224 px minimum width, `p-1.5` box, `px-2 py-2 text-sm` rows, muted highlight on hover and keyboard focus (was the primary tint). `OwnerPicker` takes an opt-in `menu` prop, which `OwnerField` passes through; Add student and the Employers form keep the old look. Options, search, keyboard and picking are unchanged.
+- The other lists in the student page dialogs (Record contact, Edit intake, Record outcome, Reschedule) are native `<select>`s, whose open list the browser draws, so they're unchanged.
+- Validation: typecheck, lint (one existing Inbox warning), 1424 tests pass. On :3000 as UAT_ADMIN, student 21, nothing saved: owner list next to the Export menu at 1440 and 375 px, light and dark, English and Myanmar.
+
 ## 2026-12-09 — 13 Chat retro
 
 - Keep: the area review before UAT (it caught 2 access bugs every step review missed, both from area 16 changing the deleted-student rule later); one backend per repo with the lead relaying mirrored contracts.

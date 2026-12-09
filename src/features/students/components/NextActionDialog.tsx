@@ -308,6 +308,7 @@ export function NextActionDialog({
                   onChange={ownerField.onChange}
                   onTextChange={ownerField.onTextChange}
                   error={ownerField.error ?? undefined}
+                  menu
                   inputClassName={cn(
                     "rounded-full border-transparent bg-muted text-sm font-medium",
                     ownerField.owner ? "ps-10" : "ps-4",

@@ -208,7 +208,7 @@ function ChangeOwnerForm({
           aria-busy={busy}
           className="min-w-0 space-y-4"
         >
-          <OwnerField field={ownerField} label={o.label} />
+          <OwnerField field={ownerField} label={o.label} menu />
           {opened.owner && !confirming && (
             <Button
               type="button"

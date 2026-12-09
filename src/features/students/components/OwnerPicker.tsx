@@ -17,6 +17,7 @@ export function OwnerPicker({
   labels,
   inputClassName,
   adornment,
+  menu = false,
 }: {
   id: string;
   value: StaffOption | null;
@@ -29,6 +30,8 @@ export function OwnerPicker({
   inputClassName?: string;
   /** Drawn at the start of the input, e.g. an avatar. The caller adds the matching padding. */
   adornment?: ReactNode;
+  /** Draw the suggestions like the dropdown menus (Universities Export): student page dialogs. */
+  menu?: boolean;
 }) {
   const list = useId();
   const [text, setText] = useState(value?.name ?? "");
@@ -119,7 +122,10 @@ export function OwnerPicker({
         id={list}
         role="listbox"
         hidden={!showList}
-        className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-xl border bg-card p-1 shadow-lg"
+        className={cn(
+          "absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-xl border bg-card p-1 shadow-lg",
+          menu && "mt-2 min-w-56 border-border p-1.5 text-card-foreground shadow-slate-900/10",
+        )}
       >
         {options.map((option, index) => (
           <li
@@ -132,7 +138,9 @@ export function OwnerPicker({
             onClick={() => pick(option)}
             className={cn(
               "cursor-pointer rounded-lg px-3 py-2 text-sm wrap-anywhere",
-              index === active && "bg-primary-tint text-primary-hover",
+              menu && "px-2 transition-colors hover:bg-muted",
+              index === active &&
+                (menu ? "bg-muted" : "bg-primary-tint text-primary-hover"),
             )}
           >
             {option.name}
@@ -141,7 +149,10 @@ export function OwnerPicker({
         {options.length === 0 && (
           <li
             role="presentation"
-            className="px-3 py-2 text-sm text-muted-foreground"
+            className={cn(
+              "px-3 py-2 text-sm text-muted-foreground",
+              menu && "px-2",
+            )}
           >
             {isError
               ? labels.error
