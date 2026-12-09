@@ -218,7 +218,7 @@ export function StudentsTable({
             <TableSkeleton
               rows={pageSize}
               label={t.title}
-              className="hidden min-w-4xl md:table"
+              className="hidden md:table [&>tbody>tr>td]:px-2.5! [&>thead>tr>th]:px-2.5! xl:[&>tbody>tr>td]:px-4! xl:[&>thead>tr>th]:px-4!"
               compact
               columns={[
                 {
@@ -264,7 +264,7 @@ export function StudentsTable({
           <>
             <Table
               aria-label={t.title}
-              className="hidden min-w-4xl md:table"
+              className="hidden md:table [&>tbody>tr>td]:px-2.5! [&>thead>tr>th]:px-2.5! xl:[&>tbody>tr>td]:px-4! xl:[&>thead>tr>th]:px-4!"
               compact
             >
               <TableHeader>
@@ -299,14 +299,14 @@ export function StudentsTable({
                         router.push("/students/" + student.id);
                       }}
                     >
-                      <TableCell className="min-w-56 py-3">
+                      <TableCell className="min-w-32 py-3">
                         {studentName(student)}
                         <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground wrap-anywhere">
                           {subLine(student)}
                           {editButton(student)}
                         </p>
                       </TableCell>
-                      <TableCell className="min-w-48">
+                      <TableCell className="min-w-24">
                         {student.stage ? (
                           <>
                             <p className="wrap-anywhere">
@@ -330,7 +330,7 @@ export function StudentsTable({
                           dash
                         )}
                       </TableCell>
-                      <TableCell className="min-w-48">
+                      <TableCell className="min-w-24">
                         {nextStep(student)}
                         {late && (
                           <p className="mt-1 text-sm text-destructive">
