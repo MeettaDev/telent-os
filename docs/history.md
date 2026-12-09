@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-09 — 23.1 Students Board and List (admin)
+
+- `/students` has a Board (six stage columns, route and status tiles, 3 cards then "+ N more") and a redesigned List (school and route, 6-step progress, next step, turn badge, date, owner). The Board/List toggle (`?view=list`; Board is the default) switches only the data area; search, chips, Filters menu, Reload and Add student stay. Phone width: Board stages stack as collapsible sections, List rows become cards.
+- Server (reads only, no schema change): list rows gain `route`, `school`, `startDate`, `contactChannel`, `planStatus` from the active plan and journey; new filters `route`, `confirm`, `deadline`; `counts` on the list and a new `GET /api/students/board` (500 cap, per-stage counts, `withoutJourney`); search also matches the journey phone and NRC (never returned). Every chip and tile count equals its filtered list (224 checks on dev data).
+- Status chips are one single-select group; old `filter`+`attention` and `filter=noOne` links are normalized in the URL. Short route labels on cards (E-7-M, Root, Caregiver, Caregiver 4-year). Cut: a count on the My students chip.
+- Validation: typecheck, lint (one existing Inbox warning), 1578 tests (0 fail); security and edge-cases reviews had no blocking findings (non-blocking ones fixed). Checked on :3000 as UAT_ADMIN at 375, 768, 1280 and 1440 px, light and dark, English and Myanmar. `npm run build`: our code compiled, but the build's type check failed on area 19's uncommitted files (`notification-target.ts`, two `*.test.ts` DeclineRow/DeclineOutcome types), so the build must be re-run once area 19 commits. Not yet checked: NRC search on real data (no dev student has an NRC), `confirm` and E-7-M on non-zero data.
+- Next: UAT (23.1 is the area's only step), then retro.
+
 ## 2026-12-09 — Student page owner list looks like the dropdown menus (small fix, admin)
 
 - The owner suggestions in **Set next action** and **Change owner** now match the Universities Export menu: 224 px minimum width, `p-1.5` box, `px-2 py-2 text-sm` rows, muted highlight on hover and keyboard focus (was the primary tint). `OwnerPicker` takes an opt-in `menu` prop, which `OwnerField` passes through; Add student and the Employers form keep the old look. Options, search, keyboard and picking are unchanged.

@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
-import { studentsListSchema } from "@/features/students/types/list";
+import {
+  studentsBoardSchema,
+  studentsListSchema,
+  type StudentCounts,
+} from "@/features/students/types/list";
 import { testEnv } from "./auth-test-utils";
 import { Prisma } from "./generated/prisma/client";
-import type { StudentReader } from "./students";
+import type { StudentFilter, StudentsReader } from "./students";
 
 let studentsListResponse: typeof import("./students").studentsListResponse;
+let studentsBoardResponse: typeof import("./students").studentsBoardResponse;
+let studentsWhere: typeof import("./students").studentsWhere;
 let like: typeof import("./students").like;
 let NEEDS_ACTION: typeof import("./students").NEEDS_ACTION;
 let OPEN_CHANGE_REQUEST: typeof import("./students").OPEN_CHANGE_REQUEST;
@@ -19,6 +25,8 @@ before(async () => {
   Object.assign(process.env, testEnv);
   ({
     studentsListResponse,
+    studentsBoardResponse,
+    studentsWhere,
     like,
     NEEDS_ACTION,
     OPEN_CHANGE_REQUEST,
@@ -52,11 +60,50 @@ const raw = (overrides: Record<string, unknown> = {}) => ({
   consultationDone: false,
   changePending: false,
   deactivated: false,
+  routeId: "e7m",
+  routeCode: "e7m",
+  school: "Kyungpook National University",
+  planStatus: "sent",
+  startDate: "2027-03-01",
+  contactChannel: "viber",
   ...overrides,
 });
 
-const reader: StudentReader = {
-  async list(query) {
+// The flat row the counts SQL returns ("group.key" aliases).
+const rawCounts = {
+  all: 12,
+  "stage.consultation": 4, "stage.documents": 3, "stage.application": 1,
+  "stage.visa": 1, "stage.arrival": 0, "stage.study": 1,
+  "turn.all": 12, "turn.meetta": 5, "turn.student": 3, "turn.office": 1, "turn.noOne": 1, "turn.attention": 6,
+  "route.e7m": 2, "route.root": 1, "route.caregiver": 3, "route.other": 6,
+  plansToConfirm: 2,
+  deadlineThisWeek: 4,
+};
+const counts: StudentCounts = {
+  all: 12,
+  stage: { consultation: 4, documents: 3, application: 1, visa: 1, arrival: 0, study: 1 },
+  turn: { all: 12, meetta: 5, student: 3, office: 1, noOne: 1, attention: 6 },
+  route: { e7m: 2, root: 1, caregiver: 3, other: 6 },
+  plansToConfirm: 2,
+  deadlineThisWeek: 4,
+};
+let countCalls: StudentFilter[];
+let boardCalls: { filter: StudentFilter; limit: number }[];
+/** A reader with the given list; counts and board answer the fixtures above. */
+const readerWith = (list: StudentsReader["list"]): StudentsReader => ({
+  list,
+  async counts(filter) {
+    countCalls.push(filter);
+    return rawCounts;
+  },
+  async board(filter, limit) {
+    boardCalls.push({ filter, limit });
+    return { rows: [raw()], total: 1, withoutJourney: 2 };
+  },
+});
+
+const reader: StudentsReader = readerWith(
+  async (query) => {
     calls.push(query);
     return {
       total: 12,
@@ -76,11 +123,17 @@ const reader: StudentReader = {
           turn: null,
           ownerId: null,
           ownerName: null,
+          routeId: null,
+          routeCode: null,
+          school: null,
+          planStatus: null,
+          startDate: null,
+          contactChannel: null,
         }),
       ],
     };
   },
-};
+);
 
 const get = (query: string) =>
   studentsListResponse(new URLSearchParams(query), {
@@ -90,6 +143,8 @@ const get = (query: string) =>
 
 beforeEach(() => {
   calls = [];
+  countCalls = [];
+  boardCalls = [];
   staff = { userId: 1 };
 });
 
@@ -189,6 +244,11 @@ test("rows carry sign-up state, journey fields and owner, nothing else", async (
     consultationDone: false,
     changePending: false,
     deactivated: false,
+    route: { id: "e7m", code: "e7m" },
+    school: "Kyungpook National University",
+    planStatus: "sent",
+    startDate: "2027-03-01",
+    contactChannel: "viber",
   });
   assert.deepEqual(unclaimed.signUp, { state: "notSignedUp", at: null });
   assert.deepEqual(claimed.signUp, {
@@ -198,30 +258,30 @@ test("rows carry sign-up state, journey fields and owner, nothing else", async (
   assert.equal(noJourney.stage, null);
   assert.equal(noJourney.turn, null);
   assert.equal(noJourney.owner, null);
+  assert.deepEqual(
+    [noJourney.route, noJourney.school, noJourney.planStatus, noJourney.startDate, noJourney.contactChannel],
+    [null, null, null, null, null],
+  );
 });
 
 test("extra reader columns never reach the response", async () => {
   const strict = await studentsListResponse(new URLSearchParams(), {
     getStaff: async () => staff,
-    reader: {
-      list: async () => ({ total: 1, rows: [raw({ phone: "09123" })] }),
-    },
+    reader: readerWith(async () => ({ total: 1, rows: [raw({ phone: "09123" })] })),
   });
   const body = (await strict.json()) as { rows: Record<string, unknown>[] };
   assert.equal("phone" in body.rows[0], false);
 });
 
 test("a page past the end returns the last page and its number", async () => {
-  const pagedReader: StudentReader = {
-    async list(range) {
-      calls.push(range);
-      const all = [raw({ id: 1 }), raw({ id: 2 }), raw({ id: 3 })];
-      return {
-        total: all.length,
-        rows: all.slice(range.offset, range.offset + range.limit),
-      };
-    },
-  };
+  const pagedReader = readerWith(async (range) => {
+    calls.push(range);
+    const all = [raw({ id: 1 }), raw({ id: 2 }), raw({ id: 3 })];
+    return {
+      total: all.length,
+      rows: all.slice(range.offset, range.offset + range.limit),
+    };
+  });
   const read = async (query: string) =>
     studentsListSchema.parse(
       await (
@@ -249,7 +309,7 @@ test("no matches stay on page 1 with empty rows", async () => {
     new URLSearchParams("page=4&q=zzz"),
     {
       getStaff: async () => staff,
-      reader: { list: async () => ({ total: 0, rows: [] }) },
+      reader: readerWith(async () => ({ total: 0, rows: [] })),
     },
   );
   const body = studentsListSchema.parse(await empty.json());
@@ -269,12 +329,10 @@ test("only https Google profile images reach the response", async () => {
     new URLSearchParams("pageSize=10"),
     {
       getStaff: async () => staff,
-      reader: {
-        list: async () => ({
-          total: images.length,
-          rows: images.map((image, id) => raw({ id, image })),
-        }),
-      },
+      reader: readerWith(async () => ({
+        total: images.length,
+        rows: images.map((image, id) => raw({ id, image })),
+      })),
     },
   );
   const body = studentsListSchema.parse(await response.json());
@@ -406,7 +464,7 @@ test("deactivated=1 asks the reader for deactivated students only; without it th
 test("rows carry the deactivated flag from the reader", async () => {
   const response = await studentsListResponse(new URLSearchParams("deactivated=1"), {
     getStaff: async () => staff,
-    reader: { list: async () => ({ total: 1, rows: [raw({ deactivated: true })] }) },
+    reader: readerWith(async () => ({ total: 1, rows: [raw({ deactivated: true })] })),
   });
   const body = studentsListSchema.parse(await response.json());
   assert.equal(body.rows[0].deactivated, true);
@@ -469,4 +527,206 @@ test("list SQL with plans: plan to write OR a pending change request, active stu
     assert.ok(text.includes(`AND (${plan} OR EXISTS (SELECT 1 FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending'))`), text);
     assert.match(text, /u\."deactivatedAt" IS NULL/);
   }
+});
+
+// 23.1 Board and List: route, confirm and deadline filters, counts, the board read, wider search.
+const sqlClient = () => {
+  const texts: string[] = [];
+  const values: unknown[][] = [];
+  const client = {
+    $queryRaw: async (strings: TemplateStringsArray, ...args: unknown[]) => {
+      const query = Prisma.sql(strings, ...args);
+      texts.push(query.sql.replace(/\s+/g, " "));
+      values.push(query.values);
+      return [{ total: 0, withoutJourney: 0 }];
+    },
+  } as unknown as Parameters<typeof sqlStudentReader>[0];
+  return { client, texts, values };
+};
+const flat = (sql: Prisma.Sql) => sql.sql.replace(/\s+/g, " ").trim();
+
+test("23.1 bad route, confirm or deadline values are a 400 without reading (list and board)", async () => {
+  for (const query of [
+    "route=E7M", "route=care", "route=care_ba", "route=", "route=all",
+    "confirm=0", "confirm=true", "deadline=1", "deadline=today", "deadline=",
+  ]) {
+    const list = await get(query);
+    assert.equal(list.status, 400, query);
+    const board = await studentsBoardResponse(new URLSearchParams(query), {
+      getStaff: async () => staff,
+      reader,
+    });
+    assert.equal(board.status, 400, query);
+  }
+  assert.deepEqual([calls, countCalls, boardCalls], [[], [], []]);
+});
+
+test("23.1 route, confirm and deadline reach the reader; without them the range has no such keys", async () => {
+  await get("route=caregiver&confirm=1&deadline=week&turn=student");
+  const [range] = calls as Record<string, unknown>[];
+  assert.deepEqual(
+    [range.route, range.confirm, range.deadline, range.turn],
+    ["caregiver", true, true, "student"],
+  );
+  calls = [];
+  await get("");
+  for (const key of ["route", "confirm", "deadline"]) {
+    assert.equal(key in (calls[0] as object), false, key);
+  }
+});
+
+test("23.1 the list response carries counts, read with the list's own filter (owner=me is the session)", async () => {
+  staff = { userId: 42 };
+  const response = await get("page=2&q=kim&route=root&owner=me&attention=1");
+  const body = studentsListSchema.parse(await response.json());
+  assert.deepEqual(body.counts, counts);
+  assert.equal(countCalls.length, 1);
+  const { offset, limit, ...filter } = calls[0] as Record<string, unknown>;
+  assert.deepEqual([offset, limit], [5, 5]);
+  assert.deepEqual(countCalls[0], filter);
+  assert.equal(countCalls[0].owner, 42);
+});
+
+test("23.1 board: non-staff get 401 JSON without reading", async () => {
+  staff = null;
+  const response = await studentsBoardResponse(new URLSearchParams(), {
+    getStaff: async () => staff,
+    reader,
+  });
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await response.json(), { error: "unauthorized" });
+  assert.deepEqual([calls, countCalls, boardCalls], [[], [], []]);
+});
+
+test("23.1 board: rows, total, withoutJourney and counts; page and pageSize ignored; asks for one row over the cap", async () => {
+  staff = { userId: 42 };
+  const response = await studentsBoardResponse(
+    new URLSearchParams("page=3&pageSize=25&q=kim&owner=me&deadline=week"),
+    { getStaff: async () => staff, reader },
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  const body = studentsBoardSchema.parse(await response.json());
+  assert.deepEqual(
+    [body.rows.map((row) => row.id), body.total, body.truncated, body.withoutJourney],
+    [[13], 1, false, 2],
+  );
+  assert.deepEqual(body.counts, counts);
+  assert.equal(calls.length, 0);
+  assert.equal(boardCalls.length, 1);
+  assert.equal(boardCalls[0].limit, 501);
+  assert.deepEqual(boardCalls[0].filter, countCalls[0]);
+  assert.deepEqual(
+    [boardCalls[0].filter.q, boardCalls[0].filter.owner, boardCalls[0].filter.deadline],
+    ["kim", 42, true],
+  );
+  assert.equal("offset" in boardCalls[0].filter, false);
+});
+
+test("23.1 board: over 500 matching students returns the first 500 and truncated", async () => {
+  const response = await studentsBoardResponse(new URLSearchParams(), {
+    getStaff: async () => staff,
+    reader: {
+      ...reader,
+      board: async () => ({
+        rows: Array.from({ length: 501 }, (_, id) => raw({ id })),
+        total: 730,
+        withoutJourney: 0,
+      }),
+    },
+  });
+  const body = studentsBoardSchema.parse(await response.json());
+  assert.deepEqual([body.rows.length, body.rows.at(-1)?.id, body.total, body.truncated], [500, 499, 730, true]);
+});
+
+test("23.1 search also matches the active journey's phone and NRC, escaped like name and email", () => {
+  const where = studentsWhere({ q: "09_5%" });
+  assert.match(
+    flat(where),
+    /AND \(u\.name ILIKE \? OR u\.email ILIKE \? OR j\.phone ILIKE \? OR j\.nrc ILIKE \?\)/,
+  );
+  assert.deepEqual(where.values, Array(4).fill("%09\\_5\\%%"));
+});
+
+test("23.1 route SQL: plan route ids; caregiver is care and care_ba; other is any other route or none", () => {
+  const routeOf = (route: StudentFilter["route"]) => studentsWhere({ route });
+  assert.match(flat(routeOf("e7m")), /AND p\.route_id IN \(\?\)/);
+  assert.deepEqual(routeOf("e7m").values, ["e7m"]);
+  assert.deepEqual(routeOf("root").values, ["root"]);
+  assert.deepEqual(routeOf("caregiver").values, ["care", "care_ba"]);
+  assert.match(flat(routeOf("other")), /AND \(p\.route_id IS NULL OR p\.route_id NOT IN \(\?,\?,\?,\?\)\)/);
+  assert.deepEqual(routeOf("other").values, ["e7m", "root", "care", "care_ba"]);
+});
+
+test("23.1 confirm SQL is a sent plan; deadline SQL is next check from the Yangon today through today + 6", () => {
+  assert.match(flat(studentsWhere({ confirm: true })), /AND p\.status = 'sent'/);
+  assert.match(
+    flat(studentsWhere({ deadline: true })),
+    /AND j\.next_check BETWEEN \(now\(\) AT TIME ZONE 'Asia\/Yangon'\)::date AND \(now\(\) AT TIME ZONE 'Asia\/Yangon'\)::date \+ 6/,
+  );
+});
+
+test("23.1 the FROM joins the active journey's plan and its route", async () => {
+  const { client, texts } = sqlClient();
+  await sqlStudentReader(client).list({ offset: 0, limit: 5, q: undefined, turn: undefined, attention: false, changes: false, review: false, owner: undefined });
+  for (const text of texts) {
+    assert.match(text, /LEFT JOIN student_plans p ON p\.journey_id = j\.id LEFT JOIN routes r ON r\.id = p\.route_id/);
+  }
+  assert.match(texts[0], /r\.id AS "routeId", r\.code AS "routeCode"/);
+  assert.match(texts[0], /NULLIF\(btrim\(p\.university\), ''\) AS school/);
+  assert.match(texts[0], /p\.status::text AS "planStatus"/);
+  assert.match(texts[0], /to_char\(j\.start_date, 'YYYY-MM-DD'\) AS "startDate"/);
+  assert.match(texts[0], /NULLIF\(btrim\(j\.contact_channel\), ''\) AS "contactChannel"/);
+});
+
+test("23.1 board SQL: active-journey students only, newest first, limited; totals split by journey", async () => {
+  const { client, texts } = sqlClient();
+  const filter: StudentFilter = { q: "kim", route: "root" };
+  await sqlStudentReader(client).board(filter, 501);
+  const [rows, totals] = texts;
+  const where = flat(studentsWhere(filter));
+  assert.ok(rows.includes(`WHERE ${where} AND j.id IS NOT NULL ORDER BY u."createdAt" DESC, u.id DESC LIMIT ?`), rows);
+  assert.ok(totals.includes(`count(*) FILTER (WHERE j.id IS NOT NULL)::int AS total`), totals);
+  assert.ok(totals.includes(`count(*) FILTER (WHERE j.id IS NULL)::int AS "withoutJourney"`), totals);
+  assert.ok(totals.includes(`WHERE ${where}`), totals);
+});
+
+// The counts rule: each number is the list's WHERE with only its own group replaced.
+test("23.1 counts SQL: every count is the list filter with its own group swapped, nothing else", async () => {
+  const filter: StudentFilter = {
+    q: "kim", turn: "meetta", attention: true, changes: true, review: true, plans: true,
+    owner: 7, route: "root", confirm: true, deadline: true,
+  };
+  const { client, texts } = sqlClient();
+  await sqlStudentReader(client).counts(filter);
+  assert.equal(texts.length, 1);
+  const text = texts[0];
+  const expect = (alias: string, where: Prisma.Sql) =>
+    assert.ok(text.includes(`count(*) FILTER (WHERE ${flat(where)})::int AS "${alias}"`), alias);
+  const status = { turn: undefined, attention: false };
+  expect("all", studentsWhere({ ...filter, route: undefined }));
+  expect("turn.all", studentsWhere({ ...filter, ...status }));
+  for (const turn of ["meetta", "student", "office", "noOne"] as const) {
+    expect(`turn.${turn}`, studentsWhere({ ...filter, ...status, turn }));
+  }
+  expect("turn.attention", studentsWhere({ ...filter, ...status, attention: true }));
+  for (const route of ["e7m", "root", "caregiver", "other"] as const) {
+    expect(`route.${route}`, studentsWhere({ ...filter, route }));
+  }
+  expect("plansToConfirm", studentsWhere({ ...filter, confirm: true }));
+  expect("deadlineThisWeek", studentsWhere({ ...filter, deadline: true }));
+  // Board columns: the full filter, per active-journey stage.
+  for (const stage of ["consultation", "documents", "application", "visa", "arrival", "study"]) {
+    assert.ok(
+      text.includes(`count(*) FILTER (WHERE ${flat(studentsWhere(filter))} AND j.current_stage::text = ?)::int AS "stage.${stage}"`),
+      stage,
+    );
+  }
+  assert.equal(text.match(/ AS "/g)?.length, 19);
+});
+
+test("23.1 a toggled-off group is really off: confirm, deadline and route absent leave no clause", () => {
+  const text = flat(studentsWhere({}));
+  assert.doesNotMatch(text, /p\.route_id|p\.status|next_check BETWEEN/);
 });

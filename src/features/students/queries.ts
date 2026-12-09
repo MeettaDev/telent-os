@@ -3,7 +3,11 @@ import type { reviewDocuments, ReviewDocumentId } from "./review-documents";
 import type { Actor } from "./types/student";
 import { staffOptionsSchema } from "./types/create";
 import { studentDetailSchema } from "./types/detail";
-import { studentsListSchema } from "./types/list";
+import {
+  studentsBoardSchema,
+  studentsListSchema,
+  type RouteGroup,
+} from "./types/list";
 import { clearPlanDrafts } from "./lib/plan-form";
 import { planPageSchema } from "./types/plan";
 import { longTermGoalsSchema } from "./types/long-term-goals";
@@ -35,7 +39,64 @@ type StudentsListParams = {
   review?: boolean;
   deactivated?: boolean;
   owner?: "me" | "none";
+  // 23.1 route chip, Plans to confirm and Deadline this week.
+  route?: RouteGroup;
+  confirm?: boolean;
+  deadline?: boolean;
 };
+/** 23.1 Board: the list's params without paging (the Board loads every match at once). */
+type StudentsBoardParams = Omit<StudentsListParams, "page" | "pageSize">;
+
+// The list and board share one filter shape; false and omitted flags share one cache entry.
+const filterKey = ({
+  attention,
+  changes,
+  plans,
+  review,
+  deactivated,
+  confirm,
+  deadline,
+  ...params
+}: StudentsBoardParams) => ({
+  ...params,
+  attention: attention || undefined,
+  changes: changes || undefined,
+  plans: plans || undefined,
+  review: review || undefined,
+  deactivated: deactivated || undefined,
+  confirm: confirm || undefined,
+  deadline: deadline || undefined,
+});
+
+/** The list and board query string, without paging. */
+function filterParams({
+  q,
+  turn,
+  attention,
+  changes,
+  plans,
+  review,
+  deactivated,
+  owner,
+  route,
+  confirm,
+  deadline,
+}: StudentsBoardParams) {
+  const params = new URLSearchParams();
+  const search = q.trim();
+  if (search) params.set("q", search);
+  if (turn) params.set("turn", turn);
+  if (attention) params.set("attention", "1");
+  if (changes) params.set("changes", "1");
+  if (plans) params.set("plans", "1");
+  if (review) params.set("review", "waiting");
+  if (deactivated) params.set("deactivated", "1");
+  if (owner) params.set("owner", owner);
+  if (route) params.set("route", route);
+  if (confirm) params.set("confirm", "1");
+  if (deadline) params.set("deadline", "week");
+  return params;
+}
 
 /** A non-OK response; 4xx ones (invalid params, ended session) are not retried. */
 class ResponseError extends Error {
@@ -48,19 +109,11 @@ class ResponseError extends Error {
 export const studentKeys = {
   all: ["students"] as const,
   // `attention: false` and omitted share one cache entry.
-  list: ({ attention, changes, plans, review, deactivated, ...params }: StudentsListParams) =>
-    [
-      ...studentKeys.all,
-      "list",
-      {
-        ...params,
-        attention: attention || undefined,
-        changes: changes || undefined,
-        plans: plans || undefined,
-        review: review || undefined,
-        deactivated: deactivated || undefined,
-      },
-    ] as const,
+  list: ({ page, pageSize, ...filter }: StudentsListParams) =>
+    [...studentKeys.all, "list", { page, pageSize, ...filterKey(filter) }] as const,
+  // 23.1 Board: no page or page size in the key.
+  board: (params: StudentsBoardParams) =>
+    [...studentKeys.all, "board", filterKey(params)] as const,
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
   plan: (id: number) => [...studentKeys.all, "plan", id] as const,
@@ -94,61 +147,56 @@ export const isNotFoundError = (error: unknown) =>
 const noRetry4xx = (failures: number, error: Error) =>
   !(error instanceof ResponseError && error.status < 500) && failures < 3;
 
+/** Cached until a write invalidates `studentKeys.all`; no refetch on focus or reconnect. */
+const cachedRead = {
+  staleTime: Infinity,
+  refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  retry: noRetry4xx,
+} as const;
+
 /**
- * One page of the students list from GET /api/students, cached per page, search and turn until
+ * One page of the students list from GET /api/students, cached per page, search and filters until
  * invalidated. An uncached page has no data while it loads, so the view shows the table skeleton.
  */
-export function useStudentsList({
-  page,
-  pageSize,
-  q,
-  turn,
-  attention,
-  changes,
-  plans,
-  review,
-  deactivated,
-  owner,
-}: StudentsListParams) {
+export function useStudentsList({ page, pageSize, ...filter }: StudentsListParams) {
   const queryClient = useQueryClient();
-  const search = q.trim();
+  const trimmed = { ...filter, q: filter.q.trim() };
   return useQuery({
-    queryKey: studentKeys.list({
-      page,
-      pageSize,
-      q: search,
-      turn,
-      attention,
-      changes,
-      plans,
-      review,
-      deactivated,
-      owner,
-    }),
-    staleTime: Infinity,
-    refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: noRetry4xx,
+    queryKey: studentKeys.list({ page, pageSize, ...trimmed }),
+    ...cachedRead,
     queryFn: async () => {
-      const params = new URLSearchParams({
-        page: String(page),
-        pageSize: String(pageSize),
-      });
-      if (search) params.set("q", search);
-      if (turn) params.set("turn", turn);
-      if (attention) params.set("attention", "1");
-      if (changes) params.set("changes", "1");
-      if (plans) params.set("plans", "1");
-      if (review) params.set("review", "waiting");
-      if (deactivated) params.set("deactivated", "1");
-      if (owner) params.set("owner", owner);
+      const params = filterParams(trimmed);
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
       const response = await fetch(`/api/students?${params}`, {
         cache: "no-store",
       });
       if (response.status === 401) signInAgain(queryClient);
       if (!response.ok) throw new ResponseError(response.status);
       return studentsListSchema.parse(await response.json());
+    },
+  });
+}
+
+/**
+ * 23.1 Board from GET /api/students/board: every matching active-journey student (newest 500),
+ * with the chip, tile and column counts. Same filters and cache rules as the list, no paging.
+ */
+export function useStudentsBoard(filter: StudentsBoardParams) {
+  const queryClient = useQueryClient();
+  const trimmed = { ...filter, q: filter.q.trim() };
+  return useQuery({
+    queryKey: studentKeys.board(trimmed),
+    ...cachedRead,
+    queryFn: async () => {
+      const response = await fetch(`/api/students/board?${filterParams(trimmed)}`, {
+        cache: "no-store",
+      });
+      if (response.status === 401) signInAgain(queryClient);
+      if (!response.ok) throw new ResponseError(response.status);
+      return studentsBoardSchema.parse(await response.json());
     },
   });
 }

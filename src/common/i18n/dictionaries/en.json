@@ -122,6 +122,30 @@
   "students": {
     "signUpColumn": "Sign-up",
     "signUpNot": "Not signed up yet",
+    "list": {
+      "columns": {
+        "student": "Student",
+        "school": "School / route",
+        "progress": "Progress",
+        "nextStep": "Next step",
+        "turn": "Turn",
+        "date": "Date",
+        "owner": "Owner"
+      },
+      "route": {
+        "e7m": "E-7-M",
+        "root": "Root",
+        "care": "Caregiver",
+        "care_ba": "Caregiver 4-year"
+      },
+      "channelLinked": "{channel} linked",
+      "noJourney": "No journey yet",
+      "overdueOne": "1 day overdue",
+      "overdueMany": "{n} days overdue",
+      "noAction": "No next action",
+      "routeNotSet": "Route not set",
+      "unassigned": "Unassigned"
+    },
     "signUpAt": "Signed up {date}",
     "searching": "Updating student search",
     "title": "Student journeys",
@@ -2471,6 +2495,31 @@
     "description": "All students, newest first.",
     "search": "Search a student, phone or NRC",
     "addStudent": "Add student",
+    "boardView": {
+      "tilesLabel": "Quick filters",
+      "columnsLabel": "Students by stage",
+      "tiles": {
+        "e7m": "E-7-M",
+        "root": "Root Industry",
+        "caregiver": "Caregiver",
+        "plansToConfirm": "Plans to confirm",
+        "deadlineThisWeek": "Deadline this week"
+      },
+      "stages": {
+        "consultation": "Consultation",
+        "documents": "Documents",
+        "application": "Application",
+        "visa": "Visa",
+        "arrival": "Arrival",
+        "study": "Study & career"
+      },
+      "noStudents": "No students",
+      "more": "+ {n} more",
+      "showFewer": "Show fewer",
+      "withoutJourney": "{n} without a journey",
+      "truncated": "Showing the first 500. Narrow with search or filters.",
+      "empty": "No students match."
+    },
     "all": "All",
     "meetta": "Meetta",
     "student": "Student",
@@ -2503,7 +2552,27 @@
       "removePlans": "Remove filter",
       "review": "Documents to review",
       "removeReview": "Remove filter",
-      "deactivated": "Deactivated"
+      "deactivated": "Deactivated",
+      "routeGroup": "Route",
+      "statusGroup": "Status",
+      "e7m": "E-7-M",
+      "root": "Root Industry",
+      "caregiver": "Caregiver",
+      "otherRoutes": "Other routes",
+      "myStudents": "My students",
+      "noAction": "No next action",
+      "menu": "Filters",
+      "confirm": "Plans to confirm",
+      "removeConfirm": "Remove filter",
+      "deadline": "Deadline this week",
+      "removeDeadline": "Remove filter",
+      "removeUnassigned": "Remove filter",
+      "removeDeactivated": "Remove filter"
+    },
+    "view": {
+      "label": "View",
+      "board": "Board",
+      "list": "List"
     },
     "columns": {
       "student": "Student",

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { actorSchema, dateSchema } from "./student";
 
-// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=&deactivated=&plans=
+// Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=&deactivated=&plans=&route=&confirm=&deadline=
+// 23.1 Board: GET /api/students/board with the same params (page and pageSize ignored).
 
 export const journeyStages = [
   "consultation",
@@ -12,12 +13,15 @@ export const journeyStages = [
   "study",
 ] as const;
 
+/** 23.1 route chips: caregiver = routes care and care_ba; other = every other route and no route. */
+export const routeGroups = ["e7m", "root", "caregiver", "other"] as const;
+
 /** Query params. Omit `q`/`turn` for "everyone"; a bad page, size or turn is a 400. */
 export const studentsListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   // The sizes the shared Pagination offers.
   pageSize: z.enum(["5", "10", "25", "100"]).default("5").transform(Number),
-  // Name or email, case-insensitive; blank means no search.
+  // Name, email, or the active journey's phone or NRC (23.1), case-insensitive; blank means no search.
   q: z
     .string()
     .trim()
@@ -54,6 +58,18 @@ export const studentsListQuerySchema = z.object({
     .literal("1")
     .optional()
     .transform((d) => d === "1"),
+  // 23.1 route chip, from the active journey's plan route.
+  route: z.enum(routeGroups).optional(),
+  // 23.1 confirm=1 (Plans to confirm): the active journey's plan was sent and waits on the student.
+  confirm: z
+    .literal("1")
+    .optional()
+    .transform((c) => c === "1"),
+  // 23.1 deadline=week: next check from the Yangon today through today + 6.
+  deadline: z
+    .literal("week")
+    .optional()
+    .transform((d) => d === "week"),
 });
 
 export const studentListRowSchema = z.object({
@@ -79,6 +95,42 @@ export const studentListRowSchema = z.object({
   changePending: z.boolean(),
   // 16.2: the Deactivated badge; true only under ?deactivated=1.
   deactivated: z.boolean(),
+  // 23.1, from the active journey's plan (null without a plan): route, university text, status.
+  route: z.object({ id: z.string(), code: z.string() }).nullable(),
+  school: z.string().nullable(),
+  planStatus: z.enum(["draft", "sent", "confirmed", "changeRequested"]).nullable(),
+  // 23.1, from the active journey: start date, contact channel as stored (e.g. "viber").
+  startDate: dateSchema.nullable(),
+  contactChannel: z.string().nullable(),
+});
+
+const count = z.number().int();
+/**
+ * 23.1 chip, tile and column counts; the same in the list and board responses. Each number uses
+ * every other filter and the search, never its own group (see studentCounts in the server read).
+ * `all` and `turn.all` are the route group's and the status group's All chips.
+ */
+export const studentCountsSchema = z.object({
+  all: count,
+  stage: z.object({
+    consultation: count,
+    documents: count,
+    application: count,
+    visa: count,
+    arrival: count,
+    study: count,
+  }),
+  turn: z.object({
+    all: count,
+    meetta: count,
+    student: count,
+    office: count,
+    noOne: count,
+    attention: count,
+  }),
+  route: z.object({ e7m: count, root: count, caregiver: count, other: count }),
+  plansToConfirm: count,
+  deadlineThisWeek: count,
 });
 
 export const studentsListSchema = z.object({
@@ -86,9 +138,24 @@ export const studentsListSchema = z.object({
   total: z.number().int(),
   page: z.number().int(),
   pageSize: z.number().int(),
+  counts: studentCountsSchema,
+});
+
+/** 23.1 Board: active-journey students matching the filters, newest first, at most 500 rows. */
+export const studentsBoardSchema = z.object({
+  rows: z.array(studentListRowSchema),
+  // Every matching active-journey student (may exceed rows when truncated).
+  total: z.number().int(),
+  truncated: z.boolean(),
+  // Matching students with no active journey (not on the Board).
+  withoutJourney: z.number().int(),
+  counts: studentCountsSchema,
 });
 
 export type StudentsListQuery = z.infer<typeof studentsListQuerySchema>;
 export type StudentListRow = z.infer<typeof studentListRowSchema>;
 export type StudentsList = z.infer<typeof studentsListSchema>;
+export type StudentsBoard = z.infer<typeof studentsBoardSchema>;
+export type StudentCounts = z.infer<typeof studentCountsSchema>;
+export type RouteGroup = (typeof routeGroups)[number];
 export type JourneyStage = (typeof journeyStages)[number];
