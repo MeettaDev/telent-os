@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-09 — 23 Students Board and List retro
+
+- Keep: the edge-cases review of the doc before building (4 blocking count and URL gaps found on paper, none in UAT).
+- Slowed us: `npm run build` failed on another session's uncommitted type errors, so the pre-commit build couldn't pass; phone toolbar height and the 1280 table fit were only caught in UAT because the grill never asked about phone density.
+- Changed: `build-feature.md` (build blocked by other sessions' files: build a clean copy of HEAD plus our paths) and `docs/grill-checklist.md` (toolbars and chip rows at 375 px). 23.1 accepted by the user 2026-12-09. Not merged to `main`.
+
 ## 2026-12-09 — 23.1 Students Board and List (admin)
 
 - `/students` has a Board (six stage columns, route and status tiles, 3 cards then "+ N more") and a redesigned List (school and route, 6-step progress, next step, turn badge, date, owner). The Board/List toggle (`?view=list`; Board is the default) switches only the data area; search, chips, Filters menu, Reload and Add student stay. Phone width: Board stages stack as collapsible sections, List rows become cards.
