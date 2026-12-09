@@ -1,6 +1,6 @@
 # 21 — Employers
 
-> 21.1 committed 2026-12-09: UAT passed, accepted by the user (Add employer as a dialog). Retro next.
+> 21.1 committed 2026-12-09 (telent-os `f485d82`, meetta-v3 `09037b2`): UAT passed, accepted by the user (Add employer as a dialog). Retro next.
 
 Platform: Admin (`telent-os`) · Other side: schema only in `meetta-v3/prisma` (students don't see employers yet)
 
