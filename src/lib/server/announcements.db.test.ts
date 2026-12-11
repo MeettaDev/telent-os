@@ -1,5 +1,6 @@
 // 22.1 real-database checks for the announcement store. Every case runs inside one transaction that
-// always rolls back, on staff, students, sessions and tokens it seeds there. No push is sent.
+// always rolls back, on staff, students, sessions and tokens it seeds there; sends reach only the
+// students the case created (the store's test-only filter). No push is sent.
 // Run: npm run review:db-test (skipped by npm test).
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -30,7 +31,8 @@ const idRows = z.array(z.object({ id: z.union([z.number(), z.string()]).transfor
 
 type Ctx = {
   run: RunSql;
-  store: ReturnType<Mods["announcements"]["createAnnouncementStore"]>;
+  /** The store, sending only to the students this case created so far. */
+  store: () => ReturnType<Mods["announcements"]["createAnnouncementStore"]>;
   /** A user; `deactivatedBy` (a staff id) makes it deactivated. */
   user: (role: "admin" | "student", deactivatedBy?: number) => Promise<number>;
   phone: (userId: number, opts?: { expired?: boolean; signedOut?: boolean }) => Promise<string>;
@@ -43,8 +45,9 @@ async function rolledBack(fn: (ctx: Ctx) => Promise<void>) {
       async (tx) => {
         const run: RunSql = (query) => tx.$queryRaw<unknown[]>(query);
         const transact: Transact = (inner) => inner(run);
-        const user = async (role: "admin" | "student", deactivatedBy?: number) =>
-          Number(
+        const students: number[] = [];
+        const user = async (role: "admin" | "student", deactivatedBy?: number) => {
+          const id = Number(
             idRows.parse(
               await run(sql`INSERT INTO users (name, email, role, "emailVerified", "deactivatedAt", "deactivatedById")
                 VALUES ('DB test', ${`db-test-${randomUUID()}@meetta.test`}, ${role}::account_role, false,
@@ -52,6 +55,9 @@ async function rolledBack(fn: (ctx: Ctx) => Promise<void>) {
                 RETURNING id`),
             )[0].id,
           );
+          if (role === "student") students.push(id);
+          return id;
+        };
         const phone = async (userId: number, o: { expired?: boolean; signedOut?: boolean } = {}) => {
           const sessionId = randomUUID();
           await run(sql`INSERT INTO sessions (id, "expiresAt", token, "updatedAt", "userId")
@@ -66,7 +72,9 @@ async function rolledBack(fn: (ctx: Ctx) => Promise<void>) {
               WHERE id = ${sessionId}`);
           return token;
         };
-        await fn({ run, store: m.announcements.createAnnouncementStore(transact, run), user, phone });
+        const store = () =>
+          m.announcements.createAnnouncementStore(transact, run, { testOnlyStudents: [...students] });
+        await fn({ run, store, user, phone });
         throw new Rollback();
       },
       { timeout: 30_000, maxWait: 10_000 },
@@ -82,14 +90,12 @@ test("a send: one row per active student (none for a deactivated one), recipient
     const sql = m.Prisma.sql;
     const [admin, other] = [await user("admin"), await user("admin")];
     const [active, gone] = [await user("student"), await user("student", admin)];
-    const [{ count }] = z
-      .array(z.object({ count: z.number() }))
-      .parse(await run(sql`SELECT count(*)::int AS count FROM users WHERE role = 'student' AND "deactivatedAt" IS NULL`));
     const requestKey = randomUUID();
-    const sent = await store.commit({ staffId: admin, requestKey, ...text });
+    const sent = await store().commit({ staffId: admin, requestKey, ...text });
     assert.equal(sent.kind, "new");
     if (sent.kind !== "new") return;
-    assert.equal(sent.recipients, count);
+    // Only the active one of the two students created here.
+    assert.equal(sent.recipients, 1);
     const rows = z
       .array(z.object({ student_id: z.number(), payload: z.unknown(), target: z.unknown(), notified: z.boolean() }))
       .parse(
@@ -104,18 +110,28 @@ test("a send: one row per active student (none for a deactivated one), recipient
         notified: true,
       },
     ]);
-    assert.deepEqual(await store.commit({ staffId: admin, requestKey, ...text }), {
+    assert.deepEqual(await store().commit({ staffId: admin, requestKey, ...text }), {
       kind: "replay",
       id: sent.id,
-      recipients: count,
+      recipients: 1,
       phonesTargeted: null,
       phonesReached: null,
     });
-    assert.deepEqual(await store.commit({ staffId: admin, requestKey, ...text, body: "changed" }), {
+    assert.deepEqual(await store().commit({ staffId: admin, requestKey, ...text, body: "changed" }), {
       kind: "changed",
       id: sent.id,
     });
-    assert.deepEqual(await store.commit({ staffId: other, requestKey, ...text }), { kind: "foreign" });
+    assert.deepEqual(await store().commit({ staffId: other, requestKey, ...text }), { kind: "foreign" });
+    // The lost-ack lookup: the key's row for its own sender only.
+    assert.deepEqual(await store().lookup({ staffId: admin, requestKey }), {
+      id: sent.id,
+      sentBy: admin,
+      ...text,
+      recipients: 1,
+      phonesTargeted: null,
+      phonesReached: null,
+    });
+    assert.equal(await store().lookup({ staffId: other, requestKey }), null);
     const list = await m.announcements.listAnnouncements({ page: 1 }, run);
     assert.equal(list.items[0].id, sent.id);
     assert.equal(list.items[0].status, "sending");
@@ -132,16 +148,16 @@ test("tokens: signed-in, unexpired phones of recipients with the switch on, each
     await phone(b, { signedOut: true });
     await phone(off);
     await run(sql`INSERT INTO user_preferences (user_id, notify_announcements) VALUES (${off}, false)`);
-    const sent = await store.commit({ staffId: admin, requestKey: randomUUID(), ...text });
+    const sent = await store().commit({ staffId: admin, requestKey: randomUUID(), ...text });
     assert.equal(sent.kind, "new");
     if (sent.kind !== "new") return;
-    const mine = (await store.pushTargets(sent.id)).filter((t) => t.token.startsWith("db-test-token-"));
+    const mine = await store().pushTargets(sent.id);
     const [row] = idRows.parse(
       await run(sql`SELECT id::text AS id FROM notifications WHERE student_id = ${a} AND dedupe_key = ${`announcement-${sent.id}`}`),
     );
     assert.deepEqual(mine, [{ token: tokenA, studentId: a, notificationId: row.id }]);
-    assert.equal(await store.finish({ id: sent.id, targeted: 1, reached: 0 }), true);
-    assert.equal(await store.finish({ id: sent.id, targeted: 1, reached: 1 }), false);
+    assert.equal(await store().finish({ id: sent.id, targeted: 1, reached: 0 }), true);
+    assert.equal(await store().finish({ id: sent.id, targeted: 1, reached: 1 }), false);
     const list = await m.announcements.listAnnouncements({ page: 1 }, run);
     assert.equal(list.items[0].status, "done");
     assert.equal(list.items[0].phonesTargeted, 1);
@@ -152,6 +168,6 @@ test("a student or deactivated staff as sender: the trigger refuses, the transac
   for (const sender of ["student", "deactivated"] as const)
     await rolledBack(async ({ store, user }) => {
       const id = sender === "student" ? await user("student") : await user("admin", await user("admin"));
-      await assert.rejects(store.commit({ staffId: id, requestKey: randomUUID(), ...text }), /not active staff/);
+      await assert.rejects(store().commit({ staffId: id, requestKey: randomUUID(), ...text }), /not active staff/);
     });
 });

@@ -14,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatTimestamp } from "@/features/universities/format";
+import { formatSent, phonesText } from "../list-format";
 import type { AnnouncementListItem } from "../schemas";
 
 /** Text the view shows, already in the staff member's language (ux maps `announcements.*` onto it). */
@@ -62,34 +62,6 @@ const columnWidth = {
   phones: "w-[17%]",
 } as const;
 const columns = ["announcement", "sentBy", "sent", "students", "phones"] as const;
-
-const yangonTime = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Yangon",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-// "12 Dec 2026, 09:30" in Myanmar time, as the Consultations list prints dates.
-export function formatSent(iso: string) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return `${formatTimestamp(iso)}, ${yangonTime.format(date)}`;
-}
-
-export function phonesText(
-  item: AnnouncementListItem,
-  copy: Pick<AnnouncementsCopy, "phones" | "sending" | "unfinished">,
-) {
-  if (item.status === "sending") return { text: copy.sending, warn: false };
-  if (item.status === "unfinished") return { text: copy.unfinished, warn: true };
-  return {
-    text: copy.phones
-      .replace("{reached}", String(item.phonesReached ?? 0))
-      .replace("{targeted}", String(item.phonesTargeted ?? 0)),
-    warn: false,
-  };
-}
 
 export function AnnouncementsView({
   copy,

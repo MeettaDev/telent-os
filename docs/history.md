@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — 22 Announcements: area review fixes
+
+- edge-cases area review (thermonuclear, both repos): nothing blocking. Fixed inside area 22: a send whose commit answer is lost now looks its key up and returns the stored result instead of FAILED (N1); the list refetches every 15 s while a row is sending (N2); signed out during a send redirects without an unhandled rejection (N3); INVALID has its own text and a fresh key (N4); the dialog's sending state is one reducer, `send-flow.ts` (N8); `list-format.ts`, inlined route helpers, `AnnouncementsLayout` name, detail dialog keeps its item while closing (N7); trimmed SQL-text tests and a test-only recipient filter so the DB test sends only to its own students (N9).
+- Cross-area findings F1–F5 are follow-ups in `ROADMAP.md`.
+- Checks: typecheck, lint, 1686 tests, 0 failed; `announcements.db.test.ts` 3/3 rolled back. `npm run build` passed on a clean copy of HEAD plus these files in the scratchpad: the shared tree held another session's unfinished topik-calendar work that doesn't build yet. The signed-in dialog recheck after the reducer rewrite waits for the dev server (same cause); unit tests cover it.
+
 ## 2026-12-11 — 19.3 Push reliability (built, UAT next)
 
 - `postChatEvent` (`chat-events.ts`): the active-student and `notify_tasks` reads run before the 3 s Stream limit, with their own 8 s cap; a timeout logs and returns "failed".

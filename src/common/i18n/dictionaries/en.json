@@ -1830,6 +1830,7 @@
     },
     "detail": { "title": "Announcement", "sentBy": "Sent by", "sent": "Sent", "students": "Students", "phones": "Phones" },
     "errors": {
+      "invalid": "Couldn't send this announcement. Check the title and message, then try again.",
       "required": "This field is required.",
       "tooLong": "Too long. The limit is {max} characters.",
       "lineBreak": "The title is one line."

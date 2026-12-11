@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { testEnv } from "./auth-test-utils";
 import type { FcmSender, PushTarget } from "./announcement-push";
-import type { AnnouncementStore, Commit } from "./announcements";
+import type { AnnouncementStore, Commit, StoredSend } from "./announcements";
 import type { RunSql, Transact } from "./sql";
 
 // 22.1 send, list and recipients (docs/features/22-announcements.md, Server). The action logic runs on
@@ -31,6 +31,7 @@ let staff: { userId: number } | null;
 let commit: () => Promise<Commit>;
 let readTargets: () => Promise<PushTarget[]>;
 let finish: () => Promise<boolean>;
+let lookup: () => Promise<StoredSend | null>;
 let sender: FcmSender | null;
 let sent: number;
 
@@ -38,6 +39,10 @@ const store: AnnouncementStore = {
   async commit(arg) {
     calls.push(`commit ${JSON.stringify(arg)}`);
     return commit();
+  },
+  async lookup(arg) {
+    calls.push(`lookup ${JSON.stringify(arg)}`);
+    return lookup();
   },
   async pushTargets(id) {
     calls.push(`targets ${id}`);
@@ -67,6 +72,7 @@ beforeEach(() => {
   commit = async () => ({ kind: "new", id: "4", recipients: 16 });
   readTargets = async () => targets;
   finish = async () => true;
+  lookup = async () => null;
   sent = 0;
   sender = async (messages) => {
     sent += messages.length;
@@ -128,6 +134,40 @@ test("an error before the commit: FAILED, nothing pushed, the log names no text"
   assert.equal(sent, 0);
   assert.ok(!calls.some((c) => c.startsWith("targets")));
   assert.deepEqual(logged, ["announcements.send_failed by=7 code=P0001"]);
+  assert.ok(calls.includes(`lookup ${JSON.stringify({ staffId: 7, requestKey: key })}`));
+});
+
+const lostAck = () => {
+  commit = async () => {
+    throw Object.assign(new Error("connection closed"), { code: "P1017" });
+  };
+};
+
+test("commit throws but it landed (lost ack): the key's row for this sender gives the stored result", async () => {
+  lostAck();
+  lookup = async () => ({ id: "4", ...stored, recipients: 16, phonesTargeted: null, phonesReached: null });
+  assert.deepEqual(await actions().sendAnnouncement(input), {
+    id: "4",
+    recipients: 16,
+    phonesTargeted: null,
+    phonesReached: null,
+  });
+  assert.equal(sent, 0);
+  assert.ok(!calls.some((c) => c.startsWith("targets") || c.startsWith("finish")));
+});
+
+test("commit throws but a row with other text holds the key: ALREADY_SENT", async () => {
+  lostAck();
+  lookup = async () => ({ id: "4", title: stored.title, body: "older text", recipients: 16, phonesTargeted: 3, phonesReached: 3 });
+  assert.deepEqual(await actions().sendAnnouncement(input), { error: "ALREADY_SENT", id: "4" });
+});
+
+test("commit throws and the lookup fails too: FAILED", async () => {
+  lostAck();
+  lookup = async () => {
+    throw new Error("still down");
+  };
+  assert.deepEqual(await actions().sendAnnouncement(input), { error: "FAILED" });
 });
 
 test("replay, same staff and text: the stored result, no second push", async () => {
@@ -204,7 +244,7 @@ test("after the commit: a sender that throws outside sendEach still finishes wit
   assert.doesNotMatch(logged.join("\n"), /tok-a/);
 });
 
-// ------------------------------------------------------------------ the SQL store, scripted
+// ------------------------------------------------------------------ SQL the rolled-back DB test can't see
 
 type Statement = { text: string; values: unknown[] };
 type Rule = [RegExp, unknown[] | (() => unknown[])];
@@ -217,106 +257,27 @@ const run: RunSql = async (query) => {
   return typeof rule[1] === "function" ? rule[1]() : rule[1];
 };
 const transact: Transact = (fn) => fn(run);
-const sqlStore = () => mod.createAnnouncementStore(transact, run);
-const commitArg = { staffId: 7, requestKey: key, ...stored };
 
 beforeEach(() => {
   statements = [];
   rules = [];
 });
 
-test("the send transaction has an explicit 15 s timeout", () => {
-  assert.equal(mod.SEND_TRANSACTION.timeout, 15_000);
-});
-
-test("store commit, new: insert (conflict on request_key does nothing), notifications for active students, then recipients", async () => {
+test("SQL: a racing same-key send waits on the unique key and does nothing; the app's store sends to every active student", async () => {
   rules = [
     [/INSERT INTO announcements/, [{ id: "4" }]],
     [/INSERT INTO notifications/, [{ n: 16 }]],
     [/UPDATE announcements SET recipients/, [{ id: "4" }]],
   ];
-  assert.deepEqual(await sqlStore().commit(commitArg), { kind: "new", id: "4", recipients: 16 });
-  const [insert, notify, update] = statements;
-  assert.equal(statements.length, 3);
-  assert.match(insert.text, /ON CONFLICT \(request_key\) DO NOTHING RETURNING id/);
-  assert.deepEqual(insert.values, [key, stored.title, stored.body, 7]);
-  assert.match(notify.text, /role = 'student' AND u\."deactivatedAt" IS NULL/);
-  assert.match(notify.text, /'announcement'/);
-  assert.match(notify.text, /jsonb_build_object\('announcementId', \$\d+::bigint\)/);
-  assert.match(notify.text, /jsonb_build_object\('kind', 'announcement', 'id', \$\d+::text\)/);
-  assert.match(notify.text, /true/);
-  assert.ok(notify.values.includes("announcement-4"));
-  assert.ok(notify.values.includes(7));
-  assert.match(update.text, /recipients = \$1::int/);
-  assert.deepEqual(update.values.slice(0, 2), [16, "4"]);
+  await mod.createAnnouncementStore(transact, run).commit({ staffId: 7, requestKey: key, ...stored });
+  assert.match(statements[0].text, /ON CONFLICT \(request_key\) DO NOTHING/);
+  // No test-only student filter outside the DB test.
+  assert.doesNotMatch(statements[1].text, /ANY\(/);
 });
 
-const existing = (over: object = {}) => [
-  {
-    id: "4",
-    sentBy: 7,
-    ...stored,
-    recipients: 16,
-    phonesTargeted: 3,
-    phonesReached: 2,
-    ...over,
-  },
-];
-
-test("store commit, key already used: same staff and text → replay with the stored counts", async () => {
-  rules = [[/FROM announcements WHERE request_key/, existing()]];
-  assert.deepEqual(await sqlStore().commit(commitArg), {
-    kind: "replay",
-    id: "4",
-    recipients: 16,
-    phonesTargeted: 3,
-    phonesReached: 2,
-  });
-  assert.ok(!statements.some((s) => /INSERT INTO notifications/.test(s.text)));
-});
-
-test("store commit, key already used: changed text → changed; another sender → foreign", async () => {
-  rules = [[/FROM announcements WHERE request_key/, existing({ body: "Something else" })]];
-  assert.deepEqual(await sqlStore().commit(commitArg), { kind: "changed", id: "4" });
-  rules = [[/FROM announcements WHERE request_key/, existing({ title: "Other" })]];
-  assert.deepEqual(await sqlStore().commit(commitArg), { kind: "changed", id: "4" });
-  rules = [[/FROM announcements WHERE request_key/, existing({ sentBy: 8 })]];
-  assert.deepEqual(await sqlStore().commit(commitArg), { kind: "foreign" });
-});
-
-test("store commit: a refused insert (trigger, CHECK) throws so the transaction rolls back", async () => {
-  rules = [
-    [/INSERT INTO announcements/, [{ id: "4" }]],
-    [
-      /INSERT INTO notifications/,
-      () => {
-        throw Object.assign(new Error("notifications: inactive student"), { code: "P0001" });
-      },
-    ],
-  ];
-  await assert.rejects(sqlStore().commit(commitArg), /inactive student/);
-  assert.ok(!statements.some((s) => /UPDATE announcements/.test(s.text)));
-});
-
-test("store pushTargets: the documented join, minus switched-off students, paired by student and dedupe key", async () => {
-  rules = [[/FROM device_tokens/, [{ token: "tok-a", studentId: 11, notificationId: "501" }]]];
-  assert.deepEqual(await sqlStore().pushTargets("4"), [{ token: "tok-a", studentId: 11, notificationId: "501" }]);
-  const [{ text, values }] = statements;
-  assert.match(text, /JOIN sessions s ON s\.id = t\.session_id AND s\."userId" = t\.user_id/);
-  assert.match(text, /s\."expiresAt" > \(now\(\) AT TIME ZONE 'UTC'\)/);
-  assert.match(text, /n\.student_id = t\.user_id AND n\.audience = 'student' AND n\.dedupe_key = \$1/);
-  assert.match(text, /notify_announcements IS DISTINCT FROM false/);
-  assert.deepEqual(values, ["announcement-4"]);
-});
-
-test("store finish: sets the result once (only while still open); false when nothing matched", async () => {
-  rules = [[/UPDATE announcements/, [{ id: "4" }]]];
-  assert.equal(await sqlStore().finish({ id: "4", targeted: 3, reached: 2 }), true);
-  assert.match(statements[0].text, /send_finished_at = now\(\)/);
-  assert.match(statements[0].text, /send_finished_at IS NULL/);
-  assert.deepEqual(statements[0].values, [3, 2, "4"]);
-  rules = [];
-  assert.equal(await sqlStore().finish({ id: "4", targeted: 3, reached: 2 }), false);
+test("SQL: session expiry compares the zone-less expiresAt with UTC now (a UTC database hides a slip)", async () => {
+  await mod.createAnnouncementStore(transact, run).pushTargets("4");
+  assert.match(statements[0].text, /s\."expiresAt" > \(now\(\) AT TIME ZONE 'UTC'\)/);
 });
 
 // ------------------------------------------------------------------ reads
@@ -406,34 +367,4 @@ test("recipients: active students now", async () => {
   rules = [[/count\(\*\)/, [{ count: 16 }]]];
   assert.deepEqual(await mod.countRecipients(run), { count: 16 });
   assert.match(statements[0].text, /role = 'student' AND "deactivatedAt" IS NULL/);
-});
-
-test("routes: 401 JSON with no staff session, before any read; no-store; bad page falls back to 1", async () => {
-  let reads = 0;
-  const deny = async () => null;
-  const list = async (q: { page: number }) => {
-    reads++;
-    return { total: 0, items: [], q };
-  };
-  const count = async () => {
-    reads++;
-    return { count: 1 };
-  };
-  for (const res of [
-    await mod.announcementsResponse(new URLSearchParams("page=2"), { getStaff: deny, list }),
-    await mod.recipientsResponse({ getStaff: deny, count }),
-  ]) {
-    assert.equal(res.status, 401);
-    assert.deepEqual(await res.json(), { error: "unauthorized" });
-  }
-  assert.equal(reads, 0);
-  const ok = await mod.announcementsResponse(new URLSearchParams("page=abc"), {
-    getStaff: async () => ({ userId: 7 }),
-    list,
-  });
-  assert.equal(ok.status, 200);
-  assert.equal(ok.headers.get("Cache-Control"), "no-store");
-  assert.deepEqual(await ok.json(), { total: 0, items: [], q: { page: 1 } });
-  const rec = await mod.recipientsResponse({ getStaff: async () => ({ userId: 7 }), count });
-  assert.deepEqual(await rec.json(), { count: 1 });
 });

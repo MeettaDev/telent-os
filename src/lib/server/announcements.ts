@@ -2,7 +2,6 @@ import "server-only";
 import { z } from "zod";
 import {
   ANNOUNCEMENTS_PAGE_SIZE,
-  announcementListQuerySchema,
   sendAnnouncementInputSchema,
   type AnnouncementListQuery,
   type AnnouncementStatus,
@@ -15,7 +14,6 @@ import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { runDb, type RunSql, type Transact } from "./sql";
-import { staffJson } from "./staff-json";
 
 // 22.1 announcements (docs/features/22-announcements.md, Server). The Neon triggers back every rule:
 // the sender is active staff, rows go only to active students and only before recipients is set,
@@ -86,24 +84,6 @@ export async function countRecipients(run: RunSql = runDb): Promise<RecipientsCo
   return row;
 }
 
-// Route handlers: any staff member; 401 JSON (not a redirect) without a staff session.
-type GetStaff = () => Promise<{ userId: number } | null>;
-
-/** GET /api/announcements?page=. */
-export function announcementsResponse(
-  params: URLSearchParams,
-  deps: { getStaff: GetStaff; list: (query: AnnouncementListQuery) => Promise<unknown> },
-) {
-  return staffJson(deps.getStaff, () =>
-    deps.list(announcementListQuerySchema.parse({ page: params.get("page") ?? undefined })),
-  );
-}
-
-/** GET /api/announcements/recipients. */
-export function recipientsResponse(deps: { getStaff: GetStaff; count: () => Promise<unknown> }) {
-  return staffJson(deps.getStaff, deps.count);
-}
-
 // ---------------------------------------------------------------- send
 
 export type Commit =
@@ -112,9 +92,28 @@ export type Commit =
   | { kind: "changed"; id: string }
   | { kind: "foreign" };
 
+/** A committed send as stored, found by its key and sender. */
+export type StoredSend = {
+  id: string;
+  title: string;
+  body: string;
+  recipients: number;
+  phonesTargeted: number | null;
+  phonesReached: number | null;
+};
+
+/** Same text: the stored result; other text: changed. */
+function replayOf(row: StoredSend, title: string, body: string): Commit {
+  if (row.title !== title || row.body !== body) return { kind: "changed", id: row.id };
+  const { id, recipients, phonesTargeted, phonesReached } = row;
+  return { kind: "replay", id, recipients, phonesTargeted, phonesReached };
+}
+
 export type AnnouncementStore = {
   /** The send transaction: the announcement, one row per active student, recipients. Throws to roll back. */
   commit(input: { staffId: number; requestKey: string; title: string; body: string }): Promise<Commit>;
+  /** The committed send with this key by this sender, or null (outside any transaction). */
+  lookup(input: { staffId: number; requestKey: string }): Promise<StoredSend | null>;
   /** Signed-in phones of the recipients whose switch is on, each with its own notifications row. */
   pushTargets(id: string): Promise<PushTarget[]>;
   /** Stores the send result once; false when it was already set. */
@@ -122,14 +121,13 @@ export type AnnouncementStore = {
 };
 
 /** Explicit: Prisma's default interactive timeout is 5 s. */
-export const SEND_TRANSACTION = { maxWait: 5_000, timeout: 15_000 };
+const SEND_TRANSACTION = { maxWait: 5_000, timeout: 15_000 };
 
 const sendTransact: Transact = (fn) =>
   db.$transaction((tx) => fn((query) => tx.$queryRaw<unknown[]>(query)), SEND_TRANSACTION);
 
 const idRow = z.array(z.object({ id: z.string() })).max(1);
-const existingRow = z
-  .array(
+const existingRow = z.array(
     z.object({
       id: z.string(),
       sentBy: z.number().int(),
@@ -139,14 +137,26 @@ const existingRow = z
       phonesTargeted: z.number().int().nullable(),
       phonesReached: z.number().int().nullable(),
     }),
-  )
-  .length(1);
+  );
 const targetRows = z.array(z.object({ token: z.string(), studentId: z.number().int(), notificationId: z.string() }));
 
 const dedupeKey = (id: string) => `announcement-${id}`;
 
-/** The 22.1 store on a transaction runner and a plain runner (the database, or scripted in tests). */
-export function createAnnouncementStore(transact: Transact, run: RunSql): AnnouncementStore {
+const storedColumns = sql`id::text AS id, sent_by AS "sentBy", title, body, recipients,
+  phones_targeted AS "phonesTargeted", phones_reached AS "phonesReached"`;
+
+/**
+ * The 22.1 store on a transaction runner and a plain runner. `testOnlyStudents` limits the send to
+ * those students for the rolled-back database test; the app's store (dbAnnouncementStore) has none.
+ */
+export function createAnnouncementStore(
+  transact: Transact,
+  run: RunSql,
+  options: { testOnlyStudents?: number[] } = {},
+): AnnouncementStore {
+  const onlyStudents = options.testOnlyStudents
+    ? sql`AND u.id = ANY(${options.testOnlyStudents}::int[])`
+    : Prisma.empty;
   return {
     commit: ({ staffId, requestKey, title, body }) =>
       transact(async (tx) => {
@@ -157,20 +167,11 @@ export function createAnnouncementStore(transact: Transact, run: RunSql): Announ
             ON CONFLICT (request_key) DO NOTHING RETURNING id::text AS id`),
         );
         if (!inserted) {
-          const [row] = existingRow.parse(
-            await tx(sql`SELECT id::text AS id, sent_by AS "sentBy", title, body, recipients,
-                phones_targeted AS "phonesTargeted", phones_reached AS "phonesReached"
-              FROM announcements WHERE request_key = ${requestKey}::uuid`),
+          const [row] = existingRow.length(1).parse(
+            await tx(sql`SELECT ${storedColumns} FROM announcements WHERE request_key = ${requestKey}::uuid`),
           );
           if (row.sentBy !== staffId) return { kind: "foreign" };
-          if (row.title !== title || row.body !== body) return { kind: "changed", id: row.id };
-          return {
-            kind: "replay",
-            id: row.id,
-            recipients: row.recipients,
-            phonesTargeted: row.phonesTargeted,
-            phonesReached: row.phonesReached,
-          };
+          return replayOf(row, title, body);
         }
         const id = inserted.id;
         const [{ n }] = z
@@ -183,7 +184,7 @@ export function createAnnouncementStore(transact: Transact, run: RunSql): Announ
                   jsonb_build_object('announcementId', ${id}::bigint),
                   jsonb_build_object('kind', 'announcement', 'id', ${id}::text),
                   ${dedupeKey(id)}, true
-                FROM users u WHERE u.role = 'student' AND u."deactivatedAt" IS NULL
+                FROM users u WHERE u.role = 'student' AND u."deactivatedAt" IS NULL ${onlyStudents}
                 RETURNING 1)
               SELECT count(*)::int AS n FROM ins`),
           );
@@ -195,6 +196,12 @@ export function createAnnouncementStore(transact: Transact, run: RunSql): Announ
         if (!updated) throw new Error("announcements: recipients not set");
         return { kind: "new", id, recipients: n };
       }),
+
+    lookup: async ({ staffId, requestKey }) =>
+      existingRow.max(1).parse(
+        await run(sql`SELECT ${storedColumns} FROM announcements
+          WHERE request_key = ${requestKey}::uuid AND sent_by = ${staffId}::int`),
+      )[0] ?? null,
 
     pushTargets: async (id) =>
       targetRows.parse(
@@ -226,7 +233,7 @@ function errorCode(error: unknown) {
 }
 
 type Deps = {
-  getStaff: GetStaff;
+  getStaff: () => Promise<{ userId: number } | null>;
   store: AnnouncementStore;
   /** The FCM sender, or null with no usable key. */
   sender: () => FcmSender | null;
@@ -247,7 +254,14 @@ export function createAnnouncementActions({ getStaff, store, sender, log }: Deps
       commit = await store.commit({ staffId: staff.userId, requestKey, title, body });
     } catch (error) {
       log(`announcements.send_failed by=${staff.userId} code=${errorCode(error)}`);
-      return { error: "FAILED" };
+      // The commit may have landed with its answer lost: the key's row then holds the result.
+      try {
+        const row = await store.lookup({ staffId: staff.userId, requestKey });
+        if (!row) return { error: "FAILED" };
+        commit = replayOf(row, title, body);
+      } catch {
+        return { error: "FAILED" };
+      }
     }
     if (commit.kind === "foreign") return { error: "INVALID" };
     if (commit.kind === "changed") return { error: "ALREADY_SENT", id: commit.id };

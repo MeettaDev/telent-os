@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import {
   announcementsListSchema,
+  type AnnouncementsList,
   recipientsSchema,
 } from "./schemas";
 
@@ -26,11 +27,16 @@ export function invalidateAnnouncements(queryClient: QueryClient) {
 export class AnnouncementSessionError extends Error {}
 
 /** The session ended: clear the cache and sign in again (the action's UNAUTHORIZED does the same). */
-export function endSession(queryClient: QueryClient): never {
+export function redirectToLogin(queryClient: QueryClient) {
   queryClient.clear();
   window.location.replace(
     `/login?next=${encodeURIComponent(window.location.pathname)}`,
   );
+}
+
+/** For a query function: redirect, then stop the query (no retry). */
+export function endSession(queryClient: QueryClient): never {
+  redirectToLogin(queryClient);
   throw new AnnouncementSessionError("Session ended");
 }
 
@@ -61,6 +67,11 @@ export function useAnnouncements(page: number) {
   return useQuery({
     ...cached,
     queryKey: announcementKeys.list(page),
+    // A row still "Sending…" turns into its counts without a reload.
+    refetchInterval: (query: { state: { data?: AnnouncementsList } }) =>
+      query.state.data?.items.some((item) => item.status === "sending")
+        ? 15_000
+        : false,
     queryFn: () =>
       getJson(queryClient, `/api/announcements?page=${page}`, announcementsListSchema),
   });
