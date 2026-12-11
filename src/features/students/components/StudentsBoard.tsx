@@ -54,7 +54,7 @@ function Tile({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        "flex min-h-24 max-sm:last:col-span-2 flex-col items-center justify-center gap-1 rounded-2xl border bg-card px-3 py-3 text-center shadow-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex min-h-24 max-sm:last:col-span-2 flex-col items-center justify-center gap-1 rounded-2xl border bg-card px-3 py-3 text-center shadow-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ring-inset",
         pressed && "border-primary ring-2 ring-primary",
       )}
     >

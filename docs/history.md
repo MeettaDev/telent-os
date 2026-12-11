@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Small fix: Today and Students board tile rings no longer cropped on top
+
+- `SummaryMetrics.tsx` (Today tiles) and `StudentsBoard.tsx` (board tiles): the ring a clicked, pressed or focused tile shows sat 2 px outside the card, so the sticky page header painted over its top edge. The rings are now `ring-inset`, inside the card's edge, so nothing covers them.
+- Checks: typecheck, lint, 1736 tests, 0 failed; build on a clean copy of HEAD plus these files; signed in as the UAT admin at 1280 px, the focused Reviews tile and the pressed Plans to confirm tile show the ring on all four sides.
+
 ## 2026-12-11 — 22.1 follow-up: the announcement sender deletes dead phone tokens
 
 - User's ask during UAT. `pushAnnouncement` returns the tokens FCM answered `registration-token-not-registered` or `invalid-registration-token`; `sendAnnouncement` deletes their `device_tokens` rows (`removeGoneTokens`, one `DELETE … WHERE token = ANY(…)`) before storing the result. A failed delete is logged by announcement id only and changes nothing else. Without this a reinstalled or switched phone's old token counted as a failed phone on every send. Stream drops its own copy when FCM refuses it.

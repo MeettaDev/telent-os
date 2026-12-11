@@ -22,7 +22,7 @@ function MetricTile({
   onNavigate?: () => void;
 }) {
   return (
-    <Card className="relative transition-colors focus-within:ring-2 focus-within:ring-primary/30 hover:bg-muted/40">
+    <Card className="relative transition-colors focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary/30 hover:bg-muted/40">
       <CardContent className="flex flex-col items-center gap-1 px-3 py-3.5 text-center">
         <h2 className="text-sm font-semibold text-muted-foreground">
           <Link
