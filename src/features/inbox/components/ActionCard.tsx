@@ -22,7 +22,7 @@ export function ActionCard({ label, title, detail, statusLine, link, align = "en
   return (
     <div
       className={cn(
-        "flex w-full max-w-sm flex-col gap-1 rounded-2xl border border-primary bg-card px-4 py-3",
+        "flex w-full max-w-sm flex-col gap-1 rounded-3xl border border-primary bg-card px-5 py-4",
         align === "end" ? "self-end" : "self-start",
         className,
       )}

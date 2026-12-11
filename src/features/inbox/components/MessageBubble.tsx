@@ -49,15 +49,12 @@ export function MessageBubble({
         staff ? "items-end self-end" : "items-start self-start",
       )}
     >
-      {staff && metaNode}
       <div className="flex min-w-0 max-w-full items-center gap-1">
         {staff && actions}
         <div
           className={cn(
-            "w-fit min-w-0 max-w-full rounded-2xl border px-3.5 py-2.5 text-sm leading-5 sm:px-4 sm:py-3",
-            staff
-              ? "border-primary/30 bg-primary-tint"
-              : "border-transparent bg-muted",
+            "w-fit min-w-0 max-w-full rounded-3xl px-4 py-2.5 text-[15px] leading-6 sm:px-5 sm:py-3",
+            staff ? "bg-primary-tint" : "bg-muted",
             sending && "opacity-50",
           )}
         >
@@ -74,7 +71,7 @@ export function MessageBubble({
         {!staff && actions}
       </div>
       {reactions}
-      {!staff && metaNode}
+      {metaNode}
       {failed && (
         <p className="text-xs text-destructive">
           {failed.label}

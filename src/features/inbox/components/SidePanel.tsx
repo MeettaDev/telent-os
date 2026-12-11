@@ -19,29 +19,29 @@ type Props = {
 
 export function SidePanel({ name, openStudent, program, next }: Props) {
   return (
-    <div className="flex flex-col gap-3 p-4">
-      <div>
-        <h2 className="text-base font-semibold wrap-anywhere">{name}</h2>
+    <div className="flex flex-col gap-3">
+      <div className="rounded-3xl bg-card p-5">
+        <h2 className="text-lg font-semibold wrap-anywhere">{name}</h2>
         {program && (
-          <p className="mt-1 text-xs leading-5 text-muted-foreground wrap-anywhere">
+          <p className="mt-1.5 text-sm leading-5 text-muted-foreground wrap-anywhere">
             {program}
           </p>
         )}
+        {openStudent && (
+          <Link
+            href={openStudent.href}
+            className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+          >
+            {openStudent.label} ›
+          </Link>
+        )}
       </div>
-      {openStudent && (
-        <Link
-          href={openStudent.href}
-          className="inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
-        >
-          {openStudent.label} ›
-        </Link>
-      )}
       {next && (
-        <div className="rounded-xl bg-primary-tint p-3">
+        <div className="rounded-3xl bg-primary-tint p-5">
           <p className="text-xs font-bold uppercase text-primary-hover">
             {next.label}
           </p>
-          <p className="mt-1 text-sm font-semibold leading-5 wrap-anywhere">
+          <p className="mt-1.5 text-base font-semibold leading-6 wrap-anywhere">
             {next.title}
           </p>
           {next.action && (

@@ -8,7 +8,6 @@ import { Card } from "@/components/ui/card";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { LoadingStatus, SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { ParamSearchInput } from "@/common/components/ParamSearchInput";
-import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { dateLabel } from "@/features/students/lib/student-workflow";
@@ -92,18 +91,12 @@ export function InboxView() {
     <main
       id="main-content"
       className={cn(
-        "flex h-[var(--inbox-vh,100dvh)] min-w-0 flex-col overflow-hidden [&>header]:shrink-0",
-        open && "max-md:[&>header]:hidden",
+        "flex h-[var(--inbox-vh,100dvh)] min-w-0 flex-col overflow-hidden bg-muted/60",
       )}
     >
-      <WorkspacePageHeader
-        title={dictionary.sidebar.inbox}
-        description={
-          list.data ? t.description.replace("{count}", String(waitingCount)) : <SkeletonBlock className="h-5 w-64 max-w-full" />
-        }
-      />
-      <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 px-4 pb-4 md:grid-cols-5 md:px-6 xl:grid-cols-12 xl:px-8">
-        <Card className={cn("min-h-0 min-w-0 overflow-hidden p-2 md:col-span-2 md:flex xl:col-span-3", open && "max-md:hidden")}>
+      <h1 className="sr-only">{dictionary.sidebar.inbox}</h1>
+      <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 p-4 md:grid-cols-5 md:px-6 xl:grid-cols-12 xl:px-8">
+        <Card className={cn("min-h-0 min-w-0 overflow-hidden rounded-3xl border-0 p-3 shadow-none md:col-span-2 md:flex xl:col-span-3", open && "max-md:hidden")}>
           <ThreadList
             loading={list.isPending}
             error={
@@ -182,14 +175,14 @@ export function InboxView() {
             onInfo={() => setInfoOpen(true)}
           />
         ) : (
-          <Card className="hidden min-w-0 items-start p-6 md:col-span-3 md:flex xl:col-span-6">
+          <Card className="hidden min-w-0 items-start rounded-3xl border-0 p-6 shadow-none md:col-span-3 md:flex xl:col-span-6">
             <p className="text-sm text-muted-foreground">{t.selectThread}</p>
           </Card>
         )}
 
         {open && (
           <aside className="hidden min-w-0 self-start xl:col-span-3 xl:block">
-            <Card className="p-1">{detail.data ? <Panel detail={detail.data} locale={locale} /> : <PanelSkeleton />}</Card>
+            {detail.data ? <Panel detail={detail.data} locale={locale} /> : <PanelSkeleton />}
           </aside>
         )}
       </div>
@@ -204,7 +197,7 @@ export function InboxView() {
               </Button>
             </SheetClose>
           </div>
-          {detail.data ? <Panel detail={detail.data} locale={locale} /> : <PanelSkeleton />}
+          <div className="p-3">{detail.data ? <Panel detail={detail.data} locale={locale} /> : <PanelSkeleton />}</div>
         </SheetContent>
       </Sheet>
     </main>
@@ -252,13 +245,13 @@ function Panel({ detail, locale }: { detail: InboxThreadDetail; locale: "en" | "
 /** Side panel placeholder: same blocks as SidePanel (name, open-student button, program, next action). */
 function PanelSkeleton() {
   return (
-    <div aria-busy="true" className="flex flex-col gap-3 p-4">
+    <div aria-busy="true" className="flex flex-col gap-3">
       <LoadingStatus />
-      <div className="space-y-2">
+      <Card className="space-y-2 rounded-3xl border-0 p-5 shadow-none">
         <SkeletonBlock className="h-5 w-2/3" />
         <SkeletonBlock className="h-4 w-4/5" />
-      </div>
-      <SkeletonBlock className="h-24 w-full rounded-xl" />
+      </Card>
+      <SkeletonBlock className="h-24 w-full rounded-3xl" />
     </div>
   );
 }

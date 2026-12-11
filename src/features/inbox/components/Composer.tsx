@@ -111,14 +111,15 @@ export function Composer({
   }
 
   return (
-    <div className="shrink-0 space-y-2 p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:p-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="shrink-0 space-y-3 border-t p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:p-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
       {actions}
       {banner}
       {attachments}
       <form
         onSubmit={submit}
-        className="flex items-end gap-0.5 rounded-xl border p-1 focus-within:ring-2 focus-within:ring-primary/20 sm:gap-2 sm:p-2"
+        className="flex items-end gap-2"
       >
+        <div className="flex min-w-0 flex-1 items-end gap-0.5 rounded-3xl bg-muted p-1 focus-within:ring-2 focus-within:ring-primary/30 sm:gap-1 sm:p-1.5">
         {onAttach && (
           <>
             <input
@@ -171,10 +172,10 @@ export function Composer({
           pickerLabel={t.emojiPicker}
           onPick={insert}
         />
+        </div>
         <Button
           type="submit"
-          size="sm"
-          className="shrink-0 px-2.5 text-sm pointer-coarse:min-h-10 sm:px-3"
+          className="h-11 shrink-0 rounded-full px-5 text-base font-semibold sm:px-7 pointer-coarse:min-h-11"
           disabled={empty || busy}
         >
           {busy ? t.sending : editing ? t.save : t.send}

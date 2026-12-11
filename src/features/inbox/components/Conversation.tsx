@@ -147,7 +147,7 @@ export function Conversation({ studentId, channelId, name, image, stepLoading, s
   const loading = !unavailable && (chat.status === "connecting" || !thread.ready);
 
   return (
-    <Card className="relative min-h-0 min-w-0 overflow-hidden md:col-span-3 md:flex xl:col-span-6" {...picker.dropZone}>
+    <Card className="relative min-h-0 min-w-0 overflow-hidden rounded-3xl border-0 shadow-none md:col-span-3 md:flex xl:col-span-6" {...picker.dropZone}>
       <ConversationHeader
         name={name}
         studentId={studentId}
@@ -174,7 +174,7 @@ export function Conversation({ studentId, channelId, name, image, stepLoading, s
         aria-busy={loading}
         tabIndex={0}
         onScroll={onScroll}
-        className="inbox-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain border-y bg-muted/45 p-3 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:gap-3 sm:p-4 lg:p-5"
+        className="inbox-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain p-3 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:gap-3 sm:p-4 lg:p-5"
       >
         <ConversationStatus
           loading={loading}

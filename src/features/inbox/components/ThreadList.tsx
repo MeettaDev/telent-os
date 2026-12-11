@@ -41,7 +41,7 @@ export function ThreadList({
       <div
         role="group"
         aria-label={filterLabel}
-        className="flex shrink-0 flex-wrap gap-1.5 px-2 py-2"
+        className="mx-1 mb-3 grid shrink-0 grid-flow-col auto-cols-fr gap-1 rounded-full bg-muted p-1"
       >
         {filters.map((item) => {
           const active = activeFilter === item.id;
@@ -51,21 +51,16 @@ export function ThreadList({
               type="button"
               aria-pressed={active}
               className={cn(
-                "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
+                "inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-1 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
                 active
-                  ? "border-foreground bg-foreground text-background"
-                  : "border-transparent bg-muted text-muted-foreground hover:bg-primary-tint hover:text-foreground",
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
               )}
               onClick={() => onFilter(item.id)}
             >
               {item.label}
               {item.count !== undefined && item.count > 0 && (
-                <span
-                  className={cn(
-                    "min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums",
-                    active ? "bg-background text-foreground" : "bg-warning/15 text-warning",
-                  )}
-                >
+                <span className="tabular-nums">
                   {item.count}
                 </span>
               )}
@@ -74,7 +69,7 @@ export function ThreadList({
         })}
       </div>
       {search && (
-        <div className="shrink-0 px-2 pb-2 [&_input]:text-sm [&_label]:gap-1.5 [&_label]:bg-muted [&_label]:px-3">
+        <div className="shrink-0 px-1 pb-2 [&_input]:text-sm [&_label]:gap-1.5 [&_label]:bg-muted [&_label]:px-3">
           {search}
         </div>
       )}

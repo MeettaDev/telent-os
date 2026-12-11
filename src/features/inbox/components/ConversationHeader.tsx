@@ -41,17 +41,17 @@ export function ConversationHeader({
 }: Props) {
   const icon = "size-9 pointer-coarse:size-11";
   return (
-    <div className="flex shrink-0 items-center gap-2 px-2.5 py-2 sm:gap-3 sm:px-4 sm:py-3">
+    <div className="flex shrink-0 items-center gap-2 border-b px-2.5 py-2 sm:gap-3 sm:px-5 sm:py-4">
       <Button type="button" size="icon" variant="ghost" className={`${icon} -ms-1 md:hidden`} aria-label={backLabel} onClick={onBack}>
         <ArrowLeft aria-hidden="true" />
       </Button>
       {name ? (
-        <ThreadAvatar name={name} studentId={studentId} image={image} className="size-8 text-sm sm:size-9 sm:text-base" />
+        <ThreadAvatar name={name} studentId={studentId} image={image} className="size-9 text-sm sm:size-10 sm:text-base" />
       ) : (
-        <SkeletonBlock className="size-8 shrink-0 rounded-full sm:size-9" />
+        <SkeletonBlock className="size-9 shrink-0 rounded-full sm:size-10" />
       )}
       <div className="min-w-0 flex-1">
-        {name ? <h2 className="truncate text-[15px] font-semibold leading-5 sm:text-base">{name}</h2> : <SkeletonBlock className="h-5 w-40 max-w-full" />}
+        {name ? <h2 className="truncate text-[15px] font-semibold leading-5 sm:text-lg sm:leading-6">{name}</h2> : <SkeletonBlock className="h-5 w-40 max-w-full" />}
         {stepLoading && !stepLine && !activeNowLabel ? (
           <SkeletonBlock className="mt-1 h-3.5 w-48 max-w-full" />
         ) : (
@@ -73,7 +73,8 @@ export function ConversationHeader({
         className={buttonVariants({
           variant: "outline",
           size: "sm",
-          className: "text-sm max-xl:size-9 max-xl:px-0 pointer-coarse:max-xl:size-11 pointer-coarse:min-h-11",
+          className:
+            "rounded-full border-primary px-5 text-sm font-semibold text-primary-hover hover:bg-primary-tint max-xl:size-9 max-xl:px-0 xl:h-11 pointer-coarse:max-xl:size-11 pointer-coarse:min-h-11",
         })}
         aria-label={openStudentLabel}
         title={openStudentLabel}
