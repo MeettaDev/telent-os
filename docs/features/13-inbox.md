@@ -151,12 +151,62 @@ Rules, schema and mobile side: [mobile 13.5](../../../meetta-v3/docs/features/13
 
 - `src/lib/server/chat-guides.ts`, `chat-templates.ts` (+tests), routes under `src/app/api/guides` and `src/app/api/reply-templates`, Server Actions, `src/app/(workspace)/settings/guides/page.tsx`, `src/features/chat-content/` (table, dialog, queries), Inbox drawer changes, `chat-actions.ts` mirror (guide branch), dictionaries `chatContent.*` and `inboxWorkspace.action.*`.
 
+### 13.6 Unread message counts
+
+Admin only (`telent-os`); meetta-v3 untouched. Asked by the user 2026-12-11: "if one student send 10 messages, it still mark as one noti … inbox should have based on user's message". Base commit: telent-os `e775ae4`.
+
+**What changes**
+
+- Each thread row shows how many of that student's messages **you** haven't read (per staff member). Example: Aung sends 3, Hsu replies, Aung sends 2. Hsu (who opened the thread) sees 2 on Aung's row; a colleague who never opened it sees 5. Opening the thread clears it for you only.
+- The sidebar **Inbox** badge becomes your total of unread student messages across every active student (10 messages from one student = 10). Same badge rules as today: hidden at 0, 99+, nothing when Stream can't load (area 20 rule), a dot when the sidebar is collapsed.
+- Notifications (user, 2026-12-11, after the first check): the "{student} sent a message" row (and its part of the Notifications badge) shows only while the thread is Waiting **and** you have unread messages from that student, so reading the thread clears it for you, and any staff reply clears it for everyone, as before. Still one row per student.
+- Unchanged: Waiting (rule, filter and the "Waiting N" pill still count students to answer), the Today "Chat replies" tile and its queue rows, the mobile app.
+
+**Rule (one place, `inbox.ts`)**
+
+- Unread for the viewer = messages in the thread's read window (the newest 25, as today) that the student wrote (author id = the student's users.id; staff, `meetta`, events and cards never count), not deleted, created after the viewer's Stream `last_read` on that channel. Never Stream's own `unread_messages` (it skips silent messages and counts colleagues and `meetta`).
+- The count covers the window only, with no "+" (user, 2026-12-11: the first check showed "1+" and "3+" on staff who had never opened a long thread). No read state for the viewer: `last_read` counts as the beginning.
+- The read state comes with the channel read (`read` in Stream's channel state, every member's `last_read`), so `ChannelThread` gains `reads: Record<userId, ms>`: viewer-independent, still safe in the shared 30 s cache. Checked live 2026-12-11: Stream returns every member's read state only with the member page, so `channelThreads` reads `member_limit: 100` (was 0); a staff member who never opened a channel has `last_read` = their join time. Past 100 members a missing entry counts from the beginning.
+
+**Row look (lead's call, user 2026-12-11)**
+
+- A round primary-colour bubble at the right end of the preview line, under the time, styled like the sidebar nav-count badge: the number, hidden at 0. `aria-label` "Unread messages: {count}" (my to match). The time keeps its overdue colour for Waiting; nothing else on the row changes.
+
+**Refresh**
+
+- Inbox list: live as today. When opening a thread marks it read (`markRead` resolves), the row's count is set to 0 in the page at once (no wait for a refetch), then the staff-guarded Server Action `chatReadChanged()` drops the server's shared 30 s Stream cache, and the dashboard and notifications keys are invalidated, so the sidebar Inbox badge, the Notifications badge and its message row clear within seconds. Repeated reads while a thread is open go through the list's existing debounce.
+- A new student message (the events that already refresh the thread list) also refreshes the dashboard and notifications keys, debounced the same way; those read the shared cache and the badges poll every 60 s, so they rise within about 60 s. A read in another tab of the same staff member (Stream `notification.mark_read` / `message.read` by me) refreshes the list too.
+- `inboxUnread` is null only when Stream fails; a Neon failure of the chat facts read no longer hides it.
+
+**Response shapes**
+
+- `GET /api/inbox/threads`: each thread adds `unread: number`, e.g. `{ "studentId": 1240, …, "waiting": true, "unread": 3 }`.
+- `GET /api/dashboard`: `counts` adds `inboxUnread: number | null` (the session user's total, `null` when Stream fails, like `chatReplies`); the sidebar Inbox badge reads it instead of `chatReplies`.
+
+**Files (`telent-os`) and editors**
+
+| Editor | Files |
+|---|---|
+| backend | `src/lib/server/chat-model.ts`, `stream-gateway.ts` (+ test), `inbox.ts` (+ `inbox.test.ts`), `dashboard.ts` (+ `dashboard.test.ts`, `dashboard.db.test.ts` one line), `notifications.ts` (+ test), `src/features/inbox/actions.ts` (`chatReadChanged`), `src/features/inbox/types.ts`, `src/features/dashboard/types.ts` |
+| ui | `src/features/inbox/components/ThreadRow.tsx`, `ThreadList.tsx`, `src/common/components/AppSidebar.tsx`, dictionary `inboxWorkspace.unread*` (en, my) |
+| ux | `src/features/inbox/hooks/useThreadFeed.ts` (after `markRead`), `InboxView.tsx` (pass `unread` to the rows), `src/features/inbox/lib/thread-list-events.ts` (+ test), `src/providers/staff-chat-provider.tsx` (refresh keys); signed-in flow test |
+
+**Acceptance checks**
+
+- [x] Rule tests: student messages after the viewer's `last_read` count; staff, `meetta`, events, cards and deleted messages never count; two viewers with different `last_read` get different counts from one cached read; a Notifications message row needs Waiting and unread > 0 for the viewer.
+- [x] Signed in as a test staff member, a test student sends 3 messages: the row shows 3 and the sidebar badge rises by 3 (within about 60 s); opening the thread clears the row at once (no reload) and the sidebar Inbox badge, the Notifications badge and its message row within seconds; a second staff login still sees 3 and its Notifications row.
+- [x] Waiting pill and Today tile are unchanged on the same data.
+- [x] Desktop, 1280 px and 375 px, en and my, light and dark: the bubble fits under the time without wrapping the row.
+- [x] telent-os typecheck, lint, tests and build pass.
+
+**Decisions (user, 2026-12-11):** the count is unread by me (per staff member, not "since the last staff reply"); it shows on rows and the sidebar Inbox badge, while Waiting, the Today tile and Notifications keep counting students; the row look is the lead's call. Later the same day (user, after the first check): drop the "+", fix the row that didn't clear live, and clear Notifications message rows on read. **Lead's calls:** 25-message window, count only; read states come from the channel read, so the shared cache stays viewer-independent; a read drops the shared cache so badges clear at once; new messages may take up to about 60 s to reach the badges; the cache drop is per server process (existing shortcut); no mobile change.
+
 ## API contract
 
 | Action / route | Input | Result / errors |
 |---|---|---|
 | `GET /api/chat/token` | — | `{ apiKey, userId, token, expiresAt }` · 401 signed out, 403 deactivated |
-| `GET /api/inbox/threads` | `?filter=waiting\|all\|mine&q=&cursor=` | `{ threads: [{ studentId, channelId, name, lastMessage: { text, at, fromStudent }, waiting }], waitingCount, nextCursor }` |
+| `GET /api/inbox/threads` | `?filter=waiting\|all\|mine&q=&cursor=` | `{ threads: [{ studentId, channelId, name, lastMessage: { text, at, fromStudent }, waiting, unread: { count, more } }], waitingCount, nextCursor }` (13.6 adds `unread`) |
 
 Sending, editing, deleting, reactions and read state go from the browser to Stream with the staff token. Student-side: [mobile 13](../../../meetta-v3/docs/features/13-chat.md).
 

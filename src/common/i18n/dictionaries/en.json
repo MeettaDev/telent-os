@@ -1647,6 +1647,7 @@
     },
     "description": "{count} students waiting for a reply · students always see “Meetta”",
     "filterLabel": "Filter conversations",
+    "unreadLabel": "Unread messages: {count}",
     "threadList": "Conversations",
     "transcript": "Conversation messages",
     "details": "Details",

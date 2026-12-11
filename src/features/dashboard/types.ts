@@ -61,6 +61,8 @@ export const dashboardSchema = z.object({
     reviews: z.number().int(),
     /** null when Stream failed or took over 5 s. */
     chatReplies: z.number().int().nullable(),
+    /** 13.6: the session user's unread student messages across every active student; null like chatReplies. */
+    inboxUnread: z.number().int().nullable(),
     consultations: z.number().int(),
     plans: z.number().int(),
     noNextAction: z.number().int(),

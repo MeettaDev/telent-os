@@ -33,12 +33,12 @@ The ordered step list, the events table, the push rule, the SQL and the decision
 - **Notifications page** (`src/app/(workspace)/notifications/page.tsx`), laid out like the sibling workspace pages:
   - Header "Notifications" with **Mark all as read** (stored rows up to the newest shown; disabled when nothing is unread).
   - Tabs **Unread** / **All** (default All), kept in the URL (`?show=unread`).
-  - **Messages** group at the top (unpaged): one row per student with a waiting message, "{student} sent a message", opens that Inbox thread; clears only by replying.
+  - **Messages** group at the top (unpaged): one row per student with a waiting message you haven't read, "{student} sent a message", opens that Inbox thread; clears when you read the thread or anyone replies (13.6).
   - Stored rows, newest first, 20 per page with **Load more**: text, student name, time ago (Yangon), unread dot. Clicking marks the row read and opens its target.
   - Empty: "No notifications yet" (Unread tab: "You're all caught up"). Error: "Couldn't load notifications." + **Try again**. Loading: the list skeleton of the sibling pages.
 - Refresh: on load, on window focus, every 60 s (TanStack Query `refetchInterval`); actions that create or read rows invalidate the key.
 - Recipients (one shared SQL fragment for list, count and mark read): staff rows whose student's journey `owner_id` is the signed-in staff member and active, or, when the student has no active owner, every active staff member. Students deactivated now are left out.
-- Message rows come from the same Stream waiting data as the Inbox (`threadOf` in `src/lib/server/inbox.ts`), filtered by the same recipients, counting student-authored messages only, cached 30–60 s per server and shared with Inbox and Today. They clear when staff reply or a staff event follows the student's message (Inbox Waiting rule).
+- Message rows come from the same Stream waiting data as the Inbox (`threadOf` in `src/lib/server/inbox.ts`), filtered by the same recipients, counting student-authored messages only, cached 30–60 s per server and shared with Inbox and Today. They clear when staff reply or a staff event follows the student's message (Inbox Waiting rule), and, from [13.6](13-inbox.md#136-unread-message-counts) (user, 2026-12-11), for you once you've read the thread (no unread student messages left for you).
 - The bell counts only the staff member's own students (or unowned ones), so it can differ from the area 20 tiles and Inbox counts, which count all students.
 - Bell count = stored unread + message rows.
 

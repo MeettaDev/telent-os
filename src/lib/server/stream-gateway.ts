@@ -1,5 +1,5 @@
 import "server-only";
-import { nsToMs, StreamClient } from "@stream-io/node-sdk";
+import { nsToMs, StreamClient, type ReadStateResponse } from "@stream-io/node-sdk";
 import { chatActionField } from "@/features/inbox/lib/chat-actions";
 import type { AttachmentGateway } from "./chat-attachments";
 import type { ActionGateway } from "./chat-actions";
@@ -120,8 +120,15 @@ export const removeStudentDevices = (studentId: number) => removeDevices(streamC
 
 // Stream's queryChannels page size limit.
 const PAGE = 30;
-// Enough to find the newest non-deleted message behind a run of deleted ones.
+// Enough to find the newest non-deleted message behind a run of deleted ones; also the 13.6 unread window.
 const MESSAGES_PER_CHANNEL = 25;
+// Stream returns read states only for the members it returns (live check 2026-12-11).
+// shortcut: past 100 members a staff member's read state is dropped and counts from the beginning; page members then.
+const MEMBER_LIMIT = 100;
+
+/** 13.6: every member's last_read as user id → epoch ms. */
+export const readsOf = (read: Pick<ReadStateResponse, "user" | "last_read">[] = []): Record<string, number> =>
+  Object.fromEntries(read.map((r) => [r.user.id, nsToMs(r.last_read)]));
 
 export function streamGateway(): ChatGateway {
   const { apiKey, client } = streamClient();
@@ -192,7 +199,7 @@ export function streamGateway(): ChatGateway {
           filter_conditions: { type: CHANNEL_TYPE, id: { $in: channelIds.slice(start, start + PAGE) } },
           limit: PAGE,
           message_limit: MESSAGES_PER_CHANNEL,
-          member_limit: 0,
+          member_limit: MEMBER_LIMIT,
           user_id: viewerId,
         });
         for (const entry of channels) {
@@ -201,6 +208,7 @@ export function streamGateway(): ChatGateway {
             channelId: entry.channel.id,
             // Stream sends them oldest first.
             messages: entry.messages.map(chatMessageOf).reverse(),
+            reads: readsOf(entry.read),
           });
         }
       }

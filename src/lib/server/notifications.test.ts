@@ -250,3 +250,16 @@ test("storedBookingNotification: reads the student row by its dedupe key on the 
   answer = [{ actorId: null, notified: true }];
   assert.equal(await mod.storedBookingNotification(run, BOOKING, "booking_completed"), null);
 });
+
+// 13.6: a message row needs the thread Waiting and unread student messages for this staff member.
+test("showsMessage: Waiting with unread for me; reading the thread or a staff reply clears it", () => {
+  const t = (waiting: boolean, unread: number, last = true) => ({
+    waiting,
+    unread,
+    lastMessage: last ? { text: "x", at: "2026-12-10T04:00:00.000Z", fromStudent: waiting, attachments: { images: 0, files: 0, firstFileName: null } } : null,
+  });
+  assert.equal(mod.showsMessage(t(true, 2)), true);
+  assert.equal(mod.showsMessage(t(true, 0)), false);
+  assert.equal(mod.showsMessage(t(false, 3)), false);
+  assert.equal(mod.showsMessage(t(true, 1, false)), false);
+});

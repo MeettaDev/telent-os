@@ -258,30 +258,32 @@ const headers = { "Cache-Control": "no-store" };
 const defaultLogError: LogError = (line, error) =>
   console.error(line, { name: prop(error, "name"), code: prop(error, "code") });
 
-/** The Inbox's Waiting threads (everyone, no search): the same read as GET /api/inbox/threads. */
-const inboxWaiting = async (viewerId: number) =>
-  (await readThreadRows(await sqlInboxStudents(db)(""), viewerId)).filter((t) => t.waiting);
+/** Every active student's thread row for the viewer (no search): the same rows as GET /api/inbox/threads. */
+const inboxThreads = async (viewerId: number) => readThreadRows(await sqlInboxStudents(db)(""), viewerId);
 
-/** GET /api/dashboard → Dashboard. 401 without staff. Stream failing or slower than 5 s → chatReplies null, no chat rows. */
+/**
+ * GET /api/dashboard → Dashboard. 401 without staff. Stream failing or slower than 5 s → chatReplies
+ * and inboxUnread null, no chat rows.
+ */
 export async function dashboardResponse({
   getStaff,
   reader = sqlDashboardReader(db),
   students = sqlStudentReader(db),
-  waiting = inboxWaiting,
+  threads = inboxThreads,
   timeoutMs = 5_000,
   logError = defaultLogError,
 }: {
   getStaff: GetStaff;
   reader?: DashboardReader;
   students?: StudentReader;
-  waiting?: (viewerId: number) => Promise<InboxThread[]>;
+  threads?: (viewerId: number) => Promise<InboxThread[]>;
   timeoutMs?: number;
   logError?: LogError;
 }): Promise<Response> {
   const staff = await getStaff();
   if (!staff) return Response.json({ error: "unauthorized" }, { status: 401, headers });
   try {
-    const body = await readDashboard(staff.userId, { reader, students, waiting, timeoutMs, logError });
+    const body = await readDashboard(staff.userId, { reader, students, threads, timeoutMs, logError });
     return Response.json(body, { headers });
   } catch (error) {
     logError(`dashboard.read_failed by=${staff.userId}`, error);
@@ -294,13 +296,13 @@ async function readDashboard(
   {
     reader,
     students,
-    waiting,
+    threads,
     timeoutMs,
     logError,
   }: {
     reader: DashboardReader;
     students: StudentReader;
-    waiting: (viewerId: number) => Promise<InboxThread[]>;
+    threads: (viewerId: number) => Promise<InboxThread[]>;
     timeoutMs: number;
     logError: LogError;
   },
@@ -320,24 +322,29 @@ async function readDashboard(
         ...filter,
       })
     ).total;
-  // Chat is optional: Stream failing or slow, or its facts read failing, leaves no chat rows and
-  // chatReplies null; the rest of the dashboard still answers.
-  const chat = withTimeout(waiting(staffId), timeoutMs)
-    .then(async (threads) => {
-      const written = threads.flatMap((t) =>
+  // Chat is optional: Stream failing or slow leaves no chat rows and chatReplies and inboxUnread
+  // null; the chat facts read (Neon) failing nulls chatReplies and its rows only. The rest still answers.
+  const failed = (error: unknown) => {
+    logError(`dashboard.chat_failed by=${staffId}`, error);
+    return null;
+  };
+  const streamRead = withTimeout(threads(staffId), timeoutMs).catch(failed);
+  const chat = streamRead
+    .then(async (all) => {
+      if (all === null) return null;
+      const waiting = all.filter((t) => t.waiting);
+      const written = waiting.flatMap((t) =>
         t.lastMessage ? [{ thread: t, studentId: t.studentId, at: t.lastMessage.at }] : [],
       );
       const facts =
         written.length === 0
           ? []
           : z.array(chatFact).parse(await reader.chatFacts(written.map(({ studentId, at }) => ({ studentId, at }))));
-      return { count: threads.length, written, facts: new Map(facts.map((f) => [f.studentId, f])) };
+      return { count: waiting.length, written, facts: new Map(facts.map((f) => [f.studentId, f])) };
     })
-    .catch((error: unknown) => {
-      logError(`dashboard.chat_failed by=${staffId}`, error);
-      return null;
-    });
-  const [d, consultations, studentsTotal, reviews, plans, noNextAction, chatRead] = await Promise.all([
+    .catch(failed);
+  const inboxUnread = streamRead.then((all) => (all === null ? null : all.reduce((sum, t) => sum + t.unread, 0)));
+  const [d, consultations, studentsTotal, reviews, plans, noNextAction, chatRead, unreadTotal] = await Promise.all([
     reader.days().then((r) => days.parse(r)),
     reader.consultationsToday().then((n) => z.number().int().parse(n)),
     total({}),
@@ -345,6 +352,7 @@ async function readDashboard(
     total({ plans: true }),
     total({ attention: true }),
     chat,
+    inboxUnread,
   ]);
   // Rows group by the same Yangon day they were read against.
   const raw = z.array(sqlRow).parse(await reader.rows(d.today));
@@ -381,6 +389,7 @@ async function readDashboard(
     counts: {
       reviews,
       chatReplies: chatRead === null ? null : chatRead.count,
+      inboxUnread: unreadTotal,
       consultations,
       plans,
       noNextAction,

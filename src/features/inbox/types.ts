@@ -32,6 +32,8 @@ export const inboxThreadSchema = z.object({
   waiting: z.boolean(),
   /** The active journey's owner (15.3); null when unassigned or no journey. */
   ownerId: z.number().int().nullable(),
+  /** 13.6: the student's messages the viewer hasn't read (per staff member), counted in the newest 25 only. */
+  unread: z.number().int(),
 });
 
 export const inboxThreadsPageSchema = z.object({

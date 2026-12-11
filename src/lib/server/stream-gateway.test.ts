@@ -71,3 +71,13 @@ test("removeDevices: deletes every Stream device of the user, by id and user; no
   await mod.removeDevices(api, 8);
   assert.deepEqual(deleted, [{ id: "tok-a", user_id: "7" }, { id: "tok-b", user_id: "7" }]);
 });
+
+// 13.6: read states arrive in epoch ns, one per returned member; the rule compares in ms.
+test("readsOf: every member's last_read as user id → epoch ms; none is empty", () => {
+  const read = (id: string, ns: number) => ({ user: { id } as never, last_read: ns as never });
+  assert.deepEqual(mod.readsOf([read("13", 1_796_623_131_345_000_000), read("7", 1_796_617_065_631_000_000)]), {
+    "13": 1_796_623_131_345,
+    "7": 1_796_617_065_631,
+  });
+  assert.deepEqual(mod.readsOf(undefined), {});
+});

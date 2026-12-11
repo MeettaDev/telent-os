@@ -139,6 +139,7 @@ export function InboxView() {
           thread.lastMessage?.text ||
           (thread.lastMessage ? attachmentLabel(t, thread.lastMessage.attachments) : ""),
         waiting: thread.waiting,
+        unread: thread.unread,
         selected: thread.studentId === studentId,
         onSelect: () => {
           select(thread.studentId);

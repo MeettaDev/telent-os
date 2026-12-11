@@ -24,8 +24,11 @@ export type ChatMessage = {
   /** A staff action card's thread preview (chatActionOf): "📎 <paper>" (13.4) or "📘 <guide>" (13.5), English titles. */
   actionPreview?: string;
 };
-/** A student channel with its newest messages, newest first. */
-export type ChannelThread = { channelId: string; messages: ChatMessage[] };
+/**
+ * A student channel with its newest messages, newest first. `reads`: every member's Stream last_read
+ * (user id → epoch ms, 13.6), the same for any viewer, so it stays safe in the shared cache.
+ */
+export type ChannelThread = { channelId: string; messages: ChatMessage[]; reads: Record<string, number> };
 /** A 13.3 event message from `meetta`: fixed id, English fallback text, the payload under custom.meetta_event (same shape as meetta-v3). */
 export type SystemMessage = {
   id: string;

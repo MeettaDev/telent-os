@@ -1,8 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Channel, MessageResponse, StreamChat } from "stream-chat";
 import { stampMs } from "../lib/messages";
+import { chatReadChanged } from "../actions";
+import { clearThreadUnread, scheduleChatRefresh } from "../lib/thread-list-events";
+import { inboxKeys } from "../queries";
 
 export const PAGE_SIZE = 30;
 
@@ -31,6 +35,7 @@ function merge(list: MessageResponse[], incoming: MessageResponse[]) {
 
 /** One student's channel: loaded messages, live events, the student's read mark and presence. */
 export function useThreadFeed(client: StreamChat | null, channelId: string, studentId: string, me: string) {
+  const queryClient = useQueryClient();
   const [channel, setChannel] = useState<Channel | null>(null);
   const [messages, setMessages] = useState<MessageResponse[]>([]);
   const [studentReadAt, setStudentReadAt] = useState(0);
@@ -171,10 +176,19 @@ export function useThreadFeed(client: StreamChat | null, channelId: string, stud
     const newest = messagesRef.current.at(-1);
     if (!channel || !newest) return;
     void channel.markRead().then(
-      () => setOwnReadAt(stampMs(newest.created_at)),
+      async () => {
+        setOwnReadAt(stampMs(newest.created_at));
+        // An in-flight list fetch would bring the old count back.
+        await queryClient.cancelQueries({ queryKey: inboxKeys.threads() });
+        // Clear the row now; the server's shared 30 s cache would return the old count to an immediate refetch.
+        queryClient.setQueriesData<Parameters<typeof clearThreadUnread>[0]>({ queryKey: inboxKeys.threads() }, (data) =>
+          clearThreadUnread(data, Number(studentId)),
+        );
+        scheduleChatRefresh(queryClient, chatReadChanged);
+      },
       () => undefined,
     );
-  }, [channel]);
+  }, [channel, queryClient, studentId]);
 
   const addMessage = useCallback((message: MessageResponse) => setMessages((list) => merge(list, [message])), []);
 

@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { inboxFilters, type InboxThread, type InboxThreadsPage } from "@/features/inbox/types";
-import { channelIdOf, chat, SYSTEM_USER_ID, type ChannelThread } from "./chat";
+import { channelIdOf, chat, SYSTEM_USER_ID, type ChannelThread, type ChatMessage } from "./chat";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
@@ -54,10 +54,22 @@ function compare(a: Key, b: Key) {
  * caused (booked, plan sent, paper approved...) newer than the student's message answers it, so the
  * thread is no longer Waiting; events the student or the system caused never change Waiting.
  */
-function threadOf(student: InboxStudent, channel: ChannelThread | undefined): InboxThread {
+// Decided by user id: the student's Stream id is their users.id; `meetta` and staff ids never match it.
+const byStudent = (m: ChatMessage, studentId: number) => m.userId === String(studentId) && m.userId !== SYSTEM_USER_ID;
+
+/**
+ * 13.6: the student's own messages in the window (not deleted, not events or cards) newer than the
+ * viewer's last_read; no read state counts from the beginning. Window only, by design (no "+").
+ */
+function unreadOf(studentId: number, channel: ChannelThread | undefined, viewerId: number) {
+  if (!channel) return 0;
+  const lastRead = channel.reads[String(viewerId)] ?? 0;
+  return channel.messages.filter((m) => byStudent(m, studentId) && !m.deleted && !m.event && m.at > lastRead).length;
+}
+
+function threadOf(student: InboxStudent, channel: ChannelThread | undefined, viewerId: number): InboxThread {
   const last = channel?.messages.find((m) => !m.deleted && !m.event) ?? null;
-  // Decided by user id: the student's Stream id is their users.id; `meetta` and staff ids never match it.
-  const fromStudent = last !== null && last.userId === String(student.id) && last.userId !== SYSTEM_USER_ID;
+  const fromStudent = last !== null && byStudent(last, student.id);
   return {
     studentId: student.id,
     channelId: channelIdOf(student.id),
@@ -73,6 +85,7 @@ function threadOf(student: InboxStudent, channel: ChannelThread | undefined): In
     // The newest message that is not an event, or a staff-caused event, decides: only the first is a student.
     waiting: fromStudent && last !== null && !channel?.messages.some((m) => !m.deleted && m.staffEvent && m.at > last.at),
     ownerId: student.ownerId,
+    unread: unreadOf(student.id, channel, viewerId),
   };
 }
 
@@ -157,6 +170,10 @@ export function createThreadCache({
 }) {
   let kept: { at: number; threads: Promise<Map<string, ChannelThread>> } | null = null;
   return {
+    /** 13.6: the next get reads Stream again (a staff read moved its last_read). */
+    clear() {
+      kept = null;
+    },
     get(): Promise<Map<string, ChannelThread>> {
       if (kept && now() - kept.at < ttlMs) return kept.threads;
       const entry = {
@@ -173,8 +190,8 @@ export function createThreadCache({
 }
 
 // Every active student's channel, read as the system user `meetta` (never a staff member). Shared
-// across staff, so ChannelThread must stay viewer-independent (no read state, unread counts or own
-// reactions): inbox.test.ts pins its fields. Bell and Today only: their Waiting may lag a reply by
+// across staff, so ChannelThread must stay viewer-independent (every member's read state, never one
+// viewer's unread counts or own reactions): inbox.test.ts pins its fields. Bell and Today only: their Waiting may lag a reply by
 // 30 s; the Inbox list reads live.
 const sharedThreads = createThreadCache({
   ttlMs: 30_000,
@@ -183,6 +200,20 @@ const sharedThreads = createThreadCache({
     return ids.length === 0 ? [] : streamGateway().channelThreads(ids, SYSTEM_USER_ID);
   },
 });
+
+/**
+ * 13.6 Server Action chatReadChanged: active staff only; drops the shared cache so the next
+ * dashboard and bell read sees the staff member's new last_read.
+ */
+export const createChatReadChanged =
+  ({ getStaff, clear = () => sharedThreads.clear() }: { getStaff: GetStaff; clear?: () => void }) =>
+  async (): Promise<ChatReadChangedResult> => {
+    if (!(await getStaff())) return { ok: false, code: "FORBIDDEN" };
+    clear();
+    return { ok: true };
+  };
+export type ChatReadChangedResult = { ok: true } | { ok: false; code: "FORBIDDEN" };
+
 const cachedThreads: ReadThreads = async (ids) => {
   const map = await sharedThreads.get();
   return ids.flatMap((id) => map.get(id) ?? []);
@@ -202,7 +233,7 @@ export async function readThreadRows(
   // every 30 s. Fine for hundreds of students; past that, keep last-message state in Neon.
   const channels = await threads(found.map((s) => channelIdOf(s.id)), viewerId);
   const byChannel = new Map(channels.map((c) => [c.channelId, c]));
-  return found.map((s) => threadOf(s, byChannel.get(channelIdOf(s.id))));
+  return found.map((s) => threadOf(s, byChannel.get(channelIdOf(s.id)), viewerId));
 }
 
 /** Students (never staff, never deactivated: 16.1) whose name matches, with their active journey's owner. */

@@ -1,4 +1,7 @@
+"use client";
+
 import { cn } from "@/lib/utils";
+import { useLocale } from "@/providers/locale-provider";
 import { ThreadAvatar } from "./ThreadAvatar";
 
 export type ThreadRowProps = {
@@ -12,6 +15,8 @@ export type ThreadRowProps = {
   previewIcon?: "photo" | "file";
   /** The student sent the last message: time in the overdue colour. */
   waiting?: boolean;
+  /** Student messages this staff member has not read; hidden at 0. */
+  unread?: number;
   selected?: boolean;
   onSelect: () => void;
 };
@@ -24,9 +29,12 @@ export function ThreadRow({
   preview,
   previewIcon,
   waiting,
+  unread,
   selected,
   onSelect,
 }: ThreadRowProps) {
+  const { dictionary } = useLocale();
+  const unreadCount = unread ?? 0;
   return (
     <button
       type="button"
@@ -50,18 +58,32 @@ export function ThreadRow({
             {time}
           </span>
         </span>
-        <span
-          className={cn(
-            "mt-1 line-clamp-2 block text-sm leading-5 wrap-anywhere",
-            waiting ? "text-foreground/85" : "text-muted-foreground",
-          )}
-        >
-          {previewIcon && (
-            <span aria-hidden="true">
-              {previewIcon === "photo" ? "📷 " : "📄 "}
+        <span className="mt-1 flex items-start gap-2">
+          <span
+            className={cn(
+              "line-clamp-2 block min-w-0 flex-1 text-sm leading-5 wrap-anywhere",
+              waiting ? "text-foreground/85" : "text-muted-foreground",
+            )}
+          >
+            {previewIcon && (
+              <span aria-hidden="true">
+                {previewIcon === "photo" ? "📷 " : "📄 "}
+              </span>
+            )}
+            {preview}
+          </span>
+          {unreadCount > 0 && (
+            <span
+              role="img"
+              aria-label={dictionary.inboxWorkspace.unreadLabel.replace(
+                "{count}",
+                String(unreadCount),
+              )}
+              className="ml-auto min-w-5 shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-primary-foreground"
+            >
+              {unreadCount}
             </span>
           )}
-          {preview}
         </span>
       </span>
     </button>

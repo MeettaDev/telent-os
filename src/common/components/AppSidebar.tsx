@@ -69,7 +69,7 @@ const items = [
 
 const countKeys = {
   today: "queue",
-  inbox: "chatReplies",
+  inbox: "inboxUnread",
 } as const;
 const selectCounts = (data: Dashboard) => data.counts;
 
@@ -209,7 +209,7 @@ function SidebarContent({
                     aria-hidden="true"
                     className="ml-auto min-w-5 shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-primary-foreground"
                   >
-                    {count}
+                    {count > 99 ? "99+" : count}
                   </span>
                 ))}
             </Link>

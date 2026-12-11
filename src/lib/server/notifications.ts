@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import type { InboxThread } from "@/features/inbox/types";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { readThreadRows, sqlInboxStudents } from "./inbox";
@@ -137,10 +138,14 @@ export const sqlNotificationStore = (run: RunSql): NotificationStore => ({
 });
 const dbStore = sqlNotificationStore(runDb);
 
-/** Students in the staff member's recipient set whose Inbox thread is Waiting (student wrote last). */
+/** 13.6: a message row needs the thread Waiting and student messages this staff member hasn't read. */
+export const showsMessage = (t: Pick<InboxThread, "waiting" | "unread" | "lastMessage">) =>
+  t.waiting && t.lastMessage !== null && t.unread > 0;
+
+/** Students in the staff member's recipient set whose Inbox thread shows a message row (showsMessage). */
 export async function waitingMessages(staffId: number): Promise<WaitingMessage[]> {
   const students = await sqlInboxStudents(db)("");
-  const waiting = (await readThreadRows(students, staffId)).filter((t) => t.waiting && t.lastMessage);
+  const waiting = (await readThreadRows(students, staffId)).filter(showsMessage);
   if (waiting.length === 0) return [];
   const ids = waiting.map((t) => t.studentId);
   const mine = new Set(

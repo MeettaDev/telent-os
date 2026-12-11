@@ -4,10 +4,9 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useQueryClient } from "@tanstack/react-query";
 import type { StreamChat } from "stream-chat";
 import { useStaffSession } from "@/common/auth/staff-session";
-import { inboxKeys } from "@/features/inbox/queries";
 import { createOutboxStore, flushOutbox, type OutboxStore } from "@/features/inbox/lib/outbox-store";
 import { ChatAccessError, connectStaffChat, disconnectStaffChat, onAccessDenied } from "@/features/inbox/lib/stream-client";
-import { refreshesThreadList } from "@/features/inbox/lib/thread-list-events";
+import { cancelChatRefresh, isMyRead, refreshesThreadList, scheduleChatRefresh } from "@/features/inbox/lib/thread-list-events";
 
 export type StaffChatState =
   | { status: "connecting"; client: null }
@@ -30,9 +29,6 @@ export function useStaffChat() {
   return useContext(StaffChatContext);
 }
 
-// Bursts of student messages coalesce into one thread-list refetch.
-const REFRESH_DEBOUNCE_MS = 1500;
-
 export function StaffChatProvider({ children }: { children: ReactNode }) {
   const { id } = useStaffSession();
   const queryClient = useQueryClient();
@@ -41,7 +37,6 @@ export function StaffChatProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let unsubscribe: (() => void) | undefined;
     let stopNetwork: (() => void) | undefined;
     let stopRecovered: (() => void) | undefined;
@@ -63,9 +58,8 @@ export function StaffChatProvider({ children }: { children: ReactNode }) {
         stopRecovered = client.on("connection.recovered", flushAll).unsubscribe;
         // A student's or staff member's new, edited or deleted message anywhere refreshes the thread list.
         unsubscribe = client.on((event) => {
-          if (!refreshesThreadList(event)) return;
-          clearTimeout(timer);
-          timer = setTimeout(() => void queryClient.invalidateQueries({ queryKey: inboxKeys.threads() }), REFRESH_DEBOUNCE_MS);
+          // Messages and my own reads in another tab also move the badges (13.6).
+          if (refreshesThreadList(event) || isMyRead(event, String(id))) scheduleChatRefresh(queryClient);
         }).unsubscribe;
       })
       .catch((error: unknown) => {
@@ -74,7 +68,7 @@ export function StaffChatProvider({ children }: { children: ReactNode }) {
       });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      cancelChatRefresh();
       unsubscribe?.();
       stopDenied();
       stopNetwork?.();

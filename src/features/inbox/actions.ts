@@ -2,6 +2,7 @@
 
 import type { AttachmentGateway, DeleteAttachmentResult } from "@/lib/server/chat-attachments";
 import type { BookCallInput, BookCallResult } from "@/lib/server/inbox-book-call";
+import type { ChatReadChangedResult } from "@/lib/server/inbox";
 import type { AskForFileInput, AskForFileResult, UndoFileRequestResult } from "@/lib/server/inbox-file-request";
 import type { ShareGuideInput, ShareGuideResult } from "@/lib/server/inbox-share-guide";
 
@@ -10,6 +11,7 @@ export type {
   AskForFileResult,
   BookCallInput,
   BookCallResult,
+  ChatReadChangedResult,
   DeleteAttachmentResult,
   ShareGuideInput,
   ShareGuideResult,
@@ -75,4 +77,14 @@ export async function bookCallForStudent(input: BookCallInput): Promise<BookCall
 export async function shareGuide(input: ShareGuideInput): Promise<ShareGuideResult> {
   const { createShareGuide, shareGuideDeps } = await import("@/lib/server/inbox-share-guide");
   return createShareGuide(shareGuideDeps(getStaff))(input);
+}
+
+/**
+ * Active staff only, no input (13.6): call after `markRead` resolves. Drops the server's shared 30 s
+ * Stream cache, so the next dashboard and notifications read sees the new read state; then
+ * invalidate the dashboard and notifications keys.
+ */
+export async function chatReadChanged(): Promise<ChatReadChangedResult> {
+  const { createChatReadChanged } = await import("@/lib/server/inbox");
+  return createChatReadChanged({ getStaff })();
 }

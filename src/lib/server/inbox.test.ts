@@ -42,6 +42,7 @@ const msg = (
 const channel = (studentId: number, ...messages: ChatMessage[]): ChannelThread => ({
   channelId: `student-${studentId}`,
   messages: [...messages].sort((a, b) => b.at - a.at),
+  reads: {},
 });
 
 beforeEach(() => {
@@ -122,6 +123,7 @@ test("Waiting is the default: the newest non-deleted message is the student's; s
     },
     waiting: true,
     ownerId: ME,
+    unread: 1,
   });
   // A deleted staff reply is skipped: the thread shows the student's message and is Waiting again.
   assert.deepEqual(body.threads[1].lastMessage, {
@@ -147,7 +149,7 @@ test("All: every student, newest message first, students without messages last",
   const { body } = await get("filter=all");
   assert.deepEqual(ids(body), [14, 10, 11, 12, 13]);
   const noChannel = body.threads.at(-1);
-  assert.deepEqual(noChannel, { studentId: 13, channelId: "student-13", name: "No Channel", image: null, lastMessage: null, waiting: false, ownerId: ME });
+  assert.deepEqual(noChannel, { studentId: 13, channelId: "student-13", name: "No Channel", image: null, lastMessage: null, waiting: false, ownerId: ME, unread: 0 });
   assert.equal(body.threads[0].waiting, false); // the welcome alone never makes a thread Waiting
   assert.equal(body.waitingCount, 2);
 });
@@ -443,14 +445,84 @@ test("createThreadCache: one read per window, shared by concurrent callers; a fa
 });
 
 // The 30 s cache serves one staff member's Stream read to every staff member: a viewer-specific
-// field (read state, unread count, own reactions) would leak between staff. A new field fails to
+// field (one viewer's unread count, own reactions) would leak between staff. A new field fails to
 // compile here until someone decides it is viewer-independent.
 test("the cached ChannelThread carries only viewer-independent fields", () => {
-  const threadFields: Record<keyof ChannelThread, true> = { channelId: true, messages: true };
+  // `reads` is every member's last_read (13.6): the same for every viewer; each viewer picks its own.
+  const threadFields: Record<keyof ChannelThread, true> = { channelId: true, messages: true, reads: true };
   const messageFields: Record<keyof ChatMessage, true> = {
     id: true, userId: true, text: true, at: true, deleted: true, attachments: true, event: true, staffEvent: true, actionPreview: true,
   };
   const thread = channel(7, msg("7", 1));
   assert.deepEqual(Object.keys(thread).sort(), Object.keys(threadFields).sort());
   for (const m of thread.messages) for (const key of Object.keys(m)) assert.ok(key in messageFields, key);
+});
+
+// 13.6: unread for the viewer = the student's own messages in the window after the viewer's last_read.
+const at = (minutes: number) => t0 + minutes * 60_000;
+const rowsFor = (viewer: number, ...threads: ChannelThread[]) =>
+  mod.readThreadRows([{ id: 10, name: "Nang Mya", ownerId: null }], viewer, async () => threads);
+
+test("unread: student messages after the viewer's last_read count; staff, meetta, events, cards and deleted never do", async () => {
+  const thread = {
+    ...channel(
+      10,
+      msg("10", 1, "read already"),
+      msg("10", 3, "one"),
+      msg("2", 4, "staff reply"),
+      { ...msg("2", 5, "card"), actionPreview: "📎 Passport" },
+      { ...msg("meetta", 6, "booked"), event: true, staffEvent: true },
+      msg("meetta", 7, "welcome"),
+      msg("10", 8, "deleted", true),
+      msg("10", 9, "two"),
+    ),
+    reads: { [String(ME)]: at(2) },
+  };
+  const [row] = await rowsFor(ME, thread);
+  assert.equal(row.unread, 2);
+});
+
+test("unread: two viewers with different last_read get different counts from one cached read", async () => {
+  const thread = { ...channel(10, msg("10", 1), msg("10", 2), msg("3", 3), msg("10", 4), msg("10", 5)), reads: { "1": at(3), "2": at(10) } };
+  let reads = 0;
+  const cache = mod.createThreadCache({ ttlMs: 30_000, read: async () => ((reads += 1), [thread]) });
+  const cached = async (ids: string[]) => {
+    const map = await cache.get();
+    return ids.flatMap((id) => map.get(id) ?? []);
+  };
+  const student = [{ id: 10, name: "Nang Mya", ownerId: null }];
+  const [mine] = await mod.readThreadRows(student, 1, cached);
+  const [theirs] = await mod.readThreadRows(student, 2, cached);
+  // No read state at all counts from the beginning.
+  const [fresh] = await mod.readThreadRows(student, 3, cached);
+  assert.deepEqual([mine.unread, theirs.unread, fresh.unread], [2, 0, 4]);
+  assert.equal(reads, 1);
+});
+
+test("unread: the window only, no plus; no channel yet is 0", async () => {
+  const full = Array.from({ length: 30 }, (_, i) => msg(i % 5 === 0 ? "2" : "10", i + 10));
+  const [never] = await rowsFor(ME, { ...channel(10, ...full), reads: {} });
+  assert.equal(never.unread, 24);
+  const [none] = await rowsFor(ME);
+  assert.equal(none.unread, 0);
+});
+
+// 13.6: a staff read drops the shared cache, so the next dashboard and bell read sees the new last_read.
+test("createThreadCache: clear() makes the next get read again", async () => {
+  let reads = 0;
+  const cache = mod.createThreadCache({ ttlMs: 30_000, now: () => 0, read: async () => ((reads += 1), []) });
+  await cache.get();
+  await cache.get();
+  cache.clear();
+  await cache.get();
+  assert.equal(reads, 2);
+});
+
+test("chatReadChanged: staff only; non-staff are refused and nothing is dropped", async () => {
+  let cleared = 0;
+  const clear = () => void (cleared += 1);
+  assert.deepEqual(await mod.createChatReadChanged({ getStaff: async () => null, clear })(), { ok: false, code: "FORBIDDEN" });
+  assert.equal(cleared, 0);
+  assert.deepEqual(await mod.createChatReadChanged({ getStaff: async () => ({ userId: ME }), clear })(), { ok: true });
+  assert.equal(cleared, 1);
 });

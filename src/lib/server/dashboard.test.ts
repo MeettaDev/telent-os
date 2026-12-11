@@ -44,7 +44,7 @@ const sqlRows = () => [
     school: null, course: null, level: null, programMinTopik: null, routeMinTopik: null },
 ];
 
-const thread = (studentId: number, text: string, at: string, waiting = true): InboxThread => ({
+const thread = (studentId: number, text: string, at: string, waiting = true, unread = 0): InboxThread => ({
   studentId,
   channelId: `student-${studentId}`,
   name: `S${studentId}`,
@@ -52,6 +52,7 @@ const thread = (studentId: number, text: string, at: string, waiting = true): In
   lastMessage: { text, at, fromStudent: waiting, attachments: { images: 0, files: 0, firstFileName: null } },
   waiting,
   ownerId: null,
+  unread,
 });
 
 let calls: string[];
@@ -90,9 +91,12 @@ const students: StudentReader = {
   },
 };
 
-const waitingNow = async () => [
-  thread(88, "hi\nsecond line", "2026-12-08T02:30:00.000Z"),
-  thread(89, "  hello  ", "2026-12-07T05:00:00.000Z"),
+// Every active student's row for the session user; only the Waiting ones become chat rows.
+const threadsNow = async () => [
+  thread(88, "hi\nsecond line", "2026-12-08T02:30:00.000Z", true, 3),
+  thread(89, "  hello  ", "2026-12-07T05:00:00.000Z", true, 1),
+  // Answered, but the session user hasn't read the student's earlier messages.
+  thread(90, "thanks", "2026-12-08T01:00:00.000Z", false, 2),
 ];
 
 const read = async (overrides: Partial<Parameters<typeof dashboardResponse>[0]> = {}) => {
@@ -100,7 +104,7 @@ const read = async (overrides: Partial<Parameters<typeof dashboardResponse>[0]> 
     getStaff: async () => staff,
     reader,
     students,
-    waiting: waitingNow,
+    threads: threadsNow,
     logError: (line) => logged.push(line),
     ...overrides,
   });
@@ -118,7 +122,7 @@ beforeEach(() => {
 test("non-staff get 401 JSON without reading", async () => {
   staff = null;
   let waited = false;
-  const response = await read({ waiting: async () => ((waited = true), []) });
+  const response = await read({ threads: async () => ((waited = true), []) });
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: "unauthorized" });
   assert.equal(response.headers.get("Cache-Control"), "no-store");
@@ -158,6 +162,7 @@ test("counts reuse the Students list filters and the Consultations count; queue 
   assert.deepEqual(counts, {
     reviews: 2,
     chatReplies: 2,
+    inboxUnread: 6,
     consultations: 2,
     plans: 2,
     noNextAction: 1,
@@ -224,8 +229,9 @@ test("chat rows: first line of the student's last message; no journey for a stud
 });
 
 test("Stream failing: still answers, chatReplies null and no chat rows", async () => {
-  const { counts, rows } = await body({ waiting: async () => Promise.reject(new Error("stream down")) });
+  const { counts, rows } = await body({ threads: async () => Promise.reject(new Error("stream down")) });
   assert.equal(counts.chatReplies, null);
+  assert.equal(counts.inboxUnread, null);
   assert.equal(rows.some((r) => r.kind === "chat"), false);
   assert.equal(counts.queue, rows.filter((r) => r.group === "overdue" || r.group === "today" || r.group === "noNextAction").length);
   assert.equal(logged.length, 1);
@@ -235,18 +241,21 @@ test("Stream failing: still answers, chatReplies null and no chat rows", async (
 
 test("Stream slower than the limit counts as a failure", async () => {
   const started = Date.now();
-  const { counts, rows } = await body({ waiting: () => new Promise(() => {}), timeoutMs: 20 });
+  const { counts, rows } = await body({ threads: () => new Promise(() => {}), timeoutMs: 20 });
   assert.ok(Date.now() - started < 1000);
   assert.equal(counts.chatReplies, null);
+  assert.equal(counts.inboxUnread, null);
   assert.equal(rows.some((r) => r.kind === "chat"), false);
   assert.equal(logged.length, 1);
 });
 
-test("the chat facts read failing: still answers, chatReplies null and no chat rows", async () => {
+test("the chat facts read failing: still answers, chatReplies null and no chat rows, inboxUnread kept", async () => {
   const { counts, rows } = await body({
     reader: { ...reader, chatFacts: async () => Promise.reject(new Error("db down")) },
   });
   assert.equal(counts.chatReplies, null);
+  // Only Stream failing hides the unread total; a Neon failure here does not.
+  assert.equal(counts.inboxUnread, 6);
   assert.equal(rows.some((r) => r.kind === "chat"), false);
   assert.equal(counts.queue, rows.filter((r) => r.group === "overdue" || r.group === "today" || r.group === "noNextAction").length);
   assert.equal(logged.length, 1);
@@ -261,7 +270,7 @@ test("any other read failing is logged by name and code, then rethrown", async (
       getStaff: async () => staff,
       reader: { ...reader, rows: async () => Promise.reject(failure) },
       students,
-      waiting: waitingNow,
+      threads: threadsNow,
       logError: (line, error) => {
         logged.push(line);
         errors.push(error);
@@ -294,9 +303,10 @@ test("a dated row without a day is Overdue, never No next action; a booking row 
   assert.equal(rows.find((r) => r.kind === "outcome")?.journey, null);
 });
 
-test("no waiting threads: chatReplies 0 and no chat lookup", async () => {
-  const { counts } = await body({ waiting: async () => [] });
+test("no waiting threads: chatReplies 0 and no chat lookup; inboxUnread still sums every thread", async () => {
+  const { counts } = await body({ threads: async () => [thread(90, "thanks", "2026-12-08T01:00:00.000Z", false, 2)] });
   assert.equal(counts.chatReplies, 0);
+  assert.equal(counts.inboxUnread, 2);
   assert.ok(!calls.some((c) => c.startsWith("chatFacts")));
 });
 
@@ -309,8 +319,8 @@ test("the waiting read is the Inbox's: readThreadRows marks a thread waiting whe
     [{ id: 5, name: "A", ownerId: null }, { id: 6, name: "B", ownerId: 7 }],
     7,
     async () => [
-      { channelId: "student-5", messages: [msg("5", 2000)] },
-      { channelId: "student-6", messages: [msg("7", 3000), msg("6", 1000)] },
+      { channelId: "student-5", messages: [msg("5", 2000)], reads: {} },
+      { channelId: "student-6", messages: [msg("7", 3000), msg("6", 1000)], reads: {} },
     ],
   );
   assert.deepEqual(rows.map((r) => [r.studentId, r.waiting]), [[5, true], [6, false]]);

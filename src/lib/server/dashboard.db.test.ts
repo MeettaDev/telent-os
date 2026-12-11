@@ -81,7 +81,7 @@ async function read(tx: Tx): Promise<Dashboard> {
     getStaff: async () => ({ userId: 1 }),
     reader: m.dashboard.sqlDashboardReader(tx),
     students: m.students.sqlStudentReader(tx),
-    waiting: async () => [],
+    threads: async () => [],
   });
   assert.equal(response.status, 200);
   return (await response.json()) as Dashboard;
