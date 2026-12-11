@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { decideSubmission } from "@/app/(workspace)/students/[studentId]/review/actions";
 import { studentKeys } from "@/features/students/queries";
-import type { PaperReviewInput } from "@/features/students/types/review";
+import type { PaperDocumentReview, PaperReviewInput } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
 import { decideErrorText } from "../review/format";
 
@@ -26,11 +26,30 @@ export function usePaperDecision(
 
   async function decide(input: PaperReviewInput, kind: Kind) {
     setPending(true);
+    // Approve shows at once: the paper turns approved in the cached review, then the server decides.
+    const reviews = [...studentKeys.all, "review", input.studentId];
+    const before = kind === "approved" ? queryClient.getQueriesData({ queryKey: reviews }) : [];
+    if (kind === "approved")
+      queryClient.setQueriesData<PaperDocumentReview>({ queryKey: reviews }, (data) =>
+        data?.step
+          ? {
+              ...data,
+              step: {
+                ...data.step,
+                papers: data.step.papers.map((paper) =>
+                  paper.id === input.paperId ? { ...paper, status: "approved" } : paper,
+                ),
+              },
+            }
+          : data,
+      );
+    const undo = () => before.forEach(([key, data]) => queryClient.setQueryData(key, data));
     try {
       const result = await decideSubmission(input);
       if (result.ok) {
         onNotice("");
-        await queryClient.invalidateQueries({ queryKey: studentKeys.all });
+        // Not awaited: the form is done now; the page catches up (stage and attempt status) when it refetches.
+        void queryClient.invalidateQueries({ queryKey: studentKeys.all });
         const toastText =
           kind === "approved"
             ? p.approvedToast
@@ -40,6 +59,7 @@ export function usePaperDecision(
         toast.success(toastText.replace("{paper}", paperName));
         return null;
       }
+      undo();
       const code = result.code;
       if (
         code === "ALREADY_DECIDED" ||
@@ -79,6 +99,7 @@ export function usePaperDecision(
       if (code === "STUDENT_DEACTIVATED") return dictionary.errors.studentDeactivated;
       return decideErrorText(t, code) ?? p.errors.generic;
     } catch {
+      undo();
       return p.errors.generic;
     } finally {
       setPending(false);

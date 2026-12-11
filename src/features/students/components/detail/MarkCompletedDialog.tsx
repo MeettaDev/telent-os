@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { completeBooking } from "@/app/(workspace)/consultations/actions";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
+import { NotifyStudentCheckbox } from "@/features/notifications/components";
+import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import { useStaffAction } from "@/features/consultations/hooks/useStaffAction";
 import { useLocale } from "@/providers/locale-provider";
 
@@ -13,7 +15,6 @@ import { useLocale } from "@/providers/locale-provider";
  */
 export function MarkCompletedDialog({
   bookingId,
-  studentName,
   onClose,
   returnFocus,
 }: {
@@ -31,8 +32,11 @@ export function MarkCompletedDialog({
   });
   // Spans the refetch too: `pending` clears before it ends.
   const [locked, setLocked] = useState(false);
+  const [notify, setNotify] = useState(false);
+  const notifyCopy = useConfirmNotifyCopy();
   const close = () => {
     onClose();
+    setNotify(false);
     // The button is gone once the call is completed; returnFocus picks what is left.
     setTimeout(returnFocus, 50);
   };
@@ -42,9 +46,9 @@ export function MarkCompletedDialog({
       onOpenChange={(next) => {
         if (!next) close();
       }}
-      title={t.complete.title.replace("{name}", studentName)}
-      description={t.complete.description}
-      confirmLabel={dictionary.consultationCard.markCompleted}
+      title={notifyCopy.title("completed")}
+      description={notifyCopy.description("completed")}
+      confirmLabel={notifyCopy.actions.complete}
       cancelLabel={t.cancel}
       tone="default"
       isPending={pending !== null || locked}
@@ -52,12 +56,20 @@ export function MarkCompletedDialog({
         if (locked || !bookingId) return;
         setLocked(true);
         try {
-          await run("complete", () => completeBooking({ bookingId }), t.completeDone);
+          await run("complete", () => completeBooking({ bookingId, notifyStudent: notify }), t.completeDone);
         } finally {
           setLocked(false);
         }
         close();
       }}
-    />
+    >
+      <NotifyStudentCheckbox
+        checked={notify}
+        disabled={pending !== null || locked}
+        helper={notifyCopy.notifyHelper}
+        label={notifyCopy.notifyLabel}
+        onCheckedChange={setNotify}
+      />
+    </ConfirmDialog>
   );
 }

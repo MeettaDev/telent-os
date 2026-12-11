@@ -57,6 +57,8 @@ export type DeclineRow = z.output<typeof declineChangeRequestInputSchema> & { st
 export type DeclineOutcome = {
   declined: boolean;
   status: "pending" | "approved" | "declined" | "superseded" | null;
+  /** The request's journey when this call declined it (19.1 chat line). */
+  journeyId: string | null;
 };
 
 export type WithdrawRow = z.output<typeof withdrawPlanReplacementInputSchema>;
@@ -201,7 +203,7 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
           ${r.visaId}::text, ${r.universityProgramId}::text, now(), ${r.staffId}::int, details
         FROM ok WHERE ${r.expectedPlanVersion}::int IS NULL AND NOT EXISTS (SELECT 1 FROM cur)
         ON CONFLICT (journey_id) DO NOTHING
-        RETURNING version),
+        RETURNING journey_id, version),
       upd AS (
         UPDATE student_plans sp SET university = ok.university, program = ok.program,
           schedule = ${r.schedule}, topik = ${r.topik}, why = ${r.why}, backup = ok.backup,
@@ -221,7 +223,15 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
       approved AS (
         UPDATE route_change_requests rc SET status = 'approved', resolved_by = ${r.staffId}::int,
           resolved_at = now(), promoted_plan_version = upd.version
-        FROM upd WHERE rc.journey_id = upd.journey_id AND rc.status = 'pending')
+        FROM upd WHERE rc.journey_id = upd.journey_id AND rc.status = 'pending'),
+      -- 19.1: the student's plan_sent row, only when a version was written; always pushes.
+      note AS (
+        INSERT INTO notifications (student_id, actor_id, audience, event_code, payload, target, dedupe_key, notified)
+        SELECT ${r.studentId}::int, ${r.staffId}::int, 'student', 'plan_sent',
+          jsonb_build_object('planVersion', w.version), jsonb_build_object('kind', 'plan', 'id', w.journey_id),
+          'plan-' || lower(w.journey_id) || '-v' || w.version, true
+        FROM (SELECT journey_id, version FROM ins UNION ALL SELECT journey_id, version FROM upd) w
+        ON CONFLICT DO NOTHING)
       SELECT COALESCE((SELECT version FROM ins), (SELECT version FROM upd)) AS version,
         EXISTS (SELECT 1 FROM j) AS journey, EXISTS (SELECT 1 FROM b) AS consultation,
         EXISTS (SELECT 1 FROM m) AS program,
@@ -240,8 +250,16 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
           WHERE rc.id = ${r.requestId}::uuid),
         upd AS (UPDATE route_change_requests t SET status = 'declined', resolved_by = ${r.staffId}::int,
             resolved_at = now(), resolution_note = ${r.messageToStudent}
-          FROM rc WHERE t.id = rc.id AND t.status = 'pending' RETURNING t.id)
-      SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status`);
+          FROM rc WHERE t.id = rc.id AND t.status = 'pending' RETURNING t.id, t.journey_id),
+        -- 19.1: the student's row only when this call declined it; notified = the tickbox.
+        note AS (
+          INSERT INTO notifications (student_id, actor_id, audience, event_code, payload, target, dedupe_key, notified)
+          SELECT ${r.studentId}::int, ${r.staffId}::int, 'student', 'change_request_declined',
+            jsonb_build_object('requestId', upd.id::text), jsonb_build_object('kind', 'plan', 'id', upd.journey_id),
+            'cr-' || upd.id::text || '-declined', ${r.notifyStudent}::boolean
+          FROM upd ON CONFLICT DO NOTHING)
+      SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status,
+        (SELECT journey_id FROM upd) AS "journeyId"`);
     return row;
   },
   async withdraw(r) {
@@ -430,7 +448,12 @@ export function createPlanActions({
       log(`plan.sent student=${row.studentId} journey=${row.journeyId} version=${seen.version} by=${row.staffId}`);
       // 13.3: after the one-statement write committed. The write only lands on this student's
       // active journey, so the student id is the loaded record's, not just the form's. Never throws.
-      await postEvent(row.studentId, { kind: "plan_sent", journeyId: row.journeyId, version: seen.version, actorId: staff.userId });
+      // 19.1: plan sent always pushes.
+      await postEvent(
+        row.studentId,
+        { kind: "plan_sent", journeyId: row.journeyId, version: seen.version, actorId: staff.userId },
+        { push: true },
+      );
       return { ok: true, version: seen.version };
     }
     if (!seen.journey) return { ok: false, code: "INVALID" };
@@ -494,6 +517,13 @@ export function createPlanActions({
     }
     if (seen.declined) {
       log(`plan.change_declined student=${row.studentId} request=${row.requestId} by=${row.staffId}`);
+      // 19.1: after the statement committed, only when this call declined it; push = the tickbox.
+      if (seen.journeyId)
+        await postEvent(
+          row.studentId,
+          { kind: "change_request_declined", requestId: row.requestId, journeyId: seen.journeyId, actorId: staff.userId },
+          { push: row.notifyStudent },
+        );
       return { ok: true };
     }
     return { ok: false, code: seen.status === null ? "NOT_FOUND" : "ALREADY_RESOLVED" };

@@ -2,6 +2,20 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — 19 Notifications: staff bell, Notify the student, pushes (admin)
+
+- Staff bell: a Notifications row above Settings in the sidebar (unread count) and the `/notifications` page with All / Unread, a Messages section for waiting chats, Load more and Mark all as read (`src/features/notifications/`, `GET /api/notifications`, `src/lib/server/notifications.ts`). Rows go to the owner, else all active staff, read per staff (`notification_reads`). The mock header bell is gone.
+- Confirm dialogs with **Notify the student** (unticked by default; push only) on Approve, Ask to fix, Mark completed, No-show and Decline, per paper too (`ConfirmDialog` tickbox slot, `components/ui/checkbox.tsx`). Plan sent, Book and Move always push.
+- Writers add the student's `notifications` row inside their own write and pass `push` to `postChatEvent` after commit: plan send, evidence and paper decisions, decline change request (new `change_request_declined` chat line), book call, record/reschedule outcome (each move its own line via `moveId`), Complete / No-show. Deactivating a student removes their Stream devices and `device_tokens`. One shared 30 s Stream thread read for the bell and Today; the Inbox stays live. `prisma db pull` adds `notifications`, `notification_reads`, `device_tokens`, `user_preferences`, `notify_student`.
+- Committed with it (same functions, user's call 2026-12-11): the Mark-as-completed fix (entry below), completing a call with a date and hour saved in Yangon time (`RecordOutcomeSheet`, `consultation-outcome.ts`), and Approve on a paper showing at once (`usePaperDecision`, `PaperDecisionPanel`). Left uncommitted for their own commits: the Inbox restyle, university date pickers, `next.config.ts` dev origins, sidebar restyle and badges, page skeletons, the Today / Guides / Templates routes.
+- Validation on the staged tree alone: typecheck, lint (one existing Inbox warning), 1479 tests pass (131 database tests skipped without env), `next build`. Reviews and agent UAT passed 2026-12-09 (meetta-v3 history); user accepted area 19 on 2026-12-10. Mobile side: meetta-v3 `18dd552`, `5669b2a`, `f0c6ed5`.
+
+## 2026-12-09 — Mark as completed moves the student page to Record the outcome (small fix, admin)
+
+- Student page, Consultation card: **Mark as completed** now asks to confirm and completes the booking (`completeBooking`, `MarkCompletedDialog.tsx`), in place of opening the Record outcome sheet. Step 2 turns done and step 3 Record the outcome becomes current with its **Record** button. A booking closed elsewhere shows the existing error and refreshes (user, 2026-12-09).
+- `completeBooking` lets a consultation complete before its start time (user's choice); No-show and a practice still wait for it. Consultations page: Complete unlocks before the start for consultations, and the hint names only No-show (`noShowNotStartedHint`). 02 and 03 docs updated.
+- Validation: typecheck, lint (one existing Inbox warning), 1424 tests pass. On :3000 as UAT_ADMIN, test student 21 (two seeded bookings, both deleted afterwards): one past booking completed and step 3 became current, with Record opening the sheet; a cancelled-under-the-page booking showed "This booking is already closed."; a future booking completed early. Each Complete posts the normal "consultation completed" line to student 21's chat. Not run: `npm run build` (area 13 UAT on the shared dev server); the Consultations page and Myanmar not checked live.
+
 ## 2026-12-09 — 23 Students Board and List retro
 
 - Keep: the edge-cases review of the doc before building (4 blocking count and URL gaps found on paper, none in UAT).

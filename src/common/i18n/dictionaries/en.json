@@ -1777,6 +1777,8 @@
     "eventPlanConfirmed": "Plan confirmed",
     "eventPlanConfirmedBy": "{name} confirmed the plan",
     "eventPlanChangeRequested": "Plan change requested",
+    "eventChangeDeclined": "Plan change request declined",
+    "eventChangeDeclinedBy": "{name} declined the plan change request",
     "eventPaperReceived": "{paper} received",
     "eventPaperApproved": "{paper} approved",
     "eventPaperApprovedBy": "{name} approved {paper}",
@@ -3722,6 +3724,58 @@
       "invalid": "Check the fields and try again.",
       "notFound": "This item no longer exists.",
       "failed": "Couldn't save. Try again."
+    }
+  },
+  "notifications": {
+    "title": "Notifications",
+    "markAllRead": "Mark all as read",
+    "messagesHeading": "Messages",
+    "loadMore": "Load more",
+    "empty": "No notifications yet",
+    "caughtUp": "You're all caught up",
+    "tabAll": "All",
+    "tabUnread": "Unread",
+    "error": "Couldn't load notifications.",
+    "retry": "Try again",
+    "loading": "Loading notifications",
+    "bellLabel": "Notifications",
+    "bellLabelUnread": "Notifications, {count} unread",
+    "bellLabelUnavailable": "Notifications, count unavailable",
+    "studentFallback": "A student",
+    "titleFallback": "a document",
+    "message": "{student} sent a message",
+    "time": {
+      "now": "Just now",
+      "minutes": "{count}m ago",
+      "hours": "{count}h ago",
+      "days": "{count}d ago"
+    },
+    "events": {
+      "evidence_received": "{student} sent {title} for review",
+      "change_requested": "{student} asked to change their plan",
+      "booking_student_booked": "{student} booked a call for {startsAt}",
+      "booking_student_cancelled": "{student} cancelled their call on {startsAt}",
+      "unknown": "{student} has a new update"
+    }
+  },
+  "confirmNotify": {
+    "title": "Mark as {status}?",
+    "description": "Are you sure you want to mark this {status}?",
+    "notifyLabel": "Notify the student",
+    "notifyHelper": "Sends a push notification to the student's phone.",
+    "cancel": "Cancel",
+    "pending": "Saving…",
+    "status": {
+      "approved": "approved",
+      "completed": "completed",
+      "noShow": "no-show"
+    },
+    "actions": {
+      "approve": "Approve",
+      "fix": "Ask to fix",
+      "complete": "Mark completed",
+      "noShow": "Mark no-show",
+      "decline": "Decline"
     }
   },
   "errors": {

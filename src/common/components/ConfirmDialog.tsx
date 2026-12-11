@@ -1,6 +1,7 @@
 "use client";
 
 import { LoaderCircle } from "lucide-react";
+import type { ReactNode } from "react";
 import { Dialog } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,8 @@ import { Text } from "@/components/ui/typography";
 import { cn } from "@/lib/utils";
 
 type ConfirmDialogProps = {
+  /** Extra content between the description and the buttons (a tickbox). */
+  children?: ReactNode;
   cancelLabel: string;
   confirmLabel: string;
   description: string;
@@ -27,6 +30,7 @@ type ConfirmDialogProps = {
 };
 
 export function ConfirmDialog({
+  children,
   cancelLabel,
   confirmLabel,
   description,
@@ -69,6 +73,7 @@ export function ConfirmDialog({
               {description}
             </Text>
           </Dialog.Description>
+          {children}
           <DialogFooter className="gap-3">
             <Button
               disabled={isPending}

@@ -9,8 +9,9 @@ import {
 import { isNotFound as isStreamNotFound } from "./chat-attachments";
 import { Prisma } from "./generated/prisma/client";
 import { isLockTimeout, prop } from "./pg-errors";
-import { dbTransact, type RunSql, type Transact } from "./sql";
+import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
 import { retryOnceOnDeadlock } from "./student-active";
+import { removeStudentDevices as removeStreamDevices } from "./stream-gateway";
 
 // 16.2: any active staff member deactivates or reactivates a student. One marker for both kinds
 // (16.1): "deactivatedById" = the student's own id means deleted by the student; a staff id means
@@ -173,15 +174,32 @@ function errorTag(error: unknown): string {
 type ChatHooks = {
   ensureStudentChannel: (studentId: number) => Promise<unknown>;
   revokeTokens: (userId: number) => Promise<void>;
+  /** 19.1: the student's push devices (default: removeStudentDevices). */
+  removeDevices?: (studentId: number) => Promise<void>;
 };
 
 /**
+ * 19.1, after the deactivation committed: removes every Stream push device of the student, then
+ * their device_tokens rows. A Stream failure keeps the rows (a rerun of the action retries); a
+ * student Stream never saw has no devices.
+ */
+export async function removeStudentDevices(
+  studentId: number,
+  { stream = removeStreamDevices, run = runDb }: { stream?: (studentId: number) => Promise<void>; run?: RunSql } = {},
+): Promise<void> {
+  await stream(studentId).catch((error: unknown) => {
+    if (!isStreamNotFound(error)) throw error;
+  });
+  await run(sql`DELETE FROM device_tokens WHERE user_id = ${studentId}::int`);
+}
+
+/**
  * The Stream side. ensureStudentChannel sets the channel's frozen flag from the marker it re-reads,
- * so it both freezes and unfreezes. Deactivate then revokes the student's tokens; a student Stream
+ * so it both freezes and unfreezes. Deactivate then revokes the student's tokens and (19.1) removes their push devices; a student Stream
  * has never seen (not found) has none to revoke, as in meetta-v3's freezeStudentChat. The revoke
  * runs even if the sync failed; the first real failure is rethrown for the log line.
  */
-export function studentAccountChat(hooks: ChatHooks): Deps["chat"] {
+export function studentAccountChat({ removeDevices = removeStudentDevices, ...hooks }: ChatHooks): Deps["chat"] {
   return {
     async studentDeactivated(studentId) {
       let failure: unknown = null;
@@ -189,6 +207,7 @@ export function studentAccountChat(hooks: ChatHooks): Deps["chat"] {
       await hooks.revokeTokens(studentId).catch((error: unknown) => {
         if (!isStreamNotFound(error)) failure ??= error;
       });
+      await removeDevices(studentId).catch((error: unknown) => (failure ??= error));
       if (failure !== null) throw failure;
     },
     async studentReactivated(studentId) {

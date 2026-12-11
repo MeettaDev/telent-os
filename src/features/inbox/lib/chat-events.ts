@@ -24,13 +24,15 @@ const review = { ...paper, reviewId: id, actorId };
 export const chatEventSchema = z.discriminatedUnion('kind', [
   /** Renders the "Consultation booked" line and the booking card (one message). */
   z.object({ kind: z.literal('consultation_booked'), ...booking, actorId }),
-  z.object({ kind: z.literal('consultation_rescheduled'), ...booking, previousStartsAt: iso, actorId }),
+  /** `moveId`: the moved consultation_outcomes row (19.1); older lines have none. */
+  z.object({ kind: z.literal('consultation_rescheduled'), ...booking, previousStartsAt: iso, moveId: id.optional(), actorId }),
   z.object({ kind: z.literal('consultation_cancelled'), ...booking, actorId }),
   z.object({ kind: z.literal('consultation_completed'), ...booking, actorId }),
   z.object({ kind: z.literal('consultation_no_show'), ...booking, actorId }),
   z.object({ kind: z.literal('plan_sent'), journeyId: id, version, actorId }),
   z.object({ kind: z.literal('plan_confirmed'), journeyId: id, version, actorId }),
   z.object({ kind: z.literal('plan_change_requested'), requestId: id, journeyId: id, version }),
+  z.object({ kind: z.literal('change_request_declined'), requestId: id, journeyId: id, actorId }),
   z.object({ kind: z.literal('paper_received'), ...paper }),
   z.object({ kind: z.literal('paper_approved'), ...review }),
   z.object({ kind: z.literal('paper_fix_requested'), ...review }),
@@ -52,8 +54,8 @@ export function chatEventBaseId(event: ChatEvent): string {
     case 'consultation_booked':
       return `event-booking-${event.bookingId}-booked`;
     case 'consultation_rescheduled':
-      // One line per move; moving to the same time twice posts once.
-      return `event-booking-${event.bookingId}-moved-${epochSeconds(event.startsAt)}`;
+      // One line per move (A→B→A→B: three lines); older lines without moveId keyed on the new time.
+      return `event-booking-${event.bookingId}-moved-${event.moveId ?? epochSeconds(event.startsAt)}`;
     case 'consultation_cancelled':
       return `event-booking-${event.bookingId}-cancelled`;
     case 'consultation_completed':
@@ -66,6 +68,8 @@ export function chatEventBaseId(event: ChatEvent): string {
       return `event-plan-${event.journeyId}-v${event.version}-confirmed`;
     case 'plan_change_requested':
       return `event-change-${event.requestId}-requested`;
+    case 'change_request_declined':
+      return `event-change-${event.requestId}-declined`;
     case 'paper_received':
       return `event-evidence-${event.attemptId}-received`;
     case 'paper_approved':
@@ -107,6 +111,8 @@ export function chatEventFallbackText(event: ChatEvent): string {
       return 'Plan confirmed';
     case 'plan_change_requested':
       return 'Plan change requested';
+    case 'change_request_declined':
+      return 'Your plan change request was declined.';
     case 'paper_received':
       return `${event.title.en} v${event.version} received`;
     case 'paper_approved':

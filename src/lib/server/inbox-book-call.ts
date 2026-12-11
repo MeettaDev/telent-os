@@ -54,15 +54,18 @@ export type BookCallStore = {
   student(studentId: number): Promise<StudentBooking | null>;
   /** Epoch ms of the given starts held by an open booking (any purpose) or inside an active block. */
   unavailable(starts: Date[]): Promise<number[]>;
-  /** One guarded insert: the booking, 'CONFLICT' on a unique index, null when the re-check fails. */
-  book(studentId: number, mode: Mode, startsAt: Date): Promise<BookedCall | "CONFLICT" | null>;
+  /**
+   * One guarded insert: the booking, 'CONFLICT' on a unique index, null when the re-check fails.
+   * 19.1: `actorId` (the session staff); the student's booking_staff_booked row goes in the same transaction.
+   */
+  book(studentId: number, mode: Mode, startsAt: Date, actorId: number): Promise<BookedCall | "CONFLICT" | null>;
 };
 
 type Deps = {
   getStaff: GetStaff;
   store: BookCallStore;
   now: () => number;
-  postChatEvent: (studentId: number, event: ChatEvent) => Promise<PostResult>;
+  postChatEvent: (studentId: number, event: ChatEvent, options?: { push?: boolean }) => Promise<PostResult>;
 };
 
 const headers = { "Cache-Control": "no-store" };
@@ -126,9 +129,10 @@ export function createBookCallForStudent(deps: Deps) {
     if (!before.active) return { ok: false, code: "STUDENT_DEACTIVATED" };
     if (!isSlotInWindow(date, time, deps.now())) return { ok: false, code: "SLOT_UNAVAILABLE" };
     const startsAt = toStartsAt(date, time);
-    const result = await deps.store.book(studentId, mode, startsAt);
+    const result = await deps.store.book(studentId, mode, startsAt, staff.userId);
     if (result !== null && result !== "CONFLICT") {
-      await deps.postChatEvent(studentId, booked(result, staff.userId));
+      // 19.1: Book a call always pushes.
+      await deps.postChatEvent(studentId, booked(result, staff.userId), { push: true });
       return { ok: true, booking: result };
     }
     const current = await deps.store.student(studentId);
@@ -139,7 +143,8 @@ export function createBookCallForStudent(deps: Deps) {
       if (own && own.purpose === "consultation" && own.mode === mode && Date.parse(own.startsAt) === startsAt.getTime()) {
         // A retry of a booking that went through: re-post (fixed id) in case the first post was lost.
         const booking: BookedCall = { id: own.id, startsAt: own.startsAt, mode: own.mode, status: own.status };
-        await deps.postChatEvent(studentId, booked(booking, staff.userId));
+        // The fixed id: a lost first post goes out now (pushing); a delivered one is a duplicate.
+        await deps.postChatEvent(studentId, booked(booking, staff.userId), { push: true });
         return { ok: true, booking };
       }
       return own ? { ok: false, code: "BOOKING_EXISTS", openBooking: own } : { ok: false, code: "SLOT_TAKEN" };

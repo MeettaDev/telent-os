@@ -3,7 +3,7 @@ import { nsToMs, StreamClient } from "@stream-io/node-sdk";
 import { chatActionField } from "@/features/inbox/lib/chat-actions";
 import type { AttachmentGateway } from "./chat-attachments";
 import type { ActionGateway } from "./chat-actions";
-import { chatMessageOf, type ChannelThread, type ChatGateway } from "./chat-model";
+import { chatMessageOf, type ChannelThread, type ChatGateway, type SystemMessage } from "./chat-model";
 import { prop } from "./pg-errors";
 
 // The one Stream (node-sdk) adapter of telent-os: the client from env, the error predicates and the
@@ -66,15 +66,15 @@ export const isDuplicateId = (error: unknown) =>
 
 const channelOf = (client: StreamClient, channelId: string) => client.chat.channel(CHANNEL_TYPE, channelId);
 
+type SendRequest = {
+  message: { id: string; text: string; user_id: string; silent?: boolean; mentioned_users?: string[]; custom: Record<string, unknown> };
+  skip_push?: true;
+};
+
 /** Sends one message with a fixed id; 'duplicate' when the id exists already. Throws Stream's other errors. */
-async function sendMessage(
-  client: StreamClient,
-  channelId: string,
-  message: { id: string; text: string; user_id: string; silent?: boolean; custom: Record<string, unknown> },
-  skipPush = false,
-): Promise<"sent" | "duplicate"> {
+async function sendMessage(client: StreamClient, channelId: string, request: SendRequest): Promise<"sent" | "duplicate"> {
   try {
-    await channelOf(client, channelId).sendMessage({ message, ...(skipPush ? { skip_push: true } : {}) });
+    await channelOf(client, channelId).sendMessage(request);
     return "sent";
   } catch (error) {
     if (isDuplicateId(error)) return "duplicate";
@@ -92,6 +92,29 @@ async function getMessage(client: StreamClient, id: string) {
     throw error;
   }
 }
+
+/** 19.1: a line pushes only when it mentions the student (chat-events.ts decides); otherwise skip_push. */
+export function systemMessageRequest({ id, text, silent, mentionedUsers, custom }: SystemMessage): SendRequest {
+  const message = { id, text, silent, user_id: SYSTEM_USER_ID };
+  return mentionedUsers
+    ? { message: { ...message, mentioned_users: [...mentionedUsers], custom } }
+    : { message: { ...message, custom }, skip_push: true };
+}
+
+type DeviceApi = {
+  listDevices(request: { user_id?: string }): Promise<{ devices: { id: string }[] }>;
+  deleteDevice(request: { id: string; user_id?: string }): Promise<unknown>;
+};
+
+/** 19.1: removes every Stream push device of the user (student deactivation). Throws Stream's errors. */
+export async function removeDevices(api: DeviceApi, userId: number): Promise<void> {
+  const user_id = String(userId);
+  const { devices } = await api.listDevices({ user_id });
+  for (const { id } of devices) await api.deleteDevice({ id, user_id });
+}
+
+/** removeDevices on the env client. */
+export const removeStudentDevices = (studentId: number) => removeDevices(streamClient().client, studentId);
 
 // --- 13.1 chat (chat.ts) ---
 
@@ -183,8 +206,7 @@ export function streamGateway(): ChatGateway {
       }
       return threads;
     },
-    sendSystemMessage: (channelId, { id, text, silent, custom }) =>
-      sendMessage(client, channelId, { id, text, silent, user_id: SYSTEM_USER_ID, custom }, true),
+    sendSystemMessage: (channelId, message) => sendMessage(client, channelId, systemMessageRequest(message)),
     mintToken(userId, exp, iat) {
       return client.generateUserToken({ user_id: userId, exp, iat });
     },
@@ -208,7 +230,7 @@ export function streamActionGateway(): ActionGateway {
   const { client } = streamClient();
   return {
     sendCard: (channelId, { id, text, userId, action }) =>
-      sendMessage(client, channelId, { id, text, user_id: userId, custom: { [chatActionField]: action } }),
+      sendMessage(client, channelId, { message: { id, text, user_id: userId, custom: { [chatActionField]: action } } }),
     async getCard(id) {
       const message = await getMessage(client, id);
       if (!message) return null;

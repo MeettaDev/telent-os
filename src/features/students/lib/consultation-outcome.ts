@@ -87,14 +87,20 @@ const routeRule = (value: { outcome: ConsultationOutcome; routeId: string | null
 const routeIssue = { path: ["routeId"], message: "routeRequired" };
 
 const booking = { studentId, bookingId: id, expectedStartsAt: instant };
+/** 19.1: Notify the student (push) on Completed / No-show; unticked by default. */
+const notifyStudent = z.boolean().default(false);
 
 /** Moved, and the step 2 Reschedule button: a new Yangon day and hour for an open booking. */
 export const rescheduleInputSchema = z.strictObject({ ...booking, date: dateSchema, hour });
 
 /** Record outcome on a booked call: Completed, No-show or Moved. */
 export const recordOutcomeInputSchema = z.discriminatedUnion("result", [
-  z.strictObject({ ...booking, result: z.literal("completed"), ...completedFields }).refine(routeRule, routeIssue),
-  z.strictObject({ ...booking, result: z.literal("no_show"), notes }),
+  z
+    // date + hour: when the call really happened (Yangon); it replaces the booked time.
+    .strictObject({ ...booking, result: z.literal("completed"), ...completedFields, date: dateSchema.optional(), hour: hour.optional(), notifyStudent })
+    .refine(routeRule, routeIssue)
+    .refine((value) => (value.date === undefined) === (value.hour === undefined), { path: ["date"], message: "dateRequired" }),
+  z.strictObject({ ...booking, result: z.literal("no_show"), notes, notifyStudent }),
   rescheduleInputSchema.extend({ result: z.literal("moved") }),
 ]);
 
@@ -178,9 +184,7 @@ export function recordOutcomeTarget(
   const completed: OutcomeTarget | null =
     done && !latestOutcome ? { kind: "booking", bookingId: done.bookingId, startsAt: done.startsAt, open: false } : null;
   const started: OutcomeTarget | null =
-    open && Date.parse(open.startsAt) <= +now
-      ? { kind: "booking", bookingId: open.id, startsAt: open.startsAt, open: true }
-      : null;
+    open ? { kind: "booking", bookingId: open.id, startsAt: open.startsAt, open: true } : null;
   if (source === "banner") return completed ?? started;
   if (open) return started;
   if (done) return completed;
@@ -251,18 +255,29 @@ export function buildOutcomeCall(form: {
   notes: string;
   walk: { date: string; hour: number; mode: "office" | "online" };
   move: { date: string; hour: number };
+  /** Completed on an open booking: the date and hour the call happened. */
+  callAt?: { date: string; hour: number };
+  /** Notify the student tickbox (a booked call's completed or no-show result; never Change outcome or walk-in). */
+  notifyStudent?: boolean;
 }): OutcomeCall {
   const { studentId, target, outcome } = form;
   const routeId = form.routeId || undefined;
   const notes = form.notes.trim() || undefined;
+  const notifyStudent = form.notifyStudent === true;
   if (target.kind === "walkIn")
     return { action: "walkIn", input: { studentId, ...form.walk, outcome, routeId, notes } };
   if (form.change)
     return { action: "change", input: { studentId, bookingId: target.bookingId, outcome, routeId, notes } };
   const booking = { studentId, bookingId: target.bookingId, expectedStartsAt: target.startsAt };
   if (form.result === "no_show")
-    return { action: "record", input: { ...booking, result: "no_show", notes } };
+    return { action: "record", input: { ...booking, result: "no_show", notes, notifyStudent } };
   if (form.result === "moved")
     return { action: "record", input: { ...booking, result: "moved", ...form.move } };
-  return { action: "record", input: { ...booking, result: "completed", outcome, routeId, notes } };
+  return { action: "record", input: { ...booking, result: "completed", outcome, routeId, notes, notifyStudent, ...(target.open ? form.callAt : undefined) } };
+}
+
+/** The Yangon day (YYYY-MM-DD) and whole hour of an instant (Yangon is UTC+06:30). */
+export function yangonParts(iso: string) {
+  const at = new Date(Date.parse(iso) + 6.5 * 3_600_000);
+  return { date: at.toISOString().slice(0, 10), hour: at.getUTCHours() };
 }

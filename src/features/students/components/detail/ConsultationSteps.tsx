@@ -29,8 +29,6 @@ type Props = {
   nextCheck: string | null;
   /** The plan page, linked from step 4 while it is the current step. */
   planHref: string;
-  /** The open booking's start time has passed: Mark as completed is enabled. */
-  callStarted: boolean;
   /** Buttons pass their element so the opener can take focus back. */
   onReschedule: (opener: HTMLElement) => void;
   onMarkCompleted: (opener: HTMLElement) => void;
@@ -154,7 +152,6 @@ export function ConsultationSteps({
   planSent,
   nextCheck,
   planHref,
-  callStarted,
   onReschedule,
   onMarkCompleted,
   onRecordOutcome,
@@ -212,17 +209,13 @@ export function ConsultationSteps({
     : outcome?.outcome === "ready_for_plan" && nextCheck
       ? c.due.replace("{date}", yangonDateDay(nextCheck, locale))
       : "";
-  // Mark as completed shows on the open call; the server refuses it before the start time.
+  // Mark as completed shows on the open call; it is allowed before the start time.
   const callActions: StepAction[] = [
     ...(readOnly ? [] : [{ label: c.reschedule, onClick: onReschedule }]),
     {
       label: c.markCompleted,
       onClick: onMarkCompleted,
       primary: true,
-      disabledHint:
-        booking && !callStarted
-          ? c.markCompletedAt.replace("{time}", time(booking.startsAt))
-          : undefined,
     },
   ];
   const steps: {

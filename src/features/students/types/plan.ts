@@ -218,6 +218,8 @@ export const declineChangeRequestInputSchema = z.strictObject({
     .min(1, "required")
     .max(500)
     .refine((m) => !m.includes("\u0000"), "invalid"),
+  /** 19.1: Notify the student (push); unticked by default. */
+  notifyStudent: z.boolean().default(false),
 });
 export type DeclineChangeRequestInput = z.input<typeof declineChangeRequestInputSchema>;
 

@@ -18,6 +18,7 @@ import {
 } from "@/features/students/lib/consultation-outcome";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { postChatEvent } from "./chat-events";
+import { bookingNotification, type BookingNotification } from "./notifications";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
@@ -95,11 +96,14 @@ export type OutcomeTx = {
   slot(startsAt: string, bookingId: string): Promise<{ taken: boolean; blocked: boolean }>;
   setBooking(
     bookingId: string,
-    change: { status: "completed"; staffId: number } | { status: "no_show" } | { startsAt: string },
+    change: { status: "completed"; staffId: number; startsAt?: string } | { status: "no_show" } | { startsAt: string },
   ): Promise<void>;
   /** The completed walk-in booking; returns its id. */
   insertWalkIn(row: { journeyId: string; mode: string; startsAt: string; staffId: number }): Promise<string>;
-  insertOutcome(row: OutcomeRow): Promise<void>;
+  /** Returns the row id (a move's id keys its 19.1 row and chat line). */
+  insertOutcome(row: OutcomeRow): Promise<string>;
+  /** 19.1: the student's booking row in this transaction (consultation, active student only; deduped). */
+  notify(row: BookingNotification & { bookingId: string }): Promise<void>;
   /** null clears the next action. False when the journey is no longer active (nothing updated). */
   setNextAction(journeyId: string, staffId: number, next: { text: string; due: string } | null): Promise<boolean>;
   /**
@@ -212,11 +216,13 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
     },
     async setBooking(bookingId, change) {
       const set =
-        "startsAt" in change
+        !("status" in change)
           ? // A delayed booking returns to scheduled; the meeting link stays.
             sql`starts_at = ${change.startsAt}::timestamptz, status = 'scheduled'`
           : change.status === "completed"
-            ? sql`status = 'completed', completed_at = now(), completed_by = ${change.staffId}::int`
+            ? sql`status = 'completed', completed_at = now(), completed_by = ${change.staffId}::int${
+                change.startsAt ? sql`, starts_at = ${change.startsAt}::timestamptz` : Prisma.empty
+              }`
             : sql`status = 'no_show'`;
       // Outcomes and moves are for consultations only (a practice is refused before this).
       await run(sql`UPDATE booking SET ${set} WHERE id = ${bookingId}::uuid AND purpose = 'consultation'`);
@@ -232,12 +238,17 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
       return z.object({ id: z.string() }).parse(row).id;
     },
     async insertOutcome(r) {
-      await run(sql`
+      const [row] = await run(sql`
         INSERT INTO consultation_outcomes (booking_id, journey_id, result, outcome, route_id, notes,
           previous_starts_at, new_starts_at, recorded_by)
         VALUES (${r.bookingId}::uuid, ${r.journeyId}, ${r.result}::consultation_result,
           ${r.outcome}::consultation_outcome, ${r.routeId}, ${r.notes},
-          ${r.previousStartsAt}::timestamptz, ${r.newStartsAt}::timestamptz, ${r.recordedBy}::int)`);
+          ${r.previousStartsAt}::timestamptz, ${r.newStartsAt}::timestamptz, ${r.recordedBy}::int)
+        RETURNING id::text`);
+      return z.object({ id: z.string() }).parse(row).id;
+    },
+    async notify({ bookingId, ...row }) {
+      await run(bookingNotification(sql`${bookingId}::uuid`, row));
     },
     async setNextAction(journeyId, staffId, next) {
       // revision + 1 makes a Set next action dialog left open stale (02.3). The recorder becomes the
@@ -287,7 +298,7 @@ type Saved = { result: "completed" | "no_show"; notes: string | null } & Partial
 class JourneyChanged extends Error {}
 
 /** What a transaction decided, the log line when it wrote something, and its chat event (13.3). */
-type Done = { result: OutcomeResult; logLine?: string; chat?: { studentId: number; event: ChatEvent } };
+type Done = { result: OutcomeResult; logLine?: string; chat?: { studentId: number; event: ChatEvent; push?: boolean } };
 const fail = (code: Exclude<OutcomeResult, { ok: true }>["code"]): Done => ({ result: { ok: false, code } });
 
 export function createOutcomeActions({
@@ -317,7 +328,7 @@ export function createOutcomeActions({
       throw error;
     }
     if (done.logLine) log(done.logLine);
-    if (done.chat) await postEvent(done.chat.studentId, done.chat.event);
+    if (done.chat) await postEvent(done.chat.studentId, done.chat.event, { push: done.chat.push ?? false });
     return done.result;
   }
 
@@ -387,6 +398,8 @@ export function createOutcomeActions({
     expectedStartsAt: string | null,
     saved: Saved,
     staffId: number,
+    happenedAt?: string,
+    notifyStudent = false,
   ): Promise<OutcomeResult> {
     return transact(async (tx): Promise<Done> => {
       const b = await tx.lockBooking(studentId, bookingId);
@@ -396,17 +409,31 @@ export function createOutcomeActions({
       const open = isOpen(b.status);
       if (open && (expectedStartsAt === null || !sameInstant(b.startsAt, expectedStartsAt)))
         return fail("BOOKING_CHANGED");
-      if (open && !b.started) return fail("NOT_STARTED");
+      // Completed may be recorded early (staff call); No-show still needs the start time.
+      if (open && !b.started && saved.result !== "completed") return fail("NOT_STARTED");
       const closed = open ? null : closedBookingError(b, saved);
       if (closed) return closed;
       if (saved.routeId && !(await tx.routeActive(saved.routeId))) return fail("ROUTE_UNAVAILABLE");
       if (open)
         await tx.setBooking(
           bookingId,
-          saved.result === "completed" ? { status: "completed", staffId } : { status: "no_show" },
+          saved.result === "completed"
+            ? { status: "completed", staffId, ...(happenedAt ? { startsAt: happenedAt } : {}) }
+            : { status: "no_show" },
         );
+      const result = await save(tx, b, saved, staffId);
+      // 19.1: not on Change outcome (the student was told when it completed); the dedupe key makes the
+      // second entry point (Consultations page, then the outcome) a no-op.
+      const change = expectedStartsAt === null;
+      if (!change)
+        await tx.notify({
+          bookingId,
+          event: saved.result === "completed" ? "booking_completed" : "booking_no_show",
+          actorId: staffId,
+          notified: notifyStudent,
+        });
       return {
-        result: await save(tx, b, saved, staffId),
+        result,
         logLine: `consultation.outcome_recorded student=${studentId} booking=${bookingId} result=${saved.result} by=${staffId}`,
         // lockBooking matched only this student's active journey. A correction posts the new kind.
         chat: {
@@ -414,10 +441,11 @@ export function createOutcomeActions({
           event: {
             kind: saved.result === "completed" ? "consultation_completed" : "consultation_no_show",
             bookingId,
-            startsAt: b.startsAt,
+            startsAt: happenedAt && open ? happenedAt : b.startsAt,
             mode: b.mode,
             actorId: staffId,
           },
+          push: !change && notifyStudent,
         },
       };
     });
@@ -442,7 +470,7 @@ export function createOutcomeActions({
         if (slot.blocked) return fail("BLOCKED");
         if (slot.taken) return fail("SLOT_TAKEN");
         await tx.setBooking(bookingId, { startsAt: newStartsAt });
-        await tx.insertOutcome({
+        const moveId = await tx.insertOutcome({
           bookingId,
           journeyId: b.journeyId,
           result: "moved",
@@ -452,6 +480,14 @@ export function createOutcomeActions({
           previousStartsAt: b.startsAt,
           newStartsAt,
           recordedBy: staffId,
+        });
+        // 19.1: Move always pushes; A→B→A→B is three moves, three rows.
+        await tx.notify({
+          bookingId,
+          event: "booking_staff_moved",
+          actorId: staffId,
+          notified: true,
+          move: { id: moveId, fromStartsAt: b.startsAt },
         });
         return {
           result: kept,
@@ -464,8 +500,10 @@ export function createOutcomeActions({
               startsAt: newStartsAt,
               previousStartsAt: b.startsAt,
               mode: b.mode,
+              moveId,
               actorId: staffId,
             },
+            push: true,
           },
         };
       });
@@ -522,7 +560,11 @@ export function createOutcomeActions({
         input.result === "completed"
           ? { result: "completed", outcome: input.outcome, routeId: input.routeId, notes: input.notes }
           : { result: "no_show", notes: input.notes };
-      return record(input.studentId, input.bookingId, input.expectedStartsAt, saved, staffId);
+      const happenedAt =
+        input.result === "completed" && input.date !== undefined && input.hour !== undefined
+          ? yangonInstant(input.date, input.hour)
+          : undefined;
+      return record(input.studentId, input.bookingId, input.expectedStartsAt, saved, staffId, happenedAt, input.notifyStudent);
     }),
     changeOutcome: guarded(changeOutcomeInputSchema, (input, staffId) =>
       record(

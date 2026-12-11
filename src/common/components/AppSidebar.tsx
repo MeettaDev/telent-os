@@ -22,6 +22,7 @@ import { usePathname } from "next/navigation";
 
 import { UserProfileMenu } from "@/common/components/UserProfileMenu";
 import { useAppShellStore } from "@/common/stores/app-shell-store";
+import { NotificationBell } from "@/features/notifications/components";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -211,6 +212,7 @@ function SidebarContent({
         })}
       </nav>
       <div className="space-y-2 pt-3">
+        <NotificationBell collapsed={collapsed} mobile={mobile} onNavigate={closeMobileSidebar} />
         <Link
           href="/settings"
           onClick={closeMobileSidebar}

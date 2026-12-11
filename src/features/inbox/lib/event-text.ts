@@ -12,6 +12,7 @@ const keys = {
   plan_sent: "eventPlanSent",
   plan_confirmed: "eventPlanConfirmed",
   plan_change_requested: "eventPlanChangeRequested",
+  change_request_declined: "eventChangeDeclined",
   paper_received: "eventPaperReceived",
   paper_approved: "eventPaperApproved",
   paper_fix_requested: "eventPaperNeedsFix",

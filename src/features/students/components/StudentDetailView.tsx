@@ -432,10 +432,6 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                         setRescheduling(true);
                       }}
                       planHref={planHref}
-                      callStarted={
-                        !!openBooking &&
-                        Date.parse(openBooking.startsAt) <= now
-                      }
                       onMarkCompleted={(element) => {
                         opener.current = element;
                         setCompletingCall(openBooking?.id ?? null);

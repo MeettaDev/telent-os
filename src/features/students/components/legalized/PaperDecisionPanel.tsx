@@ -1,11 +1,13 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Lock } from "lucide-react";
+import { LoaderCircle, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { NotifyConfirmDialog } from "@/features/notifications/components";
+import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import { localized } from "@/features/task-templates/labels";
 import type { ReviewAttempt, ReviewPaper, PaperStep } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
@@ -46,7 +48,12 @@ export function PaperDecisionPanel({
   const [error, setError] = useState("");
   const [issueOpen, setIssueOpen] = useState(false);
   const [issueError, setIssueError] = useState("");
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [notifyApprove, setNotifyApprove] = useState(false);
+  const notifyCopy = useConfirmNotifyCopy();
   const { decide, pending } = usePaperDecision(onNotice, name);
+  // Set once Approve is saved so the buttons give way to the approved note before the page refetches.
+  const [approvedNow, setApprovedNow] = useState(false);
   const target = paper.target;
   const open = attempt?.status === "submitted";
   const canReopen =
@@ -63,7 +70,7 @@ export function PaperDecisionPanel({
     staffNote: staffNote.trim() || undefined,
   };
 
-  async function approve(issuedOn?: string) {
+  async function approve(issuedOn?: string, notifyStudent = false) {
     if (!base) return;
     const message =
       (await decide(
@@ -72,10 +79,14 @@ export function PaperDecisionPanel({
           intent: "decide",
           decision: "approved",
           reasons: [],
+          notifyStudent,
           ...(issuedOn ? { issuedOn } : {}),
         },
         "approved",
       )) ?? "";
+    setApproveOpen(false);
+    setNotifyApprove(false);
+    if (!message) setApprovedNow(true);
     if (issuedOn) {
       // The date dialog shows the refusal under its field; it closes on success.
       setIssueError(message);
@@ -107,7 +118,7 @@ export function PaperDecisionPanel({
     </p>
   ) : !target ? (
     <p className="text-sm text-muted-foreground">{p.paperNotSentBody}</p>
-  ) : open ? null : paper.status === "approved" ? (
+  ) : open && !approvedNow ? null : paper.status === "approved" ? (
     <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
       {canReopen
         ? p.approvedBody
@@ -144,7 +155,7 @@ export function PaperDecisionPanel({
           <CardTitle>{p.decisionTitle}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {open && base && (
+          {open && !approvedNow && base && (
             <>
               {last && (
                 <p role="status" className="text-xs text-muted-foreground">
@@ -164,9 +175,15 @@ export function PaperDecisionPanel({
                   if (paper.issueDate) {
                     setIssueError("");
                     setIssueOpen(true);
-                  } else void approve();
+                  } else setApproveOpen(true);
                 }}
               >
+                {pending && (
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                  />
+                )}
                 {p.approve}
               </Button>
               <Button
@@ -234,9 +251,29 @@ export function PaperDecisionPanel({
           pending={pending}
           error={issueError}
           onCancel={() => setIssueOpen(false)}
-          onConfirm={(issuedOn) => void approve(issuedOn)}
+          onConfirm={(issuedOn, notify) => void approve(issuedOn, notify)}
         />
       )}
+      <NotifyConfirmDialog
+        cancelLabel={notifyCopy.cancelLabel}
+        confirmLabel={notifyCopy.actions.approve}
+        description={notifyCopy.description("approved")}
+        isPending={pending}
+        notify={notifyApprove}
+        notifyHelper={notifyCopy.notifyHelper}
+        notifyLabel={notifyCopy.notifyLabel}
+        onConfirm={() => void approve(undefined, notifyApprove)}
+        onNotifyChange={setNotifyApprove}
+        onOpenChange={(next) => {
+          if (!next && !pending) {
+            setApproveOpen(false);
+            setNotifyApprove(false);
+          }
+        }}
+        open={approveOpen}
+        pendingLabel={notifyCopy.pendingLabel}
+        title={notifyCopy.title("approved")}
+      />
       <Dialog
         open={dialog !== null}
         onOpenChange={(next) => !next && !pending && setDialog(null)}
@@ -254,10 +291,11 @@ export function PaperDecisionPanel({
             hasStaffNote={Boolean(staffNote.trim())}
             pending={pending}
             onCancel={() => setDialog(null)}
-            onSend={async (feedback) => {
+            onSend={async (feedback, notifyStudent) => {
               const message = await decide(
                 {
                   ...base,
+                  notifyStudent,
                   intent: dialog === "newCopy" ? "reopen" : "decide",
                   decision: "changes_requested",
                   reasons: other ? [...picked, "other"] : picked,

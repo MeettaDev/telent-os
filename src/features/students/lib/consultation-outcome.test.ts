@@ -17,11 +17,11 @@ test("recordOutcomeTarget header: started open booking, completed without outcom
   assert.equal(header({ journey: null }), null);
   assert.deepEqual(header({}), { kind: "walkIn" });
   assert.deepEqual(header({ openBooking: openPast }), onOpen);
-  assert.equal(header({ openBooking: openFuture }), null);
+  assert.deepEqual(header({ openBooking: openFuture }), { ...onOpen, startsAt: openFuture.startsAt, bookingId: openFuture.id });
   assert.deepEqual(header({ lastCompleted: done }), onDone);
   assert.equal(header({ lastCompleted: done, latestOutcome: {} }), null);
   // An open booking decides the header even next to a completed one without outcome.
-  assert.equal(header({ lastCompleted: done, openBooking: openFuture }), null);
+  assert.equal(header({ lastCompleted: done, openBooking: openFuture })?.kind, "booking");
   assert.deepEqual(header({ lastCompleted: done, openBooking: openPast }), onOpen);
 });
 
@@ -30,7 +30,7 @@ test("recordOutcomeTarget banner: a completed booking without outcome wins over 
   assert.deepEqual(banner({ lastCompleted: done, openBooking: openPast }), onDone);
   assert.deepEqual(banner({ lastCompleted: done, openBooking: openFuture }), onDone);
   assert.deepEqual(banner({ lastCompleted: done, latestOutcome: {}, openBooking: openPast }), onOpen);
-  assert.equal(banner({ openBooking: openFuture }), null);
+  assert.equal(banner({ openBooking: openFuture })?.kind, "booking");
   assert.equal(banner({}), null); // no walk-in from the banner
   assert.equal(banner({ journey: null, lastCompleted: done }), null);
 });

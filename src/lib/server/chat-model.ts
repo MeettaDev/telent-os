@@ -27,7 +27,14 @@ export type ChatMessage = {
 /** A student channel with its newest messages, newest first. */
 export type ChannelThread = { channelId: string; messages: ChatMessage[] };
 /** A 13.3 event message from `meetta`: fixed id, English fallback text, the payload under custom.meetta_event (same shape as meetta-v3). */
-export type SystemMessage = { id: string; text: string; silent: boolean; custom: { [chatEventField]: ChatEvent } };
+export type SystemMessage = {
+  id: string;
+  text: string;
+  silent: boolean;
+  /** 19.1: set only on a line that pushes (the student's id); without it Stream skips push. */
+  mentionedUsers?: [string];
+  custom: { [chatEventField]: ChatEvent };
+};
 export type MintedToken = { apiKey: string; userId: string; token: string; expiresAt: string };
 
 /** The Stream calls 13.1 makes; streamGateway in stream-gateway.ts, a fake in tests. */

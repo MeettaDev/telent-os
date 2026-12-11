@@ -1777,6 +1777,8 @@
     "eventPlanConfirmed": "အစီအစဉ် အတည်ပြုပြီး",
     "eventPlanConfirmedBy": "{name} က အစီအစဉ်ကို အတည်ပြုပေးလိုက်သည်",
     "eventPlanChangeRequested": "အစီအစဉ် ပြောင်းလဲရန် တောင်းဆိုပြီး",
+    "eventChangeDeclined": "Plan change request declined",
+    "eventChangeDeclinedBy": "{name} declined the plan change request",
     "eventPaperReceived": "{paper} လက်ခံရရှိပြီး",
     "eventPaperApproved": "{paper} အတည်ပြုပြီး",
     "eventPaperApprovedBy": "{name} က {paper} ကို အတည်ပြုလိုက်သည်",
@@ -3722,6 +3724,58 @@
       "invalid": "ကွက်လပ်များကို စစ်ပြီး ထပ်ကြိုးစားပါ။",
       "notFound": "ဤအရာ မရှိတော့ပါ။",
       "failed": "မသိမ်းနိုင်ပါ။ ထပ်ကြိုးစားပါ။"
+    }
+  },
+  "notifications": {
+    "title": "အသိပေးချက်များ",
+    "markAllRead": "အားလုံး ဖတ်ပြီးအဖြစ် မှတ်မည်",
+    "messagesHeading": "မက်ဆေ့ချ်များ",
+    "loadMore": "ထပ်ပြမည်",
+    "empty": "အသိပေးချက် မရှိသေးပါ",
+    "caughtUp": "အားလုံး ဖတ်ပြီးပါပြီ",
+    "tabAll": "အားလုံး",
+    "tabUnread": "မဖတ်ရသေးသော",
+    "error": "အသိပေးချက်များ မရယူနိုင်ပါ။",
+    "retry": "ထပ်ကြိုးစားမည်",
+    "loading": "အသိပေးချက်များ ရယူနေသည်",
+    "bellLabel": "အသိပေးချက်များ",
+    "bellLabelUnread": "အသိပေးချက်များ၊ မဖတ်ရသေးသည် {count} ခု",
+    "bellLabelUnavailable": "အသိပေးချက်များ၊ အရေအတွက် မရနိုင်ပါ",
+    "studentFallback": "ကျောင်းသား တစ်ဦး",
+    "titleFallback": "စာရွက်တစ်ခု",
+    "message": "{student} မက်ဆေ့ချ် ပို့ထားသည်",
+    "time": {
+      "now": "ယခုပင်",
+      "minutes": "{count} မိနစ်က",
+      "hours": "{count} နာရီက",
+      "days": "{count} ရက်က"
+    },
+    "events": {
+      "evidence_received": "{student} က {title} ကို စစ်ဆေးရန် ပို့ထားသည်",
+      "change_requested": "{student} က အစီအစဉ် ပြောင်းလဲရန် တောင်းဆိုထားသည်",
+      "booking_student_booked": "{student} က {startsAt} အတွက် ခေါ်ဆိုမှု ကြိုတင်ယူထားသည်",
+      "booking_student_cancelled": "{student} က {startsAt} ခေါ်ဆိုမှုကို ပယ်ဖျက်ထားသည်",
+      "unknown": "{student} တွင် အပ်ဒိတ်အသစ် ရှိသည်"
+    }
+  },
+  "confirmNotify": {
+    "title": "{status} အဖြစ် မှတ်မလား။",
+    "description": "၎င်းကို {status} အဖြစ် မှတ်ရန် သေချာပါသလား။",
+    "notifyLabel": "ကျောင်းသားကို အသိပေးမည်",
+    "notifyHelper": "ကျောင်းသား၏ ဖုန်းသို့ push အသိပေးချက် ပို့မည်။",
+    "cancel": "မလုပ်တော့ပါ",
+    "pending": "သိမ်းနေသည်…",
+    "status": {
+      "approved": "လက်ခံပြီး",
+      "completed": "ပြီးစီးပြီး",
+      "noShow": "မတက်ရောက်"
+    },
+    "actions": {
+      "approve": "လက်ခံမည်",
+      "fix": "ပြင်ခိုင်းမည်",
+      "complete": "ပြီးစီးပြီးဟု မှတ်မည်",
+      "noShow": "မတက်ရောက်ဟု မှတ်မည်",
+      "decline": "ပယ်ချမည်"
     }
   },
   "errors": {

@@ -24,6 +24,11 @@ import { errorTag, isFrozen, isNotFound, secret } from "./stream-gateway";
 //   when the action changed something (not on a no-op replay or a refused/stale call).
 // - `studentId` comes from the record the action loaded or wrote (journey.student_id), never
 //   from form input alone.
+// - 19.1: silent unless push. `{ push: true }` = the staff ticked Notify the student, or an
+//   always-push action (plan sent, Book a call, Move). The line then pushes only when the student is
+//   active and notify_tasks is on (re-read here; no row = on): no silent/skip_push, mentioned_users
+//   [student]. Otherwise silent + skip_push. The introduction and student-caused lines never push.
+//   One id per event: whether it pushes is fixed by its first post (a replay sends no push).
 // - It never throws, never fails the action and gives up after 3 s. Result: 'sent' | 'duplicate'
 //   (a retry; counts as sent) | 'skipped' (no active student) | 'invalid' | 'failed'.
 // - `actorId` = the signed-in staff user's users.id (`staff.userId`); never a name or email. The
@@ -33,13 +38,17 @@ import { errorTag, isFrozen, isNotFound, secret } from "./stream-gateway";
 // | kind                     | telent-os action                                  | after                           | payload
 // | consultation_completed   | DONE 13.3: consultation-outcome record/change/walk-in; consultation-actions completeBooking (consultation purpose only) | transaction / update resolved | { bookingId, startsAt, mode, actorId }
 // | consultation_no_show     | DONE 13.3: consultation-outcome record; consultation-actions markNoShow (consultation only) | transaction / update resolved | { bookingId, startsAt, mode, actorId }
-// | consultation_rescheduled | DONE 13.3: consultation-outcome reschedule (Delayed alone posts none) | transaction resolved | { bookingId, startsAt: new, previousStartsAt: old, mode, actorId }
+// | consultation_rescheduled | DONE 13.3: consultation-outcome reschedule (Delayed alone posts none) | transaction resolved | { bookingId, startsAt: new, previousStartsAt: old, mode, moveId (19.1: the moved outcome row), actorId }
 // | consultation_cancelled   | none: telent-os has no staff cancel yet; add with it | status update resolved | { bookingId, startsAt, mode, actorId }
 // | consultation_booked      | staff Book a call (13.4); also tries the introduction | booking insert resolved      | { bookingId, startsAt, mode, actorId }
 // | plan_sent                | DONE 13.3: student-plan.ts sendPlan                | send statement returned version | { journeyId, version, actorId }
+// | change_request_declined  | 19.1: student-plan.ts declineChangeRequest         | decline statement returned      | { requestId, journeyId, actorId }
 // | plan_confirmed           | DONE 13.3: student-plan.ts confirmForStudent (created and replayed) | confirm transaction resolved | { journeyId, version, actorId }
 // | paper_approved           | evidence-review decision, one per review row       | review transaction resolved     | { reviewId, attemptId, title: { en, mm }, version, actorId }
 // | paper_fix_requested      | evidence-review decision, one per review row       | review transaction resolved     | { reviewId, attemptId, title: { en, mm }, version, actorId }
+// 19.1 push: plan_sent, consultation_booked and consultation_rescheduled always pass { push: true };
+// consultation_completed / _no_show (record, Consultations page), paper_* (attempt decide; on a paper
+// close only the closing paper's line) and change_request_declined pass the Notify the student tick.
 // Retries and refused, stale or rolled-back calls post nothing (except plan_confirmed replays, which
 // dedupe on the fixed id).
 
@@ -66,6 +75,7 @@ export function createChatEvents({
   unfreeze,
   send,
   secret,
+  notifyTasks,
   timeoutMs = POST_TIMEOUT_MS,
   log = (line) => console.error(line),
 }: {
@@ -77,18 +87,21 @@ export function createChatEvents({
   send: Send;
   /** STREAM_API_SECRET; keys the message ids. */
   secret: () => string;
+  /** 19.1: user_preferences.notify_tasks, true without a row. */
+  notifyTasks: (studentId: number) => Promise<boolean>;
   timeoutMs?: number;
   log?: (line: string) => void;
 }) {
   const failed = (studentId: number, event: ChatEvent, error: unknown) =>
     log(`chat.event_failed student=${studentId} kind=${event.kind} base=${chatEventBaseId(event)} ${errorTag(error)}`);
 
-  async function sendOne(studentId: number, event: ChatEvent, key: string): Promise<PostResult> {
+  async function sendOne(studentId: number, event: ChatEvent, key: string, push = false): Promise<PostResult> {
     const message: SystemMessage = {
       id: chatEventMessageId(event, key),
       text: chatEventFallbackText(event),
-      // Out of Stream's unread counts; the introduction counts as unread, like the welcome.
-      silent: event.kind !== "introduction",
+      // Out of Stream's unread counts unless it pushes; the introduction counts as unread, like the welcome.
+      silent: !push && event.kind !== "introduction",
+      ...(push ? { mentionedUsers: [String(studentId)] as [string] } : {}),
       custom: { [chatEventField]: event },
     };
     const channelId = channelIdOf(studentId);
@@ -110,11 +123,11 @@ export function createChatEvents({
     return send(channel.channelId, message);
   }
 
-  async function post(studentId: number, event: ChatEvent): Promise<PostResult> {
+  async function post(studentId: number, event: ChatEvent, push: boolean): Promise<PostResult> {
     // 16.1: nothing goes to a deactivated student's (frozen) channel.
     if (!(await activeStudent(studentId))) return "skipped";
     const key = secret();
-    const result = await sendOne(studentId, event, key);
+    const result = await sendOne(studentId, event, key, push && (await notifyTasks(studentId)));
     if (event.kind === "consultation_booked" && result !== "skipped") {
       const { bookingId, startsAt, mode } = event;
       const intro: ChatEvent = { kind: "introduction", studentId, bookingId, startsAt, mode };
@@ -130,7 +143,7 @@ export function createChatEvents({
      * retried once); `consultation_booked` also tries the introduction. 3 s in all; logs kind,
      * base id and Stream code only; never throws.
      */
-    async postChatEvent(studentId: number, event: ChatEvent): Promise<PostResult> {
+    async postChatEvent(studentId: number, event: ChatEvent, { push = false }: { push?: boolean } = {}): Promise<PostResult> {
       const parsed = chatEventSchema.safeParse(event);
       if (!parsed.success || !studentIdSchema.safeParse(studentId).success) {
         log(`chat.event_invalid kind=${kindOf(event)}`);
@@ -139,7 +152,7 @@ export function createChatEvents({
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([
-          post(studentId, parsed.data),
+          post(studentId, parsed.data, push),
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { name: "Timeout" })), timeoutMs);
           }),
@@ -164,4 +177,9 @@ export const { postChatEvent } = createChatEvents({
   unfreeze: (channelId) => chat.unfreezeChannel(channelId),
   send: (channelId, message) => chat.sendSystemMessage(channelId, message),
   secret,
+  notifyTasks: async (studentId) => {
+    const rows = await db.$queryRaw<{ on: boolean }[]>`
+      SELECT notify_tasks AS on FROM user_preferences WHERE user_id = ${studentId}`;
+    return rows[0]?.on ?? true;
+  },
 });

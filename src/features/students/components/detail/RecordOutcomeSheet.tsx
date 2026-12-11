@@ -18,6 +18,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { NotifyStudentCheckbox } from "@/features/notifications/components";
+import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import {
   DueDateField,
   fieldLabel,
@@ -27,6 +29,7 @@ import {
   ROUTE_REQUIRED,
   consultationOutcomes,
   buildOutcomeCall,
+  yangonParts,
   consultationHours,
   nextPreview,
   recordOutcomeTarget,
@@ -163,6 +166,12 @@ function OutcomeForm({
       ? { date: yangonToday(), hour: Math.min(now, last) }
       : { date: addDays(yangonToday(), -1), hour: last };
   });
+  // Completed on a booked call: the day and hour it happened, starting at the booked time.
+  const [callAt, setCallAt] = useState(() =>
+    target?.kind === "booking" ? yangonParts(target.startsAt) : walk,
+  );
+  const [notify, setNotify] = useState(false);
+  const notifyCopy = useConfirmNotifyCopy();
   const [walkMode, setWalkMode] = useState<"office" | "online">("office");
   const [move, setMove] = useState(nextSlot);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -249,6 +258,9 @@ function OutcomeForm({
     return first === null;
   }
 
+  // Only a booked call's completed or no-show result can notify (never Change outcome); a move always does, a walk-in has no call to tell about.
+  const showNotify = target?.kind === "booking" && target.open && mode === "record" && effective !== "moved";
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (pending || !target || (effective === "completed" && !plan.data)) return;
@@ -275,7 +287,9 @@ function OutcomeForm({
       routeId: routeValue,
       notes,
       walk: { ...walk, mode: walkMode },
+      callAt,
       move,
+      notifyStudent: showNotify && notify,
     });
     const call = () =>
       built.action === "walkIn"
@@ -392,14 +406,19 @@ function OutcomeForm({
             <>
               <div className="grid gap-4 sm:grid-cols-2 sm:gap-x-4">
                 {target.kind === "booking" ? (
-                  <Field id={prefix + "date"} label={t.date}>
-                    <Input
+                  target.open ? (
+                    <DueDateField
                       id={prefix + "date"}
-                      readOnly
-                      className="h-11 px-3"
-                      value={bookedWhen}
+                      label={t.date}
+                      value={callAt.date}
+                      onChange={(date) => setCallAt((current) => ({ ...current, date }))}
+                      error={errors.date}
                     />
-                  </Field>
+                  ) : (
+                    <Field id={prefix + "date"} label={t.date}>
+                      <Input id={prefix + "date"} readOnly className="h-11 px-3" value={bookedWhen} />
+                    </Field>
+                  )
                 ) : (
                   <DueDateField
                     id={prefix + "date"}
@@ -456,6 +475,17 @@ function OutcomeForm({
                   )}
                 </Field>
               </div>
+
+              {target.kind === "booking" && target.open && (
+                <HourSelect
+                  id={prefix + "hour"}
+                  label={t.hour}
+                  value={callAt.hour}
+                  date={callAt.date}
+                  error={errors.hour}
+                  onChange={(hour) => setCallAt((current) => ({ ...current, hour }))}
+                />
+              )}
 
               {target.kind === "walkIn" && (
                 <div className="grid gap-4 sm:grid-cols-2 sm:gap-x-4">
@@ -568,6 +598,15 @@ function OutcomeForm({
             </div>
           )}
         </fieldset>
+        {showNotify && (
+          <NotifyStudentCheckbox
+            checked={notify}
+            disabled={pending}
+            helper={notifyCopy.notifyHelper}
+            label={notifyCopy.notifyLabel}
+            onCheckedChange={setNotify}
+          />
+        )}
       </form>
       <div className="shrink-0 space-y-2 border-t px-5 py-4 sm:px-8">
         {formError && (

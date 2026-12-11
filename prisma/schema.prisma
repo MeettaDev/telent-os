@@ -160,15 +160,16 @@ model routes {
 }
 
 model sessions {
-  id        String   @id(map: "session_pkey")
-  expiresAt DateTime
-  token     String   @unique(map: "session_token_key")
-  createdAt DateTime @default(now())
-  updatedAt DateTime
-  ipAddress String?
-  userAgent String?
-  userId    Int
-  users     users    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "session_userId_fkey")
+  id            String          @id(map: "session_pkey")
+  expiresAt     DateTime
+  token         String          @unique(map: "session_token_key")
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime
+  ipAddress     String?
+  userAgent     String?
+  userId        Int
+  device_tokens device_tokens[]
+  users         users           @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "session_userId_fkey")
 
   @@index([userId], map: "session_userId_idx")
 }
@@ -562,11 +563,15 @@ model users {
   consultation_blocks_consultation_blocks_removed_byTousers           consultation_blocks[]     @relation("consultation_blocks_removed_byTousers")
   consultation_outcomes                                               consultation_outcomes[]
   currency_rates                                                      currency_rates[]
+  device_tokens                                                       device_tokens[]
   employers_employers_checked_byTousers                               employers[]               @relation("employers_checked_byTousers")
   employers_employers_created_byTousers                               employers[]               @relation("employers_created_byTousers")
   employers_employers_retired_byTousers                               employers[]               @relation("employers_retired_byTousers")
   employers_employers_updated_byTousers                               employers[]               @relation("employers_updated_byTousers")
   evidence_files                                                      evidence_files[]
+  notification_reads                                                  notification_reads[]
+  notifications_notifications_actor_idTousers                         notifications[]           @relation("notifications_actor_idTousers")
+  notifications_notifications_student_idTousers                       notifications[]           @relation("notifications_student_idTousers")
   onboarding_submissions                                              onboarding_submissions[]
   plan_withdrawals                                                    plan_withdrawals[]
   route_change_requests_route_change_requests_requested_byTousers     route_change_requests[]   @relation("route_change_requests_requested_byTousers")
@@ -600,6 +605,7 @@ model users {
   university_histories                                                university_histories[]
   university_programs_university_programs_retired_byTousers           university_programs[]     @relation("university_programs_retired_byTousers")
   university_programs_university_programs_updated_byTousers           university_programs[]     @relation("university_programs_updated_byTousers")
+  user_preferences                                                    user_preferences?
   users                                                               users?                    @relation("usersTousers", fields: [createdById], references: [id], onUpdate: NoAction)
   other_users                                                         users[]                   @relation("usersTousers")
   users_users_deactivatedByIdTousers                                  users?                    @relation("users_deactivatedByIdTousers", fields: [deactivatedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -810,6 +816,7 @@ model submission_reviews {
   reviewer_id       Int
   reviewed_at       DateTime           @default(now()) @db.Timestamptz(6)
   paper_id          String?            @db.Uuid
+  notify_student    Boolean            @default(false)
   submission_papers submission_papers? @relation(fields: [submission_id, paper_id], references: [submission_id, paper_id], onDelete: NoAction, onUpdate: NoAction, map: "submission_reviews_paper_fk")
   users             users              @relation(fields: [reviewer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   submission        submission         @relation(fields: [submission_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction)
@@ -1082,6 +1089,65 @@ model employers {
   users_employers_created_byTousers users                  @relation("employers_created_byTousers", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users_employers_retired_byTousers users?                 @relation("employers_retired_byTousers", fields: [retired_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users_employers_updated_byTousers users?                 @relation("employers_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model device_tokens {
+  id           BigInt    @id @default(autoincrement())
+  user_id      Int
+  session_id   String?
+  token        String    @unique
+  platform     String
+  created_at   DateTime  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  last_seen_at DateTime  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  sessions     sessions? @relation(fields: [session_id], references: [id], onUpdate: NoAction)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([session_id], map: "device_tokens_session")
+  @@index([user_id], map: "device_tokens_user")
+}
+
+model notification_reads {
+  notification_id BigInt
+  user_id         Int
+  read_at         DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  notifications   notifications @relation(fields: [notification_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users           users         @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([notification_id, user_id])
+  @@index([user_id, notification_id], map: "notification_reads_user")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model notifications {
+  id                                    BigInt               @id @default(autoincrement())
+  student_id                            Int
+  actor_id                              Int
+  audience                              String
+  event_code                            String
+  payload                               Json                 @default("{}")
+  target                                Json
+  dedupe_key                            String
+  notified                              Boolean              @default(false)
+  created_at                            DateTime             @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  read_at                               DateTime?            @db.Timestamptz(6)
+  notification_reads                    notification_reads[]
+  users_notifications_actor_idTousers   users                @relation("notifications_actor_idTousers", fields: [actor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_notifications_student_idTousers users                @relation("notifications_student_idTousers", fields: [student_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([student_id, audience, dedupe_key], map: "notifications_dedupe")
+  @@index([created_at(sort: Desc), id(sort: Desc)], map: "notifications_staff_feed", where: raw("(audience = 'staff'::text)"))
+  @@index([student_id], map: "notifications_staff_student", where: raw("(audience = 'staff'::text)"))
+  @@index([student_id, created_at(sort: Desc), id(sort: Desc)], map: "notifications_student_inbox", where: raw("(audience = 'student'::text)"))
+  @@index([student_id], map: "notifications_student_unread", where: raw("((audience = 'student'::text) AND (read_at IS NULL))"))
+}
+
+model user_preferences {
+  user_id         Int      @id
+  notify_tasks    Boolean  @default(true)
+  notify_messages Boolean  @default(true)
+  updated_at      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  users           users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 enum account_role {

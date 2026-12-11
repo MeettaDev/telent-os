@@ -8,6 +8,8 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { NotifyStudentCheckbox } from "@/features/notifications/components";
+import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import { ReviewFixReasons, chipClass, selectedClass } from "./ReviewFixReasons";
 import { Textarea } from "@/components/ui/textarea";
 import { localized } from "@/features/task-templates/labels";
@@ -49,7 +51,7 @@ export function ReviewFixDialog({
   pending: boolean;
   onCancel: () => void;
   /** Resolves to an error to show, or null when the decision is done. */
-  onSend: (feedback: string) => Promise<string | null>;
+  onSend: (feedback: string, notifyStudent: boolean) => Promise<string | null>;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
@@ -57,6 +59,8 @@ export function ReviewFixDialog({
   const [language, setLanguage] = useState<Locale>(locale);
   const [edits, setEdits] = useState<Partial<Record<Locale, string>>>({});
   const [error, setError] = useState("");
+  const [notify, setNotify] = useState(false);
+  const notifyCopy = useConfirmNotifyCopy();
   const paper = scope === "paper";
   const fixes = checks.filter((check) => selected.includes(check.id));
   const template = dictionaries[language].studentWorkspace.review.passport.fixDialog;
@@ -81,7 +85,7 @@ export function ReviewFixDialog({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSend || pending) return;
-    setError((await onSend(message.trim())) ?? "");
+    setError((await onSend(message.trim(), mode === "fix" && notify)) ?? "");
   }
 
   const effects = [
@@ -179,6 +183,15 @@ export function ReviewFixDialog({
             ))}
           </dl>
         </section>
+        {mode === "fix" && (
+          <NotifyStudentCheckbox
+            checked={notify}
+            disabled={pending}
+            helper={notifyCopy.notifyHelper}
+            label={notifyCopy.notifyLabel}
+            onCheckedChange={setNotify}
+          />
+        )}
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}

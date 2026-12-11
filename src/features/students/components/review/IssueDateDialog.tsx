@@ -8,6 +8,8 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { NotifyStudentCheckbox } from "@/features/notifications/components";
+import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import type { IssueDateWindow } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
 import { reviewDate } from "./format";
@@ -41,13 +43,15 @@ export function IssueDateDialog({
   pending: boolean;
   error?: string;
   onCancel: () => void;
-  /** Called with the validated yyyy-MM-dd date. */
-  onConfirm: (issuedOn: string) => void;
+  /** Called with the validated yyyy-MM-dd date and the Notify the student tickbox. */
+  onConfirm: (issuedOn: string, notifyStudent: boolean) => void;
 }) {
   const { dictionary, locale } = useLocale();
   const c = dictionary.studentWorkspace.review.issueDate;
   const [value, setValue] = useState("");
   const [touched, setTouched] = useState(false);
+  const [notify, setNotify] = useState(false);
+  const notifyCopy = useConfirmNotifyCopy();
   const issue = issueDateIssue(value, allowed);
   const shown =
     touched && issue
@@ -59,7 +63,7 @@ export function IssueDateDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched(true);
-    if (!issue && !pending) onConfirm(value);
+    if (!issue && !pending) onConfirm(value, notify);
   }
 
   return (
@@ -99,6 +103,13 @@ export function IssueDateDialog({
             {c.help}{" "}
             {c.fixed}
           </p>
+          <NotifyStudentCheckbox
+            checked={notify}
+            disabled={pending}
+            helper={notifyCopy.notifyHelper}
+            label={notifyCopy.notifyLabel}
+            onCheckedChange={setNotify}
+          />
           {shown && (
             <p role="alert" className="text-sm text-destructive">
               {shown}

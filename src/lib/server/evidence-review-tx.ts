@@ -59,6 +59,8 @@ const reviewSchema = z.object({
   reviewerName: z.string(),
   status: z.enum(reviewStatuses),
   reviewedAt: isoTimestamp,
+  /** 19.1: the staff's Notify the student tick on this review (paper reviews read it). */
+  notifyStudent: z.boolean().optional(),
 });
 export type ReviewAt = z.infer<typeof reviewSchema>;
 
@@ -81,6 +83,8 @@ export type DecideWrite = {
     feedback: string | null;
     staffNote: string | null;
     reviewerId: number;
+    /** 19.1: submission_reviews.notify_student (default false). */
+    notifyStudent?: boolean;
   };
   /** null: unchanged (a paper decision that doesn't close or reopen the attempt). */
   attemptStatus: "approved" | "changes_requested" | null;
@@ -133,6 +137,29 @@ export type DecideTx = {
    * title (the paper's in paper scope, else the step's; placeholders filled), or null.
    */
   chatFacts(attemptId: string, paperId: string | null): Promise<ChatFacts | null>;
+  /**
+   * 19.1: the student's notification row for this attempt, inside the transaction. The student,
+   * taskId, stepId, submissionId and the step target come from the attempt's rows; a repeat of the
+   * dedupe key writes nothing.
+   */
+  notify(row: ReviewNotification): Promise<void>;
+};
+
+export type ReviewNotification = {
+  attemptId: string;
+  eventCode: "review_approved" | "review_fix" | "papers_closed";
+  actorId: number;
+  notified: boolean;
+  dedupeKey: string;
+  /** Added to { taskId, stepId, submissionId }; ids and codes only (the SQL allowlist). */
+  payload: {
+    title: { en: string; mm: string };
+    attempt: number;
+    reviewId?: string;
+    reasonIds?: string[];
+    approved?: number;
+    fix?: number;
+  };
 };
 
 export type ChatFacts = { studentId: number; version: number; title: { en: string; mm: string } };
@@ -246,7 +273,7 @@ export function sqlDecideTx(run: RunSql): DecideTx {
     async paperReviews(submissionId, paperId) {
       const rows = await run(sql`
         SELECT r.id::text, r.sequence, r.reviewer_id AS "reviewerId", u.name::text AS "reviewerName",
-          r.status::text, r.reviewed_at AS "reviewedAt"
+          r.status::text, r.reviewed_at AS "reviewedAt", r.notify_student AS "notifyStudent"
         FROM submission_reviews r JOIN users u ON u.id = r.reviewer_id
         WHERE r.submission_id = ${submissionId}::uuid AND r.paper_id = ${paperId}::uuid
         ORDER BY r.sequence`);
@@ -333,14 +360,33 @@ export function sqlDecideTx(run: RunSql): DecideTx {
       if (!title) return null;
       return { studentId: r.studentId, version: r.version, title: fillPlaceholders(r)(title) };
     },
+    async notify(n) {
+      // Never staffNote, feedback or a staff name: the payload is ids, codes, counts and the title.
+      // The title is clipped as the SQL allowlist takes it (chat_bilingual_ok, 200 per language).
+      const { title } = n.payload;
+      const payload = { ...n.payload, title: { en: title.en.slice(0, 200), mm: title.mm.slice(0, 200) } };
+      await run(sql`
+        INSERT INTO notifications (student_id, actor_id, audience, event_code, payload, target, dedupe_key, notified)
+        SELECT j.student_id, ${n.actorId}::int, 'student', ${n.eventCode},
+          jsonb_build_object('taskId', t.id::text, 'stepId', s.id::text, 'submissionId', a.id::text) || ${json(payload)},
+          jsonb_build_object('kind', 'task', 'id', t.id::text, 'stageKey', t.stage::text, 'stepKey', s.step_key),
+          ${n.dedupeKey.toLowerCase()}, ${n.notified}::boolean
+        FROM submission a
+          JOIN task_steps s ON s.id = a.task_step_id
+          JOIN tasks t ON t.id = a.task_id
+          JOIN student_journeys j ON j.id = t.journey_id
+        WHERE a.id = ${n.attemptId}::uuid
+        ON CONFLICT DO NOTHING`);
+    },
     async write(w) {
       const r = w.review;
       const [inserted] = await run(sql`
         INSERT INTO submission_reviews (submission_id, task_step_id, task_id, sequence, status,
-          checks, reasons, feedback, staff_note, reviewer_id, paper_id, reviewed_at)
+          checks, reasons, feedback, staff_note, reviewer_id, paper_id, reviewed_at, notify_student)
         VALUES (${w.attempt.id}::uuid, ${w.attempt.stepId}::uuid, ${w.attempt.taskId}::uuid,
           ${r.sequence}::int, ${r.status}::review_status, ${json(r.checks)}, ${json(r.reasons)},
-          ${r.feedback}, ${r.staffNote}, ${r.reviewerId}::int, ${r.paperId}::uuid, clock_timestamp())
+          ${r.feedback}, ${r.staffNote}, ${r.reviewerId}::int, ${r.paperId}::uuid, clock_timestamp(),
+          ${r.notifyStudent ?? false}::boolean)
         RETURNING id::text`);
       // reviewed_at is clock_timestamp(), not now(): taken after the journey lock, so a review that
       // waited on a student's send is later than that send's submitted_at (08.3 rule 5).

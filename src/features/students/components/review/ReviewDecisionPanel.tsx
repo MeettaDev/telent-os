@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { NotifyConfirmDialog } from "@/features/notifications/components";
+import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import { localized } from "@/features/task-templates/labels";
 import {
   decisionIssue,
@@ -54,6 +56,9 @@ export function ReviewDecisionPanel({
   const [staffNote, setStaffNote] = useState("");
   const [dialog, setDialog] = useState<"fix" | "newCopy" | null>(null);
   const [error, setError] = useState("");
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [notifyApprove, setNotifyApprove] = useState(false);
+  const notifyCopy = useConfirmNotifyCopy();
   const docName = reviewDocName(locale, docKey);
   const { decide, pending } = useDecision(onNotice, docName, step.checks.length);
   const ids = step.checks.map((check) => check.id);
@@ -83,17 +88,19 @@ export function ReviewDecisionPanel({
 
   async function approve() {
     setError("");
-    setError(
-      (await decide(
+    const message = await decide(
         {
           ...base,
           decision: "approved",
           checks: values,
           reasons: [],
+          notifyStudent: notifyApprove,
         },
         "approved",
-      )) ?? "",
-    );
+      );
+    setApproveOpen(false);
+    setNotifyApprove(false);
+    setError(message ?? "");
   }
 
   const chip = (selected: boolean) =>
@@ -180,7 +187,7 @@ export function ReviewDecisionPanel({
                 type="button"
                 disabled={!canApprove || pending}
                 className="h-auto min-h-10 w-full whitespace-normal rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold leading-5 text-white hover:bg-emerald-800"
-                onClick={approve}
+                onClick={() => setApproveOpen(true)}
               >
                 {p.approve}
               </Button>
@@ -310,6 +317,26 @@ export function ReviewDecisionPanel({
           )}
         </CardContent>
       </Card>
+      <NotifyConfirmDialog
+        cancelLabel={notifyCopy.cancelLabel}
+        confirmLabel={notifyCopy.actions.approve}
+        description={notifyCopy.description("approved")}
+        isPending={pending}
+        notify={notifyApprove}
+        notifyHelper={notifyCopy.notifyHelper}
+        notifyLabel={notifyCopy.notifyLabel}
+        onConfirm={() => void approve()}
+        onNotifyChange={setNotifyApprove}
+        onOpenChange={(next) => {
+          if (!next && !pending) {
+            setApproveOpen(false);
+            setNotifyApprove(false);
+          }
+        }}
+        open={approveOpen}
+        pendingLabel={notifyCopy.pendingLabel}
+        title={notifyCopy.title("approved")}
+      />
       <Dialog
         open={dialog !== null}
         onOpenChange={(next) => !next && !pending && setDialog(null)}
@@ -326,7 +353,7 @@ export function ReviewDecisionPanel({
             hasStaffNote={Boolean(staffNote)}
             pending={pending}
             onCancel={() => setDialog(null)}
-            onSend={async (feedback) => {
+            onSend={async (feedback, notifyStudent) => {
               const message = await decide(
                 {
                   ...base,
@@ -334,6 +361,7 @@ export function ReviewDecisionPanel({
                   checks: values,
                   reasons: other ? ["other"] : [],
                   feedback,
+                  notifyStudent,
                 },
                 dialog === "fix" ? "fix" : "newCopy",
               );

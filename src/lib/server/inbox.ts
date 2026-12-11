@@ -5,6 +5,7 @@ import { channelIdOf, chat, SYSTEM_USER_ID, type ChannelThread } from "./chat";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
+import { streamGateway } from "./stream-gateway";
 import { ACTIVE_STUDENT, googleImage, like } from "./students";
 
 // Inbox thread list (13.1): every student from Neon, left-joined with their Stream channel, then
@@ -86,7 +87,8 @@ export async function inboxThreadsResponse(
   {
     getStaff,
     students = sqlInboxStudents(db),
-    threads,
+    // The Inbox reads Stream live (Waiting clears the moment staff reply); only the bell and Today cache.
+    threads = liveThreads,
     logError = defaultLogError,
   }: {
     getStaff: GetStaff;
@@ -138,18 +140,66 @@ export async function inboxThreadsResponse(
 }
 
 type ReadThreads = (channelIds: string[], viewerId: number) => Promise<ChannelThread[]>;
+const liveThreads: ReadThreads = (ids, viewer) => chat.channelThreads(ids, viewer);
+
+/**
+ * 19.1: one Stream read per window, shared by concurrent callers; a failed read is not kept.
+ * shortcut: per server process (each instance reads its own), fine for a few staff servers.
+ */
+export function createThreadCache({
+  read,
+  ttlMs,
+  now = Date.now,
+}: {
+  read: () => Promise<ChannelThread[]>;
+  ttlMs: number;
+  now?: () => number;
+}) {
+  let kept: { at: number; threads: Promise<Map<string, ChannelThread>> } | null = null;
+  return {
+    get(): Promise<Map<string, ChannelThread>> {
+      if (kept && now() - kept.at < ttlMs) return kept.threads;
+      const entry = {
+        at: now(),
+        threads: read().then((list) => new Map(list.map((c) => [c.channelId, c]))),
+      };
+      kept = entry;
+      entry.threads.catch(() => {
+        if (kept === entry) kept = null;
+      });
+      return entry.threads;
+    },
+  };
+}
+
+// Every active student's channel, read as the system user `meetta` (never a staff member). Shared
+// across staff, so ChannelThread must stay viewer-independent (no read state, unread counts or own
+// reactions): inbox.test.ts pins its fields. Bell and Today only: their Waiting may lag a reply by
+// 30 s; the Inbox list reads live.
+const sharedThreads = createThreadCache({
+  ttlMs: 30_000,
+  read: async () => {
+    const ids = (await sqlInboxStudents(db)("")).map((s) => channelIdOf(s.id));
+    return ids.length === 0 ? [] : streamGateway().channelThreads(ids, SYSTEM_USER_ID);
+  },
+});
+const cachedThreads: ReadThreads = async (ids) => {
+  const map = await sharedThreads.get();
+  return ids.flatMap((id) => map.get(id) ?? []);
+};
 
 /**
  * Each student's thread row; `row.waiting` is the Inbox's Waiting filter. Shared by the Inbox list
- * and the 20.1 dashboard (Chat replies). Throws when Stream fails.
+ * (live reads), the 20.1 dashboard (Chat replies) and the 19.1 bell (both on the 30 s cache by
+ * default). Throws when Stream fails.
  */
 export async function readThreadRows(
   found: InboxStudent[],
   viewerId: number,
-  threads: ReadThreads = (ids, viewer) => chat.channelThreads(ids, viewer),
+  threads: ReadThreads = cachedThreads,
 ): Promise<InboxThread[]> {
-  // shortcut: reads every matching student's channel per request (one Stream call per 30
-  // students). Fine for hundreds of students; past that, keep last-message state in Neon.
+  // shortcut: the cache reads every active student's channel (one Stream call per 30 students)
+  // every 30 s. Fine for hundreds of students; past that, keep last-message state in Neon.
   const channels = await threads(found.map((s) => channelIdOf(s.id)), viewerId);
   const byChannel = new Map(channels.map((c) => [c.channelId, c]));
   return found.map((s) => threadOf(s, byChannel.get(channelIdOf(s.id))));

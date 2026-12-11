@@ -5,6 +5,7 @@ import type { BookCallStore } from "./inbox-book-call";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import type { RunSql, Transact } from "./sql";
+import { bookingNotification } from "./notifications";
 import { isStudentDeactivated, lockStudentThenCheck } from "./student-active";
 
 // Book a call (13.4): the SQL behind BookCallStore.
@@ -68,7 +69,7 @@ export const sqlBookCallStore = (run: RunSql, transact: Transact = (fn) => fn(ru
         OR ${blockOverlaps(sql`s`)}`);
     return z.array(z.object({ startsAt: z.date() })).parse(rows).map((r) => r.startsAt.getTime());
   },
-  async book(studentId, mode, startsAt) {
+  async book(studentId, mode, startsAt, actorId) {
     // Re-checks the Yangon grid (09:00-20:00 on the hour), today + 4 days, the 2-hour lead, blocks,
     // a completed consultation and an active student account.
     const start = sql`${startsAt}::timestamptz`;
@@ -92,6 +93,9 @@ export const sqlBookCallStore = (run: RunSql, transact: Transact = (fn) => fn(ru
           AND NOT ${blockOverlaps(start)}
           AND NOT EXISTS (SELECT 1 FROM booking c WHERE c.journey_id = j.id AND c.status = 'completed' AND c.purpose = 'consultation')
         RETURNING b.id::text AS id, b.starts_at AS "startsAt", b.mode, b.status::text AS status`);
+        const id = z.object({ id: z.string() }).safeParse(inserted);
+        if (id.success)
+          await tx(bookingNotification(sql`${id.data.id}::uuid`, { event: "booking_staff_booked", actorId, notified: true }));
         return inserted;
       });
       return row ? bookedRow.parse(row) : null;

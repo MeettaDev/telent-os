@@ -36,8 +36,9 @@ const written = (overrides: Record<string, unknown> = {}) => ({ ...row(overrides
 let closed = false;
 
 const store: BookingStore = {
-  async update(action, bookingId, userId, link) {
+  async update(action, bookingId, userId, link, notify) {
     calls.push(["update", action, bookingId, userId, link]);
+    notifies.push(notify);
     if (closed && (action === "delayed" || action === "link")) {
       const { StudentDeactivatedError } = await import("./student-deactivated");
       throw new StudentDeactivatedError();
@@ -59,6 +60,9 @@ const store: BookingStore = {
 };
 let practiceDone: unknown = null;
 let posted: [number, ChatEvent][] = [];
+/** 19.1: the notify flag each update got, and the push of each post. */
+let notifies: (boolean | undefined)[] = [];
+let pushes: (boolean | undefined)[] = [];
 let postResult: "sent" | "failed" = "sent";
 
 beforeEach(async () => {
@@ -70,6 +74,8 @@ beforeEach(async () => {
   todayCount = 0;
   practiceDone = null;
   posted = [];
+  notifies = [];
+  pushes = [];
   postResult = "sent";
   closed = false;
   mod = await import("./consultation-actions");
@@ -100,8 +106,9 @@ const actions = () =>
   mod.createBookingActions({
     getStaff,
     store,
-    postEvent: async (studentId, event) => {
+    postEvent: async (studentId, event, options) => {
       posted.push([studentId, event]);
+      pushes.push(options?.push);
       return postResult;
     },
   });
@@ -451,4 +458,57 @@ test("sqlStore: Complete on a consultation doesn't wait for the start time; No-s
   seen.length = 0;
   await mod.sqlStore(client).update("no_show", ID, 7, null);
   assert.match(seen.find((q) => /UPDATE booking/.test(q)) ?? "", /b\.starts_at <= now\(\) AND/);
+});
+
+test("19.1 Complete and No-show: the tickbox reaches the write (its row's notified) and the post (push); unticked by default", async () => {
+  await signInAs("admin@meetta.test");
+  updated = written({ status: "completed" });
+  await actions().completeBooking({ bookingId: ID, notifyStudent: true });
+  updated = written({ status: "no_show" });
+  await actions().markNoShow({ bookingId: ID });
+  assert.deepEqual(notifies, [true, false]);
+  assert.deepEqual(pushes, [true, false]);
+  assert.deepEqual(await actions().completeBooking({ bookingId: ID, notifyStudent: "yes" }), { ok: false, code: "INVALID" });
+});
+
+test("19.1 a replay (state already reached) writes and posts nothing, tickbox ignored", async () => {
+  await signInAs("admin@meetta.test");
+  current = { ...row({ status: "completed" }), started: true };
+  assert.equal(((await actions().completeBooking({ bookingId: ID, notifyStudent: true })) as { ok: boolean }).ok, true);
+  assert.deepEqual(posted, []);
+});
+
+test("19.1 sqlStore: Complete and No-show write the student row in the same statement (consultation, active student only); Delayed and the link don't", async () => {
+  const seen: string[] = [];
+  const client = {
+    $queryRaw: async (query: TemplateStringsArray | { sql: string }, ...values: unknown[]) => {
+      if ("sql" in query) {
+        seen.push(query.sql);
+        return query.sql.includes('AS "studentId"') ? [{ studentId: 21 }] : [{ deactivated: false }];
+      }
+      // Bound values too: the event code is one.
+      const parts = values.map((v) =>
+        v && typeof v === "object" && "sql" in v && "values" in v ? `${String(v.sql)} ${(v.values as unknown[]).join(" ")}` : "$",
+      );
+      seen.push([query.join("$"), ...parts].join(" ").replace(/\s+/g, " "));
+      if (seen.at(-1)?.includes('AS "studentId"')) return [{ studentId: 21 }];
+      if (seen.at(-1)?.includes("FROM users WHERE id")) return [{ deactivated: false }];
+      return [];
+    },
+  } as unknown as Parameters<typeof mod.sqlStore>[0];
+  for (const [action, code] of [["complete", "booking_completed"], ["no_show", "booking_no_show"]] as const) {
+    seen.length = 0;
+    await mod.sqlStore(client).update(action, ID, 7, null, true);
+    assert.equal(seen.length, 1);
+    assert.match(seen[0], /INSERT INTO notifications/);
+    assert.ok(seen[0].includes(code), code);
+    assert.match(seen[0], /purpose = 'consultation'/);
+    assert.match(seen[0], /"deactivatedAt" IS NULL/);
+    assert.match(seen[0], /ON CONFLICT DO NOTHING/);
+  }
+  for (const action of ["delayed", "link"] as const) {
+    seen.length = 0;
+    await mod.sqlStore(client).update(action, ID, 7, null);
+    assert.ok(!seen.some((q) => /INSERT INTO notifications/.test(q)), action);
+  }
 });

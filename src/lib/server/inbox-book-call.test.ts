@@ -24,6 +24,9 @@ let held: Set<number>;
 let inserts: { studentId: number; mode: string; startsAt: string }[];
 let bookResult: (studentId: number, startsAt: string, mode: "online" | "office") => BookedCall | "CONFLICT" | null;
 let events: { studentId: number; event: ChatEvent }[];
+/** 19.1: the actor each insert got (its row's actor), and each post's push. */
+let actors: (number | undefined)[];
+let pushes: (boolean | undefined)[];
 
 const fresh = (): StudentBooking => ({ active: true, journeyId: "j-7", openBooking: null, completed: false });
 
@@ -33,6 +36,8 @@ beforeEach(() => {
   held = new Set([at("2050-08-12T19:00:00")]);
   inserts = [];
   events = [];
+  actors = [];
+  pushes = [];
   bookResult = (studentId, startsAt, mode) => {
     const booking: BookedCall = { id: BOOKING, startsAt, mode, status: "scheduled" };
     students.set(studentId, { ...students.get(studentId)!, openBooking: { ...booking, purpose: "consultation" } });
@@ -43,8 +48,9 @@ beforeEach(() => {
 const store: BookCallStore = {
   student: async (id) => students.get(id) ?? null,
   unavailable: async (starts) => starts.map((d) => d.getTime()).filter((ms) => held.has(ms)),
-  book: async (studentId, mode, startsAt) => {
+  book: async (studentId, mode, startsAt, actorId) => {
     inserts.push({ studentId, mode, startsAt: startsAt.toISOString() });
+    actors.push(actorId);
     return bookResult(studentId, startsAt.toISOString(), mode);
   },
 };
@@ -52,8 +58,9 @@ const deps = () => ({
   getStaff: async () => staff,
   store,
   now: () => NOW,
-  postChatEvent: async (studentId: number, event: ChatEvent) => {
+  postChatEvent: async (studentId: number, event: ChatEvent, options?: { push?: boolean }) => {
     events.push({ studentId, event });
+    pushes.push(options?.push);
     return "sent" as const;
   },
 });
@@ -158,9 +165,35 @@ test("16.1: sqlBookCallStore.book locks the journeys, then refuses a deactivated
     transactions++;
     return fn(run);
   });
-  assert.equal(await store.book(7, "online", new Date(NOW + 86_400_000)), null);
+  assert.equal(await store.book(7, "online", new Date(NOW + 86_400_000), 12), null);
   assert.equal(transactions, 1);
   assert.equal(seen.length, 2);
   assert.match(seen[0], /FROM student_journeys .* ORDER BY id FOR UPDATE/);
   assert.match(seen[1], /FROM users WHERE id = \?::int FOR SHARE/);
+});
+
+test("19.1 Book a call: the row is written with the booking by the session staff, and the line always pushes", async () => {
+  await mod.createBookCallForStudent(deps())(book());
+  assert.deepEqual(actors, [12]);
+  assert.deepEqual(pushes, [true]);
+});
+
+test("19.1 sqlBookCallStore.book with an actor writes the booked row in the booking's transaction, after the insert", async () => {
+  const seen: string[] = [];
+  const inserted = { id: BOOKING, startsAt: new Date(NOW + 86_400_000), mode: "online", status: "scheduled" };
+  const answers: unknown[][] = [[{ id: "j-7" }], [{ deactivated: false }], [inserted], []];
+  const run = async (query: { sql: string; values: unknown[] }) => {
+    seen.push(`${query.sql.replace(/\s+/g, " ")} ${query.values.join(" ")}`);
+    return answers.shift() ?? [];
+  };
+  let transactions = 0;
+  const store = mod.sqlBookCallStore(run, async (fn) => {
+    transactions++;
+    return fn(run);
+  });
+  assert.equal((await store.book(7, "online", new Date(NOW + 86_400_000), 12)) !== null, true);
+  assert.equal(transactions, 1);
+  assert.match(seen[2], /INSERT INTO booking/);
+  assert.match(seen[3], /INSERT INTO notifications .*booking_staff_booked/);
+  assert.match(seen[3], /"deactivatedAt" IS NULL/);
 });

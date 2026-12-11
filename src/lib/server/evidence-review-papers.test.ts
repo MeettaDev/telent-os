@@ -70,7 +70,9 @@ let visaFacts: VisaFacts | null;
 let outcomeKeys: Map<string, string>;
 /** N6: issue dates already set on a paper's files, by paper id. */
 let filesIssued = new Map<string, string[]>();
-const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts"> = {
+const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts" | "notify"> = {
+  // 19.1 student rows: covered in evidence-review-actions.test.ts.
+  async notify() {},
   async outcomes() {
     return (key) => outcomeKeys.get(key) ?? null;
   },
@@ -319,6 +321,7 @@ test("rule 1: deciding one paper of an open attempt writes only the review (pape
     feedback: "Licence number unreadable",
     staffNote: "checked twice",
     reviewerId: REVIEWER,
+    notifyStudent: false,
   });
   assert.equal(w.attemptStatus, null);
   assert.equal(w.stepStatus, null);

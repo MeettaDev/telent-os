@@ -220,14 +220,15 @@ test("setStudentAccountDeactivated reruns its transaction once after a deadlock 
   assert.equal(runs, 1);
 });
 
-test("studentAccountChat: deactivate re-syncs the channel (freeze) first, then revokes tokens", async () => {
+test("studentAccountChat: deactivate re-syncs the channel (freeze) first, then revokes tokens, then removes push devices", async () => {
   const seen: string[] = [];
   const chat = accounts.studentAccountChat({
     ensureStudentChannel: async (id) => void seen.push(`ensure ${id}`),
     revokeTokens: async (id) => void seen.push(`revoke ${id}`),
+    removeDevices: async (id) => void seen.push(`devices ${id}`),
   });
   await chat.studentDeactivated(1288);
-  assert.deepEqual(seen, ["ensure 1288", "revoke 1288"]);
+  assert.deepEqual(seen, ["ensure 1288", "revoke 1288", "devices 1288"]);
   seen.length = 0;
   await chat.studentReactivated(1288);
   assert.deepEqual(seen, ["ensure 1288"]);
@@ -241,6 +242,7 @@ test("studentAccountChat: a student Stream never saw (code 16 or HTTP 404 on rev
     const chat = accounts.studentAccountChat({
       ensureStudentChannel: async () => undefined,
       revokeTokens: async () => Promise.reject(missing),
+      removeDevices: async () => undefined,
     });
     await chat.studentDeactivated(1288);
   }
@@ -254,6 +256,7 @@ test("studentAccountChat: the revoke still runs when the channel sync failed; th
       throw new Error("stream down");
     },
     revokeTokens: async (id) => void seen.push(`revoke ${id}`),
+    removeDevices: async () => undefined,
   });
   await assert.rejects(chat.studentDeactivated(1288), /stream down/);
   assert.deepEqual(seen, ["ensure 1288", "revoke 1288"]);
@@ -262,4 +265,36 @@ test("studentAccountChat: the revoke still runs when the channel sync failed; th
     revokeTokens: async () => Promise.reject(new Error("rate limited")),
   });
   await assert.rejects(revokeFails.studentDeactivated(1288), /rate limited/);
+});
+
+// 19.1: a deactivated student's phones stop getting pushes.
+test("removeStudentDevices: Stream devices first, then the device_tokens rows; a Stream failure keeps the rows", async () => {
+  const seen: string[] = [];
+  const run = async (q: { sql: string; values: unknown[] }) => {
+    seen.push(`${q.sql.replace(/\s+/g, " ").trim()} ${q.values.join(",")}`);
+    return [];
+  };
+  await accounts.removeStudentDevices(1288, { stream: async (id) => void seen.push(`stream ${id}`), run });
+  assert.deepEqual(seen, ["stream 1288", "DELETE FROM device_tokens WHERE user_id = ?::int 1288"]);
+  seen.length = 0;
+  await assert.rejects(
+    accounts.removeStudentDevices(1288, { stream: async () => Promise.reject(new Error("stream down")), run }),
+    /stream down/,
+  );
+  assert.deepEqual(seen, []);
+  // A student Stream never saw has no devices: the rows still go.
+  await accounts.removeStudentDevices(1288, { stream: async () => Promise.reject(Object.assign(new Error("x"), { code: 16 })), run });
+  assert.equal(seen.length, 1);
+});
+
+test("studentAccountChat: a device removal failure is rethrown after the revoke; reactivate never touches devices", async () => {
+  const seen: string[] = [];
+  const chat = accounts.studentAccountChat({
+    ensureStudentChannel: async () => undefined,
+    revokeTokens: async (id) => void seen.push(`revoke ${id}`),
+    removeDevices: async () => Promise.reject(new Error("devices down")),
+  });
+  await assert.rejects(chat.studentDeactivated(1288), /devices down/);
+  assert.deepEqual(seen, ["revoke 1288"]);
+  await chat.studentReactivated(1288);
 });

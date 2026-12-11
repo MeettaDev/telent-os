@@ -93,8 +93,11 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 
 // Chat events the actions posted (13.3), as [studentId, event].
 let events: [number, ChatEvent][] = [];
-const postEvent = async (studentId: number, event: ChatEvent) => {
+// 19.1: the push argument of each post, in order.
+let pushes: (boolean | undefined)[] = [];
+const postEvent = async (studentId: number, event: ChatEvent, options?: { push?: boolean }) => {
   events.push([studentId, event]);
+  pushes.push(options?.push);
   return "sent" as const;
 };
 const actions = () => mod.createPlanActions({ getStaff: async () => staff, store, log: (l) => logged.push(l), postEvent });
@@ -103,6 +106,7 @@ const page = (id = "21") => mod.planPageResponse(id, { getStaff: async () => sta
 beforeEach(() => {
   staff = { userId: 3 };
   events = [];
+  pushes = [];
   found = null;
   options = rawOptions;
   outcome = { ...passing, version: 1 };
@@ -365,6 +369,8 @@ test("sendPlan (13.3): a written send posts one plan_sent event after the statem
   outcome = { ...passing, version: 3, planStatus: "sent", planVersion: 2 };
   await actions().sendPlan(input({ expectedPlanVersion: 2 }));
   assert.deepEqual(events, [[21, { kind: "plan_sent", journeyId: "j-1", version: 3, actorId: 3 }]]);
+  // 19.1: plan sent always pushes (no tickbox).
+  assert.deepEqual(pushes, [true]);
 });
 
 test("sendPlan (13.3): a refused, stale or failed send posts nothing; a chat failure never fails the send", async () => {
@@ -605,20 +611,20 @@ const declineStore: PlanStore = {
   },
 };
 const declineActions = () =>
-  mod.createPlanActions({ getStaff: async () => staff, store: declineStore, log: (l) => logged.push(l), logError: () => {} });
+  mod.createPlanActions({ getStaff: async () => staff, store: declineStore, log: (l) => logged.push(l), logError: () => {}, postEvent });
 const declineInput = (over: Record<string, unknown> = {}) => ({
   studentId: 21, requestId: REQUEST, messageToStudent: "  Hanyang still fits your TOPIK plan.  ", ...over,
 });
 
 beforeEach(() => {
   declined = [];
-  declineAnswer = async () => ({ declined: true, status: "pending" });
+  declineAnswer = async () => ({ declined: true, status: "pending", journeyId: "j-1" });
 });
 
 test("declineChangeRequest: declines as the session staff with the trimmed message and logs ids only", async () => {
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: true });
   assert.deepEqual(declined, [
-    { studentId: 21, requestId: REQUEST, messageToStudent: "Hanyang still fits your TOPIK plan.", staffId: 3 },
+    { studentId: 21, requestId: REQUEST, messageToStudent: "Hanyang still fits your TOPIK plan.", notifyStudent: false, staffId: 3 },
   ]);
   assert.deepEqual(logged, [`plan.change_declined student=21 request=${REQUEST} by=3`]);
 });
@@ -654,7 +660,7 @@ test("declineChangeRequest: 500 characters after trimming is allowed", async () 
 });
 
 test("declineChangeRequest: not on the student's active journey is NOT_FOUND", async () => {
-  declineAnswer = async () => ({ declined: false, status: null });
+  declineAnswer = async () => ({ declined: false, status: null, journeyId: null });
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "NOT_FOUND" });
   assert.deepEqual(logged, []);
 });
@@ -662,10 +668,26 @@ test("declineChangeRequest: not on the student's active journey is NOT_FOUND", a
 test("declineChangeRequest: no longer pending (a retry, or a replacement got there first) is ALREADY_RESOLVED", async () => {
   for (const status of ["declined", "approved", "superseded", "pending"] as const) {
     // "pending" here: the statement saw it pending, but another resolution won the row lock.
-    declineAnswer = async () => ({ declined: false, status });
+    declineAnswer = async () => ({ declined: false, status, journeyId: null });
     assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "ALREADY_RESOLVED" });
   }
   assert.deepEqual(logged, []);
+});
+
+test("declineChangeRequest (19.1): a decline posts change_request_declined, pushing only when ticked", async () => {
+  await declineActions().declineChangeRequest(declineInput({ notifyStudent: true }));
+  await declineActions().declineChangeRequest(declineInput());
+  const event = { kind: "change_request_declined", requestId: REQUEST, journeyId: "j-1", actorId: 3 };
+  assert.deepEqual(events, [[21, event], [21, event]]);
+  assert.deepEqual(pushes, [true, false]);
+  assert.deepEqual(declined.map((d) => d.notifyStudent), [true, false]);
+});
+
+test("declineChangeRequest (19.1): a replay, refusal or bad tickbox posts nothing", async () => {
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null });
+  await declineActions().declineChangeRequest(declineInput({ notifyStudent: true }));
+  assert.deepEqual(await declineActions().declineChangeRequest(declineInput({ notifyStudent: "yes" })), { ok: false, code: "INVALID" });
+  assert.deepEqual(events, []);
 });
 
 test("declineChangeRequest: a store failure is FAILED", async () => {

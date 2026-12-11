@@ -285,6 +285,8 @@ export const reviewInputSchema = z.strictObject({
   reasons: z.array(reasonIdSchema).max(25),
   feedback: optionalText.pipe(z.string().max(2000).optional()),
   staffNote: optionalText.pipe(z.string().max(2000).optional()),
+  /** 19.1: Notify the student (push); unticked by default. */
+  notifyStudent: z.boolean().default(false),
 });
 
 /** A paper-scope reason: a stage check id ("check-2-2") or "other". */
@@ -308,6 +310,8 @@ export const paperReviewInputSchema = z.strictObject({
   reasons: z.array(paperReasonSchema).max(25),
   feedback: optionalText.pipe(z.string().max(2000).optional()),
   staffNote: optionalText.pipe(z.string().max(2000).optional()),
+  /** 19.1: Notify the student (push); unticked by default. */
+  notifyStudent: z.boolean().default(false),
 });
 
 export const decideCodes = [

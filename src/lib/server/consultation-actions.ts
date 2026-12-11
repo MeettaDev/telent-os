@@ -7,6 +7,7 @@ import {
   type BookingActionResult,
 } from "@/features/consultations/types";
 import { postChatEvent } from "./chat-events";
+import { bookingNotification } from "./notifications";
 import { bookingRow, bookingSelect, gridHours } from "./consultations";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
@@ -28,6 +29,8 @@ export type BookingStore = {
     bookingId: string,
     userId: number,
     link?: string | null,
+    /** 19.1: Complete / No-show write the student's row in the same statement; this is its notified. */
+    notify?: boolean,
   ): Promise<unknown>;
   /** The booking row plus `started` (starts_at <= now()), or null. */
   find(bookingId: string): Promise<unknown>;
@@ -73,13 +76,15 @@ const change: Record<
 export const sqlStore = (
   client: Pick<typeof db, "$queryRaw">,
 ): BookingStore => ({
-  async update(action, bookingId, userId, link) {
+  async update(action, bookingId, userId, link, notify = false) {
+    const event = action === "complete" ? "booking_completed" : action === "no_show" ? "booking_no_show" : null;
     const write = async (c: Pick<typeof db, "$queryRaw">) => {
       const rows = await c.$queryRaw<unknown[]>`
         WITH b AS (
           UPDATE booking b ${change[action](userId, link ?? null)} AND b.id = ${bookingId}::uuid
             AND ${ANY_PURPOSE}
           RETURNING b.*)
+          ${event ? sql`, note AS (${bookingNotification(sql`SELECT id FROM b`, { event, actorId: userId, notified: notify })})` : Prisma.empty}
         ${bookingSelect(sql`b`, STARTED)}`;
       return rows[0] ?? null;
     };
@@ -241,7 +246,7 @@ export function createBookingActions({
    * 13.3: after a Complete or No-show write resolved, on consultations only (a practice posts no
    * line). The student is the booking's journey owner. Never throws.
    */
-  async function postOutcome(action: BookingAction | "link", written: unknown, staffId: number) {
+  async function postOutcome(action: BookingAction | "link", written: unknown, staffId: number, push: boolean) {
     if (action !== "complete" && action !== "no_show") return;
     // safeParse: the write already committed, so a bad row must never turn it into an error.
     const parsed = eventRow.safeParse(written);
@@ -253,7 +258,7 @@ export function createBookingActions({
       startsAt: b.startsAt,
       mode: b.mode,
       actorId: staffId,
-    });
+    }, { push });
   }
 
   async function run(
@@ -267,10 +272,10 @@ export function createBookingActions({
         ? meetingLinkInputSchema.safeParse(input)
         : bookingActionInputSchema.safeParse(input);
     if (!parsed.success) return { ok: false, code: "INVALID" };
-    const { bookingId, link } = { link: undefined, ...parsed.data };
+    const { bookingId, link, notifyStudent } = { link: undefined, notifyStudent: false, ...parsed.data };
     let updated: unknown;
     try {
-      updated = await store.update(action, bookingId, staff.userId, link);
+      updated = await store.update(action, bookingId, staff.userId, link, notifyStudent);
     } catch (error) {
       if (isStudentDeactivated(error)) return { ok: false, code: "STUDENT_DEACTIVATED" };
       throw error;
@@ -289,7 +294,7 @@ export function createBookingActions({
       return explain(action, found);
     }
     const booking = bookingRow.parse(updated);
-    await postOutcome(action, updated, staff.userId);
+    await postOutcome(action, updated, staff.userId, notifyStudent);
     return { ok: true, booking };
   }
   return {

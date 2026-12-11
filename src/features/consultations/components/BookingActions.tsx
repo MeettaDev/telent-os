@@ -10,6 +10,8 @@ import {
   markNoShow,
   setMeetingLink,
 } from "@/app/(workspace)/consultations/actions";
+import { NotifyStudentCheckbox } from "@/features/notifications/components";
+import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import { MeetingLinkForm } from "@/features/consultations/components/MeetingLinkForm";
 import { useStaffAction } from "@/features/consultations/hooks/useStaffAction";
 import type {
@@ -45,6 +47,8 @@ export function BookingActions({
   const [open, setOpen] = useState(false);
   // Kept apart from `open` so the title doesn't flip while the dialog fades out.
   const [kind, setKind] = useState<Kind>("complete");
+  const [notify, setNotify] = useState(false);
+  const notifyCopy = useConfirmNotifyCopy();
   const [started, setStarted] = useState(
     () => Date.parse(startsAt) <= Date.now(),
   );
@@ -72,20 +76,23 @@ export function BookingActions({
   const practice = booking.purpose === "interview_practice";
   // A consultation may complete before its start time; a practice and No-show wait for it.
   const completeLocked = !started && practice;
-  const copy =
-    kind === "complete" && practice
-      ? {
-          action: t.complete.action,
-          title: t.purpose.completeTitle,
-          description: t.purpose.completeDescription,
-        }
-      : kind === "complete"
-        ? t.complete
-        : t.noShow;
+  // Practice calls never notify the student: they keep their own copy and no tickbox.
+  const copy = practice
+    ? {
+        action: kind === "complete" ? t.complete.action : t.noShow.action,
+        title: kind === "complete" ? t.purpose.completeTitle : t.noShow.title.replace("{name}", booking.studentName),
+        description: kind === "complete" ? t.purpose.completeDescription : t.noShow.description,
+      }
+    : {
+        action: kind === "complete" ? notifyCopy.actions.complete : notifyCopy.actions.noShow,
+        title: notifyCopy.title(kind === "complete" ? "completed" : "noShow"),
+        description: notifyCopy.description(kind === "complete" ? "completed" : "noShow"),
+      };
   function ask(next: Kind, event: React.MouseEvent<HTMLElement>) {
     if (next === "complete" ? completeLocked : !started) return;
     opener.current = event.currentTarget;
     setKind(next);
+    setNotify(false);
     setOpen(true);
   }
 
@@ -155,7 +162,7 @@ export function BookingActions({
           // Cancel or Escape: the dialog has no Trigger, so return focus to the opening button.
           if (!next) setTimeout(() => opener.current?.focus(), 50);
         }}
-        title={copy.title.replace("{name}", booking.studentName)}
+        title={copy.title}
         description={copy.description}
         confirmLabel={copy.action}
         cancelLabel={t.cancel}
@@ -168,8 +175,8 @@ export function BookingActions({
             kind,
             () =>
               isComplete
-                ? completeBooking({ bookingId })
-                : markNoShow({ bookingId }),
+                ? completeBooking({ bookingId, notifyStudent: !practice && notify })
+                : markNoShow({ bookingId, notifyStudent: !practice && notify }),
             isComplete ? t.completeDone : t.noShowDone,
           );
           setOpen(false);
@@ -180,7 +187,17 @@ export function BookingActions({
             else opener.current.focus();
           }, 50);
         }}
-      />
+      >
+        {!practice && (
+          <NotifyStudentCheckbox
+            checked={notify}
+            disabled={pending !== null}
+            helper={notifyCopy.notifyHelper}
+            label={notifyCopy.notifyLabel}
+            onCheckedChange={setNotify}
+          />
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

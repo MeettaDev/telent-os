@@ -54,7 +54,13 @@ let events: string[];
 /** 09.0 reads: `${stepKey}|${kind}` records present, attempts by step key. */
 let records: Set<string>;
 let attemptCounts: Map<string, number>;
-const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts"> = {
+/** 19.1: student rows written in the transaction. */
+let notes: Parameters<DecideTx["notify"]>[0][] = [];
+const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts" | "notify"> = {
+  async notify(row) {
+    events.push("notify");
+    notes.push(row);
+  },
   async outcomes() {
     return () => null;
   },
@@ -147,6 +153,7 @@ beforeEach(() => {
   reviews = new Map();
   writes = [];
   events = [];
+  notes = [];
   const task = (
     id: string,
     key: string,
@@ -282,6 +289,7 @@ test("approve: review, attempt approved, step completed, task completed, current
     `attempt:J:${SUB}`,
     "checklist:C2",
     `chat:${SUB}:null`,
+    "notify",
     "commit",
   ]);
   const [w] = writes;
@@ -294,6 +302,7 @@ test("approve: review, attempt approved, step completed, task completed, current
     feedback: null,
     staffNote: "looks fine",
     reviewerId: REVIEWER,
+    notifyStudent: false,
   });
   assert.equal(w.attemptStatus, "approved");
   assert.equal(w.stepStatus, "completed");
@@ -347,6 +356,7 @@ test("fix: attempt and step changes_requested, task current, reasons = fix check
     feedback: "Your passport must be valid for 6 months.",
     staffNote: null,
     reviewerId: REVIEWER,
+    notifyStudent: false,
   });
   assert.equal(w.attemptStatus, "changes_requested");
   assert.equal(w.stepStatus, "changes_requested");
@@ -633,14 +643,17 @@ test("LATER_STEP_STARTED: Request a new copy of TB once visa papers has an attem
 // --- chat events (13.3 contract in chat-events.ts) ----------------------------------------------
 
 let posted: [number, unknown][];
+let pushes: (boolean | undefined)[];
 const chatDeps = () => {
   posted = [];
+  pushes = [];
   return {
     getStaff: async () => ({ userId: 42 }),
     store,
-    postEvent: async (studentId: number, event: unknown) => {
+    postEvent: async (studentId: number, event: unknown, options?: { push?: boolean }) => {
       events.push("post");
       posted.push([studentId, event]);
+      pushes.push(options?.push);
       return "sent" as const;
     },
   };
@@ -712,6 +725,9 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
   const own = new Map<string, ReviewAt[]>();
   const sent: [number, unknown][] = [];
   const order: string[] = [];
+  const pushed: (boolean | undefined)[] = [];
+  const posts: string[] = [];
+  const notes: Parameters<DecideTx["notify"]>[0][] = [];
   const paperStore: DecideStore = {
     async transact(fn) {
       const result = await fn({
@@ -745,7 +761,10 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
         },
         ...extras,
         async chatFacts(_attemptId, paperId) {
-          return { studentId: 77, version: 1, title: { en: paperId ? TITLES[paperId] : "?", mm: "" } };
+          return { studentId: 77, version: 1, title: { en: paperId ? TITLES[paperId] : "Legalized papers", mm: "" } };
+        },
+        async notify(row) {
+          notes.push(row);
         },
         async write(w) {
           const id = `rev-${w.review.sequence}`;
@@ -753,7 +772,7 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
           history.push({ paperCode: code, status: w.review.status });
           own.set(w.review.paperId!, [
             ...(own.get(w.review.paperId!) ?? []),
-            { id, sequence: w.review.sequence, reviewerId: w.review.reviewerId, reviewerName: "Staff", status: w.review.status, reviewedAt: "2026-12-03T00:00:00.000Z" },
+            { id, sequence: w.review.sequence, reviewerId: w.review.reviewerId, reviewerName: "Staff", status: w.review.status, reviewedAt: "2026-12-03T00:00:00.000Z", notifyStudent: w.review.notifyStudent ?? false },
           ]);
           state.reviewCount += 1;
           if (w.attemptStatus) state.status = w.attemptStatus;
@@ -774,15 +793,19 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
       {
         getStaff: async () => ({ userId }),
         store: paperStore,
-        postEvent: async (studentId: number, event: unknown) => {
+        postEvent: async (studentId: number, event: unknown, options?: { push?: boolean }) => {
           order.push("post");
           sent.push([studentId, event]);
+          pushed.push(options?.push);
+          posts.push(`start:${options?.push}`);
+          await new Promise((r) => setImmediate(r));
+          posts.push(`end:${options?.push}`);
           return "sent" as const;
         },
       },
     );
   const fixOf = { decision: "changes_requested", reasons: ["other"], feedback: "Blurry" };
-  return { run, sent, order, fixOf };
+  return { run, sent, order, fixOf, pushed, posts, notes };
 }
 const line = (kind: string, reviewId: string, title: string, actorId = 42) => [
   77,
@@ -870,4 +893,74 @@ test("16.1: a decision on a deactivated student is STUDENT_DEACTIVATED, nothing 
   );
   assert.equal(writes.length, before);
   assert.deepEqual(posted, []);
+});
+
+// --- 19.1 student rows and push ------------------------------------------------------------------
+
+test("19.1 attempt Approve (ticked): stores the tick, writes one review_approved row in the tx, pushes", async () => {
+  const deps = chatDeps();
+  assert.equal((await mod.decideSubmission(approve({ notifyStudent: true }), deps)).ok, true);
+  assert.equal(writes[0].review.notifyStudent, true);
+  assert.deepEqual(notes, [{
+    attemptId: SUB, eventCode: "review_approved", actorId: 42, notified: true, dedupeKey: "review-review-new",
+    payload: { reviewId: "review-new", title: { en: "Passport copy", mm: "" }, attempt: 2 },
+  }]);
+  assert.ok(events.indexOf("notify") < events.indexOf("commit"));
+  assert.deepEqual(pushes, [true]);
+});
+
+test("19.1 attempt Fix (unticked by default): review_fix with the reason ids, a row but a silent line", async () => {
+  const deps = chatDeps();
+  assert.equal((await mod.decideSubmission(fix(), deps)).ok, true);
+  assert.equal(writes[0].review.notifyStudent, false);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].eventCode, "review_fix");
+  assert.equal(notes[0].notified, false);
+  assert.deepEqual(notes[0].payload.reasonIds, ["guidance-3"]);
+  assert.deepEqual(pushes, [false]);
+});
+
+test("19.1 a replayed or refused decision writes no row; a bad tickbox is INVALID", async () => {
+  attempt = { ...attempt!, status: "changes_requested", stepStatus: "changes_requested", reviewCount: 1 };
+  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "changes_requested", reviewedAt: "2026-12-02T04:00:00.000Z" });
+  const deps = chatDeps();
+  assert.equal((await mod.decideSubmission(fix({ notifyStudent: true }), deps)).ok, true);
+  assert.deepEqual(await mod.decideSubmission(fix({ notifyStudent: "yes" }), deps), { ok: false, code: "INVALID" });
+  assert.deepEqual(notes, []);
+  assert.deepEqual(posted, []);
+});
+
+test("19.1 paper scope: decisions before the close write no row; the close writes one papers_closed and pushes one line if any paper was ticked", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a, { notifyStudent: true });
+  await w.run(PP.b, w.fixOf, 43);
+  assert.deepEqual(w.notes, []);
+  assert.equal((await w.run(PP.c)).ok, true);
+  assert.deepEqual(w.notes, [{
+    attemptId: PA, eventCode: "papers_closed", actorId: 42, notified: true, dedupeKey: `attempt-${PA}-close-3`,
+    payload: { title: { en: "Legalized papers", mm: "" }, attempt: 1, approved: 2, fix: 1 },
+  }]);
+  // Three lines; only the closing paper's pushes, and it is posted first, alone; the rest together.
+  assert.equal(w.sent.length, 3);
+  assert.deepEqual(w.pushed, [true, false, false]);
+  assert.deepEqual(w.posts, ["start:true", "end:true", "start:false", "start:false", "end:false", "end:false"]);
+});
+
+test("19.1 paper scope: nothing ticked → the row is not notified and every line is silent", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a);
+  await w.run(PP.b);
+  await w.run(PP.c);
+  assert.equal(w.notes.length, 1);
+  assert.equal(w.notes[0].notified, false);
+  assert.deepEqual(w.pushed, [false, false, false]);
+});
+
+test("19.1 paper scope: a tick changed away before the close doesn't count (the paper's final review decides)", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a, { notifyStudent: true });
+  await w.run(PP.a, w.fixOf);
+  await w.run(PP.b);
+  await w.run(PP.c);
+  assert.equal(w.notes[0].notified, false);
 });

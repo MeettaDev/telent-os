@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { declineChangeRequest } from "@/app/(workspace)/students/actions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { NotifyStudentCheckbox } from "@/features/notifications/components";
+import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import { StudentDialogFrame } from "@/features/students/components/StudentDialogFrame";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
 import { studentKeys } from "@/features/students/queries";
@@ -33,6 +35,8 @@ export function DeclineChangeDialog({
   const id = useId();
   const [message, setMessage] = useState("");
   const [touched, setTouched] = useState(false);
+  const [notify, setNotify] = useState(false);
+  const notifyCopy = useConfirmNotifyCopy();
   const [error, setError] = useState<string | null>(null);
   const empty = message.trim() === "";
 
@@ -43,6 +47,7 @@ export function DeclineChangeDialog({
           studentId,
           requestId,
           messageToStudent: message,
+          notifyStudent: notify,
         });
       } catch {
         return { ok: false as const, code: "NETWORK" as const };
@@ -157,6 +162,13 @@ export function DeclineChangeDialog({
             {t.required}
           </p>
         )}
+        <NotifyStudentCheckbox
+          checked={notify}
+          disabled={decline.isPending}
+          helper={notifyCopy.notifyHelper}
+          label={notifyCopy.notifyLabel}
+          onCheckedChange={setNotify}
+        />
       </form>
     </StudentDialogFrame>
   );

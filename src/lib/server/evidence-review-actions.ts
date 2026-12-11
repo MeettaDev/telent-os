@@ -48,17 +48,18 @@ import {
 } from "./evidence-review-tx";
 
 /** A review row written in the transaction, as its 13.3 chat event (posted after the commit). */
-type Written = { studentId: number; event: ChatEvent };
+type Written = { studentId: number; event: ChatEvent; push: boolean };
 
 /** Collects the chat event of the review just written (inside the transaction, after the write). */
 async function collect(
   sink: Written[],
   tx: DecideTx,
-  w: { reviewId: string; attemptId: string; paperId: string | null; status: string; actorId: number },
+  w: { reviewId: string; attemptId: string; paperId: string | null; status: string; actorId: number; push?: boolean },
 ) {
   const facts = await tx.chatFacts(w.attemptId, w.paperId);
-  if (!facts) return;
+  if (!facts) return null;
   sink.push({
+    push: w.push ?? false,
     studentId: facts.studentId,
     event: {
       kind: w.status === "approved" ? "paper_approved" : "paper_fix_requested",
@@ -69,6 +70,7 @@ async function collect(
       actorId: w.actorId,
     },
   });
+  return facts;
 }
 
 // decideSubmission: one transaction under the journey lock. Attempt scope (07.2): Approve, Request
@@ -264,13 +266,31 @@ export async function decide(
         feedback: approve ? null : (input.feedback ?? null),
         staffNote: input.staffNote ?? null,
         reviewerId,
+        notifyStudent: input.notifyStudent,
       },
       attemptStatus: input.decision,
       stepStatus,
       ...(await settleStep(tx, journey, checklistId, attempt.stepId, stepStatus)),
       issuedOn: null,
     });
-    await collect(sink, tx, { reviewId, attemptId: attempt.id, paperId: null, status: input.decision, actorId: reviewerId });
+    const facts = await collect(sink, tx, {
+      reviewId, attemptId: attempt.id, paperId: null, status: input.decision, actorId: reviewerId, push: input.notifyStudent,
+    });
+    // 19.1: the student's row, in this transaction.
+    if (facts)
+      await tx.notify({
+        attemptId: attempt.id,
+        eventCode: approve ? "review_approved" : "review_fix",
+        actorId: reviewerId,
+        notified: input.notifyStudent,
+        dedupeKey: `review-${reviewId}`,
+        payload: {
+          reviewId,
+          title: facts.title,
+          attempt: facts.version,
+          ...(approve ? {} : { reasonIds: reasonsOf(input, checkIds) }),
+        },
+      });
     return { ok: true, reviewId, sequence: next };
   });
 }
@@ -345,7 +365,7 @@ async function decidePaper(
     const reviewId = await tx.write({
       journeyId: journey.journeyId,
       attempt,
-      review: { ...plan.review, sequence },
+      review: { ...plan.review, sequence, notifyStudent: input.notifyStudent },
       attemptStatus: plan.attemptStatus,
       stepStatus,
       ...(await settleStep(tx, journey, checklistId, attempt.stepId, stepStatus)),
@@ -354,17 +374,40 @@ async function decidePaper(
     // Chat (B1): only the decision that closes the attempt posts, one line per paper of the
     // attempt from its final review on it (this one for the decided paper). A decision on an open
     // attempt and a reopen post nothing.
+    // 19.1: one papers_closed row; only the closing paper's line pushes, when any paper's final
+    // review in the attempt was ticked.
     if (input.intent === "decide" && plan.attemptStatus !== null) {
       const sent = state.attempts.find((a) => a.id === attempt.id);
       const codes = sent ? historyOf(sent).papers : [];
+      const finals: { paperId: string; id: string; status: string; reviewerId: number; notifyStudent: boolean }[] = [];
       for (const paper of state.papers.filter((p) => codes.includes(p.code))) {
         const last =
           paper.id === input.paperId
-            ? { id: reviewId, status: plan.review.status, reviewerId }
+            ? { id: reviewId, status: plan.review.status, reviewerId, notifyStudent: input.notifyStudent }
             : (await tx.paperReviews(attempt.id, paper.id)).at(-1);
-        if (last)
-          await collect(sink, tx, { reviewId: last.id, attemptId: attempt.id, paperId: paper.id, status: last.status, actorId: last.reviewerId });
+        if (last) finals.push({ ...last, paperId: paper.id, notifyStudent: last.notifyStudent ?? false });
       }
+      const ticked = finals.some((f) => f.notifyStudent);
+      for (const f of finals)
+        await collect(sink, tx, {
+          reviewId: f.id, attemptId: attempt.id, paperId: f.paperId, status: f.status, actorId: f.reviewerId,
+          push: ticked && f.paperId === input.paperId,
+        });
+      const step = await tx.chatFacts(attempt.id, null);
+      if (step)
+        await tx.notify({
+          attemptId: attempt.id,
+          eventCode: "papers_closed",
+          actorId: reviewerId,
+          notified: ticked,
+          dedupeKey: `attempt-${attempt.id}-close-${sequence}`,
+          payload: {
+            title: step.title,
+            attempt: step.version,
+            approved: finals.filter((f) => f.status === "approved").length,
+            fix: finals.filter((f) => f.status !== "approved").length,
+          },
+        });
     }
     return { ok: true, reviewId, sequence };
   });
@@ -441,6 +484,11 @@ export async function decideSubmission(
     if (isStudentDeactivated(error)) return fail("STUDENT_DEACTIVATED");
     throw error;
   }
-  for (const w of written) await postEvent(w.studentId, w.event);
+  // The one pushing line first, so it lands before the silent ones; each post has its own timeout
+  // and never throws.
+  const post = (w: Written) => postEvent(w.studentId, w.event, { push: w.push });
+  const pushing = written.find((w) => w.push);
+  if (pushing) await post(pushing);
+  await Promise.all(written.filter((w) => w !== pushing).map(post));
   return result;
 }

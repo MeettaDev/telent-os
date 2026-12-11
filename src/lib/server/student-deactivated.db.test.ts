@@ -196,7 +196,7 @@ test("db: every guarded staff write refuses a deactivated student", opts, async 
       intake.updateUnclaimed({ studentId, name: "Renamed", email: `db-test-${randomUUID()}@meetta.test` }),
     );
     await refuses(run, "plan decline", () =>
-      plan.decline({ studentId, requestId: id, messageToStudent: "No", staffId }),
+      plan.decline({ studentId, requestId: id, messageToStudent: "No", notifyStudent: false, staffId }),
     );
     await refuses(run, "plan withdraw", () => plan.withdraw({ studentId, expectedPlanVersion: 1, staffId }));
     await refuses(run, "plan confirm", () => m.confirm.sqlConfirmTx(run).journey(journeyId, 1));
@@ -209,7 +209,7 @@ test("db: every guarded staff write refuses a deactivated student", opts, async 
     await run(sql`SAVEPOINT book`);
     const tomorrow = new Date(Date.now() + 26 * 3600_000);
     tomorrow.setUTCMinutes(0, 0, 0);
-    assert.equal(await m.bookCall.sqlBookCallStore(run).book(studentId, "office", tomorrow), null);
+    assert.equal(await m.bookCall.sqlBookCallStore(run).book(studentId, "office", tomorrow, staffId), null);
     await run(sql`ROLLBACK TO SAVEPOINT book`);
   });
 });

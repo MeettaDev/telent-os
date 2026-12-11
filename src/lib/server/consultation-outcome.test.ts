@@ -8,6 +8,7 @@ import type {
   LockedJourney,
   OutcomeRow,
   OutcomeStore,
+  OutcomeTx,
   WalkInState,
 } from "./consultation-outcome";
 
@@ -37,6 +38,9 @@ let journeyActive: boolean;
 let logged: string[];
 let posted: [number, ChatEvent][];
 let postResult: "sent" | "failed";
+/** 19.1: student rows written in the transaction, and each post's push. */
+let notes: Parameters<OutcomeTx["notify"]>[0][];
+let pushes: (boolean | undefined)[];
 /** 16.1: the student carries the deactivated marker. */
 let closed: boolean;
 
@@ -78,6 +82,12 @@ const store: OutcomeStore = {
       },
       async insertOutcome(row) {
         outcomes.push(row);
+        return `o-${outcomes.length}`;
+      },
+      async notify(row) {
+        // Inside the transaction (the fake logs "commit" after fn returns).
+        assert.notEqual(events.at(-1), "commit");
+        notes.push(row);
       },
       async setNextAction(journeyId, staffId, next) {
         nextActions.push({ journeyId, staffId, next });
@@ -118,6 +128,8 @@ beforeEach(() => {
   posted = [];
   postResult = "sent";
   closed = false;
+  notes = [];
+  pushes = [];
 });
 
 const actions = () =>
@@ -126,10 +138,11 @@ const actions = () =>
     store,
     log: (line) => logged.push(line),
     now: () => NOW,
-    postEvent: async (studentId, event) => {
+    postEvent: async (studentId, event, options) => {
       // Never inside the transaction: the fake store has already logged "commit".
       assert.equal(events.at(-1), "commit");
       posted.push([studentId, event]);
+      pushes.push(options?.push);
       return postResult;
     },
   });
@@ -278,9 +291,11 @@ test("each outcome sets the next action in the table; Not eligible clears it", a
   }
 });
 
-test("Completed before the start time is NOT_STARTED; a changed start is BOOKING_CHANGED", async () => {
+test("Completed before the start time is allowed; a changed start is BOOKING_CHANGED", async () => {
   booking = { ...booking!, started: false };
-  assert.deepEqual(await actions().recordOutcome(completed()), { ok: false, code: "NOT_STARTED" });
+  assert.equal((await actions().recordOutcome(completed())).ok, true);
+  outcomes.length = 0;
+  nextActions.length = 0;
   booking = { ...booking!, startsAt: "2026-10-06T07:30:00.000Z", started: true };
   assert.deepEqual(await actions().recordOutcome(completed()), { ok: false, code: "BOOKING_CHANGED" });
   assert.deepEqual(outcomes, []);
@@ -663,7 +678,7 @@ test("13.3 No-show posts consultation_no_show; a correction posts the new kind",
 test("13.3 reschedule posts consultation_rescheduled with the new and previous start", async () => {
   await actions().rescheduleBooking(move());
   assert.deepEqual(posted, [
-    [21, { kind: "consultation_rescheduled", bookingId: BOOKING, startsAt: NEW, previousStartsAt: STARTS, mode: "online", actorId: STAFF }],
+    [21, { kind: "consultation_rescheduled", bookingId: BOOKING, startsAt: NEW, previousStartsAt: STARTS, mode: "online", moveId: "o-1", actorId: STAFF }],
   ]);
 });
 
@@ -681,7 +696,7 @@ test("13.3 a chat failure never changes the result", async () => {
 
 test("13.3 refused, retried, rolled-back or forbidden saves post nothing", async () => {
   booking = { ...booking!, started: false };
-  await actions().recordOutcome(completed()); // NOT_STARTED
+  await actions().recordOutcome(noShow()); // NOT_STARTED
   booking = { ...booking!, started: true, latest: fresh() };
   await actions().recordOutcome(completed()); // a double tap: no write
   booking = { ...booking!, latest: null, startsAt: NEW };
@@ -694,6 +709,51 @@ test("13.3 refused, retried, rolled-back or forbidden saves post nothing", async
   staff = null;
   await actions().recordOutcome(completed()); // FORBIDDEN
   assert.deepEqual(posted, []);
+});
+
+// --- 19.1 student rows and push ---
+
+test("19.1 Completed / No-show: the row is written in the transaction with the tick; the line pushes only when ticked", async () => {
+  await actions().recordOutcome(completed({ notifyStudent: true }));
+  booking = { ...booking!, status: "scheduled" };
+  await actions().recordOutcome(noShow());
+  assert.deepEqual(notes, [
+    { bookingId: BOOKING, event: "booking_completed", actorId: STAFF, notified: true },
+    { bookingId: BOOKING, event: "booking_no_show", actorId: STAFF, notified: false },
+  ]);
+  assert.deepEqual(pushes, [true, false]);
+});
+
+test("19.1 Move always pushes; its row and line are keyed on the moved outcome row", async () => {
+  await actions().rescheduleBooking(move());
+  assert.deepEqual(notes, [
+    { bookingId: BOOKING, event: "booking_staff_moved", actorId: STAFF, notified: true, move: { id: "o-1", fromStartsAt: STARTS } },
+  ]);
+  assert.deepEqual(pushes, [true]);
+});
+
+test("19.1 Change outcome and walk-in write no row, never push and take no tickbox; a bad tickbox is INVALID", async () => {
+  booking = { ...booking!, status: "completed" };
+  await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now", routeId: null, notes: null });
+  await actions().recordWalkIn(walk());
+  assert.deepEqual(notes, []);
+  assert.deepEqual(pushes, [false, false]);
+  assert.deepEqual(
+    await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now", routeId: null, notes: null, notifyStudent: true }),
+    { ok: false, code: "INVALID" },
+  );
+  assert.deepEqual(await actions().recordOutcome(completed({ notifyStudent: 1 })), { ok: false, code: "INVALID" });
+  assert.deepEqual(await actions().recordWalkIn(walk({ notifyStudent: true })), { ok: false, code: "INVALID" });
+});
+
+test("19.1 a retry or refusal writes no row", async () => {
+  booking = { ...booking!, latest: fresh() };
+  await actions().recordOutcome(completed({ notifyStudent: true })); // a double tap
+  booking = { ...booking!, latest: null, started: false };
+  await actions().recordOutcome(noShow({ notifyStudent: true })); // NOT_STARTED
+  booking = { ...booking!, startsAt: NEW, started: true };
+  await actions().rescheduleBooking(move()); // already moved
+  assert.deepEqual(notes, []);
 });
 
 // 16.1 (user decision): a past booking's outcome still records on a deactivated student; moving a
@@ -736,4 +796,11 @@ test("16.1: reschedule and walk-in on a deactivated student are STUDENT_DEACTIVA
   assert.deepEqual(outcomes, []);
   assert.deepEqual(posted, []);
   assert.deepEqual(logged, []);
+});
+
+test("Completed with a date and hour saves that Yangon time on the booking", async () => {
+  const result = await actions().recordOutcome(completed({ date: "2026-10-07", hour: 15 }));
+  assert.equal(result.ok, true);
+  const change = JSON.stringify({ status: "completed", staffId: STAFF, startsAt: "2026-10-07T08:30:00.000Z" });
+  assert.ok(events.includes(`setBooking:${BOOKING}:${change}`));
 });

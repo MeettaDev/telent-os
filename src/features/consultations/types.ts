@@ -98,7 +98,11 @@ export type ConsultationBlock = z.infer<typeof consultationBlockSchema>;
 
 // ---- 03.5 staff actions and the My Work tile (feature doc 03.5) ----
 
-export const bookingActionInputSchema = z.strictObject({ bookingId: z.uuid() });
+export const bookingActionInputSchema = z.strictObject({
+  bookingId: z.uuid(),
+  /** 19.1: Notify the student on Complete / No-show (push); unticked by default, ignored by Delayed. */
+  notifyStudent: z.boolean().default(false),
+});
 /** Trimmed; empty clears the link (null). Otherwise an https URL of at most 500 characters. */
 export const meetingLinkInputSchema = z.strictObject({
   bookingId: z.uuid(),

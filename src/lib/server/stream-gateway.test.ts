@@ -46,3 +46,28 @@ test("errorTag: name and code as before, plus the HTTP status and the cause's co
   assert.equal(mod.errorTag(err({ code: 9, metadata: { responseCode: 429 } }, "Too many requests for user Nang Mya")), "error=Error code=9 status=429");
   assert.equal(mod.errorTag(null), "error=unknown code=none");
 });
+
+// 19.1: a line pushes only with mentionedUsers; otherwise silent with skip_push, as before.
+test("systemMessageRequest: push sends mentioned_users and no skip_push; a silent line keeps skip_push", () => {
+  const custom = { meetta_event: { kind: "plan_sent" as const, journeyId: "j1", version: 1 } };
+  assert.deepEqual(mod.systemMessageRequest({ id: "a", text: "t", silent: false, mentionedUsers: ["7"], custom }), {
+    message: { id: "a", text: "t", silent: false, user_id: "meetta", mentioned_users: ["7"], custom },
+  });
+  assert.deepEqual(mod.systemMessageRequest({ id: "a", text: "t", silent: true, custom }), {
+    message: { id: "a", text: "t", silent: true, user_id: "meetta", custom },
+    skip_push: true,
+  });
+});
+
+test("removeDevices: deletes every Stream device of the user, by id and user; none is a no-op", async () => {
+  const deleted: { id: string; user_id?: string }[] = [];
+  const api = {
+    listDevices: async ({ user_id }: { user_id?: string }) => ({
+      devices: user_id === "7" ? [{ id: "tok-a" }, { id: "tok-b" }] : [],
+    }),
+    deleteDevice: async (request: { id: string; user_id?: string }) => void deleted.push(request),
+  };
+  await mod.removeDevices(api, 7);
+  await mod.removeDevices(api, 8);
+  assert.deepEqual(deleted, [{ id: "tok-a", user_id: "7" }, { id: "tok-b", user_id: "7" }]);
+});

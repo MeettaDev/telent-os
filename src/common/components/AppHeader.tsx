@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CircleHelp, Menu, Moon, Sun } from "lucide-react";
+import { CircleHelp, Menu, Moon, Sun } from "lucide-react";
 
 import { ParamSearchInput } from "@/common/components/ParamSearchInput";
 import { useAppShellStore } from "@/common/stores/app-shell-store";
@@ -85,16 +85,6 @@ export function AppHeader({
         type="button"
       >
         <CircleHelp className="size-4" />
-      </button>
-      <button
-        aria-label={dictionary.dashboard.notifications}
-        className="group relative flex size-10 cursor-pointer items-center justify-center rounded-full border border-transparent bg-muted/50 text-muted-foreground transition-colors hover:border-primary/20 hover:bg-primary-tint hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
-        type="button"
-      >
-        <Bell className="size-5 transition-transform group-hover:-rotate-6 motion-reduce:transition-none" />
-        <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-bold leading-none tabular-nums text-white ring-2 ring-card">
-          {variant === "admin" ? 5 : 3}
-        </span>
       </button>
       <UserProfileMenu />
     </header>

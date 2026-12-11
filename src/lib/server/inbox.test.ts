@@ -413,3 +413,44 @@ test("thread detail: Stream down is a 503; the header is not served without a ch
   assert.equal(status, 503);
   assert.deepEqual(body, { error: "chat_unavailable" });
 });
+
+// 19.1: one waiting-thread read per server for 30 s, shared by the bell, the Inbox and Today.
+test("createThreadCache: one read per window, shared by concurrent callers; a failure is not kept", async () => {
+  let now = 0;
+  let reads = 0;
+  let fail = false;
+  const cache = mod.createThreadCache({
+    ttlMs: 30_000,
+    now: () => now,
+    read: async () => {
+      reads += 1;
+      if (fail) throw new Error("stream down");
+      return [channel(7, msg("7", 1))];
+    },
+  });
+  const [a, b] = await Promise.all([cache.get(), cache.get()]);
+  assert.equal(a, b);
+  assert.equal(reads, 1);
+  now = 29_999;
+  await cache.get();
+  assert.equal(reads, 1);
+  now = 30_000;
+  fail = true;
+  await assert.rejects(cache.get());
+  fail = false;
+  assert.equal((await cache.get()).get("student-7")?.messages.length, 1);
+  assert.equal(reads, 3);
+});
+
+// The 30 s cache serves one staff member's Stream read to every staff member: a viewer-specific
+// field (read state, unread count, own reactions) would leak between staff. A new field fails to
+// compile here until someone decides it is viewer-independent.
+test("the cached ChannelThread carries only viewer-independent fields", () => {
+  const threadFields: Record<keyof ChannelThread, true> = { channelId: true, messages: true };
+  const messageFields: Record<keyof ChatMessage, true> = {
+    id: true, userId: true, text: true, at: true, deleted: true, attachments: true, event: true, staffEvent: true, actionPreview: true,
+  };
+  const thread = channel(7, msg("7", 1));
+  assert.deepEqual(Object.keys(thread).sort(), Object.keys(threadFields).sort());
+  for (const m of thread.messages) for (const key of Object.keys(m)) assert.ok(key in messageFields, key);
+});

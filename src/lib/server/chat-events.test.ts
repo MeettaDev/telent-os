@@ -33,8 +33,11 @@ let logged: string[];
 let failWith: { name: string; code: number } | null;
 let hang: boolean;
 let secret: () => string;
+/** 19.1: students whose notify_tasks is off (no row = on). */
+let tasksOff: Set<number>;
 
 beforeEach(() => {
+  tasksOff = new Set();
   sent = [];
   stored = new Set();
   channels = new Set(["student-7"]);
@@ -79,11 +82,13 @@ const events = () => {
       return "sent";
     },
     secret: () => secret(),
+    notifyTasks: async (id) => !tasksOff.has(id),
     timeoutMs: 20,
     log: (line) => void logged.push(line),
   });
 };
-const post = (studentId: number, event: unknown) => events().postChatEvent(studentId, event as ChatEvent);
+const post = (studentId: number, event: unknown, options?: { push?: boolean }) =>
+  events().postChatEvent(studentId, event as ChatEvent, options);
 
 test("message ids match meetta-v3's test vectors exactly", () => {
   const id = (event: ChatEvent) => mod.chatEventMessageId(event, SECRET);
@@ -98,6 +103,15 @@ test("message ids match meetta-v3's test vectors exactly", () => {
   assert.equal(
     id({ kind: "introduction", studentId: 7, bookingId, startsAt, mode: "online" }),
     "event-intro-7-4c10804e456b5a4676c56dd52a854a84",
+  );
+  // 19.1
+  assert.equal(
+    id({ kind: "change_request_declined", requestId: "r1", journeyId: "j1", actorId: 1 }),
+    "event-change-r1-declined-a1d75cd9134b4e3c4d654ff9108017b2",
+  );
+  assert.equal(
+    id({ kind: "consultation_rescheduled", bookingId, startsAt, mode: "online", previousStartsAt: "2026-08-10T03:00:00.000Z", moveId: "m1" }),
+    "event-booking-3f1c2a4e-1b2c-4d5e-8f90-1234567890ab-moved-m1-5c1ca5570f067bb1fa7e9abfcfa5ce78",
   );
 });
 
@@ -240,4 +254,45 @@ test("channel missing and deactivated by the recheck: skipped, never ensured", a
   recheck = [false];
   assert.equal(await post(7, staffEvents[0][0]), "skipped");
   assert.deepEqual(ensured, []);
+});
+
+// 19.1 push rule: the writer passes push (tick or always-push action) after commit; postChatEvent
+// sends non-silent only when the student is active and notify_tasks is on.
+test("19.1: push with notify_tasks on posts non-silent, mentioning the student", async () => {
+  const [[event, text]] = staffEvents;
+  assert.equal(await post(7, event, { push: true }), "sent");
+  assert.deepEqual(sent, [
+    { channelId: "student-7", message: { id: mod.chatEventMessageId(event, SECRET), text, silent: false, mentionedUsers: ["7"], custom: { meetta_event: event } } },
+  ]);
+});
+
+test("19.1: push with notify_tasks off, or no push, stays silent with no mention", async () => {
+  const [[event]] = staffEvents;
+  tasksOff.add(7);
+  assert.equal(await post(7, event, { push: true }), "sent");
+  assert.equal(await post(8, { ...event, bookingId: journeyId }, { push: false }), "sent");
+  assert.deepEqual(sent.map((s) => [s.message.silent, s.message.mentionedUsers]), [[true, undefined], [true, undefined]]);
+});
+
+test("19.1: the introduction never pushes, even when the booked line does", async () => {
+  const booked: ChatEvent = { kind: "consultation_booked", bookingId, startsAt, mode: "online", actorId: 1 };
+  assert.equal(await post(7, booked, { push: true }), "sent");
+  assert.deepEqual(sent.map((s) => [s.message.custom.meetta_event.kind, s.message.mentionedUsers]), [
+    ["consultation_booked", ["7"]],
+    ["introduction", undefined],
+  ]);
+});
+
+test("19.1: change_request_declined has its own id and fallback; a move's id is the moved outcome row id", async () => {
+  const requestId = "a1b2c3d4-1b2c-4d5e-8f90-1234567890ab";
+  const declined: ChatEvent = { kind: "change_request_declined", requestId, journeyId, actorId: 1 };
+  assert.equal(await post(7, declined), "sent");
+  assert.equal(sent[0].message.text, "Your plan change request was declined.");
+  assert.match(sent[0].message.id, new RegExp(`^event-change-${requestId}-declined-[0-9a-f]{32}$`));
+  const moved = (moveId: string): ChatEvent => ({
+    kind: "consultation_rescheduled", bookingId, startsAt, previousStartsAt: startsAt, mode: "online", moveId, actorId: 1,
+  });
+  // A→B→A: the same time again is a new move, so a new line.
+  assert.match(mod.chatEventMessageId(moved("m1"), SECRET), new RegExp(`^event-booking-${bookingId}-moved-m1-`));
+  assert.notEqual(mod.chatEventMessageId(moved("m1"), SECRET), mod.chatEventMessageId(moved("m3"), SECRET));
 });
