@@ -104,6 +104,7 @@
     "logout": "Log out",
     "today": "Today",
     "inbox": "Inbox",
+    "announcements": "Announcements",
     "universities": "Universities",
     "employers": "Employers",
     "routes": "Routes",
@@ -1797,6 +1798,51 @@
     "bookingOffice": "At the Yangon office",
     "bookingOpen": "Open in Consultations",
     "bookingLoadError": "Couldn't refresh this booking."
+  },
+  "announcements": {
+    "title": "Announcements",
+    "description": "Send news to every student's phone.",
+    "new": "New announcement",
+    "retry": "Try again",
+    "close": "Close",
+    "cancel": "Cancel",
+    "columns": { "announcement": "Announcement", "sentBy": "Sent by", "sent": "Sent", "students": "Students", "phones": "Phones" },
+    "phones": "{reached} of {targeted}",
+    "sending": "Sending…",
+    "unfinished": "Alerts didn't finish",
+    "empty": "No announcements yet",
+    "emptyHint": "Announcements you send reach every student's phone.",
+    "error": "Couldn't load announcements.",
+    "form": {
+      "title": "Title",
+      "message": "Message",
+      "continue": "Continue",
+      "back": "Back",
+      "send": "Send",
+      "counter": "{n} / {max}",
+      "description": "Write the announcement. It goes to every active student."
+    },
+    "confirm": {
+      "title": "Send to {n} students?",
+      "body": "It goes to every active student now. It can't be edited or deleted after sending.",
+      "preview": "Preview",
+      "counting": "Counting students"
+    },
+    "detail": { "title": "Announcement", "sentBy": "Sent by", "sent": "Sent", "students": "Students", "phones": "Phones" },
+    "errors": {
+      "required": "This field is required.",
+      "tooLong": "Too long. The limit is {max} characters.",
+      "lineBreak": "The title is one line."
+    },
+    "sent": "Sent to {recipients} students · {reached} of {targeted} phones reached",
+    "sentNoPhones": "Sent to {recipients} students · alerts didn't reach any phone",
+    "sentPending": "Sent to {recipients} students · alerts still sending",
+    "sendError": "Couldn't send. Nothing was sent; try again.",
+    "sendUnknown": "We couldn't confirm the send. Press Send again; it won't send twice.",
+    "closeUnconfirmed": "Close without confirming? It may already have been sent.",
+    "alreadySent": "This announcement was already sent as first written. Close and send a correction if needed.",
+    "countError": "Couldn't count students.",
+    "noStudents": "No active students to send to."
   },
   "employers": {
     "description": "Partner companies, the jobs they hire for and the routes they connect to.",

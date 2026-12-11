@@ -14,8 +14,9 @@ export const DEFAULT_PAGE_SIZE: PageSize = 5;
 type PaginationProps = {
   currentPage: number;
   onPageChange: (page: number) => void;
-  onPageSizeChange: (size: PageSize) => void;
-  pageSize: PageSize;
+  /** Omit for a list with a fixed page size (Announcements, 20): no rows-per-page select. */
+  onPageSizeChange?: (size: PageSize) => void;
+  pageSize: number;
   tableLabel: string;
   totalPages: number;
   totalRows: number;
@@ -67,7 +68,7 @@ export function Pagination({
   const copy = dictionary.pagination;
   const selectId = useId();
   // Nothing to choose or page through while everything fits the smallest size.
-  if (totalRows <= PAGE_SIZES[0]) return null;
+  if (totalRows <= (onPageSizeChange ? PAGE_SIZES[0] : pageSize)) return null;
 
   const pages = getVisiblePages(currentPage, totalPages);
 
@@ -77,19 +78,21 @@ export function Pagination({
       aria-label={copy.label.replace("{table}", tableLabel)}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-          <label htmlFor={selectId}>{copy.rowsPerPage}</label>
-          <MenuSelect
-            id={selectId}
-            wrapperClassName="w-auto"
-            value={String(pageSize)}
-            onValueChange={(value) => onPageSizeChange(Number(value) as PageSize)}
-            options={PAGE_SIZES.map((size) => ({
-              value: String(size),
-              label: String(size),
-            }))}
-          />
-        </div>
+        {onPageSizeChange && (
+          <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+            <label htmlFor={selectId}>{copy.rowsPerPage}</label>
+            <MenuSelect
+              id={selectId}
+              wrapperClassName="w-auto"
+              value={String(pageSize)}
+              onValueChange={(value) => onPageSizeChange(Number(value) as PageSize)}
+              options={PAGE_SIZES.map((size) => ({
+                value: String(size),
+                label: String(size),
+              }))}
+            />
+          </div>
+        )}
         {totalPages > 1 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <PageArrow

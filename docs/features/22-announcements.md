@@ -27,7 +27,7 @@ Any active staff member (`admin` or `super_admin`) reads the page and sends (use
 
 - **Sidebar:** **Announcements** (`Megaphone` icon) directly under Inbox; no count badge.
 - Laid out like Employers: `WorkspacePageHeader` "Announcements", description "Send news to every student's phone.", action **New announcement**.
-- **List** (newest first, 20 per page, the shared `Pagination`): a table in a card at 1280 px and up, stacked rows below 768 px like the Employers list.
+- **List** (newest first, 20 per page, the shared `Pagination` without the rows-per-page select): a table in a card at 1280 px and up, stacked rows below 768 px like the Employers list.
 
 | Column | Value |
 |---|---|
@@ -103,7 +103,7 @@ Copy (en, my; Myanmar drafted by the agent, checked later by a native speaker):
 |---|---|---|
 | `GET /api/announcements` (guarded route handler for TanStack) | `?page=<n>` | `{ total, items: [{ id, title, body, sentByName, sentAt, recipients, phonesTargeted, phonesReached, finishedAt, status: 'sending' \| 'unfinished' \| 'done' }] }` |
 | `GET /api/announcements/recipients` | — | `{ count }` (active students now; for the confirm view) |
-| `sendAnnouncement` (Server Action) | `{ requestKey, title, body }` | `{ id, recipients, phonesTargeted: number \| null, phonesReached: number \| null }` (null while `send_finished_at` is NULL) or `{ error: 'INVALID' \| 'FAILED' \| 'ALREADY_SENT', id? }` |
+| `sendAnnouncement` (Server Action) | `{ requestKey, title, body }` | `{ id, recipients, phonesTargeted: number \| null, phonesReached: number \| null }` (null while `send_finished_at` is NULL) or `{ error: 'UNAUTHORIZED' \| 'INVALID' \| 'FAILED' \| 'ALREADY_SENT', id? }` (`UNAUTHORIZED`: no staff session) |
 
 Example list item:
 

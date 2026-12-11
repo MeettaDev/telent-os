@@ -2,6 +2,16 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — 22.1 Announcements (admin)
+
+- New **Announcements** page (`/announcements`, sidebar item under Inbox, `Megaphone`): list of sent announcements (20 per page, no rows-per-page select; the shared `Pagination` now hides its size select when `onPageSizeChange` is absent), read-only detail dialog, and **New announcement** (Write → Confirm "Send to {n} students?" → Send). Any active staff member can send; one language; no delete.
+- Server: `sendAnnouncement` Server Action (`src/features/announcements/actions.ts`, `src/lib/server/announcements.ts`): one 15 s transaction, idempotent on a per-dialog `request_key`, one 19.1 `notifications` row per active student, then FCM through `firebase-admin` (`announcement-push.ts`, `firebase-admin.ts`; `sendEach`, batches of 500, 10 s each, 60 s in all). `GET /api/announcements?page=` and `/api/announcements/recipients`. New dependency `firebase-admin` (user approved). `prisma db pull` for the 22.1 schema.
+- No Firebase key yet (`FIREBASE_SERVICE_ACCOUNT_JSON`, the user's setup task): sends write the rows and report "0 of N phones".
+- Live data: send 1 "UAT 22 test 1" (id 33, double-click → one row; replay with the same key wrote nothing and pushed nothing); ids 35 and 36 were sent by the user. All three stay (no delete by design).
+- Review: security found nothing blocking. ux and ui tested signed in (light/dark, English/Myanmar, 1280 and 375 px); ui added the missing `announcements/layout.tsx`.
+- Checks: typecheck, lint (one old warning), 1674 tests, 0 failed; `npm run build` passed. `npm run review:db-test`: 13 old failures in area 08/10 tests on student 13 (not 22.1; logged in ROADMAP).
+- Open: Myanmar copy is a draft (native-speaker check); error states (`FAILED`, no answer, `ALREADY_SENT`, close warning) covered by tests only. Next: area review, then UAT with the user's phones once the Firebase key is in.
+
 ## 2026-12-11 — Small fix: Students chips by view, Message on student detail
 
 - Students page (`StudentsToolbar.tsx`, `StudentJourneys.tsx`): Board shows the route chips and tiles, List the status chips with counts (user's two screenshots). Switching view clears the hidden group's filter. On List, Mine now shows a removable chip like the other active filters (Board shows it as the pressed My students chip), and the Filters count includes Mine. 23 doc decision 3 updated.

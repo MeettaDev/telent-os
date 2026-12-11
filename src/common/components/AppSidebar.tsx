@@ -10,6 +10,7 @@ import {
   FileText,
   Landmark,
   ListChecks,
+  Megaphone,
   MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
@@ -42,6 +43,7 @@ const items = [
   { key: "today", href: "/", icon: CalendarDays },
   { key: "students", href: "/students", icon: UsersRound },
   { key: "inbox", href: "/inbox", icon: MessageCircle },
+  { key: "announcements", href: "/announcements", icon: Megaphone },
   {
     key: "consultations",
     href: "/consultations",
