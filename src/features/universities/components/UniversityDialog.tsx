@@ -9,6 +9,7 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { FormField } from "@/common/components/FormField";
+import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
@@ -40,6 +41,7 @@ const MAX = {
 // Client checks mirror the server's; the messages are dictionary keys under editor.errors.
 const text = (max: number) => z.string().trim().max(max, "tooLong");
 const orNull = (v: string) => v || null;
+const calendarDate = z.iso.date();
 // The server's rule: an https link with a domain host.
 const httpsUrl = z.url({ protocol: /^https$/, hostname: z.regexes.domain });
 const httpsLink = (v: string) =>
@@ -274,6 +276,27 @@ function UniversityForm({
       />
     </FormField>
   );
+  const dateOrNote = (key: TextKey, label: string) => (
+    <FormField id={prefix + key} label={label} error={message(key)}>
+      <Controller
+        control={control}
+        name={key}
+        render={({ field }) => (
+          <DateOrNoteInput
+            key={version}
+            id={prefix + key}
+            label={label}
+            maxLength={MAX[key]}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            inputRef={field.ref}
+            invalid={!!errors[key]}
+          />
+        )}
+      />
+    </FormField>
+  );
 
   return (
     <form
@@ -320,11 +343,11 @@ function UniversityForm({
               {input("intakeLabel", u.intakeLabel)}
               {datePicker("applicationOpens", u.applicationOpens)}
               {datePicker("applicationCloses", u.applicationCloses)}
-              {input("interviewNote", u.interviewNote)}
-              {input("resultNote", u.resultNote)}
-              {input("tuitionDeadlineNote", u.tuitionDeadlineNote)}
-              {input("admissionCertificateNote", u.admissionCertificateNote)}
-              {input("orientationNote", u.orientationNote)}
+              {dateOrNote("interviewNote", u.interviewNote)}
+              {dateOrNote("resultNote", u.resultNote)}
+              {dateOrNote("tuitionDeadlineNote", u.tuitionDeadlineNote)}
+              {dateOrNote("admissionCertificateNote", u.admissionCertificateNote)}
+              {dateOrNote("orientationNote", u.orientationNote)}
             </div>
           </Section>
           <Section title={u.sectionRequirements}>
@@ -337,7 +360,7 @@ function UniversityForm({
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {input("contactOffice", u.contactOffice)}
               {input("contactChannel", u.contactChannel)}
-              {input("contactLast", u.contactLast)}
+              {dateOrNote("contactLast", u.contactLast)}
             </div>
             <p className="text-xs text-muted-foreground">{u.contactsHint}</p>
           </Section>
@@ -375,6 +398,73 @@ function UniversityForm({
         onReload={reload}
       />
     </form>
+  );
+}
+
+function DateOrNoteInput({
+  id,
+  label,
+  maxLength,
+  value,
+  onChange,
+  onBlur,
+  inputRef,
+  invalid,
+}: {
+  id: string;
+  label: string;
+  maxLength: number;
+  value: string;
+  onChange: (value: string) => void;
+  onBlur: () => void;
+  inputRef: (element: HTMLElement | null) => void;
+  invalid: boolean;
+}) {
+  const t = useLocale().dictionary.universityWorkspace;
+  const parsed = calendarDate.safeParse(value.trim());
+  const [useDate, setUseDate] = useState(!value.trim() || parsed.success);
+  const switchLabel = useDate ? t.university.useNote : t.university.useDate;
+  const fieldProps = {
+    id,
+    ref: inputRef,
+    onBlur,
+    "aria-invalid": invalid,
+    "aria-describedby": invalid ? `${id}-error` : undefined,
+  };
+
+  return (
+    <div className="flex items-center gap-1">
+      <div className="min-w-0 flex-1">
+        {useDate ? (
+          <DatePicker
+            {...fieldProps}
+            label={label}
+            value={parsed.data ?? ""}
+            onChange={onChange}
+            locale="en-GB"
+            placeholder={t.program.pickDate}
+            clearLabel={t.program.clearDate}
+          />
+        ) : (
+          <Input
+            {...fieldProps}
+            autoComplete="off"
+            maxLength={maxLength}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        )}
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        aria-label={`${switchLabel} · ${label}`}
+        onClick={() => setUseDate(!useDate)}
+      >
+        {switchLabel}
+      </Button>
+    </div>
   );
 }
 
