@@ -32,6 +32,7 @@ let commit: () => Promise<Commit>;
 let readTargets: () => Promise<PushTarget[]>;
 let finish: () => Promise<boolean>;
 let lookup: () => Promise<StoredSend | null>;
+let removeGone: () => Promise<number>;
 let sender: FcmSender | null;
 let sent: number;
 
@@ -51,6 +52,10 @@ const store: AnnouncementStore = {
   async finish(arg) {
     calls.push(`finish ${JSON.stringify(arg)}`);
     return finish();
+  },
+  async removeGoneTokens(tokens) {
+    calls.push(`remove ${JSON.stringify(tokens)}`);
+    return removeGone();
   },
 };
 
@@ -73,6 +78,7 @@ beforeEach(() => {
   readTargets = async () => targets;
   finish = async () => true;
   lookup = async () => null;
+  removeGone = async () => 1;
   sent = 0;
   sender = async (messages) => {
     sent += messages.length;
@@ -112,6 +118,28 @@ test("a new send: trimmed text and the session's staff id are committed, then pu
     `finish ${JSON.stringify({ id: "4", targeted: 2, reached: 2 })}`,
   ]);
   assert.equal(sent, 2);
+});
+
+test("dead tokens are deleted after the push; a failed delete is logged and changes nothing else", async () => {
+  sender = async (messages) => ({
+    responses: messages.map((_, i) =>
+      i === 0 ? { success: false, error: { code: "messaging/registration-token-not-registered" } } : { success: true },
+    ),
+  });
+  assert.deepEqual(await actions().sendAnnouncement(input), { id: "4", recipients: 16, phonesTargeted: 2, phonesReached: 1 });
+  assert.deepEqual(calls.slice(-2), [
+    `remove ${JSON.stringify(["tok-a"])}`,
+    `finish ${JSON.stringify({ id: "4", targeted: 2, reached: 1 })}`,
+  ]);
+  assert.ok(logged.includes("announcements.tokens_removed id=4 n=1"));
+
+  calls = [];
+  removeGone = async () => {
+    throw new Error("db down tok-a");
+  };
+  assert.deepEqual(await actions().sendAnnouncement(input), { id: "4", recipients: 16, phonesTargeted: 2, phonesReached: 1 });
+  assert.ok(logged.includes("announcements.tokens_remove_failed id=4"));
+  assert.doesNotMatch(logged.join("\n"), /tok-a/);
 });
 
 test("no Firebase key: rows written, targeted = tokens, reached 0, the fixed log line only", async () => {
@@ -278,6 +306,13 @@ test("SQL: a racing same-key send waits on the unique key and does nothing; the 
 test("SQL: session expiry compares the zone-less expiresAt with UTC now (a UTC database hides a slip)", async () => {
   await mod.createAnnouncementStore(transact, run).pushTargets("4");
   assert.match(statements[0].text, /s\."expiresAt" > \(now\(\) AT TIME ZONE 'UTC'\)/);
+});
+
+test("SQL: dead tokens are deleted by exact token, one statement", async () => {
+  rules = [[/DELETE FROM device_tokens/, [{ id: "85" }]]];
+  assert.equal(await mod.createAnnouncementStore(transact, run).removeGoneTokens(["tok-a"]), 1);
+  assert.match(statements[0].text, /DELETE FROM device_tokens WHERE token = ANY\(\$1::text\[\]\)/);
+  assert.deepEqual(statements[0].values, [["tok-a"]]);
 });
 
 // ------------------------------------------------------------------ reads

@@ -68,7 +68,7 @@ test("message: the body is cut to 150 characters plus an ellipsis; 150 exactly i
 
 test("no Firebase key: nothing sent, targeted = tokens, reached 0, one fixed log line", async () => {
   const result = await pushAnnouncement({ announcement, targets: targets(3), sender: null, log, now });
-  assert.deepEqual(result, { targeted: 3, reached: 0 });
+  assert.deepEqual(result, { targeted: 3, reached: 0, gone: [] });
   assert.deepEqual(logged, ["announcement push: no Firebase key"]);
 });
 
@@ -76,6 +76,7 @@ test("no tokens: no FCM call, 0 of 0", async () => {
   assert.deepEqual(await pushAnnouncement({ announcement, targets: [], sender: allOk, log, now }), {
     targeted: 0,
     reached: 0,
+    gone: [],
   });
   assert.equal(batches.length, 0);
 });
@@ -90,7 +91,7 @@ test("1001 tokens go in batches of 500, 500, 1, one after another, each message 
     return allOk(messages);
   };
   const result = await pushAnnouncement({ announcement, targets: targets(1001), sender, log, now });
-  assert.deepEqual(result, { targeted: 1001, reached: 1001 });
+  assert.deepEqual(result, { targeted: 1001, reached: 1001, gone: [] });
   assert.deepEqual(batches.map((b) => b.length), [500, 500, 1]);
   const last = batches[2][0];
   assert.equal(tokenOf(last), "token-secret-1000");
@@ -106,7 +107,7 @@ test("a batch that throws counts as not reached; the rest are still sent", async
     return allOk(messages);
   };
   const result = await pushAnnouncement({ announcement, targets: targets(600), sender, log, now });
-  assert.deepEqual(result, { targeted: 600, reached: 100 });
+  assert.deepEqual(result, { targeted: 600, reached: 100, gone: [] });
   assert.equal(call, 2);
 });
 
@@ -121,7 +122,7 @@ test("per-token failures are not reached; the log has counts and codes only, nev
     ),
   });
   const result = await pushAnnouncement({ announcement, targets: targets(4), sender, log, now });
-  assert.deepEqual(result, { targeted: 4, reached: 2 });
+  assert.deepEqual(result, { targeted: 4, reached: 2, gone: ["token-secret-0"] });
   const all = logged.join("\n");
   assert.doesNotMatch(all, /token-secret/);
   assert.match(all, /messaging\/registration-token-not-registered=1/);
@@ -143,7 +144,7 @@ test("a late batch (over its 10 s limit) counts as not reached and the next batc
     now,
     limits: { batchMs: 20, totalMs: 1000 },
   });
-  assert.deepEqual(result, { targeted: 501, reached: 1 });
+  assert.deepEqual(result, { targeted: 501, reached: 1, gone: [] });
   assert.match(logged.join("\n"), /late=1/);
 });
 
@@ -163,7 +164,7 @@ test("past the 60 s total, the remaining batches are not sent and count as not r
     limits: { batchMs: 1000, totalMs: 45 },
   });
   // Batch 1 answers in time; batch 2 runs out the total; batch 3 never starts.
-  assert.deepEqual(result, { targeted: 1500, reached: 500 });
+  assert.deepEqual(result, { targeted: 1500, reached: 500, gone: [] });
   assert.equal(started, 2);
 });
 
@@ -172,5 +173,20 @@ test("an answer with a missing response counts that token as not reached", async
   assert.deepEqual(await pushAnnouncement({ announcement, targets: targets(3), sender, log, now }), {
     targeted: 3,
     reached: 1,
+    gone: [],
   });
+});
+
+test("only not-registered and invalid-token answers mark a token gone", async () => {
+  const codes = [
+    "messaging/registration-token-not-registered",
+    "messaging/invalid-registration-token",
+    "messaging/invalid-argument",
+    "messaging/internal-error",
+  ];
+  const sender: FcmSender = async (messages) => ({
+    responses: messages.map((_, i) => (codes[i] ? { success: false, error: { code: codes[i] } } : { success: true })),
+  });
+  const result = await pushAnnouncement({ announcement, targets: targets(5), sender, log, now });
+  assert.deepEqual(result, { targeted: 5, reached: 1, gone: ["token-secret-0", "token-secret-1"] });
 });

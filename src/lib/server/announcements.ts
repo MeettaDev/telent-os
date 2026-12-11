@@ -118,6 +118,8 @@ export type AnnouncementStore = {
   pushTargets(id: string): Promise<PushTarget[]>;
   /** Stores the send result once; false when it was already set. */
   finish(input: { id: string; targeted: number; reached: number }): Promise<boolean>;
+  /** Deletes the device_tokens rows of tokens FCM called dead; returns how many went. */
+  removeGoneTokens(tokens: string[]): Promise<number>;
 };
 
 /** Explicit: Prisma's default interactive timeout is 5 s. */
@@ -220,6 +222,15 @@ export function createAnnouncementStore(
           SET phones_targeted = ${targeted}::int, phones_reached = ${reached}::int, send_finished_at = now()
           WHERE id = ${id}::bigint AND send_finished_at IS NULL RETURNING id::text AS id`),
       ).length === 1,
+
+    // A dead token never works again, so its row only inflates "phones targeted". The app posts a new
+    // token on its next launch. Stream drops its own copy when FCM refuses it.
+    removeGoneTokens: async (tokens) =>
+      z
+        .array(z.object({ id: z.string() }))
+        .parse(
+          await run(sql`DELETE FROM device_tokens WHERE token = ANY(${tokens}::text[]) RETURNING id::text AS id`),
+        ).length,
   };
 }
 
@@ -279,12 +290,19 @@ export function createAnnouncementActions({ getStaff, store, sender, log }: Deps
       log(`announcements.targets_failed id=${id}`);
       return open;
     }
-    const { targeted, reached } = await pushAnnouncement({
+    const { targeted, reached, gone } = await pushAnnouncement({
       announcement: { id, title, body },
       targets,
       sender: sender(),
       log,
     });
+    if (gone.length > 0) {
+      try {
+        log(`announcements.tokens_removed id=${id} n=${await store.removeGoneTokens(gone)}`);
+      } catch {
+        log(`announcements.tokens_remove_failed id=${id}`);
+      }
+    }
     try {
       if (!(await store.finish({ id, targeted, reached }))) return open;
     } catch {

@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — 22.1 follow-up: the announcement sender deletes dead phone tokens
+
+- User's ask during UAT. `pushAnnouncement` returns the tokens FCM answered `registration-token-not-registered` or `invalid-registration-token`; `sendAnnouncement` deletes their `device_tokens` rows (`removeGoneTokens`, one `DELETE … WHERE token = ANY(…)`) before storing the result. A failed delete is logged by announcement id only and changes nothing else. Without this a reinstalled or switched phone's old token counted as a failed phone on every send. Stream drops its own copy when FCM refuses it.
+- Found by a per-token FCM dry run: the dead token was student 1845's old row 86 (the phone reinstalled with the new build and registered row 151), not student 1285's. Row 86 deleted through the new code; rows 85, 87 and 151 answer ok.
+- UAT so far: send 2 (id 60) reached 2 of 3 tokens, send 3 (id 64) 3 of 4; both stay as test data. The real DELETE was also run with a made-up token (0 rows).
+- Checks: typecheck, lint (one old warning in `chat-actions.test.ts`), 1732 tests, 0 failed; `next build` on a clean copy of HEAD plus these files.
+
 ## 2026-12-11 — Stale DB tests moved to test student 1240
 
 - `application-records.db.test.ts`, `evidence-review.db.test.ts` and `evidence-review-papers.db.test.ts` used UAT student 13, who has moved on to the study stage (no waiting Passport attempt, no Legalized stage without attempts, application recorded). They now use UAT student 1240 (documents stage); the papers test still takes `REVIEW_DB_STUDENT`. Tests only, no product code.

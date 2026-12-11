@@ -19,6 +19,8 @@ const BATCH_SIZE = 500;
 const EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
 const PREVIEW_CHARS = 150;
 const DEFAULT_LIMITS = { batchMs: 10_000, totalMs: 60_000 };
+/** FCM codes that mean a token is dead for good (the app was uninstalled or reinstalled, or the token rotated). */
+const GONE_CODES = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
 
 /** The first 150 characters (code points), "…" when cut. */
 function preview(body: string) {
@@ -70,7 +72,7 @@ const codeToken = (code: unknown) =>
 /**
  * Sends one message per target with sendEach, 500 at a time, one batch after another; each batch has
  * `batchMs` and all of them `totalMs`. A batch that throws or answers late counts as not reached.
- * Never throws.
+ * `gone` lists the tokens FCM called dead, for the caller to delete. Never throws.
  */
 export async function pushAnnouncement(input: {
   announcement: PushAnnouncement;
@@ -79,19 +81,20 @@ export async function pushAnnouncement(input: {
   log: (line: string) => void;
   now?: Date;
   limits?: { batchMs: number; totalMs: number };
-}): Promise<{ targeted: number; reached: number }> {
+}): Promise<{ targeted: number; reached: number; gone: string[] }> {
   const { announcement, targets, sender, log } = input;
   const limits = input.limits ?? DEFAULT_LIMITS;
   const targeted = targets.length;
   if (!sender) {
     log(NO_KEY_LINE);
-    return { targeted, reached: 0 };
+    return { targeted, reached: 0, gone: [] };
   }
-  if (targeted === 0) return { targeted, reached: 0 };
+  if (targeted === 0) return { targeted, reached: 0, gone: [] };
 
   const now = input.now ?? new Date();
   const deadline = Date.now() + limits.totalMs;
   const codes = new Map<string, number>();
+  const gone: string[] = [];
   let reached = 0;
   let thrown = 0;
   let late = 0;
@@ -114,7 +117,9 @@ export async function pushAnnouncement(input: {
         const response = answer.responses[i];
         if (response?.success === true) reached++;
         else {
-          const code = codeToken(response?.error?.code);
+          const raw = response?.error?.code;
+          if (typeof raw === "string" && GONE_CODES.has(raw)) gone.push(batch[i].token);
+          const code = codeToken(raw);
           codes.set(code, (codes.get(code) ?? 0) + 1);
         }
       }
@@ -128,5 +133,5 @@ export async function pushAnnouncement(input: {
     `announcement push: id=${announcement.id} targeted=${targeted} reached=${reached} ` +
       `failed_batches=${thrown} late=${late} skipped=${skipped} codes=${codeList}`,
   );
-  return { targeted, reached };
+  return { targeted, reached, gone };
 }
