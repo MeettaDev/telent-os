@@ -80,12 +80,22 @@ export type UpdateTopikSessionInput = TopikSessionForm & { id: string; expectedV
 export const retireTopikSessionInputSchema = idSchema;
 export type TopikSessionIdInput = z.input<typeof idSchema>;
 
+/** 09.5 Delete: only a session no registration ever named; expectedVersion guards a just-edited row. */
+export const deleteTopikSessionInputSchema = z.strictObject({
+  id: z.uuid(),
+  expectedVersion: z.number().int().min(1).max(2147483647),
+});
+export type DeleteTopikSessionInput = z.input<typeof deleteTopikSessionInputSchema>;
+
 export const topikActionErrors = [
   "INVALID",
   "NOT_FOUND",
   "STALE_VERSION",
   "DUPLICATE_TEST_DATE",
   "DATES_LOCKED",
+  // 09.5 delete: a registration ever named the session; STALE: the lock wait ran out.
+  "IN_USE",
+  "STALE",
 ] as const;
 export type TopikActionError = (typeof topikActionErrors)[number];
 export type TopikActionResult = { ok: true } | { ok: false; error: TopikActionError };
@@ -97,6 +107,8 @@ export const topikActionErrorKey: Record<TopikActionError, string> = {
   STALE_VERSION: "staleVersion",
   DUPLICATE_TEST_DATE: "duplicateTestDate",
   DATES_LOCKED: "datesLocked",
+  IN_USE: "inUse",
+  STALE: "tryAgain",
 };
 
 /** One row of GET /api/topik-sessions. */
@@ -200,9 +212,9 @@ export const topikStudentRowSchema = z.object({
   recordedAt: z.string(),
   /** expectedLatestId for Enter result. */
   scoreId: z.string().nullable(),
-  /** Yangon today ≥ the session's score date. */
+  /** Yangon today ≥ the session's test date (Q37). */
   resultOpen: z.boolean(),
-  /** The certificate is submitted or approved: Enter result hidden. */
+  /** The certificate is submitted or approved (current cycle): Enter result disabled. */
   certificateSent: z.boolean(),
 });
 export type TopikStudentRow = z.infer<typeof topikStudentRowSchema>;
@@ -241,3 +253,144 @@ export const topikStudentSearchRowSchema = z.object({
 export type TopikStudentSearchRow = z.infer<typeof topikStudentSearchRowSchema>;
 export const topikStudentSearchSchema = z.object({ rows: z.array(topikStudentSearchRowSchema) });
 export type TopikStudentSearch = z.infer<typeof topikStudentSearchSchema>;
+
+// --- 09.5 past exams ------------------------------------------------------------------------------
+// Staff-entered history (feature doc 09 "09.5"): one source for the dialog and the Server Actions;
+// the SQL CHECKs on topik_past_exams back it. Issue messages are keys under
+// `topikCalendar.pastExams.errors.*`.
+
+export type PastExamFieldErrorKey = "examName" | "testDate" | "futureDate" | "student" | "totalRange";
+
+const lowerUuid = z.uuid().transform((id) => id.toLowerCase());
+
+/** savePastExam: create (no id) or edit (id + expectedVersion). fileId null = no file / remove it. */
+export const savePastExamInputSchema = z
+  .strictObject({
+    id: lowerUuid.optional(),
+    expectedVersion: z.number().int().min(1).max(2147483647).optional(),
+    studentId: z.number().nullish(),
+    examLabel: z.string().nullish(),
+    testDate: z.string().nullish(),
+    level: level.nullable(),
+    // Checked below so a bad number (NaN from the field) reads "totalRange".
+    totalScore: z.unknown(),
+    fileId: lowerUuid.nullable(),
+  })
+  .transform((input, ctx) => {
+    const issue = (path: string, message: PastExamFieldErrorKey) => ctx.addIssue({ code: "custom", path: [path], message });
+    const examLabel = input.examLabel?.trim() ?? "";
+    const { testDate, studentId: student } = input;
+    const total = input.totalScore ?? null;
+    if (examLabel.length < 1 || examLabel.length > 80) issue("examLabel", "examName");
+    if (!testDate || !isDate(testDate) || testDate < "1997-01-01") issue("testDate", "testDate");
+    else if (testDate > yangonToday()) issue("testDate", "futureDate");
+    if (!student || !studentId.safeParse(student).success) issue("studentId", "student");
+    const totalOk = totalScore.safeParse(total);
+    if (total !== null && !totalOk.success) issue("totalScore", "totalRange");
+    if ((input.id === undefined) !== (input.expectedVersion === undefined))
+      ctx.addIssue({ code: "custom", path: ["id"], message: "id and expectedVersion go together" });
+    if (ctx.issues.length > 0 || !testDate || !student) return z.NEVER;
+    return {
+      ...(input.id === undefined ? {} : { id: input.id, expectedVersion: input.expectedVersion }),
+      studentId: student,
+      examLabel,
+      testDate,
+      level: input.level,
+      totalScore: totalOk.success ? totalOk.data : null,
+      fileId: input.fileId,
+    };
+  });
+export type SavePastExamInput = z.input<typeof savePastExamInputSchema>;
+/** The dialog's check: the same rules as the action. */
+export const pastExamFormSchema = savePastExamInputSchema;
+export type PastExamFields = z.output<typeof savePastExamInputSchema>;
+
+export const createPastExamUploadInputSchema = z.strictObject({
+  studentId,
+  name: z.string().trim().min(1).max(200),
+  mimeType: z.string().toLowerCase(),
+  sizeBytes: z.number().int().positive(),
+});
+export type CreatePastExamUploadInput = z.input<typeof createPastExamUploadInputSchema>;
+
+export const pastExamIdInputSchema = z.strictObject({ id: lowerUuid });
+export type PastExamIdInput = z.input<typeof pastExamIdInputSchema>;
+
+export const pastExamErrors = [
+  "INVALID",
+  "NOT_FOUND",
+  "STALE_VERSION",
+  "UNSUPPORTED_TYPE",
+  "FILE_TOO_LARGE",
+  "UPLOAD_MISMATCH",
+  "TOO_MANY_PENDING",
+  "UNAVAILABLE",
+] as const;
+export type PastExamError = (typeof pastExamErrors)[number];
+
+/** The dictionary key (`topikCalendar.pastExams.errors.<key>`) of an action error. */
+export const pastExamErrorKey: Record<PastExamError, string> = {
+  INVALID: "invalid",
+  NOT_FOUND: "notFound",
+  STALE_VERSION: "stale",
+  UNSUPPORTED_TYPE: "unsupportedType",
+  FILE_TOO_LARGE: "fileTooLarge",
+  UPLOAD_MISMATCH: "uploadAgain",
+  TOO_MANY_PENDING: "tooManyPending",
+  UNAVAILABLE: "failed",
+};
+
+export type CreatePastExamUploadResult =
+  | {
+      ok: true;
+      fileId: string;
+      upload: { url: string; method: "PUT"; headers: { "content-type": string }; expiresAt: string };
+    }
+  | { ok: false; error: Extract<PastExamError, "INVALID" | "NOT_FOUND" | "UNSUPPORTED_TYPE" | "FILE_TOO_LARGE" | "TOO_MANY_PENDING" | "UNAVAILABLE"> };
+/** replayed: the file was already on an exam this staff member created (a double Save). */
+export type SavePastExamResult =
+  | { ok: true; id: string; replayed: boolean }
+  | { ok: false; error: Extract<PastExamError, "INVALID" | "NOT_FOUND" | "STALE_VERSION" | "UPLOAD_MISMATCH" | "UNAVAILABLE"> };
+export type DeletePastExamResult =
+  | { ok: true }
+  | { ok: false; error: Extract<PastExamError, "INVALID" | "NOT_FOUND" | "STALE_VERSION"> };
+export type PastExamFileLinkResult =
+  | { ok: true; url: string; expiresAt: string }
+  | { ok: false; error: Extract<PastExamError, "INVALID" | "NOT_FOUND" | "UNAVAILABLE"> };
+
+/** One row of GET /api/topik-sessions/past-exams. Never carries the storage key. */
+export const pastExamRowSchema = z.object({
+  id: z.string(),
+  studentId: z.number().int(),
+  name: z.string(),
+  /** false: a deactivated student (name shown without a link). */
+  studentActive: z.boolean(),
+  examLabel: z.string(),
+  testDate: z.string(),
+  level: z.number().int().nullable(),
+  totalScore: z.number().int().nullable(),
+  /** file.id goes back as fileId on Edit to keep the file. */
+  file: z.object({ id: z.string(), name: z.string(), mimeType: z.string() }).nullable(),
+  addedBy: z.object({ name: z.string() }),
+  createdAt: z.string(),
+  version: z.number().int(),
+});
+export type PastExamRow = z.infer<typeof pastExamRowSchema>;
+export const pastExamListSchema = z.object({
+  rows: z.array(pastExamRowSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+});
+export type PastExamList = z.infer<typeof pastExamListSchema>;
+
+/** One past exam on the Long-term goals card (top-level `pastExams`). url: signed 5 min; null = unavailable. */
+export const longTermPastExamSchema = z.object({
+  id: z.string(),
+  examLabel: z.string(),
+  testDate: z.string(),
+  level: z.number().int().nullable(),
+  totalScore: z.number().int().nullable(),
+  file: z.object({ name: z.string(), url: z.string().nullable() }).nullable(),
+});
+export type LongTermPastExam = z.infer<typeof longTermPastExamSchema>;

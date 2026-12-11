@@ -2,6 +2,16 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — 09.5 TOPIK calendar: views, delete, results from the test date, past exams
+
+- `/topik-calendar` now has **TOPIKs** and **Students** view chips (`?view=students`, the Students page `Pill` row and table card look); header actions follow the view; "Show retired" is a chip; row actions sit in one menu.
+- **Delete** a TOPIK session no `topik_registration` ever named (`deleteTopikSession`: row `FOR UPDATE`, 5 s lock timeout → STALE, `IN_USE`, `STALE_VERSION`, `NOT_FOUND`; the SQL trigger backstop raises 23001). Sessions with registrations keep Retire.
+- **Enter result** and Record student with a level open on the session's **test date** (Q37), not the score date; disabled with "Certificate sent; fix it in review." once the certificate is sent.
+- **Past exams** (staff only, history, changes no step): Add / Edit / Delete with an optional PDF or photo (`topik-past-exams.ts`: presigned PUT to staging, HEAD and copy before the save transaction, file rows locked first, 24 h sweep row by row with `SKIP LOCKED`, `TOO_MANY_PENDING`); Past exams card in the Students view; `GET /api/topik-sessions/past-exams`; any-student search mode `?for=pastExam`; the Long-term goals card shows them (top-level `pastExams`). `scripts/fix-pulled-schema.ts` learned the new composite FK; schema pulled.
+- Reviews: security 1 blocking at the docs (mobile guard), 0 in code; edge-cases 3 blocking at the docs (result date → Q37, Long-term goals placement, file races), 0 in code; non-blocking fixed (R2 outside row locks, sweep per row, create timeout → UNAVAILABLE, stale edit closes the dialog, delete error copy, page step-back).
+- Live (ux, UAT admin, en/my, light/dark, 1280/375): chips and reload; session "UAT 09.5 delete" created, edited, retired, restored, deleted; Delete hidden on a chosen session; past exams "UAT 09.5 exam A" (PDF → PNG → no file) and "UAT 09.5 exam B" on UAT student 1286, deleted through the UI; leftover pending upload `c558128b…` and two sweep-test rows removed. Both past-exam tables empty. Not seen live: the Certificate-sent state, too-large files, two-staff races (tests only).
+- Checks: typecheck, lint (1 old warning), 1591 tests, 0 failed; db tests 23/23 rolled back; `npm run build` passed. Signed off by the user 2026-12-11.
+
 ## 2026-12-11 — 22 Announcements: area review fixes
 
 - edge-cases area review (thermonuclear, both repos): nothing blocking. Fixed inside area 22: a send whose commit answer is lost now looks its key up and returns the stored result instead of FAILED (N1); the list refetches every 15 s while a row is sending (N2); signed out during a send redirects without an unhandled rejection (N3); INVALID has its own text and a fresh key (N4); the dialog's sending state is one reducer, `send-flow.ts` (N8); `list-format.ts`, inlined route helpers, `AnnouncementsLayout` name, detail dialog keeps its item while closing (N7); trimmed SQL-text tests and a test-only recipient filter so the DB test sends only to its own students (N9).

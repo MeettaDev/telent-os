@@ -599,6 +599,11 @@ model users {
   task_steps                                                          task_steps[]
   task_template_revisions_task_template_revisions_published_byTousers task_template_revisions[] @relation("task_template_revisions_published_byTousers")
   task_template_revisions_task_template_revisions_updated_byTousers   task_template_revisions[] @relation("task_template_revisions_updated_byTousers")
+  topik_past_exam_files_topik_past_exam_files_student_idTousers       topik_past_exam_files[]   @relation("topik_past_exam_files_student_idTousers")
+  topik_past_exam_files_topik_past_exam_files_uploaded_byTousers      topik_past_exam_files[]   @relation("topik_past_exam_files_uploaded_byTousers")
+  topik_past_exams_topik_past_exams_created_byTousers                 topik_past_exams[]        @relation("topik_past_exams_created_byTousers")
+  topik_past_exams_topik_past_exams_student_idTousers                 topik_past_exams[]        @relation("topik_past_exams_student_idTousers")
+  topik_past_exams_topik_past_exams_updated_byTousers                 topik_past_exams[]        @relation("topik_past_exams_updated_byTousers")
   topik_sessions_topik_sessions_created_byTousers                     topik_sessions[]          @relation("topik_sessions_created_byTousers")
   topik_sessions_topik_sessions_retired_byTousers                     topik_sessions[]          @relation("topik_sessions_retired_byTousers")
   topik_sessions_topik_sessions_updated_byTousers                     topik_sessions[]          @relation("topik_sessions_updated_byTousers")
@@ -1167,6 +1172,48 @@ model announcements {
   users            users     @relation(fields: [sent_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([created_at(sort: Desc), id(sort: Desc)], map: "announcements_feed")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model topik_past_exam_files {
+  id                                             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  student_id                                     Int
+  storage_key                                    String            @unique
+  name                                           String
+  mime_type                                      String
+  size_bytes                                     BigInt
+  uploaded_by                                    Int
+  created_at                                     DateTime          @default(now()) @db.Timestamptz(6)
+  completed_at                                   DateTime?         @db.Timestamptz(6)
+  users_topik_past_exam_files_student_idTousers  users             @relation("topik_past_exam_files_student_idTousers", fields: [student_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_topik_past_exam_files_uploaded_byTousers users             @relation("topik_past_exam_files_uploaded_byTousers", fields: [uploaded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  topik_past_exams                               topik_past_exams[]
+
+  @@unique([id, student_id], map: "topik_past_exam_files_id_student")
+  @@index([created_at], map: "topik_past_exam_files_age")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model topik_past_exams {
+  id                                       String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  student_id                               Int
+  exam_label                               String
+  test_date                                DateTime               @db.Date
+  level                                    Int?                   @db.SmallInt
+  total_score                              Int?                   @db.SmallInt
+  file_id                                  String?                @unique @db.Uuid
+  version                                  Int                    @default(1)
+  created_by                               Int
+  created_at                               DateTime               @default(now()) @db.Timestamptz(6)
+  updated_by                               Int?
+  updated_at                               DateTime?              @db.Timestamptz(6)
+  users_topik_past_exams_created_byTousers users                  @relation("topik_past_exams_created_byTousers", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  topik_past_exam_files                    topik_past_exam_files? @relation(fields: [file_id, student_id], references: [id, student_id], onDelete: NoAction, onUpdate: NoAction, map: "topik_past_exams_file")
+  users_topik_past_exams_student_idTousers users                  @relation("topik_past_exams_student_idTousers", fields: [student_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_topik_past_exams_updated_byTousers users?                 @relation("topik_past_exams_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([test_date(sort: Desc), id], map: "topik_past_exams_feed")
+  @@index([student_id, test_date(sort: Desc), id], map: "topik_past_exams_student")
 }
 
 enum account_role {

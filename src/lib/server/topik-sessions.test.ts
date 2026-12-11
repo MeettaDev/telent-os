@@ -83,6 +83,60 @@ test("a lock timeout (55P03, plain or through the Prisma adapter) → STALE_VERS
   }
 });
 
+// --- 09.5 delete on the transact seam ----------------------------------------------------------------
+
+async function removeWith(answer: (text: string) => unknown[], expectedVersion = 1) {
+  const { sqlTopikSessionStore } = await import("./topik-sessions");
+  const seen: string[] = [];
+  const run = async (query: Sql) => {
+    seen.push(query.sql);
+    return answer(query.sql);
+  };
+  const store = sqlTopikSessionStore(run, (fn) => fn(run));
+  return { code: await store.remove("3f0c9a52-6a51-4c3e-9b1e-2a8d0f7c1e44", expectedVersion), seen };
+}
+const removable = (chosen: boolean, version = 1) => (text: string) =>
+  /FOR UPDATE/.test(text) ? [{ version }] : /step_records/.test(text) ? [{ chosen }] : /DELETE/.test(text) ? [{ id: "x" }] : [];
+
+test("delete: lock_timeout 5s, row FOR UPDATE, ever-chosen in a later statement, then DELETE", async () => {
+  const { code, seen } = await removeWith(removable(false));
+  assert.equal(code, "ok");
+  const timeout = seen.findIndex((text) => /lock_timeout/.test(text));
+  const lock = seen.findIndex((text) => /FOR UPDATE/.test(text));
+  const chosen = seen.findIndex((text) => /step_records/.test(text));
+  const del = seen.findIndex((text) => /DELETE FROM topik_sessions/.test(text));
+  assert.ok(timeout >= 0 && timeout < lock && lock < chosen && chosen < del, seen.join("\n"));
+  assert.doesNotMatch(seen[lock], /step_records/);
+});
+
+test("delete order: NOT_FOUND, IN_USE before STALE_VERSION; refused ones never DELETE", async () => {
+  const none = await removeWith(() => []);
+  assert.equal(none.code, "NOT_FOUND");
+  for (const [answer, want] of [[removable(true, 5), "IN_USE"], [removable(false, 5), "STALE_VERSION"]] as const) {
+    const { code, seen } = await removeWith(answer);
+    assert.equal(code, want);
+    assert.equal(seen.some((text) => /DELETE/.test(text)), false);
+  }
+});
+
+test("delete: the trigger's 23001 → IN_USE; 55P03 → STALE (plain or through the Prisma adapter); other errors throw", async () => {
+  const errs = (code: string) => [{ code }, { code: "P2010", meta: { driverAdapterError: { cause: { originalCode: code } } } }];
+  for (const [code, want] of [["23001", "IN_USE"], ["55P03", "STALE"]] as const) {
+    for (const error of errs(code)) {
+      const at = code === "23001" ? /DELETE/ : /FOR UPDATE/;
+      const out = await removeWith((text) => {
+        if (at.test(text)) throw error;
+        return removable(false)(text);
+      });
+      assert.equal(out.code, want);
+    }
+  }
+  await assert.rejects(removeWith((text) => {
+    if (/DELETE/.test(text)) throw new Error("boom");
+    return removable(false)(text);
+  }));
+});
+
 // --- 09.4 staff TOPIK writes: recordTopikStudent / recordTopikResult ------------------------------
 // The real 09.0 core (recordInTx) on an in-memory transaction that keeps the TOPIK checklist, the
 // records and the sessions, and rolls back on a throw like the database would.
@@ -296,18 +350,18 @@ test("add with a level below target: Score stays current (Below target), Upload 
   assert.deepEqual([statusOf(STEP.score), statusOf(STEP.upload)], ["current", "locked"]);
 });
 
-test("add: a level needs results out (NOT_YET_OPEN); a missing session → SESSION_NOT_AVAILABLE; nothing written", async () => {
+test("add: a level waits for the test date (Q37, NOT_YET_OPEN opensOn = test date); a missing session → SESSION_NOT_AVAILABLE; nothing written", async () => {
   resetTopik();
-  assert.deepEqual(await add({ sessionId: WAITING, level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-10" });
-  assert.deepEqual(await add({ sessionId: UPCOMING, level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-06-01" });
+  assert.deepEqual(await add({ sessionId: UPCOMING, level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-10" });
+  assert.deepEqual(await add({ sessionId: CLOSED, level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-20" });
   assert.deepEqual(await add({ sessionId: u(299) }), { ok: false, error: "SESSION_NOT_AVAILABLE" }, "no such session");
   assert.equal(recs.length, 0);
   assert.equal(statusOf(STEP.study), "current");
 });
 
-test("add with no level on any session (NB1): a finished one, or a retired one; Test opens, Enter result waits for the score date", async () => {
+test("add with no level on any session (NB1): an upcoming one, or a retired one; Test opens, Enter result waits for the test date", async () => {
   resetTopik();
-  assert.deepEqual(await add({ sessionId: WAITING }), { ok: true, replayed: false }, "test date passed, score not out");
+  assert.deepEqual(await add({ sessionId: UPCOMING }), { ok: true, replayed: false }, "test date not yet");
   assert.deepEqual([statusOf(STEP.register), statusOf(STEP.test)], ["completed", "current"]);
   assert.deepEqual(await result({ level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-10" });
   resetTopik();
@@ -387,10 +441,20 @@ test("replay: the same requestId and values return the stored result and write n
   assert.deepEqual(await actions.recordTopikResult({ ...res, level: 3 }), { ok: false, error: "REQUEST_REUSED" });
 });
 
-test("result before the score date → NOT_YET_OPEN; on the date with Test current → topik_test then topik_score", async () => {
+test("add with a level between the test date and the score date (Q37) → saved", async () => {
+  resetTopik();
+  assert.deepEqual(await add({ sessionId: WAITING, level: 2 }), { ok: true, replayed: false });
+  assert.deepEqual(tl.steps.map((s) => s.status), ["completed", "completed", "completed", "completed", "current"]);
+});
+
+test("result before the test date → NOT_YET_OPEN (opensOn = test date); between the test and score dates → saved", async () => {
+  resetTopik();
+  registered(UPCOMING);
+  assert.deepEqual(await result({ level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-10" });
+  assert.equal(recs.some((r) => r.kind === "topik_score"), false);
   resetTopik();
   registered(WAITING);
-  assert.deepEqual(await result({ level: 2 }), { ok: false, error: "NOT_YET_OPEN", opensOn: "2027-05-10" });
+  assert.deepEqual(await result({ level: 2 }), { ok: true, replayed: false });
   resetTopik();
   registered(FINISHED);
   assert.deepEqual(await result({ level: 2 }), { ok: true, replayed: false });
@@ -519,13 +583,50 @@ test("students GET: 401 without staff before any read; session and page params a
 test("search GET: staff only; q trimmed, 2–100 characters, else no rows without a read", async () => {
   const { topikStudentSearchResponse } = await import("./topik-sessions");
   const asked: string[] = [];
-  const reader = { search: async (q: string) => (asked.push(q), { rows: [] }) };
+  const reader = { search: async (q: string) => (asked.push(q), { rows: [] }), searchAny: async () => ({ rows: [] }) };
   assert.equal((await topikStudentSearchResponse(new URLSearchParams("q=aye"), { getStaff: async () => null, reader })).status, 401);
   const staff = { getStaff: async () => ({ userId: 1 }), reader };
   for (const q of ["", "a", "  a  ", "x".repeat(101)])
     assert.deepEqual(await (await topikStudentSearchResponse(new URLSearchParams({ q }), staff)).json(), { rows: [] });
   await topikStudentSearchResponse(new URLSearchParams({ q: "  50%_off " }), staff);
   assert.deepEqual(asked, ["50%_off"]);
+});
+
+test("09.5 search GET ?for=pastExam: any active student (searchAny), same q rule; other for values → no rows", async () => {
+  const { topikStudentSearchResponse } = await import("./topik-sessions");
+  const asked: string[] = [];
+  const reader = {
+    search: async (q: string) => (asked.push(`topik:${q}`), { rows: [] }),
+    searchAny: async (q: string) => (asked.push(`any:${q}`), { rows: [] }),
+  };
+  const staff = { getStaff: async () => ({ userId: 1 }), reader };
+  assert.equal((await topikStudentSearchResponse(new URLSearchParams("q=aye&for=pastExam"), { ...staff, getStaff: async () => null })).status, 401);
+  await topikStudentSearchResponse(new URLSearchParams("q= aye &for=pastExam"), staff);
+  await topikStudentSearchResponse(new URLSearchParams("q=a&for=pastExam"), staff);
+  assert.deepEqual(await (await topikStudentSearchResponse(new URLSearchParams("q=aye&for=other"), staff)).json(), { rows: [] });
+  assert.deepEqual(asked, ["any:aye"]);
+});
+
+test("09.5 searchAny: active student-role users only, no journey or TOPIK join, 20 rows, blocked null", async () => {
+  const { sqlTopikStudentReader } = await import("./topik-sessions");
+  let seen: { sql: string; values: unknown[] } | null = null;
+  const reader = sqlTopikStudentReader(async (query) => {
+    seen = query as unknown as { sql: string; values: unknown[] };
+    return [{ studentId: 1240, name: "Aye", email: "a@x" }, { studentId: 5, name: null, email: "b@x" }];
+  });
+  const out = await reader.searchAny("50%_off");
+  const q = seen as unknown as { sql: string; values: unknown[] };
+  assert.ok(q.values.includes("%50\\%\\_off%"));
+  assert.match(q.sql, /u\.role = 'student'/);
+  assert.match(q.sql, /u\."deactivatedAt" IS NULL/);
+  assert.match(q.sql, /LIMIT 20/);
+  assert.doesNotMatch(q.sql, /student_journeys|task_key/);
+  assert.deepEqual(out, {
+    rows: [
+      { studentId: 1240, name: "Aye", email: "a@x", registrationId: null, blocked: null },
+      { studentId: 5, name: "", email: "b@x", registrationId: null, blocked: null },
+    ],
+  });
 });
 
 test("search escapes % and _ in ILIKE and caps at 20 rows; blocked as the actions would refuse", async () => {
@@ -579,7 +680,9 @@ test("a Students row: result derived against her current target, entered by the 
   );
   assert.equal(toStudentRow({ ...base, plan: "Level 2" }, TODAY).result, "passed");
   assert.equal(toStudentRow({ ...base, plan: null }, TODAY).result, "passed", "no target → passed");
-  const none = toStudentRow({ ...base, scoreId: null, scoreDetails: null, writerRole: "student", writerName: "Aye" }, "2027-04-19");
+  const none = toStudentRow({ ...base, scoreId: null, scoreDetails: null, writerRole: "student", writerName: "Aye" }, "2027-03-31");
+  // Q37: open from the test date (04-01), before the score date (04-20).
+  assert.equal(toStudentRow(base, "2027-04-01").resultOpen, true);
   assert.deepEqual(
     { level: none.level, total: none.totalScore, result: none.result, by: none.enteredBy, open: none.resultOpen },
     { level: null, total: null, result: null, by: { role: "student" }, open: false },

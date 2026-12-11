@@ -497,3 +497,84 @@ test("09.4 concurrency: a session date edit waits on a staff add's FOR SHARE", o
   // The add rolled back, so the edit sees no registration: STALE_VERSION from the guard (rolled back too).
   assert.equal(await edit, "STALE_VERSION");
 });
+
+// --- 09.5 delete ------------------------------------------------------------------------------------
+
+const sqlState = (error: unknown) => {
+  const get = (v: unknown, k: string): unknown => (typeof v === "object" && v !== null ? Reflect.get(v, k) : undefined);
+  return get(get(get(get(error, "meta"), "driverAdapterError"), "cause"), "originalCode") ?? get(error, "code");
+};
+
+test("09.5 delete: an unchosen session (upcoming, past, retired) goes; STALE_VERSION; twice → NOT_FOUND", opts, () =>
+  rolledBack(async (ctx) => {
+    const id = await create(ctx, "2099-08-10");
+    assert.equal(await ctx.store.remove(id, 2), "STALE_VERSION");
+    assert.equal(await ctx.store.remove(id, 1), "ok");
+    assert.equal((await ctx.store.list(true)).some((r) => r.id === id), false);
+    assert.equal(await ctx.store.remove(id, 1), "NOT_FOUND");
+    const past = await pastSession(ctx); // retired, test date 2003
+    assert.equal(await ctx.store.remove(past, 1), "ok");
+  }));
+
+test("09.5 delete: IN_USE once any registration named it (also after a retake); the trigger backstop raises 23001", opts, () =>
+  rolledBack(async (ctx) => {
+    const id = await create(ctx, "2099-09-10");
+    await register(ctx, id);
+    await record(ctx, "topik:test", "topik_retake", {});
+    assert.equal((await row(ctx, id)).pickedBy, 0, "no current pick");
+    assert.equal(await ctx.store.remove(id, 1), "IN_USE");
+    assert.equal((await ctx.store.list(true)).some((r) => r.id === id), true);
+    // The trigger alone (no admin check): restrict_violation.
+    const error = await ctx
+      .transact((run) => run(m.Prisma.sql`DELETE FROM topik_sessions WHERE id = ${id}::uuid`))
+      .then(() => null, (e: unknown) => e);
+    assert.equal(sqlState(error), "23001");
+  }));
+
+/** A live session some registration names (read only; nothing is written to it). */
+async function liveChosenSession(): Promise<{ id: string; version: number } | null> {
+  const rows = await m.db.$queryRaw<{ id: string; version: number }[]>`
+    SELECT s.id::text, s.version FROM topik_sessions s
+    WHERE EXISTS (SELECT 1 FROM step_records r WHERE r.kind = 'topik_registration' AND r.details->>'sessionId' = s.id::text)
+    ORDER BY s.test_date DESC LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+test("09.5 concurrency: a registration's FOR SHARE makes the delete wait, then IN_USE (both rolled back)", opts, async () => {
+  const session = await liveChosenSession();
+  if (!session) return;
+  const held = gate();
+  const release = gate();
+  const holder = ownRolledBack(async (run) => {
+    // As a registration send (09.0 / 09.4): the session row FOR SHARE.
+    assert.ok(await m.sessions.sqlTopikStaffTx(run).sessionForShare(session.id));
+    held.open();
+    await release.opened;
+  });
+  await held.opened;
+  let done = false;
+  const del = ownRolledBack((run) => m.sessions.sqlTopikSessionStore(run, (fn) => fn(run)).remove(session.id, session.version))
+    .finally(() => (done = true));
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(done, false, "the delete waits on the row held FOR SHARE");
+  release.open();
+  await holder;
+  assert.equal(await del, "IN_USE");
+});
+
+test("09.5 concurrency: a delete that waits past lock_timeout (5 s) → STALE", opts, async () => {
+  const session = await liveChosenSession();
+  if (!session) return;
+  const held = gate();
+  const release = gate();
+  const holder = ownRolledBack(async (run) => {
+    await run(m.Prisma.sql`SELECT id FROM topik_sessions WHERE id = ${session.id}::uuid FOR SHARE`);
+    held.open();
+    await release.opened;
+  });
+  await held.opened;
+  const del = await ownRolledBack((run) => m.sessions.sqlTopikSessionStore(run, (fn) => fn(run)).remove(session.id, session.version));
+  release.open();
+  await holder;
+  assert.equal(del, "STALE");
+});

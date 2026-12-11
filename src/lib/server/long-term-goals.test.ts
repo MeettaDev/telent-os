@@ -62,6 +62,7 @@ const facts = (over: Partial<LongTermFacts> = {}): LongTermFacts => ({
     holdCompletedAt: null,
     papers: null,
   },
+  pastExams: [],
   ...over,
 });
 
@@ -241,8 +242,8 @@ test("hold confirmed below target; belowTarget false for no goal, no target or n
 });
 
 test("no TOPIK or bank task on the active checklist → that section is null", async () => {
-  const r = await body(deps({ read: async () => ({ topik: null, bank: null }) }).deps);
-  assert.deepEqual(r, { topik: null, bank: null });
+  const r = await body(deps({ read: async () => ({ topik: null, bank: null, pastExams: [] }) }).deps);
+  assert.deepEqual(r, { topik: null, bank: null, pastExams: [] });
 });
 
 test("hold below target is judged at Hold's confirm: later reports don't change it", async () => {
@@ -258,4 +259,26 @@ test("hold below target is judged at Hold's confirm: later reports don't change 
   // A report at the confirm instant counts as made at or before it.
   const same = await body(deps({ read: at("2026-11-20T03:00:00.000Z") }).deps);
   assert.equal(same.bank?.holdBelowTarget, false);
+});
+
+test("09.5 pastExams: top-level, present with no TOPIK or bank section; file signed 5 min, no key in the body", async () => {
+  const signed = { keys: [] as string[] };
+  const pastExams = [
+    { id: "p2", examLabel: "TOPIK 91", testDate: "2024-04-14", level: 3, totalScore: 152,
+      file: { id: "pf", name: "report.pdf", mimeType: "application/pdf", storageKey: "students/1240-aye/topik-past/pf.pdf" } },
+    { id: "p1", examLabel: "TOPIK 83", testDate: "2022-07-10", level: null, totalScore: null, file: null },
+  ];
+  const r = await body(deps({ signed, read: async () => ({ topik: null, bank: null, pastExams }) }).deps);
+  assert.deepEqual(r, {
+    topik: null,
+    bank: null,
+    pastExams: [
+      { id: "p2", examLabel: "TOPIK 91", testDate: "2024-04-14", level: 3, totalScore: 152,
+        file: { name: "report.pdf", url: "https://r2.test/students/1240-aye/topik-past/pf.pdf" } },
+      { id: "p1", examLabel: "TOPIK 83", testDate: "2022-07-10", level: null, totalScore: null, file: null },
+    ],
+  });
+  assert.deepEqual(signed.keys, ["students/1240-aye/topik-past/pf.pdf"]);
+  const raw = await (await mod.longTermGoalsResponse("13", deps({ read: async () => ({ topik: null, bank: null, pastExams }) }).deps)).text();
+  assert.equal(raw.includes("storageKey"), false);
 });

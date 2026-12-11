@@ -2,12 +2,14 @@ import "server-only";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import {
+  deleteTopikSessionInputSchema,
   recordTopikResultInputSchema,
   recordTopikStudentInputSchema,
   retireTopikSessionInputSchema,
   topikSessionFormSchema,
   topikSessionRowSchema,
   updateTopikSessionInputSchema,
+  type DeleteTopikSessionInput,
   type RecordTopikResultInput,
   type RecordTopikStudentInput,
   type TopikActionResult,
@@ -34,7 +36,8 @@ import { assertStudentActive, isStudentDeactivated } from "./student-active";
 import { currentRegistrations } from "./topik-current-registrations";
 
 // TOPIK calendar (09.1, feature doc 09 "09.1 TOPIK calendar page"): staff add, edit, retire and
-// restore topik_sessions. Every staff member edits (area 17 rule). No delete exists (09.0 trigger).
+// restore topik_sessions. Every staff member edits (area 17 rule). 09.5: delete only a session no
+// registration ever named (the trigger refuses the rest with 23001).
 
 const sql = Prisma.sql;
 
@@ -44,6 +47,12 @@ const isLockTimeout = (error: unknown) =>
   prop(prop(prop(prop(error, "meta"), "driverAdapterError"), "cause"), "originalCode") === "55P03";
 
 type UpdateCode = "ok" | "NOT_FOUND" | "STALE_VERSION" | "DUPLICATE_TEST_DATE" | "DATES_LOCKED";
+type RemoveCode = "ok" | "NOT_FOUND" | "STALE_VERSION" | "IN_USE" | "STALE";
+
+/** restrict_violation (23001): the no-delete trigger refused (a registration names the session). */
+const isRestrictViolation = (error: unknown) =>
+  prop(error, "code") === "23001" ||
+  prop(prop(prop(prop(error, "meta"), "driverAdapterError"), "cause"), "originalCode") === "23001";
 
 export type TopikSessionStore = {
   list(includeRetired: boolean): Promise<TopikSessionRow[]>;
@@ -58,6 +67,8 @@ export type TopikSessionStore = {
   retire(id: string, userId: number): Promise<"ok" | "NOT_FOUND">;
   /** An active session stays active: "ok" without a write. */
   restore(id: string, userId: number): Promise<"ok" | "NOT_FOUND" | "DUPLICATE_TEST_DATE">;
+  /** 09.5: removes a session no registration ever named. */
+  remove(id: string, expectedVersion: number): Promise<RemoveCode>;
 };
 
 // --- SQL ----------------------------------------------------------------------------------------
@@ -172,6 +183,28 @@ export function sqlTopikSessionStore(run: RunSql, transact: Transact): TopikSess
       }
       return (await exists(id)) ? "ok" : "NOT_FOUND";
     },
+
+    async remove(id, expectedVersion) {
+      try {
+        return await transact(async (tx) => {
+          // A registration send holds the row FOR SHARE (09.0, 09.4): the delete waits for it.
+          await tx(sql`SELECT set_config('lock_timeout', '5s', true) AS lock_timeout`);
+          const [row] = await tx(sql`SELECT version FROM topik_sessions WHERE id = ${id}::uuid FOR UPDATE`);
+          if (!row) return "NOT_FOUND";
+          const { version } = z.object({ version: z.number().int() }).parse(row);
+          // Its own statement after the lock, as in update: sees a registration committed while we waited.
+          const [chosen] = await tx(sql`SELECT ${everChosen} AS chosen FROM topik_sessions s WHERE s.id = ${id}::uuid`);
+          if (z.object({ chosen: z.boolean() }).parse(chosen).chosen) return "IN_USE";
+          if (version !== expectedVersion) return "STALE_VERSION";
+          await tx(sql`DELETE FROM topik_sessions WHERE id = ${id}::uuid RETURNING id`);
+          return "ok";
+        });
+      } catch (error) {
+        if (isRestrictViolation(error)) return "IN_USE";
+        if (isLockTimeout(error)) return "STALE";
+        throw error;
+      }
+    },
   };
 }
 
@@ -197,7 +230,7 @@ export function createTopikSessionActions(deps: {
   store: TopikSessionStore;
   log: (line: string) => void;
 }) {
-  const result = (code: UpdateCode): TopikActionResult =>
+  const result = (code: UpdateCode | RemoveCode): TopikActionResult =>
     code === "ok" ? { ok: true } : { ok: false, error: code };
 
   async function setRetired(input: TopikSessionIdInput, retired: boolean): Promise<TopikActionResult> {
@@ -227,6 +260,16 @@ export function createTopikSessionActions(deps: {
       if (!parsed.success) return { ok: false, error: "INVALID" };
       const code = await deps.store.update({ ...parsed.data, userId });
       if (code === "ok") deps.log(`topik_session.update actor=${userId} session=${parsed.data.id}`);
+      return result(code);
+    },
+
+    async deleteTopikSession(input: DeleteTopikSessionInput): Promise<TopikActionResult> {
+      const { userId } = await deps.requireStaff();
+      const parsed = deleteTopikSessionInputSchema.safeParse(input);
+      if (!parsed.success) return { ok: false, error: "INVALID" };
+      const { id, expectedVersion } = parsed.data;
+      const code = await deps.store.remove(id, expectedVersion);
+      if (code === "ok") deps.log(`topik_session.delete actor=${userId} session=${id}`);
       return result(code);
     },
 
@@ -409,9 +452,9 @@ export function createTopikStudentActions(deps: {
         }
         if ((cycle.registration?.id ?? null) !== v.expectedLatestId) return { ok: false, error: "STALE" };
         // Q27/NB1: any session (past and retired too); staff ignore registration_closes_on. Only a level
-        // waits for the results.
-        if (v.level !== null && today < session.scoreReleaseOn)
-          return { ok: false, error: "NOT_YET_OPEN", opensOn: session.scoreReleaseOn };
+        // waits, for the test date (Q37).
+        if (v.level !== null && today < session.testDate)
+          return { ok: false, error: "NOT_YET_OPEN", opensOn: session.testDate };
 
         const write = writer(tx, journeyId, v.studentId, v.requestId, userId);
         // Q28: the staff add also marks Study done.
@@ -440,7 +483,8 @@ export function createTopikStudentActions(deps: {
           return { ok: false, error: "STEP_NOT_OPEN" };
         const session = await tx.sessionForShare(sessionId);
         if (!session) return { ok: false, error: "STEP_NOT_OPEN" };
-        if (today < session.scoreReleaseOn) return { ok: false, error: "NOT_YET_OPEN", opensOn: session.scoreReleaseOn };
+        // Q37: staff enter a level from the test date, not the score date.
+        if (today < session.testDate) return { ok: false, error: "NOT_YET_OPEN", opensOn: session.testDate };
         if (steps.score.status === "completed") {
           // Q29: a Passed score may be corrected until the certificate is sent.
           if (steps.upload.status === "submitted" || steps.upload.status === "completed")
@@ -536,6 +580,8 @@ export type TopikStudentReader = {
   /** `session`: a session id, "all", or undefined (the newest session with rows). */
   students(session: string | undefined, page: number, today: string): Promise<TopikStudentList>;
   search(q: string): Promise<TopikStudentSearch>;
+  /** 09.5 past exams: any active student-role user (no journey or TOPIK task needed); blocked null. */
+  searchAny(q: string): Promise<TopikStudentSearch>;
 };
 
 /** The Students rows: current_registration + the current-cycle score (after it), with `filter` on x. */
@@ -591,7 +637,7 @@ export function toStudentRow(r: z.infer<typeof studentRowSchema>, today: string)
     enteredBy: r.writerRole === "student" ? { role: "student" } : { role: "staff", name: r.writerName ?? "" },
     recordedAt: r.recordedAt,
     scoreId: r.scoreId,
-    resultOpen: today >= r.scoreReleaseOn,
+    resultOpen: today >= r.testDate,
     certificateSent: r.certificateSent,
   };
 }
@@ -703,6 +749,20 @@ export function sqlTopikStudentReader(run: RunSql): TopikStudentReader {
         })),
       };
     },
+
+    async searchAny(q) {
+      const rows = await run(sql`
+        SELECT u.id AS "studentId", u.name::text AS name, u.email FROM users u
+        WHERE u.role = 'student' AND u."deactivatedAt" IS NULL AND (u.name ILIKE ${like(q)} OR u.email ILIKE ${like(q)})
+        ORDER BY u.name, u.id
+        LIMIT 20`);
+      return {
+        rows: z
+          .array(z.object({ studentId: z.number().int(), name: z.string().nullable(), email: z.string() }))
+          .parse(rows)
+          .map((r) => ({ ...r, name: r.name ?? "", registrationId: null, blocked: null })),
+      };
+    },
   };
 }
 
@@ -733,13 +793,18 @@ export function topikStudentsResponse(
 
 const searchQuery = z.string().trim().min(2).max(100);
 
-/** GET /api/topik-sessions/students/search?q=: staff only (401 JSON), no-store; q of 2–100 chars, else no rows. */
+/**
+ * GET /api/topik-sessions/students/search?q=[&for=pastExam]: staff only (401 JSON), no-store; q of
+ * 2–100 chars, else no rows. `for=pastExam` (09.5): any active student, blocked null.
+ */
 export function topikStudentSearchResponse(
   params: URLSearchParams,
-  deps: { getStaff: () => Promise<{ userId: number } | null>; reader: Pick<TopikStudentReader, "search"> },
+  deps: { getStaff: () => Promise<{ userId: number } | null>; reader: Pick<TopikStudentReader, "search" | "searchAny"> },
 ): Promise<Response> {
   return staffJson(deps.getStaff, async () => {
     const q = searchQuery.safeParse(params.get("q") ?? "");
-    return q.success ? deps.reader.search(q.data) : { rows: [] };
+    const mode = params.get("for");
+    if (!q.success || (mode !== null && mode !== "pastExam")) return { rows: [] };
+    return mode === "pastExam" ? deps.reader.searchAny(q.data) : deps.reader.search(q.data);
   });
 }

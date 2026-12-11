@@ -98,7 +98,9 @@ test("only this journey's rows; slip files are this journey's register-step file
       WHERE e.storage_key = ANY(${keys}::text[]) AND e.journey_id = ${JOURNEY} AND s.step_key = 'topik:register'`);
     assert.deepEqual(slipFiles, { n: keys.length });
 
-    assert.deepEqual(await reader.facts(OTHER_STUDENT), { topik: null, bank: null }, "no checklist: card hidden");
+    const other = await reader.facts(OTHER_STUDENT);
+    assert.deepEqual({ topik: other?.topik, bank: other?.bank }, { topik: null, bank: null }, "no checklist: card hidden");
+    assert.ok(Array.isArray(other?.pastExams), "09.5: pastExams read with no checklist");
     assert.equal(await reader.facts(staffId), null, "staff user is not a student");
     assert.equal(await reader.facts(2147483647), null);
   });

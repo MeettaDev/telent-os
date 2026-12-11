@@ -1,4 +1,4 @@
-// Runs after `prisma db pull`. Introspection reads four composite foreign keys as one-to-one
+// Runs after `prisma db pull`. Introspection reads five composite foreign keys as one-to-one
 // and writes a schema `prisma generate` rejects (P1012). meetta-v3 models them as one-to-many;
 // these edits make the back-relations lists to match. Fails loudly if the pulled text changes.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -10,6 +10,7 @@ const edits = [
   ["student_checklists", "student_journeys_student_journeys_active_checklist_id_idTostudent_checklists", "student_journeys"],
   ["student_checklists", "student_journeys_student_journeys_previous_checklist_id_idTostudent_checklists", "student_journeys"],
   ["submission_file", "submission_file_paper", "submission_file_paper"],
+  ["topik_past_exam_files", "topik_past_exams", "topik_past_exams"],
 ] as const;
 
 let schema = readFileSync(path, "utf8");

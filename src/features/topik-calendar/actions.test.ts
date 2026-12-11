@@ -84,7 +84,17 @@ const store: TopikSessionStore = {
     rows.set(id, { ...row, retired: false, retiredBy: null, updatedBy: userId, version: row.version + 1 });
     return "ok";
   },
+  async remove(id, expectedVersion) {
+    if (lockTimeout) return "STALE";
+    const row = rows.get(id);
+    if (!row) return "NOT_FOUND";
+    if (row.chosen) return "IN_USE";
+    if (row.version !== expectedVersion) return "STALE_VERSION";
+    rows.delete(id);
+    return "ok";
+  },
 };
+let lockTimeout = false;
 
 beforeEach(async () => {
   t = await createTestAuth();
@@ -92,6 +102,7 @@ beforeEach(async () => {
   rows = new Map();
   logged = [];
   nextId = 1;
+  lockTimeout = false;
   const { createStaffGuards } = await import("@/lib/server/staff");
   const { createTopikSessionActions } = await import("@/lib/server/topik-sessions");
   actions = createTopikSessionActions({
@@ -139,6 +150,7 @@ test("signed-out and student callers go to /login and nothing is written", async
     assert.equal(await redirectTarget(() => actions.updateTopikSession({ ...form, id: uuid(99), expectedVersion: 1 })), "/login");
     assert.equal(await redirectTarget(() => actions.retireTopikSession({ id: uuid(99) })), "/login");
     assert.equal(await redirectTarget(() => actions.restoreTopikSession({ id: uuid(99) })), "/login");
+    assert.equal(await redirectTarget(() => actions.deleteTopikSession({ id: uuid(99), expectedVersion: 1 })), "/login");
   }
   assert.equal(rows.size, 1);
   assert.deepEqual({ v: only().version, retired: only().retired }, { v: 1, retired: false });
@@ -227,4 +239,72 @@ test("09.4 error keys are topikCalendar.students.errors.<CODE>", async () => {
   assert.equal(topikStudentErrorKey("STALE"), "topikCalendar.students.errors.STALE");
   assert.equal(topikStudentErrorKey("NOT_YET_OPEN"), "topikCalendar.students.errors.NOT_YET_OPEN");
   assert.equal(topikStudentErrors.length, 11);
+});
+
+test("09.5 delete: an unchosen session (any status) is removed and logged with ids only; twice → NOT_FOUND", async () => {
+  const userId = await signInAs("admin");
+  await actions.createTopikSession(form);
+  const { id } = only();
+  await actions.retireTopikSession({ id });
+  assert.deepEqual(await actions.deleteTopikSession({ id, expectedVersion: 2 }), { ok: true });
+  assert.equal(rows.size, 0);
+  assert.deepEqual(logged.at(-1), `topik_session.delete actor=${userId} session=${id}`);
+  assert.deepEqual(await actions.deleteTopikSession({ id, expectedVersion: 2 }), { ok: false, error: "NOT_FOUND" });
+});
+
+test("09.5 delete refusals: IN_USE when ever chosen, STALE_VERSION, STALE on a lock timeout, INVALID input; nothing removed", async () => {
+  await signInAs("admin");
+  await actions.createTopikSession(form);
+  const { id } = only();
+  assert.deepEqual(await actions.deleteTopikSession({ id, expectedVersion: 9 }), { ok: false, error: "STALE_VERSION" });
+  rows.set(id, { ...only(), chosen: true });
+  assert.deepEqual(await actions.deleteTopikSession({ id, expectedVersion: 1 }), { ok: false, error: "IN_USE" });
+  lockTimeout = true;
+  assert.deepEqual(await actions.deleteTopikSession({ id, expectedVersion: 1 }), { ok: false, error: "STALE" });
+  for (const bad of [{ id: "nope", expectedVersion: 1 }, { id, expectedVersion: 0 }, { id }])
+    assert.deepEqual(await actions.deleteTopikSession(bad as never), { ok: false, error: "INVALID" });
+  assert.equal(rows.size, 1);
+  assert.equal(logged.some((line) => line.startsWith("topik_session.delete")), false);
+});
+
+test("09.5 every calendar action error has a dictionary key (IN_USE → inUse, STALE → tryAgain)", async () => {
+  const { topikActionErrorKey, topikActionErrors } = await import("./schema");
+  for (const code of topikActionErrors) assert.ok(topikActionErrorKey[code]);
+  assert.equal(topikActionErrorKey.IN_USE, "inUse");
+  assert.equal(topikActionErrorKey.STALE, "tryAgain");
+});
+
+test("09.5 past exam actions: signed-out and student callers go to /login before any read, write or R2 call", async () => {
+  const { createStaffGuards } = await import("@/lib/server/staff");
+  const { createPastExamActions } = await import("@/lib/server/topik-past-exams");
+  let touched = 0;
+  const no = async (): Promise<never> => {
+    touched += 1;
+    throw new Error("no store access expected");
+  };
+  const past = createPastExamActions({
+    requireStaff: createStaffGuards(() => t.auth.api.getSession({ headers: requestHeaders })).requireStaff,
+    store: { transact: no, list: no, isStudent: no, folder: no, pendingCount: no, insertFile: no, sweep: no, examFile: no, file: no },
+    r2: () => {
+      touched += 1;
+      throw new Error("no R2 expected");
+    },
+    log: (line) => void logged.push(line),
+    logError: () => {},
+  });
+  for (const role of [null, "student"]) {
+    if (role) {
+      await signInAs("admin");
+      const user = t.store.user.find((candidate) => candidate.email === "admin@meetta.test");
+      assert.ok(user);
+      user.role = role;
+    }
+    const exam = { studentId: 1240, examLabel: "TOPIK 91", testDate: "2024-04-14", level: 3, totalScore: null, fileId: null };
+    assert.equal(await redirectTarget(() => past.createPastExamUpload({ studentId: 1240, name: "a.pdf", mimeType: "application/pdf", sizeBytes: 1 })), "/login");
+    assert.equal(await redirectTarget(() => past.savePastExam(exam)), "/login");
+    assert.equal(await redirectTarget(() => past.deletePastExam({ id: uuid(1) })), "/login");
+    assert.equal(await redirectTarget(() => past.pastExamFileLink({ id: uuid(1) })), "/login");
+  }
+  assert.equal(touched, 0);
+  assert.deepEqual(logged, []);
 });

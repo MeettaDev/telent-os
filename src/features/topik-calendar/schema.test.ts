@@ -114,3 +114,63 @@ test("the list row schema accepts the route's shape", () => {
   assert.deepEqual(topikSessionRowSchema.parse(row), row);
   assert.equal(topikSessionRowSchema.safeParse({ ...row, status: "open" }).success, false);
 });
+
+// --- 09.5 past exams ------------------------------------------------------------------------------
+
+const exam = { studentId: 1240, examLabel: "  TOPIK 91 ", testDate: "2024-04-14", level: 3, totalScore: 152, fileId: null };
+const FILE = "00000000-0000-4000-8000-0000000000f1";
+
+async function examErrors(input: unknown): Promise<Record<string, string[]>> {
+  const { savePastExamInputSchema } = await import("./schema");
+  const result = savePastExamInputSchema.safeParse(input);
+  assert.equal(result.success, false, "expected a failure");
+  const out: Record<string, string[]> = {};
+  for (const issue of result.error.issues) (out[issue.path.join(".")] ??= []).push(issue.message);
+  return out;
+}
+
+test("past exam: a valid create trims the label; level and total may be null; a file id is lower-cased", async () => {
+  const { savePastExamInputSchema } = await import("./schema");
+  assert.deepEqual(savePastExamInputSchema.parse(exam), { ...exam, examLabel: "TOPIK 91" });
+  assert.deepEqual(
+    savePastExamInputSchema.parse({ ...exam, level: null, totalScore: null, fileId: FILE.toUpperCase() }),
+    { ...exam, examLabel: "TOPIK 91", level: null, totalScore: null, fileId: FILE },
+  );
+  const edit = savePastExamInputSchema.parse({ ...exam, id: FILE, expectedVersion: 2 });
+  assert.deepEqual([edit.id, edit.expectedVersion], [FILE, 2]);
+});
+
+test("past exam rules: name, test date (not future, not before 1997), student, level 1–6, total 0–300 — error keys", async () => {
+  assert.deepEqual(await examErrors({ ...exam, examLabel: "   " }), { examLabel: ["examName"] });
+  assert.deepEqual(await examErrors({ ...exam, examLabel: "x".repeat(81) }), { examLabel: ["examName"] });
+  assert.deepEqual(await examErrors({ ...exam, testDate: "" }), { testDate: ["testDate"] });
+  assert.deepEqual(await examErrors({ ...exam, testDate: "1996-12-31" }), { testDate: ["testDate"] });
+  assert.deepEqual(await examErrors({ ...exam, testDate: day(1) }), { testDate: ["futureDate"] });
+  assert.deepEqual(await examErrors({ ...exam, studentId: null }), { studentId: ["student"] });
+  assert.deepEqual(await examErrors({ ...exam, totalScore: 301 }), { totalScore: ["totalRange"] });
+  assert.deepEqual(await examErrors({ ...exam, totalScore: 1.5 }), { totalScore: ["totalRange"] });
+  assert.deepEqual(await examErrors({ ...exam, totalScore: Number.NaN }), { totalScore: ["totalRange"] });
+  assert.deepEqual(await examErrors({ ...exam, totalScore: "152" }), { totalScore: ["totalRange"] });
+  assert.ok((await examErrors({ ...exam, level: 7 })).level);
+  // Today (Yangon) passes; id and expectedVersion come together; unknown keys refused.
+  const { savePastExamInputSchema } = await import("./schema");
+  assert.equal(savePastExamInputSchema.safeParse({ ...exam, testDate: day(0) }).success, true);
+  assert.equal(savePastExamInputSchema.safeParse({ ...exam, id: FILE }).success, false);
+  assert.equal(savePastExamInputSchema.safeParse({ ...exam, expectedVersion: 1 }).success, false);
+  assert.equal(savePastExamInputSchema.safeParse({ ...exam, storageKey: "x" }).success, false);
+});
+
+test("past exam upload input and error keys", async () => {
+  const { createPastExamUploadInputSchema, pastExamErrorKey, pastExamErrors } = await import("./schema");
+  const ok = createPastExamUploadInputSchema.parse({ studentId: 1240, name: " report.PDF ", mimeType: "Application/PDF", sizeBytes: 10 });
+  assert.deepEqual(ok, { studentId: 1240, name: "report.PDF", mimeType: "application/pdf", sizeBytes: 10 });
+  for (const bad of [{ studentId: 0 }, { sizeBytes: 0 }, { name: "" }, { extra: 1 }])
+    assert.equal(createPastExamUploadInputSchema.safeParse({ ...ok, ...bad }).success, false);
+  assert.deepEqual(
+    Object.fromEntries(pastExamErrors.map((e) => [e, pastExamErrorKey[e]])),
+    {
+      INVALID: "invalid", NOT_FOUND: "notFound", STALE_VERSION: "stale", UNSUPPORTED_TYPE: "unsupportedType",
+      FILE_TOO_LARGE: "fileTooLarge", UPLOAD_MISMATCH: "uploadAgain", TOO_MANY_PENDING: "tooManyPending", UNAVAILABLE: "failed",
+    },
+  );
+});

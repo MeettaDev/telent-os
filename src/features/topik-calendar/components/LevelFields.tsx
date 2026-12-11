@@ -24,6 +24,7 @@ export function LevelFields({
   onLevel,
   onTotal,
   levelLabel,
+  noLevelLabel,
   disabled,
   totalError,
 }: {
@@ -32,6 +33,8 @@ export function LevelFields({
   onLevel: (level: number | null) => void;
   onTotal: (text: string) => void;
   levelLabel: string;
+  /** Past exams: a "No level" chip beside 1-6 (selected while the level is empty). */
+  noLevelLabel?: string;
   disabled?: boolean;
   totalError?: string;
 }) {
@@ -63,6 +66,22 @@ export function LevelFields({
               {value}
             </button>
           ))}
+          {noLevelLabel && (
+            <button
+              type="button"
+              disabled={disabled}
+              aria-pressed={level === null}
+              onClick={() => onLevel(null)}
+              className={cn(
+                "h-11 rounded-xl border px-4 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50",
+                level === null
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-input bg-card text-foreground hover:bg-muted",
+              )}
+            >
+              {noLevelLabel}
+            </button>
+          )}
         </div>
       </div>
       <FormField id={`${id}total`} label={t.fields.total} error={totalError}>

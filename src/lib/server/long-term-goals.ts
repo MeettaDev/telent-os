@@ -18,6 +18,7 @@ import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
 import { checklistTopikTarget } from "./step-records";
 import { currentRegistrations } from "./topik-current-registrations";
+import { pastExamsOf, type PastExamFact } from "./topik-past-exams";
 
 // Long-term goals card (09.3, feature doc 09 "09.3 Long-term goals card"): TOPIK and bank for one
 // student, staff only, from the active checklist plus the journey's records across its checklists.
@@ -58,10 +59,12 @@ export type LongTermFacts = {
     holdCompletedAt: string | null;
     papers: { status: WorkflowStatus; issuedOn: string | null } | null;
   };
+  /** 09.5: staff-entered past exams (student-scoped, any journey), newest test date first. */
+  pastExams: PastExamFact[];
 };
 
 export type LongTermReader = {
-  /** null: no such student. A student with no active checklist: both sections null. */
+  /** null: no such student. A student with no active checklist: both sections null (pastExams still read). */
   facts(studentId: number): Promise<LongTermFacts | null>;
 };
 
@@ -84,6 +87,12 @@ export async function getLongTermGoals(studentId: number, deps: LongTermDeps): P
   return {
     topik: facts.topik && (await buildTopik(facts.topik, today, sign)),
     bank: facts.bank && buildBank(facts.bank),
+    pastExams: await Promise.all(
+      facts.pastExams.map(async ({ file, ...exam }) => ({
+        ...exam,
+        file: file && { name: file.name, url: (await sign(file)).url },
+      })),
+    ),
   };
 }
 
@@ -206,7 +215,8 @@ export function sqlLongTermReader(run: RunSql): LongTermReader {
         WHERE u.id = ${studentId}::int AND u.role = 'student'`);
       if (!row) return null;
       const { journeyId, checklistId } = journeySchema.parse(row);
-      if (!journeyId || !checklistId) return { topik: null, bank: null };
+      const pastExams = await pastExamsOf(run, studentId);
+      if (!journeyId || !checklistId) return { topik: null, bank: null, pastExams };
       const steps = z.array(stepSchema).parse(
         await run(sql`
           SELECT s.id::text, t.task_key AS "taskKey", s.step_key AS key, s.status::text AS status,
@@ -222,6 +232,7 @@ export function sqlLongTermReader(run: RunSql): LongTermReader {
       return {
         topik: topikSteps.length ? await topikFacts(run, journeyId, checklistId, topikSteps) : null,
         bank: bankSteps.length ? await bankFacts(run, journeyId, checklistId, bankSteps) : null,
+        pastExams,
       };
     },
   };

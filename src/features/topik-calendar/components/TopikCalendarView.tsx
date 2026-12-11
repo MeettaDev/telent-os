@@ -24,12 +24,21 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Pill } from "@/features/students/components/StudentsToolbar";
 import { useLocale } from "@/providers/locale-provider";
-import { restoreTopikSession, retireTopikSession } from "../actions";
+import { deleteTopikSession, restoreTopikSession, retireTopikSession } from "../actions";
 import { invalidateTopikSessions, useTopikSessions } from "../queries";
 import { topikActionErrorKey, type TopikSessionRow } from "../schema";
+import { PastExamDialog } from "./PastExamDialog";
 import { StudentsSection } from "./StudentsTable";
 import { TopikSessionDialog } from "./TopikSessionDialog";
+import { useTopikView } from "./useTopikView";
+
+// The Students chip-row class (StudentsToolbar GROUP), full width on md so "Show retired" sits at the end.
+const CHIPS =
+  "flex w-full items-center gap-2 overflow-x-auto py-1 -my-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible md:py-0 md:my-0";
+const TABLE_PADDING =
+  "[&>tbody>tr>td]:px-2.5! [&>thead>tr>th]:px-2.5! xl:[&>tbody>tr>td]:px-4! xl:[&>thead>tr>th]:px-4!";
 
 const columns = [
   "session",
@@ -49,6 +58,10 @@ export function TopikCalendarView() {
     { mode: "add" } | { mode: "edit"; session: TopikSessionRow } | null
   >(null);
   const [retiring, setRetiring] = useState<TopikSessionRow | null>(null);
+  const [deleting, setDeleting] = useState<TopikSessionRow | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [addingPast, setAddingPast] = useState(false);
+  const { view, setView } = useTopikView();
   const { data, error } = useTopikSessions(showRetired);
   if (error) throw error;
   const rows = data?.rows ?? null; // the server sorts: upcoming first, then past
@@ -70,22 +83,32 @@ export function TopikCalendarView() {
       kind,
     }: {
       row: TopikSessionRow;
-      kind: "retire" | "restore";
+      kind: "retire" | "restore" | "delete";
     }) => {
       const result =
-        kind === "retire"
-          ? await retireTopikSession({ id: row.id })
-          : await restoreTopikSession({ id: row.id });
+        kind === "delete"
+          ? await deleteTopikSession({ id: row.id, expectedVersion: row.version })
+          : kind === "retire"
+            ? await retireTopikSession({ id: row.id })
+            : await restoreTopikSession({ id: row.id });
       await invalidateTopikSessions(queryClient);
       if (!result.ok) throw new Error(result.error);
       return kind;
     },
     onSuccess: (kind) => {
       setRetiring(null);
-      toast.success(kind === "retire" ? t.toasts.retired : t.toasts.restored);
+      setDeleting(null);
+      toast.success(
+        kind === "delete"
+          ? t.toasts.deleted
+          : kind === "retire"
+            ? t.toasts.retired
+            : t.toasts.restored,
+      );
     },
     onError: (failure) => {
       setRetiring(null);
+      setDeleting(null);
       const key = topikActionErrorKey[failure.message as keyof typeof topikActionErrorKey];
       toast.error(
         key ? (t.errors as Record<string, string>)[key] : t.toasts.failed,
@@ -114,6 +137,8 @@ export function TopikCalendarView() {
         run: () => setRetiring(row),
       });
     }
+    if (!row.datesLocked)
+      list.push({ key: "delete", label: t.delete, run: () => setDeleting(row) });
     return list;
   }
 
@@ -163,26 +188,59 @@ export function TopikCalendarView() {
         title={dictionary.sidebar.topikCalendar}
         description={t.description}
         actions={
-          <Button
-            type="button"
-            className="w-full sm:w-auto"
-            onClick={() => setDialog({ mode: "add" })}
-          >
-            <Plus aria-hidden="true" />
-            {t.add}
-          </Button>
+          view === "topiks" ? (
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              onClick={() => setDialog({ mode: "add" })}
+            >
+              <Plus aria-hidden="true" />
+              {t.add}
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1 sm:flex-none"
+                onClick={() => setAddingPast(true)}
+              >
+                <Plus aria-hidden="true" />
+                {t.pastExams.add}
+              </Button>
+              <Button
+                type="button"
+                className="flex-1 sm:flex-none"
+                onClick={() => setRecording(true)}
+              >
+                <Plus aria-hidden="true" />
+                {t.students.record}
+              </Button>
+            </>
+          )
+        }
+        toolbar={
+          <div role="group" aria-label={t.views.label} className={CHIPS}>
+            <Pill on={view === "topiks"} onClick={() => setView("topiks")}>
+              {t.views.topiks}
+            </Pill>
+            <Pill on={view === "students"} onClick={() => setView("students")}>
+              {t.views.students}
+            </Pill>
+            {view === "topiks" && (
+              <span className="ms-auto shrink-0 ps-2">
+                <Pill on={showRetired} onClick={() => setShowRetired(!showRetired)}>
+                  {t.showRetired}
+                </Pill>
+              </span>
+            )}
+          </div>
         }
       />
       <div className="space-y-4 px-4 pb-10 md:px-6 xl:px-8">
-        <label className="inline-flex min-h-11 items-center gap-2.5 text-sm font-semibold">
-          <input
-            type="checkbox"
-            className="size-4 accent-primary"
-            checked={showRetired}
-            onChange={(event) => setShowRetired(event.target.checked)}
-          />
-          {t.showRetired}
-        </label>
+        {view === "students" ? (
+          <StudentsSection recording={recording} onRecordingClose={() => setRecording(false)} />
+        ) : (
         <Card className="overflow-hidden">
           <CardContent className="p-0">
             {!rows ? (
@@ -190,7 +248,7 @@ export function TopikCalendarView() {
                 rows={3}
                 label={t.tableLabel}
                 compact
-                className="min-w-4xl"
+                className={TABLE_PADDING}
                 columns={[
                   { label: t.columns.session, placeholder: "text", width: "w-40" },
                   { label: t.columns.registerBy, placeholder: "text", width: "w-24" },
@@ -208,7 +266,7 @@ export function TopikCalendarView() {
             ) : (
               <>
                 <Table
-                  className="hidden min-w-4xl md:table"
+                  className={`hidden md:table ${TABLE_PADDING}`}
                   aria-label={t.tableLabel}
                   compact
                 >
@@ -239,20 +297,7 @@ export function TopikCalendarView() {
                         <TableCell numeric>{row.pickedBy}</TableCell>
                         <TableCell>{statusBadges(row)}</TableCell>
                         <TableCell>
-                          <div className="flex justify-end gap-1.5">
-                            {actionsFor(row).map((action) => (
-                              <Button
-                                key={action.key}
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={changeState.isPending}
-                                onClick={action.run}
-                              >
-                                {action.label}
-                              </Button>
-                            ))}
-                          </div>
+                          <div className="flex justify-end">{rowMenu(row)}</div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -272,7 +317,7 @@ export function TopikCalendarView() {
                         <p className="min-w-0 font-semibold wrap-anywhere">
                           {nameOf(row)}
                         </p>
-                        {actionsFor(row).length > 0 && rowMenu(row)}
+                        {rowMenu(row)}
                       </div>
                       {statusBadges(row)}
                       <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
@@ -299,8 +344,9 @@ export function TopikCalendarView() {
             )}
           </CardContent>
         </Card>
-        <StudentsSection />
+        )}
       </div>
+      {addingPast && <PastExamDialog onClose={() => setAddingPast(false)} />}
       {dialog && (
         <TopikSessionDialog
           key={dialog.mode === "edit" ? dialog.session.id : "add"}
@@ -323,6 +369,23 @@ export function TopikCalendarView() {
         isPending={changeState.isPending}
         onConfirm={() =>
           retiring && changeState.mutate({ row: retiring, kind: "retire" })
+        }
+      />
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+        title={t.deleteConfirm.title.replace("{name}", () =>
+          deleting ? nameOf(deleting) : "",
+        )}
+        description={t.deleteConfirm.description}
+        confirmLabel={t.deleteConfirm.confirm}
+        pendingLabel={t.deleteConfirm.pending}
+        cancelLabel={t.dialog.cancel}
+        isPending={changeState.isPending}
+        onConfirm={() =>
+          deleting && changeState.mutate({ row: deleting, kind: "delete" })
         }
       />
     </main>

@@ -12,11 +12,14 @@ export function StudentSearchSelect({
   selected,
   onSelect,
   disabled,
+  anyStudent,
 }: {
   id: string;
   selected: StudentSearchRow | null;
   onSelect: (student: StudentSearchRow | null) => void;
   disabled?: boolean;
+  /** Past exams: any active student; TOPIK blocks don't apply. */
+  anyStudent?: boolean;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.topikCalendar.students;
@@ -28,7 +31,7 @@ export function StudentSearchSelect({
     return () => clearTimeout(timer);
   }, [text]);
   const active = query.length >= 2 && text.trim() === query;
-  const search = useTopikStudentSearch(query);
+  const search = useTopikStudentSearch(query, anyStudent ? "pastExam" : undefined);
 
   if (selected)
     return (
@@ -55,7 +58,9 @@ export function StudentSearchSelect({
     );
 
   const reason = (row: StudentSearchRow) =>
-    row.blocked?.reason === "NOT_OPEN"
+    anyStudent
+      ? row.email
+      : row.blocked?.reason === "NOT_OPEN"
       ? t.search.notOpen
       : row.blocked?.reason === "ALREADY_REGISTERED"
       ? `${t.search.alreadyRegistered}: ${row.blocked.session.label ?? dictionary.topikCalendar.defaultName}`
@@ -101,7 +106,7 @@ export function StudentSearchSelect({
                 <li key={row.studentId}>
                   <button
                     type="button"
-                    disabled={row.blocked !== null}
+                    disabled={!anyStudent && row.blocked !== null}
                     onClick={() => onSelect(row)}
                     className="flex min-h-11 w-full flex-col items-start px-3 py-2 text-start outline-none focus-visible:bg-muted enabled:hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
                   >

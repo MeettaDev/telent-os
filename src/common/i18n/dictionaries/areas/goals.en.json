@@ -67,7 +67,9 @@
         "joint": "Joint"
       },
       "certificateHeld": "Certificate held",
-      "noChange": "No change"
+      "noChange": "No change",
+      "pastExams": "Past exams",
+      "managePastExams": "Manage on the TOPIK calendar"
     }
   },
   "sidebar": {
@@ -129,7 +131,9 @@
       "staleVersion": "Someone changed this session. Reload and try again.",
       "datesLocked": "A student picked this session, so its dates are locked. Retire it and add a new one.",
       "invalid": "Check the fields and try again.",
-      "failed": "Could not save. Try again."
+      "failed": "Could not save. Try again.",
+      "inUse": "A student registered for this session, so it can't be deleted. Retire it instead.",
+      "tryAgain": "Try again."
     },
     "retireConfirm": {
       "title": "Retire {name}?",
@@ -142,7 +146,8 @@
       "saved": "Session saved",
       "retired": "Session retired",
       "restored": "Session restored",
-      "failed": "Could not update the session. Try again."
+      "failed": "Could not update the session. Try again.",
+      "deleted": "Session deleted"
     },
     "students": {
       "title": "Students",
@@ -232,7 +237,95 @@
         "resultSaved": "Result saved"
       },
       "reload": "Reload",
-      "changeStudent": "Change"
+      "changeStudent": "Change",
+      "certificateSent": "Certificate sent; fix it in review."
+    },
+    "views": {
+      "label": "View",
+      "topiks": "TOPIKs",
+      "students": "Students"
+    },
+    "delete": "Delete",
+    "deleteConfirm": {
+      "title": "Delete {name}?",
+      "description": "This removes the session for good. Students never picked it.",
+      "confirm": "Delete",
+      "pending": "Deleting…"
+    },
+    "pastExams": {
+      "title": "Past exams",
+      "add": "Add past exam",
+      "tableLabel": "Past exams",
+      "empty": "No past exams yet.",
+      "viewFile": "View",
+      "edit": "Edit",
+      "delete": "Delete",
+      "rowActions": "Actions for {name}",
+      "loadFailed": "Could not load the past exams. Reload the page and try again.",
+      "reload": "Reload",
+      "columns": {
+        "student": "Student",
+        "exam": "Exam",
+        "testDate": "Test date",
+        "level": "Level",
+        "total": "Total",
+        "file": "File",
+        "addedBy": "Added by",
+        "actions": "Row actions"
+      },
+      "dialog": {
+        "addTitle": "Add past exam",
+        "editTitle": "Edit past exam",
+        "student": "Student",
+        "studentPlaceholder": "Search by name or email",
+        "examName": "Exam name",
+        "examPlaceholder": "TOPIK 91",
+        "testDate": "Test date",
+        "pickDate": "Pick a date",
+        "clearDate": "Clear date",
+        "level": "Level",
+        "noLevel": "No level",
+        "total": "Total score (optional)",
+        "file": "File (optional)",
+        "fileHint": "PDF, JPG, PNG, HEIC or WebP, up to 25 MB",
+        "chooseFile": "Choose a file",
+        "replaceFile": "Replace file",
+        "removeFile": "Remove file",
+        "retryFile": "Try again",
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel",
+        "close": "Close",
+        "uploading": "Uploading… {percent}%"
+      },
+      "errors": {
+        "examName": "Name the exam.",
+        "testDate": "Pick the test date.",
+        "futureDate": "The test date can't be in the future.",
+        "student": "Pick the student.",
+        "totalRange": "Enter a whole number from 0 to 300.",
+        "uploadAgain": "Upload the file again.",
+        "stale": "Someone changed this past exam. The list was refreshed; open it again.",
+        "notFound": "This past exam no longer exists. The list was refreshed.",
+        "unsupportedType": "This file type isn't allowed.",
+        "fileTooLarge": "The file is larger than 25 MB.",
+        "tooManyPending": "Too many unfinished uploads for this student. Try again tomorrow.",
+        "invalid": "Check the fields and try again.",
+        "failed": "Could not save. Try again.",
+        "uploadFailed": "The file couldn't be uploaded."
+      },
+      "deleteConfirm": {
+        "title": "Delete this past exam?",
+        "description": "The exam and its file are removed for good.",
+        "confirm": "Delete",
+        "pending": "Deleting…"
+      },
+      "toasts": {
+        "added": "Past exam added",
+        "saved": "Past exam saved",
+        "deleted": "Past exam deleted"
+      },
+      "manage": "Manage on the TOPIK calendar"
     }
   }
 }

@@ -62,7 +62,7 @@ Worked example: staff add "TOPIK 104", closes Mar 3, test Apr 12, score May 21 �
 
 **Stale and simultaneous.** Two staff edit one session → second `STALE_VERSION`, dialog stays open with the message, list refetches. Edit while a student picks it → the row lock serialises them: a pick first → the edit gets `DATES_LOCKED`; an edit first → the pick sees the new dates (or `SESSION_NOT_AVAILABLE` if registration now closed). Two staff add the same test date → second `DUPLICATE_TEST_DATE`. Retire twice → second is a no-op success. Restore over a new active session on that date → `DUPLICATE_TEST_DATE`.
 
-**Undo.** Retire ↔ Restore. Nothing is deleted.
+**Undo.** Retire ↔ Restore. From 09.5 a session no student ever registered for can also be deleted.
 
 **Files (telent-os, only area 09).**
 - backend: `src/lib/server/topik-sessions.ts` + test, `src/app/api/topik-sessions/route.ts`, `src/features/topik-calendar/actions.ts` + test, `schema.ts` + test, `queries.ts`.
@@ -72,7 +72,7 @@ Worked example: staff add "TOPIK 104", closes Mar 3, test Apr 12, score May 21 �
 - [ ] `node --test`: schema rules (each error above); `DATES_LOCKED` after a `topik_registration` names the session; `STALE_VERSION`; `DUPLICATE_TEST_DATE` on add and on restore; a student session → 401/redirect; both `admin` and `super_admin` can write.
 - [ ] Add, edit, retire, restore on desktop and 375 px; en and my; light and dark.
 - [ ] A session added here shows in the app's Register list; a retired one doesn't, but a student who picked it keeps her dates.
-- [ ] Test data: sessions created in testing are retired at the end and named in `docs/history.md` (no delete exists).
+- [ ] Test data: sessions created in testing are retired at the end and named in `docs/history.md` (09.5: unused ones are deleted through the UI).
 
 ### 09.4 Staff TOPIK roster and results (build notes)
 
@@ -148,6 +148,86 @@ Worked example: Aye Aye's bank attempt 1 has certificate, statement and father's
 - [ ] `node --test`: `getLongTermGoals` for staff only (student → 401), another journey's rows never included, signed links only for this student's slips.
 - [ ] en and my, light and dark, desktop and 375 px.
 - [ ] Test data: decisions and issue dates are permanent; only on the UAT student, named in `docs/history.md`.
+
+### 09.5 TOPIK calendar: views, delete, results any day, past exams
+
+Asked by the user 2026-12-11 (from the Students-chips session). Grill 2026-12-11. Admin only (`telent-os`); `meetta-v3` holds the SQL, Prisma models and `docs/database.md` only (no mobile change). Base commits: telent-os `8be13d0`, meetta-v3 `0f8802e`. SQL applied 2026-12-11 (dry run 30/30, rolled back). SQL: [`meetta-v3/docs/sql/09.5-topik-delete-past-exams.sql`](../../../meetta-v3/docs/sql/09.5-topik-delete-past-exams.sql) (needs the user's approval and a rolled-back dry run).
+
+**Decisions (user, 2026-12-11).**
+- Q30 Process: a `/build-feature` step (09.5), not a quick fix.
+- Q31 Delete: **only a session no registration names** (student or staff, any cycle; the same "ever chosen" flag as Dates locked). A session with registrations keeps Retire only. SQL changes the no-delete trigger to refuse only those.
+- Q32 Enter result: **no score-date wait.** Once the certificate is sent the button stays visible but disabled (below).
+- Q37 Result date (user, after the edge-cases review): staff enter or correct a level **from the session's test date** (Yangon `today >= testDate`), not the score-release date. Before the test date Enter result is disabled with "Results open on {test date}" and the server refuses with `NOT_YET_OPEN` (`opensOn` = test date); Record student with a level on a session whose test date hasn't come is refused the same way. Reason: a level before the test would complete Test in the app (certificate sendable for an exam not sat, "I can't take this test" gone, no staff undo). A below-target level entered before the score date shows in the app from the score date (its Score badge waits on `opensOn`; accepted, no mobile change).
+- Q32 (cont.): Once the certificate is sent the button stays visible but disabled with "Certificate sent; fix it in review." (`LATER_STEP_STARTED` unchanged). Student-side gates are unchanged (`NOT_YET_OPEN` stays for the app).
+- Q33 Past exams: **staff in admin** add them; the student app doesn't change.
+- Q34 A past exam is **history only, with an optional file**: exam name, test date, level 1–6 or none, total optional, one file (score report or certificate: PDF, JPG, PNG, HEIC, WebP, up to 25 MB). It changes no step. New tables `topik_past_exams`, `topik_past_exam_files`.
+- Q35 Undo: **any staff edits or deletes** a past exam (confirm dialog; row and file removed). Each row shows who added it.
+- Q36 Look: **match the Students page** (header, `Pill` chip row, table card, same density); the user checks at UAT.
+
+**Lead calls.** View chips in the URL (`?view=topiks|students`, default `topiks`) so reload and Back keep the view; chips one row that scrolls sideways at 375 px (the Students `GROUP` class). Header actions follow the view: TOPIKs → Add session; Students → Record student and Add past exam. The Students view keeps the session filter and the 09.4 table, then a **Past exams** card below it (all students, newest test date first, 50 per page). The student page Long-term goals card lists the student's past exams read-only with View file and a link "Manage on the TOPIK calendar" (`/topik-calendar?view=students`), whenever the card renders (a journey past consultation): the read returns a top-level `pastExams` (not under `topik`) and the card shows a Past-exams-only section when `topik` and `bank` are both null. A student with no journey or in consultation sees past exams only on the TOPIK calendar (lead call, edge-cases B2). Deactivated students' past exams stay listed, name without a link; new ones can't be added for them (the search lists active students only, intended). HEIC files download instead of previewing in most browsers (accepted). Test date of a past exam: not after today (Yangon), not before 1997. Pending past-exam files older than 24 h are swept (row, staging and final objects) at the start of the next past-exam upload; no meetta-v3 cleanup change.
+
+**Screens.**
+- Header: title "TOPIK calendar", description, view chips **TOPIKs** · **Students** under the header (as the Students page's chip row), actions per view.
+- TOPIKs view: the 09.1 table restyled to the Students List card look; "Show retired" moves into the chip row (right side on desktop) as a toggle chip. Row actions: Edit (as today), **Delete** (shown only when Dates locked is off, any status), Retire / Restore. Delete opens `ConfirmDialog` "Delete {name}?" / "This removes the session for good. Students never picked it." / "Delete" / "Deleting…".
+- Students view: session filter, the 09.4 table (Enter result enabled on any day; disabled with the certificate text once sent), then the Past exams card: Student (link), Exam, Test date, Level, Total, File (View), Added by, row menu Edit / Delete.
+- Past exam dialog (`TopikSessionDialog` + `StaffFileField` look): Student (the 09.4 `StudentSearchSelect`, any active student, no TOPIK-task requirement; fixed when editing), Exam name (placeholder "TOPIK 91"), Test date, Level chips 1–6 + "No level" (`LevelFields`), Total (optional), File (optional; replace or remove when editing). Save disabled while the file uploads; a failed upload blocks only Save and shows the error under the field.
+- Phone (375 px): tables become the existing stacked cards; dialogs full screen. Dark mode on all.
+
+**Server (telent-os).**
+- `deleteTopikSession({ id })`: `requireStaff()`; one transaction with `SET LOCAL lock_timeout = '5s'` (timeout → `STALE`): `SELECT … FOR UPDATE`, ever-chosen check → `IN_USE`; delete; the trigger backstop raises `23001` (`restrict_violation`) → `IN_USE`; any other error is generic. Missing → `NOT_FOUND`. Log `topik_session.delete actor= session=`.
+- `recordTopikResult` / `recordTopikStudent`: change only the `today < session.scoreReleaseOn` check in each to `today < session.testDate` (`NOT_YET_OPEN`, `opensOn` = test date) (keep the `tx.sessionForShare(sessionId)` read, so the lock order is unchanged); Students rows: `resultOpen` becomes `today >= testDate`; `certificateSent` drives the disabled reason in the UI.
+- Past exams in `src/lib/server/topik-past-exams.ts` (+ test, + db test): `listPastExams({ page, studentId? })`, `createPastExamUpload({ studentId, name, mimeType, sizeBytes })` (sweep, then a `topik_past_exam_files` row and a presigned PUT to `staging/<fileId>`), `savePastExam({ id?, expectedVersion?, studentId, examLabel, testDate, level, totalScore, fileId | null })` (create or update; HEAD and copy the staged object to `students/<folder>/topik-past/<fileId>.<ext>`, stamp `completed_at`; a replaced or removed file's row deleted in the same transaction, its objects after commit), `deletePastExam({ id })`. Every one `requireStaff()`, zod, student checked as `role = 'student'` in both create-upload and save (deactivated allowed for history). On update `studentId` is fixed: `UPDATE … WHERE id = $1 AND student_id = $2 AND version = $3`; a mismatch is `NOT_FOUND` or `STALE_VERSION` after a re-read. A linked file must be this student's and staged by `createPastExamUpload`; `completed_at` is stamped in the save transaction; a save whose file row the sweep removed maps `23503` to `UPLOAD_MISMATCH`. Reuse `finalKey`, `stagingKey`, `fileTypeIssue` and the `fits` HEAD check from `staff-uploads.ts`; presign with `contentType` and `contentLength` pinned; `storage_key` built on the server from `folderName(studentId)` and the file id, never returned to the client (it holds the student's name); at most `STAFF_PENDING_MAX` unlinked pending files per student (`TOO_MANY_PENDING`). Sweep: per row `DELETE FROM topik_past_exam_files f WHERE f.id = $1 AND f.created_at < now() - interval '24 hours' AND NOT EXISTS (SELECT 1 FROM topik_past_exams e WHERE e.file_id = f.id) RETURNING storage_key`, `23503` skipped (as meetta-v3 `deleteOrphanRow`); objects (final and `staging/<id>`) deleted only for returned rows, after commit; a sweep failure never blocks the upload. Log `topik_past_exam.create|update|delete actor= exam= student= file=` (ids only). Errors `INVALID`, `NOT_FOUND`, `STALE_VERSION`, `UNSUPPORTED_TYPE`, `FILE_TOO_LARGE`, `UPLOAD_MISMATCH`, `TOO_MANY_PENDING`, `UNAVAILABLE`. View link: 5-minute signed GET (`viewLink`). Route handler `GET /api/topik-sessions/past-exams?page=&studentId=` (staff, no-store; zod: `page` integer ≥ 1, `studentId` positive integer, unknown params refused).
+- Response shapes (backend posts the exact ones before ui/ux build): list `{ rows: [{ id, studentId, name, examLabel, testDate, level, totalScore, file: { name, mimeType } | null, addedBy: { name }, createdAt, version }], total, pageSize }`; the Long-term goals read gains a top-level `pastExams: [{ id, examLabel, testDate, level, totalScore, file: { name, url } | null }]`.
+
+**Copy (English; Myanmar at build; keys `topikCalendar.views.*`, `topikCalendar.delete*`, `topikCalendar.pastExams.*` in `goals.{en,my}.json`).**
+- Chips "TOPIKs", "Students".
+- Delete: "Delete", confirm above; toast "Session deleted"; error `IN_USE` "A student registered for this session, so it can't be deleted. Retire it instead."
+- Enter result disabled: "Certificate sent; fix it in review."; before the test date "Results open on {date}" (existing key, now the test date).
+- Past exams: section "Past exams"; button "Add past exam"; columns "Student", "Exam", "Test date", "Level", "Total", "File", "Added by"; empty "No past exams yet."; dialog titles "Add past exam" / "Edit past exam"; fields "Student", "Exam name", "Test date", "Level", "No level", "Total score (optional)", "File (optional)", "Replace file", "Remove file"; errors "Name the exam.", "The test date can't be in the future.", "Pick the student."; delete confirm "Delete this past exam?" / "The exam and its file are removed for good."; toasts "Past exam added", "Past exam saved", "Past exam deleted"; card link "Manage on the TOPIK calendar"; card section "Past exams".
+
+**Status table (TOPIK session, staff actions).**
+
+| Session | Edit | Delete | Retire / Restore |
+|---|---|---|---|
+| Upcoming, never chosen | yes | yes | Retire |
+| Upcoming, chosen (Dates locked) | no | no | Retire |
+| Past, never chosen | no | yes | Retire |
+| Past, chosen | no | no | Retire |
+| Retired, never chosen | no | yes | Restore |
+| Retired, chosen | no | no | Restore |
+
+Worked example: staff add "TOPIK 105" with the wrong year; nobody picked it → Delete removes it. Aye Aye picks "TOPIK 104" → its Delete disappears; staff Retire it if the date moves.
+
+**Students row (Enter result).** `certificateSent` = Upload `submitted` or `completed` in the current cycle.
+
+| Student's TOPIK steps | Enter result |
+|---|---|
+| Registered, before the test date | disabled, "Results open on {test date}" |
+| Registered, Test current, on or after the test date | enabled |
+| Score current (no level or Below target) | enabled |
+| Score Passed, Upload current | enabled (Q29 correction) |
+| Upload `changes_requested` | enabled |
+| Upload `submitted` or `completed` | disabled, "Certificate sent; fix it in review." |
+
+"Chosen" (Dates locked, no Delete) means any `topik_registration` ever named the session, also in a retaken cycle, an ended journey or for a deactivated student, so a row can show Picked by 0 with Dates locked and no Delete.
+
+**Stale and simultaneous.** Edit, Retire or Restore of a session someone deleted → `NOT_FOUND`, dialog closes, list refetches. Record student on a session deleted after the dialog opened → `SESSION_NOT_AVAILABLE`, sessions refetch. A deleted session id left in the Students filter or URL falls back to All. Delete waiting on a long registration → lock timeout → `STALE` "Try again." Delete sends `expectedVersion` (`STALE_VERSION` if someone just edited it). Delete while a student (or staff) registers on it: the registration holds the session `FOR SHARE`, the delete's `FOR UPDATE` waits; registration first → `IN_USE`; delete first → the pick gets `SESSION_NOT_AVAILABLE`. Delete twice → second `NOT_FOUND`, list refetches. Edit a past exam someone else changed → `STALE_VERSION`, dialog stays open, list refetches; edited after someone deleted it → `NOT_FOUND`, dialog closes with a toast. Delete a past exam someone else deleted → `NOT_FOUND` treated as done (toast, refetch). Same `fileId` on edit keeps the file (no copy, no delete). `savePastExam` locks the file row `FOR UPDATE` first: missing (swept, dialog open > 24 h), linked to another exam or another student's → `UPLOAD_MISMATCH` "Upload the file again."; on Add, a file already linked to an exam this staff member just created counts as done (toast, refetch), so a double Save or a retry with a file adds one row. Without a file a retry after a timeout may add a second row, which staff delete (lead call: no request id for staff history). The sweep runs in its own transaction with `FOR UPDATE SKIP LOCKED` on unlinked rows, so it never deletes a file a save holds; an object delete that fails after commit is logged (key id only) and left (accepted).
+
+**Files (one editor each).**
+- meetta-v3 (lead): `docs/sql/09.5-topik-delete-past-exams.sql`, `prisma/consultation/step-records.prisma` (two models; `User` back-relations named e.g. `topikPastExamsCreated` so the guard catches them), `docs/database.md` entry, this step in `docs/features/09-topik-bank-balance.md`, `server/staff-only-intake.test.ts` (`forbidden` gains `topik_past_exams|topik_past_exam_files|topikPastExams?|topikPastExamFiles?|pastExams` with matching `bad` samples; the file holds another session's hunks: stage only ours).
+- telent-os backend: `src/lib/server/topik-sessions.ts` (+ tests), `src/lib/server/topik-past-exams.ts` (+ tests), `src/lib/server/long-term-goals.ts` (+ test, `pastExams`), `src/features/topik-calendar/actions.ts`, `schema.ts`, `queries.ts` (+ tests), `src/app/api/topik-sessions/past-exams/route.ts`, `prisma/schema.prisma` via `prisma db pull` (lead, after the SQL is applied; the file holds another session's hunks: stage only ours).
+- telent-os ui: `src/features/topik-calendar/components/TopikCalendarView.tsx`, `StudentsTable.tsx`, new `PastExamsCard.tsx`, `src/features/students/components/detail/LongTermGoalsCard.tsx` (past exams list).
+- telent-os ux: new `PastExamDialog.tsx`, `EnterResultDialog.tsx`, `RecordStudentDialog.tsx`, `useStudentWrite.ts`, the view-chip URL state, `goals.{en,my}.json` (keys `topikCalendar.views.*`, `delete*`, `pastExams.*`, `students.certificateSent`).
+
+**Test data.** Admin login `UAT_ADMIN_*`. Sessions named "UAT 09.5 …" (deleted through the UI at the end). Past exams on test student 1286 (uat-student-2, permanent) only, deleted through the UI at the end. Enter result checks on a fresh registration of student 1240 recorded and reverted through the existing flows, or named and rolled back by the lead; every row named in `docs/history.md`.
+
+**Acceptance checks.**
+- [ ] Dry run (rolled back): delete of an unchosen session passes; delete of a session a `topik_registration` names fails; truncate fails; every CHECK on both tables fails as written; file FK refuses another student's file; deleting an attached file row fails.
+- [ ] Concurrency (held transaction, rolled back): a registration holding the session `FOR SHARE` makes the delete wait, then `IN_USE`; the sweep skips a file row a save holds; a double Save with a file adds one row.
+- [ ] meetta-v3 guard: `server/staff-only-intake.test.ts` refuses any mobile read of the two new tables.
+- [ ] `node --test`: delete `IN_USE` / `NOT_FOUND` / ok; a student session → 401 on `deleteTopikSession`, `createPastExamUpload`, `savePastExam`, `deletePastExam` and `GET /api/topik-sessions/past-exams`; staff result before the test date → `NOT_YET_OPEN`, between the test date and the score date → saved; past exam create/edit/delete, `STALE_VERSION`, future date refused, file type/size, `UPLOAD_MISMATCH`, sweep removes only unlinked rows older than 24 h; the list never reaches a student response.
+- [ ] Live: chips switch views and survive reload; delete an unused session; Delete hidden on a chosen one; Enter result between the test date and the score date (Passed shows in the app with Upload open); add a past exam with a PDF, view it, edit level, replace the file, delete; the Long-term goals card shows it (also when the student has no TOPIK task).
+- [ ] en/my, light/dark, desktop, 1280 px, 375 px.
 
 ## User flow
 1. Staff keep the TOPIK calendar (`/topik-calendar`); students pick a session when registering.

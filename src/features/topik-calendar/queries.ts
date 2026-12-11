@@ -1,8 +1,11 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { studentKeys } from "@/features/students/queries";
 import {
+  pastExamListSchema,
   topikSessionListSchema,
   topikStudentListSchema,
   topikStudentSearchSchema,
+  type PastExamList,
   type TopikSessionList,
   type TopikStudentList,
   type TopikStudentSearch,
@@ -15,8 +18,21 @@ export const topikSessionKeys = {
   /** 09.4 Students table; under `all` so a calendar or student write refreshes it with Picked by. */
   students: (session: string | undefined, page: number) =>
     [...topikSessionKeys.all, "students", { session: session ?? null, page }] as const,
-  studentSearch: (q: string) => [...topikSessionKeys.all, "student-search", { q }] as const,
+  /** `mode` "pastExam": any active student (09.5 past exam dialog). */
+  studentSearch: (q: string, mode?: "pastExam") =>
+    [...topikSessionKeys.all, "student-search", { q, mode: mode ?? null }] as const,
+  /** 09.5 Past exams card; `studentId` narrows to one student. */
+  pastExams: (page: number, studentId?: number) =>
+    [...topikSessionKeys.all, "past-exams", { page, studentId: studentId ?? null }] as const,
 };
+
+/** After a past exam write: the card's pages and every student's Long-term goals (they list past exams). */
+export function invalidatePastExams(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: [...topikSessionKeys.all, "past-exams"] }),
+    queryClient.invalidateQueries({ queryKey: [...studentKeys.all, "longTermGoals"] }),
+  ]);
+}
 
 /** After any calendar or student write: both session lists, the Students table and searches. */
 export function invalidateTopikSessions(queryClient: QueryClient) {
@@ -59,18 +75,37 @@ export function useTopikStudents(session: string | undefined, page: number) {
 }
 
 /** GET /api/topik-sessions/students/search (enabled from 2 characters; the caller debounces `q`). */
-export function useTopikStudentSearch(q: string) {
+export function useTopikStudentSearch(q: string, mode?: "pastExam") {
   const queryClient = useQueryClient();
   const trimmed = q.trim();
   return useQuery<TopikStudentSearch>({
     staleTime: 30_000,
     retry: retryUnlessEnded,
     enabled: trimmed.length >= 2,
-    queryKey: topikSessionKeys.studentSearch(trimmed),
-    queryFn: async () =>
-      topikStudentSearchSchema.parse(
-        await fetchStaffJson(`/api/topik-sessions/students/search?q=${encodeURIComponent(trimmed)}`, queryClient),
-      ),
+    queryKey: topikSessionKeys.studentSearch(trimmed, mode),
+    queryFn: async () => {
+      const params = new URLSearchParams({ q: trimmed });
+      if (mode) params.set("for", mode);
+      return topikStudentSearchSchema.parse(await fetchStaffJson(`/api/topik-sessions/students/search?${params}`, queryClient));
+    },
+  });
+}
+
+/** GET /api/topik-sessions/past-exams (09.5): newest test date first, 50 per page. */
+export function usePastExams(page: number, studentId?: number) {
+  const queryClient = useQueryClient();
+  return useQuery<PastExamList>({
+    staleTime: Infinity,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: false,
+    retry: retryUnlessEnded,
+    placeholderData: (previous) => previous,
+    queryKey: topikSessionKeys.pastExams(page, studentId),
+    queryFn: async () => {
+      const params = new URLSearchParams({ page: String(page) });
+      if (studentId !== undefined) params.set("studentId", String(studentId));
+      return pastExamListSchema.parse(await fetchStaffJson(`/api/topik-sessions/past-exams?${params}`, queryClient));
+    },
   });
 }
 

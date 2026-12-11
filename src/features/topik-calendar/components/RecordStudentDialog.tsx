@@ -37,7 +37,7 @@ export function RecordStudentDialog({
   // Every session: staff may record without a level on any of them, finished or retired included.
   const options = sessions;
   const chosen = options.find((s) => s.id === sessionId);
-  const resultsOut = !!chosen && today >= chosen.scoreReleaseOn;
+  const resultsOut = !!chosen && today >= chosen.testDate;
   const parsedTotal = parseTotal(total);
   const sendLevel = resultsOut ? level : null;
   const totalError =
@@ -118,7 +118,7 @@ export function RecordStudentDialog({
             )}
             {chosen && !resultsOut && (
               <p className="text-sm text-muted-foreground">
-                {t.levelOpensOn.replace("{date}", () => formatDay(chosen.scoreReleaseOn, locale))}
+                {t.levelOpensOn.replace("{date}", () => formatDay(chosen.testDate, locale))}
               </p>
             )}
           </fieldset>

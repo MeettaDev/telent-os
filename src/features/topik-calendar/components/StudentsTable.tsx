@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { FormField } from "@/common/components/FormField";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { Badge } from "@/components/ui/badge";
@@ -21,19 +21,27 @@ import { useTopikSessions, useTopikStudents } from "../queries";
 import type { TopikStudentRow as StudentRow } from "../schema";
 import { EnterResultDialog } from "./EnterResultDialog";
 import { formatDay } from "./formatDay";
+import { PastExamsCard } from "./PastExamsCard";
 import { RecordStudentDialog } from "./RecordStudentDialog";
 
 const columns = ["student", "session", "level", "total", "result", "enteredBy", "recorded"] as const;
+const TABLE_PADDING =
+  "[&>tbody>tr>td]:px-2.5! [&>thead>tr>th]:px-2.5! xl:[&>tbody>tr>td]:px-4! xl:[&>thead>tr>th]:px-4!";
 const numericColumns = new Set<string>(["level", "total"]);
 
-/** The Students section under the sessions table: filter, table (cards under md), Record student, Enter result. */
-export function StudentsSection() {
+/** The Students view body: filter, table (cards under md), Enter result, then Past exams. Record student opens from the page header. */
+export function StudentsSection({
+  recording,
+  onRecordingClose,
+}: {
+  recording: boolean;
+  onRecordingClose: () => void;
+}) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.topikCalendar.students;
   const defaultName = dictionary.topikCalendar.defaultName;
   const [session, setSession] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
-  const [recording, setRecording] = useState(false);
   const [entering, setEntering] = useState<StudentRow | null>(null);
   const { data, error, refetch } = useTopikStudents(session, page);
   const all = useTopikSessions(true);
@@ -67,39 +75,33 @@ export function StudentsSection() {
   );
 
   const action = (row: StudentRow) => {
-    if (row.certificateSent) return null;
     return (
       <div className="flex flex-col items-end gap-1 max-md:items-start">
         <Button
           type="button"
           variant="outline"
           size="sm"
-          disabled={!row.resultOpen}
+          disabled={row.certificateSent || !row.resultOpen}
           aria-label={t.enterResultFor.replace("{name}", () => row.name)}
           onClick={() => setEntering(row)}
         >
           {t.enterResult}
         </Button>
-        {!row.resultOpen && (
-          <span className="text-xs text-muted-foreground">
-            {t.opensOn.replace("{date}", () => formatDay(row.session.scoreReleaseOn, locale))}
-          </span>
+        {row.certificateSent ? (
+          <span className="text-xs text-muted-foreground">{t.certificateSent}</span>
+        ) : (
+          !row.resultOpen && (
+            <span className="text-xs text-muted-foreground">
+              {t.opensOn.replace("{date}", () => formatDay(row.session.testDate, locale))}
+            </span>
+          )
         )}
       </div>
     );
   };
 
   return (
-    <section aria-labelledby="topik-students-heading" className="space-y-4 pt-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <h2 id="topik-students-heading" className="text-xl font-bold">
-          {t.title}
-        </h2>
-        <Button type="button" className="w-full sm:w-auto" onClick={() => setRecording(true)}>
-          <Plus aria-hidden="true" />
-          {t.record}
-        </Button>
-      </div>
+    <section aria-label={t.title} className="space-y-4">
       {data && (
         <div className="max-w-sm">
           <FormField id="topik-students-filter" label={t.filter.label}>
@@ -135,7 +137,7 @@ export function StudentsSection() {
               rows={3}
               label={t.tableLabel}
               compact
-              className="min-w-4xl"
+              className={TABLE_PADDING}
               columns={[
                 { label: t.columns.student, placeholder: "text", width: "w-32" },
                 { label: t.columns.session, placeholder: "text", width: "w-32" },
@@ -151,7 +153,7 @@ export function StudentsSection() {
             <p className="py-12 text-center text-sm text-muted-foreground">{t.empty}</p>
           ) : (
             <>
-              <Table className="hidden min-w-4xl md:table" aria-label={t.tableLabel} compact>
+              <Table className={`hidden md:table ${TABLE_PADDING}`} aria-label={t.tableLabel} compact>
                 <TableHeader>
                   <TableRow>
                     {columns.map((key) => (
@@ -256,9 +258,10 @@ export function StudentsSection() {
         <RecordStudentDialog
           sessions={all.data.rows}
           today={data.today}
-          onClose={() => setRecording(false)}
+          onClose={onRecordingClose}
         />
       )}
+      <PastExamsCard />
       {entering && <EnterResultDialog row={entering} onClose={() => setEntering(null)} />}
     </section>
   );

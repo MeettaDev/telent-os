@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { longTermPastExamSchema } from "@/features/topik-calendar/schema";
 
 // GET /api/students/[id]/long-term-goals (feature doc 09 "09.3 Long-term goals card"): the card's
 // data. Staff only; staff names in enteredBy are admin-side data.
@@ -89,10 +90,11 @@ const bankSchema = z.object({
   papers: z.object({ status: workflowStatus, issuedOn: isoDate.nullable() }).nullable(),
 });
 
-/** null section: the active checklist has no such task. */
+/** null section: the active checklist has no such task. pastExams (09.5): staff history, newest test date first, always present. */
 export const longTermGoalsSchema = z.object({
   topik: topikSchema.nullable(),
   bank: bankSchema.nullable(),
+  pastExams: z.array(longTermPastExamSchema),
 });
 
 export type LongTermGoals = z.infer<typeof longTermGoalsSchema>;
