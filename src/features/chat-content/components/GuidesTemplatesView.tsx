@@ -24,8 +24,8 @@ import { ContentStatusBadge } from "./ContentStatusBadge";
 const tabs: ContentTab[] = ["guides", "templates"];
 const filters: ContentFilter[] = ["active", "archived"];
 
-function parse(params: URLSearchParams) {
-  const tab: ContentTab = params.get("tab") === "templates" ? "templates" : "guides";
+function parse(params: URLSearchParams, only?: ContentTab) {
+  const tab: ContentTab = only ?? (params.get("tab") === "templates" ? "templates" : "guides");
   const filter: ContentFilter = params.get("filter") === "archived" ? "archived" : "active";
   const pageNumber = Number(params.get("page"));
   const page = /^\d+$/.test(params.get("page") ?? "") && pageNumber >= 1 && Number.isSafeInteger(pageNumber) ? pageNumber : 1;
@@ -35,19 +35,20 @@ function parse(params: URLSearchParams) {
 type Row = GuideItem | TemplateItem;
 const titleOf = (tab: ContentTab, row: Row) => (tab === "guides" ? (row as GuideItem).title.en : (row as TemplateItem).label.en);
 
-export function GuidesTemplatesView() {
+/** `only` pins the page to one list (the Guides and Templates pages); without it both show behind tabs. */
+export function GuidesTemplatesView({ only }: { only?: ContentTab } = {}) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.chatContent;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const { tab, filter, page, q } = parse(searchParams);
+  const { tab, filter, page, q } = parse(searchParams, only);
   // Tab, filter, search and paging live in the URL; defaults are left out.
   function go(patch: Partial<{ tab: ContentTab; filter: ContentFilter; page: number; q: string }>) {
     const next = { tab, filter, page, q, ...patch };
     const params = new URLSearchParams();
-    if (next.tab !== "guides") params.set("tab", next.tab);
+    if (!only && next.tab !== "guides") params.set("tab", next.tab);
     if (next.filter !== "active") params.set("filter", next.filter);
     if (next.page > 1) params.set("page", String(next.page));
     if (next.q) params.set("q", next.q);
@@ -154,7 +155,7 @@ export function GuidesTemplatesView() {
     <StudentWorkspace>
       <main id="main-content">
         <WorkspacePageHeader
-          title={t.title}
+          title={only ? t.tabs[only] : t.title}
           description={t.description}
           actions={
             <Button type="button" className="w-full sm:w-auto" onClick={() => setEditing({ tab, row: null })}>
@@ -164,6 +165,7 @@ export function GuidesTemplatesView() {
           }
           toolbar={
             <div className="flex flex-wrap items-center gap-3">
+              {!only && (
               <nav aria-label={t.tabsLabel} className="flex gap-2">
                 {tabs.map((item) => (
                   <Button
@@ -178,6 +180,7 @@ export function GuidesTemplatesView() {
                   </Button>
                 ))}
               </nav>
+              )}
               <nav aria-label={t.filterLabel} className="flex gap-2">
                 {filters.map((item) => (
                   <Button

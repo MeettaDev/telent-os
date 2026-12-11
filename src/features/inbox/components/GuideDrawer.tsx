@@ -102,7 +102,7 @@ function GuideForm({ studentId, studentName, onClose }: { studentId: number; stu
           ) : all.length === 0 ? (
             <p role="status" className="space-y-1 rounded-2xl bg-muted p-4 text-sm text-muted-foreground">
               <span className="block">{t.empty}</span>
-              <Link href="/settings/guides" className="font-semibold text-primary-hover underline">{t.emptyLink}</Link>
+              <Link href="/guides" className="font-semibold text-primary-hover underline">{t.emptyLink}</Link>
             </p>
           ) : (
             <div className="space-y-2">

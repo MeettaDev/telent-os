@@ -86,12 +86,11 @@ A **All / Mine** pill pair above the queue (same pill style as the Students tool
 
 **Removed from the screen.** The Waiting on others and From the app panels (user, 2026-12-08). The design's "First contact · new sign-up" row is not built: we store no contact flag, lead source or Viber number.
 
-**Sidebar.** Counts on three items only, from the same read as the dashboard; a zero shows no badge, and the collapsed sidebar shows a small dot instead of the number (tooltip "Today · 7"):
+**Sidebar.** Badges only where staff must act (user, 2026-12-08: no badge for the Students total), on two items, from the same read as the dashboard; a zero shows no badge, and the collapsed sidebar shows a small dot instead of the number (tooltip "Today · 7"):
 
 | Item | Count |
 |---|---|
-| Today | every row in the Do first queue (All) |
-| Students | active students (the Students list's default total) |
+| Today | the Do first queue rows that need staff now: Overdue, Today and No next action (All); Tomorrow and Later rows are in the queue but not in the badge (user, 2026-12-08) |
 | Inbox | the Chat replies tile |
 
 The badge style follows the design (grey pill, right-aligned); active item keeps its current style.
@@ -129,7 +128,7 @@ Example: `{ today: "2026-12-08", counts: { reviews: 4, chatReplies: 1, consultat
 - Reviews, plans, change requests, no next action and Students total reuse the `students.ts` SQL pieces (`WAITING_REVIEW`, `OPEN_CHANGE_REQUEST`, `NEEDS_ACTION`, the new `PLAN_TO_WRITE`, and 16's active-student filter) so tile, list and rows never disagree. `counts.reviews/plans/noNextAction` equal the matching `/students?…` totals by construction.
 - Chat rows and `chatReplies` come from the same Stream read as the Inbox's Waiting filter (`inbox.ts` exports the piece that lists waiting threads; no second copy). The Stream read has a 5 s limit; a timeout counts as a failure. If Stream fails, the read still answers with `chatReplies: null` and no chat rows: the tile shows "–", the Inbox badge shows nothing, and the Today count (rows) simply has no chat rows.
 - Consultations: `counts.consultations` is the same number as `/api/consultations/today`.
-- `counts.queue` = `rows.length`.
+- `counts.queue` = the rows in the Overdue, Today and No next action groups (not Tomorrow or Later).
 - `counts.plans` counts students; it also equals plan rows + change-request rows, because a change request needs a sent plan (plans are only inserted as `sent`), so one student never has both. A test holds this invariant.
 - No student in any row or count is deactivated or self-deleted (16), except the consultations count, which matches its page.
 - Staff only; nothing here reaches a student response. Read only, apart from Claim (15.3's action).
@@ -219,7 +218,7 @@ Tiles: Reviews · Chat replies · Consultations · Plans · No next action. Grou
 3. **Mine and Claim (user):** queue shows everyone by default with an All / Mine pill (Mine = `student_journeys.owner_id` = session user, as 15.3); Claim on unowned rows through 15.3's `changeOwner`; tiles and sidebar always count All.
 4. **Promise and groups (user):** due day per kind — review submitted + 2, plan consultation + 2, change request requested + 2, chat the day written, consultation its slot; groups Overdue / Today / Tomorrow / Later by due day, No next action its own group.
 5. **First contact row (user):** not built; no data behind it.
-6. **Sidebar (user):** Today = queue rows, Students = active students, Inbox = Chat replies; no other counts.
+6. **Sidebar (user):** Today = queue rows due now (Overdue, Today, No next action), Inbox = Chat replies; no other counts (the Students badge was dropped, user 2026-12-08).
 7. **Test student (user):** 95 "UAT 02.6 Test", reserved for 20's UAT; Claim tested by unassign → claim → owner back to 7.
 8. **Build calls (lead, 2026-12-08):** no column says who made a booking, so the consultation detail line shows Online/Office instead of "Booked via app"; review titles travel as stored `{ en, mm }` and the screen picks the language (empty Myanmar falls back to English).
 9. **UAT (agent, 2026-12-08):** tiles vs lists, sidebar, groups and buttons, All/Mine, Claim with a real stale refusal on test student 95, 375 px / tablet / desktop in both themes and languages, and 401 signed out all passed. Owner-history rows left on 95 (append-only): `a4d34784`, `88d730b8`, `93c674e4`, `98caf0ec`, `becf5c60`, `a0bb5b47`; 95 ends with owner 7 and its other fields unchanged (revision 5 → 11). Not seen live (covered by db or unit tests): Consultation and Outcome rows (no open booking existed), Stream down, the 60 s refetch and midnight regroup, the deactivated-student exclusion. A second Claim by the same staff member returns success (15.3 returns ok when the owner already matches), which is accepted; only a different change refuses with the stale message. The Myanmar weekday is right in Node and real browsers; the test browser lacks Myanmar locale data.

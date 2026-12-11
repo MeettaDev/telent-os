@@ -108,6 +108,8 @@
     "employers": "Employers",
     "routes": "Routes",
     "taskTemplates": "Task templates",
+    "guides": "Guides",
+    "templates": "Templates",
     "settings": "Settings",
     "yangon": "Yangon",
     "navigationDescription": "Choose a workspace page or change your language and theme in the profile menu."
@@ -120,8 +122,6 @@
     "rowsPerPage": "Rows per page"
   },
   "students": {
-    "signUpColumn": "Sign-up",
-    "signUpNot": "Not signed up yet",
     "list": {
       "columns": {
         "student": "Student",
@@ -146,6 +146,8 @@
       "routeNotSet": "Route not set",
       "unassigned": "Unassigned"
     },
+    "signUpColumn": "Sign-up",
+    "signUpNot": "Not signed up yet",
     "signUpAt": "Signed up {date}",
     "searching": "Updating student search",
     "title": "Student journeys",
@@ -2303,6 +2305,8 @@
       "intakeLabel": "Intake label (for example Mar 2027)",
       "applicationOpens": "Application opens",
       "applicationCloses": "Application closes",
+      "useDate": "Date",
+      "useNote": "Note",
       "interviewNote": "Interview",
       "resultNote": "Result",
       "tuitionDeadlineNote": "Tuition deadline",
@@ -2493,10 +2497,6 @@
     }
   },
   "studentWorkspace": {
-    "title": "Students",
-    "description": "All students, newest first.",
-    "search": "Search a student, phone or NRC",
-    "addStudent": "Add student",
     "boardView": {
       "tilesLabel": "Quick filters",
       "columnsLabel": "Students by stage",
@@ -2522,6 +2522,10 @@
       "truncated": "Showing the first 500. Narrow with search or filters.",
       "empty": "No students match."
     },
+    "title": "Students",
+    "description": "All students, newest first.",
+    "search": "Search a student, phone or NRC",
+    "addStudent": "Add student",
     "all": "All",
     "meetta": "Meetta",
     "student": "Student",
@@ -3163,6 +3167,8 @@
     "showCancelled": "Show cancelled",
     "today": "Today",
     "previousMonth": "Previous month",
+    "chooseMonth": "Choose month",
+    "chooseYear": "Choose year",
     "nextMonth": "Next month",
     "booking": "booking",
     "bookings": "bookings",

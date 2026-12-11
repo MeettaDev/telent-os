@@ -69,7 +69,7 @@ export function MyAccountView() {
           <Card className="mt-4 max-w-2xl">
             <CardContent className="p-0">
               <Link
-                href="/settings/guides"
+                href="/guides"
                 className="flex items-center justify-between gap-3 rounded-xl p-4 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:p-6"
               >
                 <span className="min-w-0">

@@ -35,7 +35,7 @@ export function TemplatesDrawer({ open, onOpenChange, studentName, onInsert }: P
           ) : rows.length === 0 ? (
             <p role="status" className="space-y-1 rounded-2xl bg-muted p-4 text-sm text-muted-foreground">
               <span className="block">{t.empty}</span>
-              <Link href="/settings/guides?tab=templates" className="font-semibold text-primary-hover underline">{t.emptyLink}</Link>
+              <Link href="/templates" className="font-semibold text-primary-hover underline">{t.emptyLink}</Link>
             </p>
           ) : (
             <>

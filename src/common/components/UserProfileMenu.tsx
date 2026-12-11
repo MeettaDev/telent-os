@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useStaffSession } from "@/common/auth/staff-session";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { setSuccessFlashToast } from "@/common/toasts/flash-toast";
+import { cn } from "@/lib/utils";
 import { authClient } from "@/lib/auth-client";
 import {
   DropdownMenu,
@@ -28,11 +29,14 @@ import { useTheme } from "@/providers/theme-provider";
 type UserProfileMenuProps = {
   align?: "start" | "center" | "end";
   trigger?: "avatar" | "options" | "profile";
+  /** Profile trigger only: avatar alone, at the same x as the nav icons. */
+  collapsed?: boolean;
 };
 
 export function UserProfileMenu({
   align = "end",
   trigger = "avatar",
+  collapsed = false,
 }: UserProfileMenuProps) {
   const router = useRouter();
   const user = useStaffSession();
@@ -65,21 +69,27 @@ export function UserProfileMenu({
           {trigger === "profile" ? (
             <button
               aria-label={dictionary.sidebar.profileMenu}
-              className="flex w-full cursor-pointer items-center gap-3 rounded-xl bg-muted/50 p-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              title={collapsed ? user.name : undefined}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-3 rounded-full p-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                !collapsed && "bg-muted/50 pr-3",
+              )}
               type="button"
             >
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-base font-semibold text-primary-foreground">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
                 {initials}
               </span>
-              <span className="min-w-0">
-                <span className="block break-words text-sm font-semibold">
-                  {user.name}
+              {!collapsed && (
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">
+                    {user.name}
+                  </span>
+                  <span className="block truncate text-xs leading-relaxed text-muted-foreground">
+                    {dictionary.sidebar.yangon} ·{" "}
+                    {locale === "en" ? "English" : "မြန်မာ"}
+                  </span>
                 </span>
-                <span className="block text-xs leading-relaxed text-muted-foreground">
-                  {dictionary.sidebar.yangon} ·{" "}
-                  {locale === "en" ? "English" : "မြန်မာ"}
-                </span>
-              </span>
+              )}
             </button>
           ) : trigger === "avatar" ? (
             <button

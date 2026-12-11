@@ -5,7 +5,9 @@ import {
   Building2,
   CalendarCheck,
   CalendarRange,
+  BookOpen,
   CalendarDays,
+  FileText,
   Landmark,
   ListChecks,
   MessageCircle,
@@ -20,9 +22,9 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { NotificationBell } from "@/features/notifications/components";
 import { UserProfileMenu } from "@/common/components/UserProfileMenu";
 import { useAppShellStore } from "@/common/stores/app-shell-store";
-import { NotificationBell } from "@/features/notifications/components";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -58,12 +60,13 @@ const items = [
     href: "/task-templates",
     icon: ListChecks,
   },
+  { key: "guides", href: "/guides", icon: BookOpen },
+  { key: "templates", href: "/templates", icon: FileText },
   { key: "staff", href: "/staffs", icon: ShieldCheck },
 ] as const;
 
 const countKeys = {
   today: "queue",
-  students: "students",
   inbox: "chatReplies",
 } as const;
 const selectCounts = (data: Dashboard) => data.counts;
@@ -86,10 +89,7 @@ function SidebarContent({
 
   return (
     <div
-      className={cn(
-        "flex h-full min-h-0 flex-col",
-        collapsed ? "p-2.5" : "p-3",
-      )}
+      className="flex h-full min-h-0 flex-col p-2.5"
     >
       <div
         className={cn(
@@ -126,7 +126,10 @@ function SidebarContent({
                 ? dictionary.sidebar.expand
                 : dictionary.sidebar.collapse
             }
-            className="-mr-1.5 size-8 text-muted-foreground pointer-coarse:size-11"
+            className={cn(
+              "size-8 text-muted-foreground pointer-coarse:size-11",
+              !collapsed && "-mr-1.5",
+            )}
             onClick={toggleSidebar}
           >
             {collapsed ? (
@@ -172,7 +175,7 @@ function SidebarContent({
               title={collapsed ? labelWithCount : undefined}
               className={cn(
                 "relative flex min-h-9 items-center gap-2.5 rounded-full py-2 text-sm font-medium transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                collapsed ? "justify-center px-0" : "px-2.5",
+                "px-[13px]",
                 active
                   ? "bg-primary-tint font-semibold text-primary-hover"
                   : "text-foreground/80 hover:bg-muted",
@@ -202,7 +205,7 @@ function SidebarContent({
                 ) : (
                   <span
                     aria-hidden="true"
-                    className="ml-auto min-w-5 shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-destructive"
+                    className="ml-auto min-w-5 shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-primary-foreground"
                   >
                     {count}
                   </span>
@@ -221,7 +224,7 @@ function SidebarContent({
           title={collapsed ? dictionary.sidebar.settings : undefined}
           className={cn(
             "flex min-h-9 items-center gap-2.5 rounded-full py-2 text-sm font-medium pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            collapsed ? "justify-center px-0" : "px-2.5",
+            "px-[13px]",
             pathname === "/settings"
               ? "bg-primary-tint font-semibold text-primary-hover"
               : "text-foreground/80 hover:bg-muted",
@@ -234,13 +237,11 @@ function SidebarContent({
           />
           {!collapsed && dictionary.sidebar.settings}
         </Link>
-        {collapsed ? (
-          <div className="flex justify-center">
-            <UserProfileMenu trigger="avatar" align="start" />
-          </div>
-        ) : (
-          <UserProfileMenu trigger="profile" align="start" />
-        )}
+        <UserProfileMenu
+          trigger="profile"
+          align="start"
+          collapsed={collapsed}
+        />
       </div>
     </div>
   );
@@ -265,7 +266,7 @@ export function AppSidebar() {
     <>
       <aside
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 border-r bg-card transition-[width] duration-200 motion-reduce:transition-none lg:block",
+          "sticky top-0 hidden h-dvh shrink-0 overflow-hidden border-r bg-card transition-[width] duration-200 motion-reduce:transition-none lg:block",
           isSidebarCollapsed ? "w-16" : "w-56",
         )}
       >

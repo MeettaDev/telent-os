@@ -1,8 +1,9 @@
-import { GuidesTemplatesView } from "@/features/chat-content/components/GuidesTemplatesView";
+import { redirect } from "next/navigation";
 import { requireStaff } from "@/lib/server/staff";
 
-export default async function Page() {
-  // Guard only: the lists load in the client (useGuides, useTemplates). Any active staff member.
+// Guides and Templates are their own pages now; old links and bookmarks land there.
+export default async function Page({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   await requireStaff();
-  return <GuidesTemplatesView />;
+  const { tab } = await searchParams;
+  redirect(tab === "templates" ? "/templates" : "/guides");
 }
