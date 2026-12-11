@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Small fix: side padding for the admin page content
+
+- The content column beside the sidebar gets a little more room left and right: `md:px-3 xl:px-6` on `StudentWorkspace.tsx` (18 pages), the Today page (`MyWorkDashboard.tsx`) and its `loading.tsx`, and `PageSkeleton.tsx` so loading pages line up. Phones unchanged (user, 2026-12-11).
+- Checks: typecheck, lint (one old warning), 1610 tests, 0 failed. No build. Not checked signed in in the browser.
+
 ## 2026-12-11 — Small fix: error logs carry name and code only
 
 - From the cross-area review (security, edge-cases and ux agents, read-only over `main..dev`; security found nothing blocking). Three server logs passed the whole error object, which for a Postgres error can hold row values such as an email: `long-term-goals.ts` default `logError`, `confirm-plan-endpoint.ts` default `logError`, and the catalog import failure in `catalog-import.ts`. They now log `name` and `code`, like every other server logger.

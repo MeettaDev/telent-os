@@ -12,7 +12,7 @@ export default function TodayLoading() {
   return (
     <div className="flex min-h-dvh bg-background">
       <AppSidebar />
-      <main id="main-content" aria-busy="true" className="min-w-0 flex-1">
+      <main id="main-content" aria-busy="true" className="min-w-0 flex-1 md:px-3 xl:px-6">
         <WorkspacePageHeader title={t.title} />
         <LoadingStatus />
         <div className="space-y-4 px-4 pb-6 md:px-6 xl:px-8">

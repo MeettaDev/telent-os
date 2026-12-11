@@ -49,7 +49,7 @@ export function MyWorkDashboard() {
   return (
     <div className="flex min-h-dvh bg-background">
       <AppSidebar />
-      <main id="main-content" className="min-w-0 flex-1">
+      <main id="main-content" className="min-w-0 flex-1 md:px-3 xl:px-6">
         <WorkspacePageHeader
           title={dashboard.data ? headerDate(dashboard.data.today, locale) : t.title}
           actions={
