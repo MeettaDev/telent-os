@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Small fix: error logs carry name and code only
+
+- From the cross-area review (security, edge-cases and ux agents, read-only over `main..dev`; security found nothing blocking). Three server logs passed the whole error object, which for a Postgres error can hold row values such as an email: `long-term-goals.ts` default `logError`, `confirm-plan-endpoint.ts` default `logError`, and the catalog import failure in `catalog-import.ts`. They now log `name` and `code`, like every other server logger.
+- The change-password dialog needed no fix: an unknown error key already falls back to translated copy.
+- Checks: typecheck, lint (one old warning in `chat-actions.test.ts`), 1610 tests, 0 failed, 125 skipped (database tests). No build run (log lines only).
+
 ## 2026-12-11 — Orphaned admin work committed (small fixes)
 
 Uncommitted telent-os work with no session behind it, triaged and committed in six commits (user's call, 2026-12-11):

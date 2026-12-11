@@ -14,6 +14,7 @@ import {
 import { bankTarget, type BankTarget, type TopikTarget } from "@/shared/goals/targets";
 import { Prisma } from "./generated/prisma/client";
 import { defaultR2, viewLink, type R2Reader } from "./r2";
+import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
 import { checklistTopikTarget } from "./step-records";
 import { currentRegistrations } from "./topik-current-registrations";
@@ -24,7 +25,8 @@ import { currentRegistrations } from "./topik-current-registrations";
 const headers = { "Cache-Control": "no-store" };
 
 type LogError = (line: string, error: unknown) => void;
-const defaultLogError: LogError = (line, error) => console.error(line, error);
+const defaultLogError: LogError = (line, error) =>
+  console.error(line, { name: prop(error, "name"), code: prop(error, "code") });
 
 export type SlipFileFact = { id: string; name: string; mimeType: string; storageKey: string };
 

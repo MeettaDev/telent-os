@@ -6,6 +6,7 @@ import {
   type ConfirmInput,
   type ConfirmResult,
 } from "./plan-confirmation";
+import { prop } from "./pg-errors";
 
 // POST /api/internal/consultation/confirm-plan (05.1): the Expo server confirms for the student
 // in its verified session. The service token is the only auth; the proxy lets this path through.
@@ -35,7 +36,7 @@ export async function confirmPlanResponse(
     token,
     confirm = confirmPlan,
     log = (line) => console.info(line),
-    logError = (line, error) => console.error(line, error),
+    logError = (line, error) => console.error(line, { name: prop(error, "name"), code: prop(error, "code") }),
   }: {
     token: string | undefined;
     confirm?: (input: ConfirmInput) => Promise<ConfirmResult>;

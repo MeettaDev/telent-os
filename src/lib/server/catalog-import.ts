@@ -104,7 +104,10 @@ export function createImportStore(deps: {
             name: name ?? plan[0]?.fields.name ?? "",
           };
         }
-        console.error("catalog.university_import failed", error);
+        console.error("catalog.university_import failed", {
+          name: prop(error, "name"),
+          code: prop(error, "code"),
+        });
         return { error: "WRITE_FAILED" };
       }
     },
