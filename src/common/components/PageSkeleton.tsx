@@ -38,7 +38,7 @@ export function PageSkeleton({ kind = "list" }: { kind?: PageSkeletonKind }) {
         aria-busy="true"
         data-page-skeleton={kind}
         className={cn(
-          "min-w-0 flex-1 md:px-3 xl:px-6",
+          "min-w-0 flex-1 md:px-6 xl:px-12",
           kind === "inbox" && "h-dvh overflow-hidden",
         )}
       >

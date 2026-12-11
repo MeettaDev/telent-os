@@ -10,7 +10,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 ## 2026-12-11 — Small fix: side padding for the admin page content
 
-- The content column beside the sidebar gets a little more room left and right: `md:px-3 xl:px-6` on `StudentWorkspace.tsx` (18 pages), the Today page (`MyWorkDashboard.tsx`) and its `loading.tsx`, and `PageSkeleton.tsx` so loading pages line up. Phones unchanged (user, 2026-12-11).
+- The content column beside the sidebar gets a little more room left and right: `md:px-6 xl:px-12` (raised from `md:px-3 xl:px-6` at the user's ask, same day) on `StudentWorkspace.tsx` (18 pages), the Today page (`MyWorkDashboard.tsx`) and its `loading.tsx`, and `PageSkeleton.tsx` so loading pages line up. Phones unchanged (user, 2026-12-11).
 - Checks: typecheck, lint (one old warning), 1610 tests, 0 failed. No build. Not checked signed in in the browser.
 
 ## 2026-12-11 — Small fix: error logs carry name and code only
