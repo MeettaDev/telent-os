@@ -72,7 +72,10 @@ export function StudentsToolbar({
   state,
   onChange,
   counts,
+  view,
 }: {
+  /** Board shows the route chips, List the status chips (the user's designs). */
+  view: ListState["view"];
   /** The search text currently in the URL (what the list shows). */
   q: string;
   onSearch: (q: string) => void;
@@ -155,7 +158,7 @@ export function StudentsToolbar({
     plans,
     review,
     deactivated,
-    owner === "none",
+    owner !== undefined,
   ].filter(Boolean).length;
   // An active-filter chip unmounts when cleared: keep focus on a stable control.
   const clear = (patch: Partial<ListState>) => {
@@ -180,6 +183,13 @@ export function StudentsToolbar({
       label: t.filters.review,
       remove: t.filters.removeReview,
       patch: { review: false },
+    },
+    // Board already shows Mine as the pressed My students chip.
+    owner === "me" && view === "list" && {
+      key: "mine",
+      label: s.owner.mine,
+      remove: t.filters.removeUnassigned,
+      patch: { owner: undefined },
     },
     owner === "none" && {
       key: "none",
@@ -265,13 +275,14 @@ export function StudentsToolbar({
         className="order-1 hidden h-0 basis-full md:block"
       />
       {/* Phones: each chip group is one line that scrolls sideways inside its own row. */}
+      {view === "board" ? (
       <div
         role="group"
         aria-label={t.filters.routeGroup}
         className={`${GROUP} order-3`}
       >
         <Pill on={!route} onClick={() => onChange({ route: undefined })}>
-          <CountLabel label={t.filters.all} n={counts?.all} />
+          {t.filters.all}
         </Pill>
         {routeGroups.map((key) => (
           <Pill
@@ -279,7 +290,7 @@ export function StudentsToolbar({
             on={route === key}
             onClick={() => onChange({ route: key })}
           >
-            <CountLabel label={routeLabel[key]} n={counts?.route[key]} />
+            {routeLabel[key]}
           </Pill>
         ))}
         <Pill
@@ -289,6 +300,7 @@ export function StudentsToolbar({
           {t.filters.myStudents}
         </Pill>
       </div>
+      ) : (
       <div
         role="group"
         aria-label={t.filters.statusGroup}
@@ -300,6 +312,7 @@ export function StudentsToolbar({
           </Pill>
         ))}
       </div>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button

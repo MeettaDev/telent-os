@@ -163,6 +163,15 @@ export function StudentDetailHeader({
                 {s.detailSetNext}
               </Button>
             )}
+            <Link
+              href={"/inbox?filter=all&student=" + student.id}
+              className={cn(
+                buttonVariants({ variant: "outline", size: "sm" }),
+                pillActionClass,
+              )}
+            >
+              {t.detail.message}
+            </Link>
             <DeactivateStudentDialog
               student={student}
               mode={readOnly ? "reactivate" : "deactivate"}

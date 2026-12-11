@@ -199,7 +199,14 @@ export function StudentJourneys() {
                   key={view}
                   type="button"
                   aria-pressed={list.view === view}
-                  onClick={() => list.update({ view })}
+                  // Each view has its own chip group: drop the hidden group's filter so nothing filters out of sight.
+                  onClick={() =>
+                    list.update(
+                      view === "list"
+                        ? { view, ...(list.route || list.confirm || list.deadline ? { route: undefined, confirm: false, deadline: false } : {}) }
+                        : { view, ...(list.turn !== "all" || list.attention ? { turn: "all", attention: false } : {}) },
+                    )
+                  }
                   className={cn(
                     "h-8 rounded-full px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     list.view === view
@@ -235,6 +242,7 @@ export function StudentJourneys() {
             state={list}
             onChange={list.update}
             counts={header.counts}
+            view={list.view}
           />
         }
       />
