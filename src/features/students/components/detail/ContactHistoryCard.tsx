@@ -6,7 +6,7 @@ import { useLocale } from "@/providers/locale-provider";
 
 /** 02.6: staff-only contact log, newest first (the server sorts). */
 export function ContactHistoryCard({ contacts }: { contacts: ContactEntry[] }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.contactHistory;
   const channels: Record<string, string> = t.options.channels;
   return (
@@ -23,7 +23,7 @@ export function ContactHistoryCard({ contacts }: { contacts: ContactEntry[] }) {
                 className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 py-3 first:pt-0 last:pb-0"
               >
                 <p className="text-xs font-semibold text-muted-foreground">
-                  {yangonDate(entry.recordedAt, locale)}
+                  {yangonDate(entry.recordedAt)}
                 </p>
                 <div className="min-w-0">
                   <p className="text-sm leading-5 wrap-anywhere">

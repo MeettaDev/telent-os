@@ -40,9 +40,9 @@ export type ArrivalRowOptions = {
   openFlight: (element: HTMLElement) => void;
 };
 
-export function arrivalRows({ c, studentId, t, locale, openFlight }: ArrivalRowOptions): ArrivalRowView[] {
+export function arrivalRows({ c, studentId, t, openFlight }: ArrivalRowOptions): ArrivalRowView[] {
   const { bookFlight, beforeFlight, confirmArrival, schoolCheckIn, alienRegistration } = c.steps;
-  const tag = locale === "my" ? "my-MM" : "en-GB";
+  const tag = "en-GB";
   const arrived = confirmArrival?.status === "completed" ? confirmArrival.completedAt : null;
   const zone = arrived ? "Asia/Seoul" : "Asia/Yangon";
   const day = (iso: string) => new Intl.DateTimeFormat(tag, { day: "numeric", month: "short", timeZone: zone }).format(new Date(iso));

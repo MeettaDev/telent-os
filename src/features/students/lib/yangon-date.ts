@@ -1,6 +1,6 @@
-/** A date (and optionally the time) in Yangon time, in the staff member's language. */
+/** A date (and optionally the time) in Yangon time, in English. */
 export function yangonDate(iso: string, locale: string, withTime = false) {
-  return new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+  return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",

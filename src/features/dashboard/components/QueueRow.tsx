@@ -43,7 +43,7 @@ export function QueueRow({ row, now }: { row: DashboardRow; now: number }) {
   const mode = row.detail.mode ? r[row.detail.mode] : "";
   // Takes a Yangon day (YYYY-MM-DD) or an ISO instant.
   const day = (value: string) =>
-    dayLabel(value.length > 10 ? yangonDay(value) : value, locale);
+    dayLabel(value.length > 10 ? yangonDay(value) : value);
   const at = row.at;
 
   // When column: first (bold) line, optional second line; `late` turns the second line red.
@@ -77,7 +77,7 @@ export function QueueRow({ row, now }: { row: DashboardRow; now: number }) {
     case "outcome": {
       const base = fill(row.detail.purpose === "interview_practice" ? r.interview : r.consultation, { mode });
       title = base;
-      const time = at ? timeLabel(at, locale) : "";
+      const time = at ? timeLabel(at) : "";
       if (row.kind === "consultation") {
         detail = mode;
         when = [fill(row.group === "today" ? r.todayAt : r.tomorrowAt, { time })];

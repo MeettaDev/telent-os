@@ -39,7 +39,7 @@ export function StaffView({
   currentUserId: number;
   canManage: boolean;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.staff;
   // Page and size live in the URL (?page=&pageSize=) so Back restores them; defaults are omitted.
   const searchParams = useSearchParams();
@@ -65,7 +65,7 @@ export function StaffView({
   const [lastTotal, setLastTotal] = useState<number | null>(null);
   if (data && data.total !== lastTotal) setLastTotal(data.total);
   const dateFormat = new Intl.DateTimeFormat(
-    locale === "my" ? "my-MM" : "en-US",
+    "en-US",
     {
       month: "short",
       day: "numeric",

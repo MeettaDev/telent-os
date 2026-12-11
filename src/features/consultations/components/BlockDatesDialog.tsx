@@ -21,7 +21,7 @@ import { useLocale } from "@/providers/locale-provider";
 
 /** "Block dates…" button and its dialog: a from/to range with an optional staff-only note. */
 export function BlockDatesDialog() {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.consultations;
   const e = t.blockErrors;
   const { run, pending: step } = useStaffAction<"block">(e);
@@ -128,7 +128,7 @@ export function BlockDatesDialog() {
                   label={label}
                   placeholder={t.blockPickDate}
                   clearLabel={t.blockClearDate}
-                  locale={locale}
+                  locale="en-GB"
                   getMinDate={field === "to" && from ? () => from : min}
                   aria-invalid={fieldError(field) !== null}
                   aria-describedby={

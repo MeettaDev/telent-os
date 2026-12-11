@@ -17,7 +17,7 @@ export function OnboardingAnswers({
 }: {
   onboarding: StudentOnboarding | null;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const s = dictionary.students;
   const opts: Record<string, Record<string, string>> = s.detailOptions;
   // Own keys only: a code like "constructor" must print as text, not as an inherited function.
@@ -51,7 +51,7 @@ export function OnboardingAnswers({
           <p className="text-xs font-medium text-muted-foreground">
             {s.detailSubmitted.replace(
               "{date}",
-              new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+              new Intl.DateTimeFormat("en-GB", {
                 day: "numeric",
                 month: "short",
                 year: "numeric",
@@ -204,7 +204,7 @@ export function NextActionCard({
   /** 16.2: a deactivated student: no owner Change button. */
   readOnly?: boolean;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const s = dictionary.students;
   const t = dictionary.studentWorkspace;
   const [ownerOpen, setOwnerOpen] = useState(false);
@@ -212,7 +212,7 @@ export function NextActionCard({
   const due = journey.nextCheck
     ? journey.nextCheck === yangonToday()
       ? t.today
-      : new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+      : new Intl.DateTimeFormat("en-GB", {
           day: "numeric",
           month: "short",
           year: "numeric",

@@ -46,7 +46,7 @@ export function IssueDateDialog({
   /** Called with the validated yyyy-MM-dd date and the Notify the student tickbox. */
   onConfirm: (issuedOn: string, notifyStudent: boolean) => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const c = dictionary.studentWorkspace.review.issueDate;
   const [value, setValue] = useState("");
   const [touched, setTouched] = useState(false);
@@ -56,8 +56,8 @@ export function IssueDateDialog({
   const shown =
     touched && issue
       ? c[issue]
-          .replace("{min}", reviewDate(allowed.min, locale))
-          .replace("{max}", reviewDate(allowed.max, locale))
+          .replace("{min}", reviewDate(allowed.min))
+          .replace("{max}", reviewDate(allowed.max))
       : error;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -93,7 +93,7 @@ export function IssueDateDialog({
             label={c.label}
             placeholder={c.label}
             clearLabel={c.clear}
-            locale={locale === "my" ? "my-MM" : "en-GB"}
+            locale="en-GB"
             getMinDate={() => allowed.min}
             getMaxDate={() => allowed.max}
             aria-invalid={Boolean(shown)}

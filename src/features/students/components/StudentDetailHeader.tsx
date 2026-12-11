@@ -31,7 +31,7 @@ export function StudentDetailHeader({
   reloadAction: ReactNode;
   onSetNext: (opener: HTMLElement) => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
   const s = dictionary.students;
   const [recording, setRecording] = useState(false);
@@ -80,10 +80,10 @@ export function StudentDetailHeader({
   const channel = student.journey?.contactChannel;
   const origin = student.addedBy
     ? dictionary.detailBanner.addedBy
-        .replace("{date}", yangonDate(student.addedBy.at, locale))
+        .replace("{date}", yangonDate(student.addedBy.at))
         .replace("{name}", student.addedBy.name)
     : student.signUp.state === "signedUp"
-      ? s.signUpAt.replace("{date}", yangonDate(student.signUp.at, locale))
+      ? s.signUpAt.replace("{date}", yangonDate(student.signUp.at))
       : s.signUpNot;
   const contact = [
     channelLabel(channels, channel),

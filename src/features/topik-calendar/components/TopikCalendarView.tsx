@@ -50,7 +50,7 @@ const columns = [
 ] as const;
 
 export function TopikCalendarView() {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.topikCalendar;
   const queryClient = useQueryClient();
   const [showRetired, setShowRetired] = useState(false);
@@ -68,7 +68,7 @@ export function TopikCalendarView() {
 
   const dateText = (date: string | null) =>
     date
-      ? new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-US", {
+      ? new Intl.DateTimeFormat("en-US", {
           day: "numeric",
           month: "short",
           year: "numeric",

@@ -14,17 +14,17 @@ const SHOWN = 20;
 
 /** 02.7: staff-only Activity, newest first (the server sorts); 20 rows, then Show all. */
 export function ActivityCard({ entries }: { entries: ActivityEntry[] }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.activity;
   const outcomes: Record<string, string> = dictionary.recordOutcome.outcomes;
   const routes: Record<string, string> = dictionary.universityWorkspace.routes;
   const [all, setAll] = useState(false);
   if (!entries.length) return null;
   const shown = all ? entries : entries.slice(0, SHOWN);
-  const day = (iso: string | null) => (iso ? yangonDay(iso, locale) : "");
+  const day = (iso: string | null) => (iso ? yangonDay(iso) : "");
   // A move can stay inside one day, so moved lines carry the time too.
   const dayTime = (iso: string | null) =>
-    iso ? yangonDay(iso, locale) + " " + yangonTime(iso, locale) : "";
+    iso ? yangonDay(iso) + " " + yangonTime(iso) : "";
 
   const line = (entry: ActivityEntry) => {
     const version = String(entry.version ?? "");
@@ -40,7 +40,7 @@ export function ActivityCard({ entries }: { entries: ActivityEntry[] }) {
           .replace("{day}", day(entry.startsAt))
           .replace(
             "{time}",
-            entry.startsAt ? yangonTime(entry.startsAt, locale) : "",
+            entry.startsAt ? yangonTime(entry.startsAt) : "",
           );
       case "completed":
         return t.completed.replace("{day}", day(entry.startsAt));
@@ -111,13 +111,13 @@ export function ActivityCard({ entries }: { entries: ActivityEntry[] }) {
                 <time
                   dateTime={entry.at}
                   title={
-                    yangonDate(entry.at, locale) +
+                    yangonDate(entry.at) +
                     " " +
-                    yangonTime(entry.at, locale)
+                    yangonTime(entry.at)
                   }
                   className="text-xs font-semibold text-muted-foreground"
                 >
-                  {yangonDate(entry.at, locale)}
+                  {yangonDate(entry.at)}
                 </time>
                 <p className="min-w-0 text-sm leading-5 wrap-anywhere">{by}</p>
               </li>

@@ -21,13 +21,13 @@ import { useLocale } from "@/providers/locale-provider";
 import { RecordOutcomeSheet } from "./RecordOutcomeSheet";
 
 function OutcomeRow({ entry }: { entry: OutcomeEntry }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.outcomeNotes;
   const routeNames: Record<string, string> =
     dictionary.universityWorkspace.routes;
   const outcomes: Record<string, string> = dictionary.recordOutcome.outcomes;
   const stamp = (iso: string) =>
-    yangonDay(iso, locale) + " · " + yangonTime(iso, locale);
+    yangonDay(iso) + " · " + yangonTime(iso);
   const fields: [string, string][] = [];
   if (entry.outcome)
     fields.push([t.outcome, outcomes[entry.outcome] ?? entry.outcome]);
@@ -40,7 +40,7 @@ function OutcomeRow({ entry }: { entry: OutcomeEntry }) {
         <p className="text-sm text-muted-foreground">
           {t.by
             .replace("{name}", entry.recordedByName)
-            .replace("{time}", yangonDate(entry.recordedAt, locale) + " " + yangonTime(entry.recordedAt, locale))}
+            .replace("{time}", yangonDate(entry.recordedAt) + " " + yangonTime(entry.recordedAt))}
         </p>
       </div>
       {entry.previousStartsAt && entry.newStartsAt && (

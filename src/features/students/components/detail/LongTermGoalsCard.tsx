@@ -17,7 +17,7 @@ function PastExamsSection({
 }: {
   exams: LongTermGoals["pastExams"];
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.goals;
   const p = dictionary.topikCalendar.pastExams;
   return (
@@ -25,7 +25,7 @@ function PastExamsSection({
       <ul className="divide-y divide-border">
         {exams.map((exam) => {
           const facts = [
-            dateOnly(exam.testDate, locale),
+            dateOnly(exam.testDate),
             exam.level !== null && `${p.columns.level} ${exam.level}`,
             exam.totalScore !== null && `${p.columns.total} ${exam.totalScore}`,
           ].filter(Boolean);

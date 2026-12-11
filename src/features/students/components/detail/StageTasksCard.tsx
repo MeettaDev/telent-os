@@ -124,7 +124,7 @@ function TaskRow({
   const { dictionary, locale } = useLocale();
   const d = dictionary.detailLayout.stage;
   const date = (iso: string) =>
-    new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+    new Intl.DateTimeFormat("en-GB", {
       day: "numeric",
       month: "short",
       timeZone: "Asia/Yangon",

@@ -32,7 +32,7 @@ function HistoryRow({ record }: { record: ApplicationRecord }) {
   const app = dictionary.studentWorkspace.application;
   const t = app.history;
   const d = record.details;
-  const day = (value: unknown) => (text(value) ? yangonDateDay(text(value), locale) : "");
+  const day = (value: unknown) => (text(value) ? yangonDateDay(text(value)) : "");
   const fields: [string, string][] = [];
   switch (record.kind) {
     case "application_sent":
@@ -60,7 +60,7 @@ function HistoryRow({ record }: { record: ApplicationRecord }) {
       break;
   }
   const when =
-    yangonDate(record.recordedAt, locale) + " " + yangonTime(record.recordedAt, locale);
+    yangonDate(record.recordedAt) + " " + yangonTime(record.recordedAt);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">

@@ -18,10 +18,10 @@ export function timeAgo(iso: string | null | undefined, copy: Copy["time"], now 
 }
 
 /** "Mon, Dec 14, 3:30 PM" on the Asia/Yangon clock. */
-export function yangonStartsAt(iso: string | undefined, locale: Locale) {
+export function yangonStartsAt(iso: string | undefined) {
   const date = iso ? new Date(iso) : null;
   if (!date || Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat(locale === "my" ? "my" : "en", {
+  return new Intl.DateTimeFormat("en", {
     timeZone: "Asia/Yangon",
     weekday: "short",
     month: "short",
@@ -41,7 +41,7 @@ export function notificationText(item: NotificationItem, copy: Copy, locale: Loc
   return fill(events[item.eventCode] ?? copy.events.unknown, {
     student: item.studentName || copy.studentFallback,
     title,
-    startsAt: yangonStartsAt(startsAt, locale),
+    startsAt: yangonStartsAt(startsAt),
   });
 }
 

@@ -37,7 +37,7 @@ const titleOf = (tab: ContentTab, row: Row) => (tab === "guides" ? (row as Guide
 
 /** `only` pins the page to one list (the Guides and Templates pages); without it both show behind tabs. */
 export function GuidesTemplatesView({ only }: { only?: ContentTab } = {}) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.chatContent;
   const router = useRouter();
   const pathname = usePathname();
@@ -97,7 +97,7 @@ export function GuidesTemplatesView({ only }: { only?: ContentTab } = {}) {
 
   const searchId = useId();
   const searching = input.trim().normalize("NFC") !== q || (query.isFetching && !data);
-  const dateFormat = new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Yangon" });
+  const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Yangon" });
 
   async function setArchived(row: Row, archived: boolean) {
     if (busy) return;

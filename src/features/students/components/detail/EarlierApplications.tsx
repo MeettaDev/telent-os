@@ -34,7 +34,7 @@ export function EarlierApplications({
             .replace("{school}", school)
             .replace("{program}", program)
             .replace("{result}", result)
-            .replace("{date}", yangonDate(a.date, locale));
+            .replace("{date}", yangonDate(a.date));
           return (
             <li key={a.checklistId} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
               <p className="min-w-0 flex-1 basis-40 text-sm text-muted-foreground wrap-anywhere">{text}</p>

@@ -3,7 +3,7 @@ import test from "node:test";
 import { elapsed, headerDate, yangonDay } from "./format";
 
 test("headerDate shows the day and its weekday", () => {
-  assert.equal(headerDate("2026-12-08", "en"), "2026-12-08 Tue");
+  assert.equal(headerDate("2026-12-08"), "2026-12-08 Tue");
 });
 
 test("yangonDay crosses midnight at 17:30 UTC", () => {

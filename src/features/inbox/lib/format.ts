@@ -1,13 +1,14 @@
 const zone = "Asia/Yangon";
-const tag = (locale: "en" | "my") => (locale === "my" ? "my-MM" : "en-US");
+/** Dates and times read in English in both languages (user's call, 2026-12-11). */
+const tag = "en-US";
 
 /** "08:40" in Yangon time. */
-export const timeLabel = (at: Date, locale: "en" | "my") =>
-  new Intl.DateTimeFormat(tag(locale), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).format(at);
+export const timeLabel = (at: Date) =>
+  new Intl.DateTimeFormat(tag, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).format(at);
 
 /** "Oct 1" in Yangon time. */
-export const dayLabel = (at: Date, locale: "en" | "my") =>
-  new Intl.DateTimeFormat(tag(locale), { month: "short", day: "numeric", timeZone: zone }).format(at);
+export const dayLabel = (at: Date) =>
+  new Intl.DateTimeFormat(tag, { month: "short", day: "numeric", timeZone: zone }).format(at);
 
 const dayKey = (at: Date) => at.toLocaleDateString("en-CA", { timeZone: zone });
 
@@ -16,11 +17,11 @@ export function rowTime(iso: string | undefined, locale: "en" | "my", yesterday:
   if (!iso) return "";
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
-  if (dayKey(at) === dayKey(now)) return timeLabel(at, locale);
+  if (dayKey(at) === dayKey(now)) return timeLabel(at);
   if (dayKey(at) === dayKey(new Date(now.getTime() - 86_400_000))) return yesterday;
-  return dayLabel(at, locale);
+  return dayLabel(at);
 }
 
 /** "Wed, Aug 12 · 09:30" in Yangon time. */
-export const whenLabel = (iso: string, locale: "en" | "my") =>
-  `${new Intl.DateTimeFormat(tag(locale), { weekday: "short", month: "short", day: "numeric", timeZone: zone }).format(new Date(iso))} · ${timeLabel(new Date(iso), locale)}`;
+export const whenLabel = (iso: string) =>
+  `${new Intl.DateTimeFormat(tag, { weekday: "short", month: "short", day: "numeric", timeZone: zone }).format(new Date(iso))} · ${timeLabel(new Date(iso))}`;

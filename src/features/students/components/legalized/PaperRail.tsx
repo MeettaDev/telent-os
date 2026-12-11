@@ -49,10 +49,10 @@ export function PaperRail({
             .replace(
               "{date}",
               paper.tooOld.issuedOn
-                ? reviewDate(paper.tooOld.issuedOn, locale)
+                ? reviewDate(paper.tooOld.issuedOn)
                 : "—",
             )
-            .replace("{embassy}", reviewDate(paper.tooOld.anchorDate, locale))
+            .replace("{embassy}", reviewDate(paper.tooOld.anchorDate))
         : // Legalized papers carry their own v{n}, so the stage's attempt number would only confuse.
           kind === "ok" || (kind === "approvedEarlier" && step.stageCount > 1)
           ? p.paperOk

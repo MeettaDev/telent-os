@@ -1,6 +1,6 @@
-/** A YYYY-MM-DD calendar date as "7 Dec 2026" in the staff's language. */
-export function formatDay(date: string, locale: string) {
-  return new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-US", {
+/** A YYYY-MM-DD calendar date as "7 Dec 2026", in English. */
+export function formatDay(date: string) {
+  return new Intl.DateTimeFormat("en-US", {
     day: "numeric",
     month: "short",
     year: "numeric",

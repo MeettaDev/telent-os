@@ -37,7 +37,7 @@ export function StudentsSection({
   recording: boolean;
   onRecordingClose: () => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.topikCalendar.students;
   const defaultName = dictionary.topikCalendar.defaultName;
   const [session, setSession] = useState<string | undefined>(undefined);
@@ -92,7 +92,7 @@ export function StudentsSection({
         ) : (
           !row.resultOpen && (
             <span className="text-xs text-muted-foreground">
-              {t.opensOn.replace("{date}", () => formatDay(row.session.testDate, locale))}
+              {t.opensOn.replace("{date}", () => formatDay(row.session.testDate))}
             </span>
           )
         )}
@@ -116,7 +116,7 @@ export function StudentsSection({
                 { value: "all", label: t.filter.all },
                 ...data.sessions.map((s) => ({
                   value: s.id,
-                  label: `${sessionName(s.label)} · ${formatDay(s.testDate, locale)}${s.retired ? ` (${t.retired})` : ""}`,
+                  label: `${sessionName(s.label)} · ${formatDay(s.testDate)}${s.retired ? ` (${t.retired})` : ""}`,
                 })),
               ]}
             />
@@ -180,7 +180,7 @@ export function StudentsSection({
                       <TableCell>{resultBadge(row)}</TableCell>
                       <TableCell>{enteredBy(row)}</TableCell>
                       <TableCell className="whitespace-nowrap">
-                        {formatDay(row.recordedAt.slice(0, 10), locale)}
+                        {formatDay(row.recordedAt.slice(0, 10))}
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end">{action(row)}</div>
@@ -205,7 +205,7 @@ export function StudentsSection({
                           ["level", levelText(row)],
                           ["total", totalText(row)],
                           ["enteredBy", enteredBy(row)],
-                          ["recorded", formatDay(row.recordedAt.slice(0, 10), locale)],
+                          ["recorded", formatDay(row.recordedAt.slice(0, 10))],
                         ] as const
                       ).map(([key, value]) => (
                         <div key={key}>

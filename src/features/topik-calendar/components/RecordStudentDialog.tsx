@@ -25,7 +25,7 @@ export function RecordStudentDialog({
   today: string;
   onClose: () => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.topikCalendar.students;
   const prefix = useId();
   const [student, setStudent] = useState<StudentSearchRow | null>(null);
@@ -100,7 +100,7 @@ export function RecordStudentDialog({
                 {options.map((s) => (
                   <option key={s.id} value={s.id}>
                     {(s.label ?? dictionary.topikCalendar.defaultName) +
-                      ` · ${formatDay(s.testDate, locale)}` +
+                      ` · ${formatDay(s.testDate)}` +
                       (s.status === "retired" ? ` (${t.retired})` : "")}
                   </option>
                 ))}
@@ -118,7 +118,7 @@ export function RecordStudentDialog({
             )}
             {chosen && !resultsOut && (
               <p className="text-sm text-muted-foreground">
-                {t.levelOpensOn.replace("{date}", () => formatDay(chosen.testDate, locale))}
+                {t.levelOpensOn.replace("{date}", () => formatDay(chosen.testDate))}
               </p>
             )}
           </fieldset>

@@ -11,8 +11,8 @@ export function addDays(date: string, days: number) {
   return result.toISOString().slice(0, 10);
 }
 
-export function callDateLabel(date: string, locale: "en" | "my") {
-  return new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-US", {
+export function callDateLabel(date: string) {
+  return new Intl.DateTimeFormat("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -36,7 +36,7 @@ export function dateLabel(
   )
     return noDate;
   if (!monthOnly && date === "2026-10-01") return today;
-  return new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-US", {
+  return new Intl.DateTimeFormat("en-US", {
     month: "short",
     ...(monthOnly ? { year: "numeric" as const } : { day: "numeric" as const }),
     timeZone: "UTC",

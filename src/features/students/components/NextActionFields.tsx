@@ -92,7 +92,7 @@ export function DueDateField({
   ComponentProps<typeof DatePicker>,
   "value" | "onChange" | "onBlur" | "ref" | "getMinDate" | "getMaxDate"
 >) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const s = dictionary.students;
   return (
     <div className="min-w-0 space-y-1.5">
@@ -105,7 +105,7 @@ export function DueDateField({
         aria-invalid={!!error}
         aria-describedby={error ? id + "-error" : undefined}
         label={label}
-        locale={locale === "my" ? "my-MM" : "en-GB"}
+        locale="en-GB"
         placeholder={s.addPickDate}
         clearLabel={s.addClearDate}
       />

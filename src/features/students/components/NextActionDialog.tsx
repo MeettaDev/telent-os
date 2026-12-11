@@ -42,7 +42,7 @@ export function NextActionDialog({
   onClose: () => void;
   returnFocus: () => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const s = dictionary.students;
   const t = dictionary.studentWorkspace;
   const queryClient = useQueryClient();
@@ -351,7 +351,7 @@ export function NextActionDialog({
                     dateError ? prefix + "date-error" : undefined
                   }
                   label={s.detailDialogDate}
-                  locale={locale === "my" ? "my-MM" : "en-GB"}
+                  locale="en-GB"
                   placeholder={s.addPickDate}
                   clearLabel={s.addClearDate}
                   className={pill}

@@ -58,13 +58,13 @@ export function ConversationMessage({ message: m, thread, nameOf, studentId, see
           className="[&_p]:whitespace-pre-line"
           statusLine={m.state === "sent" ? (m.seen ? c.seen : c.delivered) : undefined}
         />
-        <p className="mt-1 self-end text-xs text-muted-foreground">{`${nameOf(m.senderId)} · ${timeLabel(m.at, locale)}`}</p>
+        <p className="mt-1 self-end text-xs text-muted-foreground">{`${nameOf(m.senderId)} · ${timeLabel(m.at)}`}</p>
       </div>
     );
   }
   if (m.action?.kind === "file_request") {
     const c = t.action.card;
-    const due = yangonDayText(m.action.dueAt, locale);
+    const due = yangonDayText(m.action.dueAt);
     return (
       <div id={`msg-${m.id}`} className="flex flex-col">
         <ActionCard
@@ -76,7 +76,7 @@ export function ConversationMessage({ message: m, thread, nameOf, studentId, see
           statusLine={m.state === "sent" ? (m.seen ? c.seen : c.delivered) : undefined}
           link={<Link href={`/students/${studentId}`}>{c.link}</Link>}
         />
-        <p className="mt-1 self-end text-xs text-muted-foreground">{`${nameOf(m.senderId)} · ${timeLabel(m.at, locale)}`}</p>
+        <p className="mt-1 self-end text-xs text-muted-foreground">{`${nameOf(m.senderId)} · ${timeLabel(m.at)}`}</p>
       </div>
     );
   }
@@ -88,7 +88,7 @@ export function ConversationMessage({ message: m, thread, nameOf, studentId, see
       <MessageBubble
         text={m.text}
         from={m.fromStudent ? "student" : "staff"}
-        meta={`${nameOf(m.senderId)} · ${timeLabel(m.at, locale)}`}
+        meta={`${nameOf(m.senderId)} · ${timeLabel(m.at)}`}
         joinAbove={joinAbove}
         joinBelow={joinBelow}
         seenLabel={seen ? t.seen : undefined}

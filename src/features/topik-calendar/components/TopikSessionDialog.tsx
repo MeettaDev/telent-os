@@ -37,7 +37,7 @@ export function TopikSessionDialog({
   session?: TopikSessionRow;
   onClose: () => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.topikCalendar;
   const errorText = t.errors as Record<string, string>;
   const queryClient = useQueryClient();
@@ -129,7 +129,7 @@ export function TopikSessionDialog({
             label={label}
             placeholder={t.dialog.pickDate}
             clearLabel={t.dialog.clearDate}
-            locale={locale === "my" ? "my-MM" : "en-US"}
+            locale="en-US"
             getMinDate={getMinDate}
             aria-invalid={!!errors[field]}
             aria-describedby={errors[field] ? `${prefix + field}-error` : undefined}

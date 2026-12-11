@@ -158,13 +158,13 @@ export function ConsultationSteps({
   onViewNotes,
   readOnly = false,
 }: Props) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const d = dictionary.detailLayout;
   const c = dictionary.consultationCard;
   // An open booking is a new call: the older call's outcome is not this step's.
   const outcome = booking ? null : latestOutcome;
-  const time = (iso: string) => yangonTime(iso, locale);
-  const day = (iso: string) => yangonDay(iso, locale);
+  const time = (iso: string) => yangonTime(iso);
+  const day = (iso: string) => yangonDay(iso);
   const modes = { online: d.steps.online, office: d.steps.office };
   const outcomes: Record<string, string> = dictionary.recordOutcome.outcomes;
   const routes: Record<string, string> = dictionary.universityWorkspace.routes;
@@ -207,7 +207,7 @@ export function ConsultationSteps({
   const planDetail = planSent
     ? c.sent.replace("{version}", String(planSent.version))
     : outcome?.outcome === "ready_for_plan" && nextCheck
-      ? c.due.replace("{date}", yangonDateDay(nextCheck, locale))
+      ? c.due.replace("{date}", yangonDateDay(nextCheck))
       : "";
   // Mark as completed shows on the open call; it is allowed before the start time.
   const callActions: StepAction[] = [

@@ -26,7 +26,7 @@ export function BookCallDrawer({ open, onOpenChange, studentId, studentName }: P
 }
 
 function BookForm({ studentId, firstName, onBooked }: { studentId: number; firstName: string; onBooked: () => void }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const a = dictionary.inboxWorkspace.action;
   const t = a.call;
   const [mode, setMode] = useState<Mode>("online");
@@ -44,7 +44,7 @@ function BookForm({ studentId, firstName, onBooked }: { studentId: number; first
   const activeDay = days.find((d) => d.date === day && open(d)) ?? days.find(open);
   const times = (activeDay?.times ?? []).filter((x) => x.open);
   const activeTime = times.some((x) => x.time === time) ? time : null;
-  const when = activeDay && activeTime ? `${longDayText(activeDay.date, locale)} · ${activeTime}` : "";
+  const when = activeDay && activeTime ? `${longDayText(activeDay.date)} · ${activeTime}` : "";
   const canSend = Boolean(activeDay && activeTime && data?.hasJourney && !data.openBooking && !data.consultationCompleted && !data.studentDeactivated) && !book.isPending;
 
   function changeMode(next: Mode) {
@@ -110,7 +110,7 @@ function BookForm({ studentId, firstName, onBooked }: { studentId: number; first
         ) : slots.data.openBooking ? (
           <div role="status" className="space-y-2 rounded-2xl bg-muted p-4">
             <p className="text-sm font-medium">
-              {(slots.data.openBooking.purpose === "interview_practice" ? t.existingPractice : t.existing).replace("{name}", firstName).replace("{when}", whenLabel(slots.data.openBooking.startsAt, locale))}
+              {(slots.data.openBooking.purpose === "interview_practice" ? t.existingPractice : t.existing).replace("{name}", firstName).replace("{when}", whenLabel(slots.data.openBooking.startsAt))}
             </p>
             <Link href="/consultations" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-hover">
               {t.openConsultations}
@@ -129,14 +129,14 @@ function BookForm({ studentId, firstName, onBooked }: { studentId: number; first
                 onChange={(v) => { setDay(v); setTime(null); setError(""); }}
                 days={days.map((d) => ({
                   value: d.date,
-                  weekday: new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(`${d.date}T00:00:00Z`)),
+                  weekday: new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(`${d.date}T00:00:00Z`)),
                   day: String(Number(d.date.slice(8))),
                   disabled: !open(d),
                 }))}
               />
             </section>
             <section aria-labelledby="book-time">
-              <DrawerLabel id="book-time">{activeDay ? t.time.replace("{date}", longDayText(activeDay.date, locale)) : t.timeGroup}</DrawerLabel>
+              <DrawerLabel id="book-time">{activeDay ? t.time.replace("{date}", longDayText(activeDay.date)) : t.timeGroup}</DrawerLabel>
               <SlotTimes
                 groupLabel={t.timeGroup}
                 value={activeTime}

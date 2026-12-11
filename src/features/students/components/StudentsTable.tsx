@@ -55,11 +55,11 @@ export function StudentsTable({
   /** Shown when the page has no rows; defaults to the generic text. */
   emptyText?: string;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
   const s = dictionary.students;
   const l = s.list;
-  const tag = locale === "my" ? "my-MM" : "en-US";
+  const tag = "en-US";
   const today = yangonToday();
   const fmt = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(tag, { ...options, timeZone: "UTC" });

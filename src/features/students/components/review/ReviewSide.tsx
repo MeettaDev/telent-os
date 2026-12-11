@@ -42,7 +42,7 @@ export function ReviewSide({ side }: { side: Side | null }) {
           {
             label: c.level,
             value: side.score
-              ? `${side.score.level}${side.score.totalScore === null ? "" : ` · ${side.score.totalScore}`} · ${reviewDate(side.score.recordedAt, locale)}`
+              ? `${side.score.level}${side.score.totalScore === null ? "" : ` · ${side.score.totalScore}`} · ${reviewDate(side.score.recordedAt)}`
               : "—",
           },
           { label: c.target, value: target },
@@ -95,7 +95,7 @@ export function ReviewSide({ side }: { side: Side | null }) {
         {
           label: c.latest,
           value: side.latest
-            ? `${number(side.latest.amountMmk, locale)} MMK · ${r.owner[side.latest.owner]} · ${reviewDate(side.latest.reportedAt, locale)}`
+            ? `${number(side.latest.amountMmk, locale)} MMK · ${r.owner[side.latest.owner]} · ${reviewDate(side.latest.reportedAt)}`
             : "—",
         },
         { label: c.parentSupport, value: parent },

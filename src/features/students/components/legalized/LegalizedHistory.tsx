@@ -93,7 +93,7 @@ function PaperBlock({
                   <span className="text-muted-foreground">
                     {p.by
                       .replace("{name}", review.reviewer.name)
-                      .replace("{time}", reviewTime(review.reviewedAt, locale))}
+                      .replace("{time}", reviewTime(review.reviewedAt))}
                   </span>
                 </div>
                 {reasons.length > 0 && (
@@ -125,7 +125,7 @@ function PaperBlock({
 
 /** Every attempt, newest first, with its papers, their files and each paper decision. */
 export function LegalizedHistory({ step }: { step: PaperStep }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.review;
   const p = t.passport;
   const l = t.legalized;
@@ -148,7 +148,7 @@ export function LegalizedHistory({ step }: { step: PaperStep }) {
                   {p.attemptHeading.replace("{n}", String(attempt.attempt))}
                 </h3>
                 <span className="text-xs text-muted-foreground">
-                  {p.sentAt.replace("{time}", reviewTime(attempt.submittedAt, locale))}
+                  {p.sentAt.replace("{time}", reviewTime(attempt.submittedAt))}
                   {" · "}
                   {attempt.papers.length === 1
                     ? l.papersSentOne

@@ -60,7 +60,7 @@ export function BankSection({
             <>
               <span>
                 {mmk(latest.amountMmk)} · {owner(latest.owner)} ·{" "}
-                {yangonDate(latest.reportedAt, locale)}
+                {yangonDate(latest.reportedAt)}
               </span>
               {latest.belowTarget && (
                 <Badge variant="warning">{t.belowTarget}</Badge>
@@ -87,7 +87,7 @@ export function BankSection({
               )}
             </p>
             <p className="text-xs text-muted-foreground wrap-anywhere">
-              {yangonDate(row.reportedAt, locale)} · {owner(row.owner)} ·{" "}
+              {yangonDate(row.reportedAt)} · {owner(row.owner)} ·{" "}
               {(() => {
                 const c = changeParts(row.change);
                 return c.kind === "first"
@@ -117,7 +117,7 @@ export function BankSection({
           <Badge variant="success" className={wrapBadge}>
             {t.approvedIssued.replace(
               "{date}",
-              dateOnly(papers.issuedOn, locale),
+              dateOnly(papers.issuedOn),
             )}
           </Badge>
         ) : (

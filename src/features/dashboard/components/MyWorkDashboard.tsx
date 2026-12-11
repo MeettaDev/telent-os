@@ -20,7 +20,7 @@ import {
 import { useLocale } from "@/providers/locale-provider";
 
 export function MyWorkDashboard() {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const dashboard = useDashboard({ staleTime: 0 });
   const t = dictionary.today;
   const [adding, setAdding] = useState(false);
@@ -51,7 +51,7 @@ export function MyWorkDashboard() {
       <AppSidebar />
       <main id="main-content" className="min-w-0 flex-1 md:px-6 xl:px-12">
         <WorkspacePageHeader
-          title={dashboard.data ? headerDate(dashboard.data.today, locale) : t.title}
+          title={dashboard.data ? headerDate(dashboard.data.today) : t.title}
           actions={
             <>
               <label className="relative min-w-0 flex-1 sm:w-80 sm:flex-none">

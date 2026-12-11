@@ -29,7 +29,7 @@ export function useApplicationCopy() {
 
   /** The text of one detail line, and the link it carries (the practice day), if any. */
   function line(l: RowLine): { text: string; href?: string; button?: RowButton | null } {
-    const day = (iso: string) => yangonDay(iso, locale);
+    const day = (iso: string) => yangonDay(iso);
     switch (l.kind) {
       case "writing": {
         const names = dictionary.studentWorkspace.review.papers;
@@ -47,36 +47,36 @@ export function useApplicationCopy() {
       case "toSend":
         return { text: t.toSend };
       case "sent": {
-        const date = yangonDateDay(l.date, locale);
+        const date = yangonDateDay(l.date);
         return { text: l.number ? fill(t.sent, { date, number: l.number }) : fill(t.sentNoNumber, { date }) };
       }
       case "practice": {
         const p = t.practice;
         if (l.state === "none") return { text: p.none };
         if (l.state === "done") {
-          const date = yangonDay(l.at!, locale);
+          const date = yangonDay(l.at!);
           return { text: l.by ? fill(p.done, { date, name: l.by }) : fill(p.doneNoName, { date }) };
         }
         const href = `/consultations?day=${yangonDayKey(l.at!)}`;
         return l.state === "missed"
           ? { text: fill(p.missed, { day: day(l.at!) }), href }
           : {
-              text: fill(p.booked, { day: day(l.at!), time: yangonTime(l.at!, locale), mode: modes[l.mode!] }),
+              text: fill(p.booked, { day: day(l.at!), time: yangonTime(l.at!), mode: modes[l.mode!] }),
               href,
             };
       }
       case "interview":
-        return { text: l.date ? fill(t.interviewDone, { date: yangonDateDay(l.date, locale) }) : t.interviewNotRecorded };
+        return { text: l.date ? fill(t.interviewDone, { date: yangonDateDay(l.date) }) : t.interviewNotRecorded };
       case "result":
         return l.state === "waiting"
           ? { text: fill(t.waitingFor, { school: "" }) }
-          : { text: fill(l.state === "accepted" ? t.accepted : t.rejected, { date: yangonDateDay(l.date ?? "", locale) }) };
+          : { text: fill(l.state === "accepted" ? t.accepted : t.rejected, { date: yangonDateDay(l.date ?? "") }) };
       case "invoice":
-        return { text: fill(t.invoice, { amount: money(l.amountMinor, l.currency), date: yangonDateDay(l.payBy, locale) }), button: l.button };
+        return { text: fill(t.invoice, { amount: money(l.amountMinor, l.currency), date: yangonDateDay(l.payBy) }), button: l.button };
       case "receipt":
-        return { text: l.sentAt ? fill(t.receiptSent, { date: yangonDay(l.sentAt, locale) }) : t.receiptWaiting, button: l.button };
+        return { text: l.sentAt ? fill(t.receiptSent, { date: yangonDay(l.sentAt) }) : t.receiptWaiting, button: l.button };
       case "certificate":
-        return { text: fill(t.certificateReceived, { date: yangonDateDay(l.date, locale) }), button: l.button };
+        return { text: fill(t.certificateReceived, { date: yangonDateDay(l.date) }), button: l.button };
       case "certificateWaiting":
         return { text: t.certificateWaiting };
     }

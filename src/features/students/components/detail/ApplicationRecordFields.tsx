@@ -45,7 +45,7 @@ export function ApplicationRecordFields({
   relocks: boolean;
   onFile: (value: FileFieldValue) => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.application.sheet;
   const fieldErrors: Record<string, string> =
     dictionary.studentWorkspace.application.errors.fields;
@@ -81,7 +81,7 @@ export function ApplicationRecordFields({
         <p className="rounded-xl bg-primary-tint px-4 py-3 text-sm">
           {t.practiceOpen.replace(
             "{day}",
-            yangonDateDay(openPractice.startsAt.slice(0, 10), locale),
+            yangonDateDay(openPractice.startsAt.slice(0, 10)),
           )}
         </p>
       )}

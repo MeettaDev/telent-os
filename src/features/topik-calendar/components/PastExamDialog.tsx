@@ -53,7 +53,7 @@ function put(upload: Upload, file: File, onPercent: (percent: number) => void, x
 
 /** Add (no `exam`) or edit one past exam. Mounted only while open; the parent keys it by exam. */
 export function PastExamDialog({ exam, onClose }: { exam?: PastExamRow; onClose: () => void }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.topikCalendar.pastExams;
   const d = t.dialog;
   const errorText = t.errors as Record<string, string>;
@@ -234,7 +234,7 @@ export function PastExamDialog({ exam, onClose }: { exam?: PastExamRow; onClose:
                 label={d.testDate}
                 placeholder={d.pickDate}
                 clearLabel={d.clearDate}
-                locale={locale === "my" ? "my-MM" : "en-US"}
+                locale="en-US"
                 getMaxDate={() => yangonToday()}
                 aria-invalid={!!fieldErrors.testDate}
                 aria-describedby={fieldErrors.testDate ? `${prefix}date-error` : undefined}

@@ -4,8 +4,8 @@ import type { EnteredBy } from "./types";
 type Locale = "en" | "my";
 
 /** A Yangon calendar date ("YYYY-MM-DD") as "1 Dec 2026". */
-export const dateOnly = (date: string, locale: Locale) =>
-  yangonDate(`${date}T12:00:00+06:30`, locale);
+export const dateOnly = (date: string) =>
+  yangonDate(`${date}T12:00:00+06:30`);
 
 export const number = (value: number, locale: Locale) =>
   new Intl.NumberFormat(locale === "my" ? "my-MM" : "en-GB").format(value);

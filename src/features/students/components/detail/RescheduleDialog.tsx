@@ -63,7 +63,7 @@ function RescheduleForm({
   onClose: () => void;
   returnFocus: () => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.reschedule;
   const prefix = useId();
   // Fixed when the dialog opens: a refetch under it must not change which booking it moves.
@@ -100,7 +100,7 @@ function RescheduleForm({
     if (result.ok) {
       toast.success(
         t.moved
-          .replace("{day}", yangonDateDay(date, locale))
+          .replace("{day}", yangonDateDay(date))
           .replace("{time}", hourLabel(hour)),
       );
       onClose();
@@ -122,8 +122,8 @@ function RescheduleForm({
       title={t.title}
       description={t.description
         .replace("{name}", studentName)
-        .replace("{day}", yangonDay(booking.startsAt, locale))
-        .replace("{time}", yangonTime(booking.startsAt, locale))}
+        .replace("{day}", yangonDay(booking.startsAt))
+        .replace("{time}", yangonTime(booking.startsAt))}
       busy={pending}
       onClose={onClose}
       returnFocus={returnFocus}

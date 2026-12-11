@@ -305,7 +305,7 @@ export function ReviewDecisionPanel({
               <p className="text-xs font-bold uppercase text-orange-800 dark:text-orange-300">
                 {p.sentBackLabel.replace(
                   "{date}",
-                  reviewDate(lastSentBack.reviewedAt, locale),
+                  reviewDate(lastSentBack.reviewedAt),
                 )}
               </p>
               <p className="mt-2 text-sm leading-5 wrap-anywhere">

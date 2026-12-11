@@ -38,7 +38,7 @@ const columns = ["student", "exam", "testDate", "level", "total", "file", "added
 
 /** The Past exams card under the Students table: every student's history rows, newest test date first. */
 export function PastExamsCard() {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.topikCalendar.pastExams;
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -180,7 +180,7 @@ export function PastExamsCard() {
                     <TableRow key={row.id}>
                       <TableCell>{studentCell(row)}</TableCell>
                       <TableCell className="wrap-anywhere">{row.examLabel}</TableCell>
-                      <TableCell className="whitespace-nowrap">{formatDay(row.testDate, locale)}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDay(row.testDate)}</TableCell>
                       <TableCell numeric>{text(row.level)}</TableCell>
                       <TableCell numeric>{text(row.totalScore)}</TableCell>
                       <TableCell>{fileCell(row)}</TableCell>
@@ -203,7 +203,7 @@ export function PastExamsCard() {
                       {(
                         [
                           ["exam", row.examLabel],
-                          ["testDate", formatDay(row.testDate, locale)],
+                          ["testDate", formatDay(row.testDate)],
                           ["level", text(row.level)],
                           ["total", text(row.totalScore)],
                           ["file", fileCell(row)],

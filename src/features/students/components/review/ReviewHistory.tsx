@@ -48,7 +48,7 @@ function Decision({
         <span className="text-muted-foreground">
           {p.by
             .replace("{name}", decision.reviewer.name)
-            .replace("{time}", reviewTime(decision.reviewedAt, locale))}
+            .replace("{time}", reviewTime(decision.reviewedAt))}
         </span>
         {decision.carried && attempt.carriedFrom && (
           <span className="text-xs text-muted-foreground">
@@ -87,7 +87,7 @@ function AttemptBlock({
   step: ReviewStep;
   readOnly: boolean;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const p = dictionary.studentWorkspace.review.passport;
   // Newest first. A change request that follows an approval is a reopen.
   const decisions = attempt.reviews.map((decision, index) => ({
@@ -106,7 +106,7 @@ function AttemptBlock({
           {p.attemptHeading.replace("{n}", String(attempt.attempt))}
         </h3>
         <span className="text-xs text-muted-foreground">
-          {p.sentAt.replace("{time}", reviewTime(attempt.submittedAt, locale))}
+          {p.sentAt.replace("{time}", reviewTime(attempt.submittedAt))}
         </span>
         {attempt.carriedFrom && (
           <Badge variant="secondary" className="text-xs">

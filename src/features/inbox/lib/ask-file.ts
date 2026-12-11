@@ -2,22 +2,23 @@ import { addDays } from "@/features/students/lib/student-workflow";
 import type { RequestableFile } from "../queries";
 
 type Locale = "en" | "my";
-const tag = (locale: Locale) => (locale === "my" ? "my-MM" : "en-US");
+/** Dates and times read in English in both languages (user's call, 2026-12-11). */
+const tag = "en-US";
 
 /** Staff-typed or template text in `{ en, mm }`: an empty Myanmar shows the English. */
 export const pickText = (text: { en: string; mm?: string }, locale: Locale) => (locale === "my" && text.mm ? text.mm : text.en);
 
 /** "Oct 5" for a YYYY-MM-DD date (a calendar day, no zone shift). */
-export const dayText = (date: string, locale: Locale) =>
-  new Intl.DateTimeFormat(tag(locale), { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+export const dayText = (date: string) =>
+  new Intl.DateTimeFormat(tag, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 
 /** "Mon, Oct 5" for a YYYY-MM-DD date. */
-export const longDayText = (date: string, locale: Locale) =>
-  new Intl.DateTimeFormat(tag(locale), { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+export const longDayText = (date: string) =>
+  new Intl.DateTimeFormat(tag, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 
 /** "Oct 5" for an instant, read in Yangon. */
-export const yangonDayText = (iso: string, locale: Locale) =>
-  new Intl.DateTimeFormat(tag(locale), { month: "short", day: "numeric", timeZone: "Asia/Yangon" }).format(new Date(iso));
+export const yangonDayText = (iso: string) =>
+  new Intl.DateTimeFormat(tag, { month: "short", day: "numeric", timeZone: "Asia/Yangon" }).format(new Date(iso));
 
 export const dueChoices = [3, 5, 7] as const;
 /** Tomorrow up to 60 days ahead (user's rule); `today` is the Yangon date. */

@@ -23,7 +23,7 @@ export function useStudentWrite(
   intent: string,
   onDone: () => void,
 ) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.topikCalendar.students;
   const defaultName = dictionary.topikCalendar.defaultName;
   const queryClient = useQueryClient();
@@ -41,7 +41,7 @@ export function useStudentWrite(
       .replace("{name}", () => names.name)
       .replace("{session}", () => ("session" in result ? result.session.label : null) ?? defaultName)
       .replace("{level}", () => ("level" in result && result.level !== null ? String(result.level) : "—"))
-      .replace("{date}", () => ("opensOn" in result ? formatDay(result.opensOn, locale) : ""));
+      .replace("{date}", () => ("opensOn" in result ? formatDay(result.opensOn) : ""));
   }
 
   async function save() {

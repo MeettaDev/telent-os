@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Small fix: dates and times read in English in both languages
+
+- User's ask: "make time and date as english only across all pages". Every date and time the admin formats (Inbox rows and threads, Ask for a file, Book a call, Today, Students list and detail, reviews, TOPIK calendar, Staffs, Guides, notifications, every date picker) now uses an English locale in Myanmar too ("9 Dec 2026", "Wed 9 Dec", "16:00", "Dec 11, 1:00 PM"). Words such as "Yesterday" stay translated, and amounts keep the language's number format. The date helpers lost their unused `locale` parameter and their callers changed with them; no new strings.
+- Checks: typecheck, lint (only the old `chat-actions.test.ts` warning), 1605 tests passed, 0 failed, build. In the browser in Myanmar as `UAT_ADMIN`: Inbox, Today, Students list and three detail pages, TOPIK calendar, Announcements, Staffs and Notifications show no Myanmar digits in dates. Mobile done in meetta-v3 the same day.
+
 ## 2026-12-11 — Small fix: announcement push total-time test no longer flaky
 
 - `src/lib/server/announcement-push.test.ts`: the "past the 60 s total" test ran on real 30 ms timers against a 45 ms total, so under a loaded full run batch 1 could answer late and the counts changed (seen in the 13.6 run). It now stubs `Date.now` (each batch takes 30 ms of stubbed time): 1000 reached, 500 skipped, 2 batches started. Test only; no code change. Full suite 1743 tests, 0 failed; ran the file 3 times.

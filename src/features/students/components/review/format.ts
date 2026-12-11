@@ -2,11 +2,11 @@ import { dictionaries, type Dictionary, type Locale } from "@/common/i18n/dictio
 import type { AttemptDocumentId } from "@/features/students/queries";
 import type { reviewDocuments } from "@/features/students/review-documents";
 
-/** A stored time as Myanmar (Asia/Yangon) date and clock time, in the staff's language. */
-export function reviewTime(iso: string, locale: Locale) {
+/** A stored time as Myanmar (Asia/Yangon) date and clock time,, in English. */
+export function reviewTime(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+  return new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Yangon",
     day: "numeric",
     month: "short",
@@ -23,10 +23,10 @@ export function fileSize(bytes: number) {
 }
 
 /** A stored time as its Myanmar (Asia/Yangon) date only. */
-export function reviewDate(iso: string, locale: Locale) {
+export function reviewDate(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+  return new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Yangon",
     day: "numeric",
     month: "short",

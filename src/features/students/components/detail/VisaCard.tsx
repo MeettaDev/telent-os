@@ -195,8 +195,8 @@ function detailText(d: VisaRow["detail"], t: VisaText, hospitals: Record<string,
     case "embassy":
       return t.detail.embassy
         .replace("{number}", d.applicationNumber)
-        .replace("{date}", yangonDay(d.embassyAt, locale))
-        .replace("{time}", yangonTime(d.embassyAt, locale))
+        .replace("{date}", yangonDay(d.embassyAt))
+        .replace("{time}", yangonTime(d.embassyAt))
         .replace("{location}", locale === "my" && d.location.mm ? d.location.mm : d.location.en);
     case "tb": {
       const hospital = d.hospitalId ? (hospitals[d.hospitalId] ?? d.hospitalId) : t.detail.tbNoHospital;
@@ -210,13 +210,13 @@ function detailText(d: VisaRow["detail"], t: VisaText, hospitals: Record<string,
         .replace("{total}", String(d.total))
         .replace("{reused}", String(d.reused));
     case "handedIn":
-      return d.at ? t.detail.handedIn.replace("{date}", yangonDay(d.at, locale)) : null;
+      return d.at ? t.detail.handedIn.replace("{date}", yangonDay(d.at)) : null;
     case "result":
       return d.outcome === "issued" && d.issuedOn
-        ? t.detail.issued.replace("{date}", yangonDateDay(d.issuedOn, locale))
+        ? t.detail.issued.replace("{date}", yangonDateDay(d.issuedOn))
         : t.detail.result
             .replace("{outcome}", t.badge[d.outcome === "issued" ? "issued" : d.outcome === "refused" ? "refused" : "moreDocuments"])
-            .replace("{date}", yangonDay(d.at, locale));
+            .replace("{date}", yangonDay(d.at));
   }
 }
 

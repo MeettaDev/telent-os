@@ -31,7 +31,7 @@ export function JourneyStepper({
   /** Each stage's latest task due date (ISO), from the checklist. */
   dueByStage: Partial<Record<JourneyStage, string>>;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
   const d = dictionary.detailLayout;
   const current = journeyStages.indexOf(stage);
@@ -40,13 +40,13 @@ export function JourneyStepper({
     stage === "consultation" && consultation.state === "booked"
       ? d.consultationBooked.replace(
           "{day}",
-          yangonDateDay(consultation.day, locale),
+          yangonDateDay(consultation.day),
         )
       : badge
         ? d.badge[badge]
         : null;
   const dayOnly = (iso: string) =>
-    new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-GB", {
+    new Intl.DateTimeFormat("en-GB", {
       day: "numeric",
       month: "short",
       timeZone: "Asia/Yangon",

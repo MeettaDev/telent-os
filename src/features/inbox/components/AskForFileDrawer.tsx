@@ -21,7 +21,7 @@ type Props = { open: boolean; onOpenChange: (open: boolean) => void; studentId: 
 
 /** Ask for a file (SCREEN-009/010): asks for one paper of the student's journey, with a due date, checklist and message. */
 export function AskForFileDrawer({ open, onOpenChange, studentId, studentName }: Props) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.inboxWorkspace.action.file;
   const first = studentName.split(" ")[0] || studentName;
   const undo = useUndoFileRequest(studentId);
@@ -45,7 +45,7 @@ export function AskForFileDrawer({ open, onOpenChange, studentId, studentName }:
         onClose={() => onOpenChange(false)}
         onSent={(requestId, dueAt) => {
           onOpenChange(false);
-          toast(t.sent.replace("{name}", first).replace("{date}", yangonDayText(dueAt, locale)), {
+          toast(t.sent.replace("{name}", first).replace("{date}", yangonDayText(dueAt)), {
             duration: 10_000,
             action: { label: t.undo, onClick: () => void undoRequest(requestId) },
           });
@@ -132,20 +132,20 @@ function AskForm({ studentId, firstName, onSent, onClose }: { studentId: number;
   const chips = !today ? [] : [
     ...dueChoices.map((days) => ({
       value: String(days),
-      label: t.inDays.replace("{days}", String(days)).replace("{date}", dayText(addDays(today, days), locale)),
+      label: t.inDays.replace("{days}", String(days)).replace("{date}", dayText(addDays(today, days))),
     })),
-    { value: "pick", label: due === "pick" && picked ? dayText(picked, locale) : t.pickDate },
+    { value: "pick", label: due === "pick" && picked ? dayText(picked) : t.pickDate },
   ];
   // What the student reads under the title: the message (or the default line) and the ticked lines.
   const seesText = [
-    message.trim() || (selected ? t.defaultMessage.replace("{title}", selected.title.en).replace("{date}", dueDate ? dayText(dueDate, "en") : "") : ""),
+    message.trim() || (selected ? t.defaultMessage.replace("{title}", selected.title.en).replace("{date}", dueDate ? dayText(dueDate) : "") : ""),
     ...checkIds.filter((id) => checks.includes(id)).map((id) => `• ${t.checks[id]}`),
   ].join("\n");
   const sees = selected && (
     <div className="flex items-center justify-between gap-3 rounded-2xl bg-muted px-4 py-3">
       <div className="min-w-0">
         <p className="text-base font-semibold wrap-anywhere">{t.seesTitle.replace("{title}", pickText(selected.title, locale))}</p>
-        <p className="text-sm text-muted-foreground">{t.seesDue.replace("{date}", dueDate ? dayText(dueDate, locale) : "…")}</p>
+        <p className="text-sm text-muted-foreground">{t.seesDue.replace("{date}", dueDate ? dayText(dueDate) : "…")}</p>
         <p className="mt-1 whitespace-pre-line text-sm wrap-anywhere">{seesText}</p>
       </div>
       <span aria-hidden="true" className="shrink-0 text-sm font-semibold text-primary-hover">{t.seesOpen}</span>
@@ -212,7 +212,7 @@ function AskForm({ studentId, firstName, onSent, onClose }: { studentId: number;
                     label={t.pickDateLabel}
                     placeholder={t.pickDatePlaceholder}
                     clearLabel={t.clearDate}
-                    locale={locale === "my" ? "my-MM" : "en-US"}
+                    locale="en-US"
                     getMinDate={() => range.min}
                     getMaxDate={() => range.max}
                   />
@@ -220,7 +220,7 @@ function AskForm({ studentId, firstName, onSent, onClose }: { studentId: number;
               )}
               {selected && (
                 <p className="mt-2 text-sm text-muted-foreground">{t.dueApplies.replace("{step}", pickText(selected.stepTitle, locale))}
-                  {selected.stepDueAt ? ` · ${t.dueNow.replace("{date}", yangonDayText(selected.stepDueAt, locale))}` : ""}
+                  {selected.stepDueAt ? ` · ${t.dueNow.replace("{date}", yangonDayText(selected.stepDueAt))}` : ""}
                 </p>
               )}
             </section>

@@ -20,13 +20,13 @@ const titleKey = { scheduled: "bookingTitleBooked", cancelled: "bookingTitleCanc
 
 /** The booking card of a "Consultation booked" event: always the booking's current state, read-only. */
 function ThreadBookingCard({ event }: { event: Extract<ChatEvent, { kind: "consultation_booked" }> }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.inboxWorkspace;
   const booking = useInboxBooking(event.bookingId);
   const data = booking.data;
   const status: BookingCardStatus = data?.status === "cancelled" || data?.status === "completed" || data?.status === "no_show" ? data.status : "scheduled";
   const mode = data?.mode ?? event.mode;
-  const dateLine = `${whenLabel(data?.startsAt ?? event.startsAt, locale)} · ${t[mode === "online" ? "bookingOnline" : "bookingOffice"]}`;
+  const dateLine = `${whenLabel(data?.startsAt ?? event.startsAt)} · ${t[mode === "online" ? "bookingOnline" : "bookingOffice"]}`;
   // No read yet, or it failed: the posted details, dimmed, with no link.
   if (!data)
     return (
@@ -52,7 +52,7 @@ export function ThreadEvent({ event, at, nameOf }: Props) {
   const text = eventText(event, dictionary.inboxWorkspace, locale, nameOf);
   return (
     <div className="flex flex-col gap-2">
-      <EventPill text={text} time={timeLabel(at, locale)} />
+      <EventPill text={text} time={timeLabel(at)} />
       {event.kind === "consultation_booked" && <ThreadBookingCard event={event} />}
     </div>
   );

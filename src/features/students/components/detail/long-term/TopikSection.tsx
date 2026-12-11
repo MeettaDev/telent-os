@@ -22,7 +22,7 @@ export function TopikSection({
   topik: TopikGoals;
   studentId: number;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.goals;
   const { target, step, session, held, registrations, scores, certificate } =
     topik;
@@ -46,7 +46,7 @@ export function TopikSection({
         <Field label={t.status}>
           <StepBadge
             status={step?.status ?? "locked"}
-            opensOn={step?.opensOn ? dateOnly(step.opensOn, locale) : null}
+            opensOn={step?.opensOn ? dateOnly(step.opensOn) : null}
           />
           {held && (
             <Badge variant="purple">
@@ -64,12 +64,12 @@ export function TopikSection({
                   {sessionName(session.label)} ·{" "}
                   {t.testOn.replace(
                     "{date}",
-                    dateOnly(session.testDate, locale),
+                    dateOnly(session.testDate),
                   )}{" "}
                   ·{" "}
                   {t.scoreOn.replace(
                     "{date}",
-                    dateOnly(session.scoreReleaseOn, locale),
+                    dateOnly(session.scoreReleaseOn),
                   )}
                 </span>
                 {session.retired && (
@@ -92,13 +92,13 @@ export function TopikSection({
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-5 wrap-anywhere">
               <span className="font-semibold">
                 {row.session
-                  ? `${sessionName(row.session.label)} · ${dateOnly(row.session.testDate, locale)}`
+                  ? `${sessionName(row.session.label)} · ${dateOnly(row.session.testDate)}`
                   : dictionary.topikCalendar.defaultName}
               </span>
               {row.retakeFollowed && <Badge variant="tint">{t.retake}</Badge>}
             </p>
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground wrap-anywhere">
-              <span>{yangonDate(row.sentAt, locale)}</span>
+              <span>{yangonDate(row.sentAt)}</span>
               {enteredByText(row.enteredBy, t) && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -157,7 +157,7 @@ export function TopikSection({
             </p>
             <p className="text-xs text-muted-foreground wrap-anywhere">
               {[
-                yangonDate(row.recordedAt, locale),
+                yangonDate(row.recordedAt),
                 enteredByText(row.enteredBy, t),
               ]
                 .filter(Boolean)

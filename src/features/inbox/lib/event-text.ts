@@ -30,7 +30,7 @@ export function eventText(event: ChatEvent, t: Words, locale: "en" | "my", actor
   const by = id !== undefined && `${key}By` in t;
   const title = "title" in event ? ((locale === "my" && event.title.mm) || event.title.en) : "";
   const paper = event.kind === "paper_received" ? `${title} v${event.version}` : title;
-  const when = "startsAt" in event ? whenLabel(event.startsAt, locale) : "";
+  const when = "startsAt" in event ? whenLabel(event.startsAt) : "";
   return String(t[by ? `${key}By` : key] ?? "")
     .replace("{name}", by ? (actor?.(id) ?? String(t.staffMember)) : "")
     .replace("{when}", when)

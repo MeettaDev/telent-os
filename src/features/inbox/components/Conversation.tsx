@@ -44,7 +44,7 @@ type Props = {
 
 /** One open thread: header, messages and composer. Remount it (key) when the thread changes. */
 export function Conversation({ studentId, channelId, name, image, stepLoading, stepLine, canBook = true, onList, onInfo }: Props) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.inboxWorkspace;
   const session = useStaffSession();
   const chat = useStaffChat();
@@ -189,7 +189,7 @@ export function Conversation({ studentId, channelId, name, image, stepLoading, s
         {items.map((item) =>
           item.kind === "date" ? (
             <p key={item.key} className="self-center rounded-full bg-muted/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground/80">
-              {dayLabel(item.at, locale)}
+              {dayLabel(item.at)}
             </p>
           ) : (
             <ConversationMessage

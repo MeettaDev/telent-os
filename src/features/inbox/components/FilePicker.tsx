@@ -32,14 +32,14 @@ export function FilePicker({ files, selectedKey, disabled, onSelect }: Props) {
       ? r.kind === "locked"
         ? t.opensAfter.replace("{step}", pickText(r.opensAfter ?? file.stepTitle, locale))
         : r.kind === "opens_on"
-          ? t.opensOn.replace("{date}", dayText(r.date, locale))
+          ? t.opensOn.replace("{date}", dayText(r.date))
           : r.kind === "checking"
             ? t.beingChecked
             : r.kind === "approved"
               ? t.state.approved
               : t.notNeeded
       : file.state === "to_send"
-        ? file.stepDueAt ? t.notSentDue.replace("{date}", yangonDayText(file.stepDueAt, locale)) : t.notSent
+        ? file.stepDueAt ? t.notSentDue.replace("{date}", yangonDayText(file.stepDueAt)) : t.notSent
         : file.paperIndex === 0
           ? pickText(file.taskTitle, locale)
           : t.paperOf

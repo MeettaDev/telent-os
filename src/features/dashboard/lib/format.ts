@@ -1,10 +1,9 @@
-type Locale = "en" | "my";
+/** Dates and times read in English in both languages (user's call, 2026-12-11). */
+const tag = "en-GB";
 
-const tag = (locale: Locale) => (locale === "my" ? "my-MM" : "en-GB");
-
-/** "2026-12-08 Tue": the server's Yangon day plus its weekday (Myanmar weekday in Myanmar). */
-export function headerDate(day: string, locale: Locale) {
-  const weekday = new Intl.DateTimeFormat(locale === "my" ? "my-MM" : "en-US", {
+/** "2026-12-08 Tue": the server's Yangon day plus its weekday. */
+export function headerDate(day: string) {
+  const weekday = new Intl.DateTimeFormat("en-US", {
     weekday: "short",
     timeZone: "UTC",
   }).format(new Date(`${day}T12:00:00Z`));
@@ -12,8 +11,8 @@ export function headerDate(day: string, locale: Locale) {
 }
 
 /** "8 Dec" for a Yangon calendar day (YYYY-MM-DD). */
-export function dayLabel(day: string, locale: Locale) {
-  return new Intl.DateTimeFormat(tag(locale), {
+export function dayLabel(day: string) {
+  return new Intl.DateTimeFormat(tag, {
     day: "numeric",
     month: "short",
     timeZone: "Asia/Yangon",
@@ -21,8 +20,8 @@ export function dayLabel(day: string, locale: Locale) {
 }
 
 /** "14:00" in Yangon time. */
-export function timeLabel(iso: string, locale: Locale) {
-  return new Intl.DateTimeFormat(tag(locale), {
+export function timeLabel(iso: string) {
+  return new Intl.DateTimeFormat(tag, {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",

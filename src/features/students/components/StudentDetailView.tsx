@@ -109,7 +109,7 @@ function useNowAt(startsAt: string | undefined) {
 }
 
 export function StudentDetailView({ studentId }: { studentId: string }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace;
   const s = dictionary.students;
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
@@ -295,8 +295,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
       ),
     booked: openBooking
       ? b.booked
-          .replace("{day}", yangonDay(openBooking.startsAt, locale))
-          .replace("{time}", yangonTime(openBooking.startsAt, locale))
+          .replace("{day}", yangonDay(openBooking.startsAt))
+          .replace("{time}", yangonTime(openBooking.startsAt))
           .replace("{mode}", modeLabel[openBooking.mode] ?? openBooking.mode)
       : "",
     notBooked: b.notBooked,
@@ -306,7 +306,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
       ? (lastClosed.status === "no_show"
           ? b.lastNoShow
           : b.lastCancelled
-        ).replace("{day}", yangonDateDay(lastClosed.date, locale))
+        ).replace("{day}", yangonDateDay(lastClosed.date))
       : undefined;
   const planHref = "/students/" + data.id + "/plan";
   const action =
@@ -369,7 +369,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
               () => deactivation.byName ?? "",
             )
           : s.deactivation.bannerStaffUnknown
-      ).replace("{date}", () => yangonDate(deactivation.at, locale))
+      ).replace("{date}", () => yangonDate(deactivation.at))
     : "";
   const consultation = lastCompleted
     ? ({ state: "done" } as const)

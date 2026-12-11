@@ -143,7 +143,7 @@ function OutcomeForm({
   onClose: () => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const t = dictionary.recordOutcome;
   const routeNames: Record<string, string> =
     dictionary.universityWorkspace.routes;
@@ -212,7 +212,7 @@ function OutcomeForm({
           : {
               title: t.nextActions[next.key],
               sub:
-                t.nextDue.replace("{date}", yangonDateDay(next.due, locale)) +
+                t.nextDue.replace("{date}", yangonDateDay(next.due)) +
                 " · " +
                 (student.journey?.owner?.name ?? staff.name),
             };
@@ -269,13 +269,13 @@ function OutcomeForm({
     const toastFor = (r: OutcomeSuccess) => {
       if (effective === "moved")
         return t.movedToast
-          .replace("{day}", yangonDateDay(move.date, locale))
+          .replace("{day}", yangonDateDay(move.date))
           .replace("{time}", hourLabel(move.hour));
       if (r.kept) return t.updated;
       if (r.next)
         return t.saved
           .replace("{action}", t.nextActions[r.next.key])
-          .replace("{date}", yangonDateDay(r.next.due, locale));
+          .replace("{date}", yangonDateDay(r.next.due));
       return t.savedCleared;
     };
     const built = buildOutcomeCall({
@@ -331,9 +331,9 @@ function OutcomeForm({
   const formId = prefix + "form";
   const bookedWhen =
     target.kind === "booking"
-      ? yangonDay(target.startsAt, locale) +
+      ? yangonDay(target.startsAt) +
         " · " +
-        yangonTime(target.startsAt, locale)
+        yangonTime(target.startsAt)
       : "";
 
   return (

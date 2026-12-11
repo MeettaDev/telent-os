@@ -38,7 +38,7 @@ export function PossibleExistingRecordDialog({
   onSaveNew: (reason: string) => void;
   returnFocus: () => void;
 }) {
-  const { dictionary, locale } = useLocale();
+  const { dictionary } = useLocale();
   const s = dictionary.addStudent;
   const [reason, setReason] = useState("");
   const reasonId = useId();
@@ -97,7 +97,7 @@ export function PossibleExistingRecordDialog({
             <p className="font-semibold wrap-anywhere">{match.name}</p>
             <p className="text-sm text-muted-foreground">
               {s.match.firstContact
-                .replace("{date}", yangonDate(match.firstContactAt, locale))
+                .replace("{date}", yangonDate(match.firstContactAt))
                 .replace("{channel}", channel)}
             </p>
             {match.phone && (
