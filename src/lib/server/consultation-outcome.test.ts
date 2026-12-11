@@ -43,6 +43,9 @@ let notes: Parameters<OutcomeTx["notify"]>[0][];
 let pushes: (boolean | undefined)[];
 /** 16.1: the student carries the deactivated marker. */
 let closed: boolean;
+/** 19.3: the stored student rows by `${bookingId}:${event}`: who wrote each and its notified. */
+let stored: Map<string, { actorId: number; notified: boolean }>;
+let nowAt: number;
 
 const store: OutcomeStore = {
   async transact(fn) {
@@ -96,6 +99,9 @@ const store: OutcomeStore = {
       async studentClosed() {
         return closed;
       },
+      async notification(bookingId, event) {
+        return stored.get(`${bookingId}:${event}`) ?? null;
+      },
     });
     events.push("commit");
     return result;
@@ -130,6 +136,8 @@ beforeEach(() => {
   closed = false;
   notes = [];
   pushes = [];
+  stored = new Map();
+  nowAt = NOW;
 });
 
 const actions = () =>
@@ -137,7 +145,7 @@ const actions = () =>
     getStaff: async () => staff,
     store,
     log: (line) => logged.push(line),
-    now: () => NOW,
+    now: () => nowAt,
     postEvent: async (studentId, event, options) => {
       // Never inside the transaction: the fake store has already logged "commit".
       assert.equal(events.at(-1), "commit");
@@ -187,6 +195,9 @@ const walkInRow = (over: Partial<NonNullable<WalkInState["recorded"]>> = {}) => 
   notes: null,
   recordedBy: STAFF,
   fresh: true,
+  id: "o-1",
+  previousStartsAt: null,
+  newStartsAt: null,
   ...over,
 });
 const fresh = (over: Partial<NonNullable<LockedBooking["latest"]>> = {}) => ({
@@ -196,6 +207,9 @@ const fresh = (over: Partial<NonNullable<LockedBooking["latest"]>> = {}) => ({
   notes: "Wants D-2 caregiver.",
   recordedBy: STAFF,
   fresh: true,
+  id: "o-1",
+  previousStartsAt: null,
+  newStartsAt: null,
   ...over,
 });
 
@@ -476,9 +490,12 @@ test("Moved in the Record outcome sheet is the same reschedule", async () => {
 });
 
 test("reschedule input: same time, past time, off-grid hour or bad date is INVALID", async () => {
+  // 19.3: a past time reads the booking (a landed move's retry is ok) but writes nothing.
+  assert.deepEqual(await actions().rescheduleBooking(move({ date: "2026-10-05", hour: 12 })), { ok: false, code: "INVALID" });
+  assert.deepEqual(events, ["begin", `lock:21:${BOOKING}`, "commit"]);
+  events = [];
   for (const value of [
     move({ date: "2026-10-05", hour: 10 }), // same as the current start
-    move({ date: "2026-10-05", hour: 12 }), // 12:00 Yangon is before now (12:30)
     move({ hour: 8 }),
     move({ hour: 21 }),
     move({ hour: 14.5 }),
@@ -698,9 +715,9 @@ test("13.3 refused, retried, rolled-back or forbidden saves post nothing", async
   booking = { ...booking!, started: false };
   await actions().recordOutcome(noShow()); // NOT_STARTED
   booking = { ...booking!, started: true, latest: fresh() };
-  await actions().recordOutcome(completed()); // a double tap: no write
+  await actions().recordOutcome(completed()); // a booking not completed under a matching row: no re-post
   booking = { ...booking!, latest: null, startsAt: NEW };
-  await actions().rescheduleBooking(move()); // already moved: no write
+  await actions().rescheduleBooking(move()); // at the new time with no move row: no re-post
   booking = { ...booking!, startsAt: STARTS };
   slot = { taken: true, blocked: false };
   await actions().rescheduleBooking(move()); // SLOT_TAKEN
@@ -803,4 +820,92 @@ test("Completed with a date and hour saves that Yangon time on the booking", asy
   assert.equal(result.ok, true);
   const change = JSON.stringify({ status: "completed", staffId: STAFF, startsAt: "2026-10-07T08:30:00.000Z" });
   assert.ok(events.includes(`setBooking:${BOOKING}:${change}`));
+});
+
+// --- 19.3 replays re-post with the stored flag ---
+
+test("19.3 a double tap of Completed re-posts its line once with the stored tick, not the retry's", async () => {
+  booking = { ...booking!, status: "completed", latest: fresh() };
+  stored.set(`${BOOKING}:booking_completed`, { actorId: STAFF, notified: true });
+  await actions().recordOutcome(completed({ notifyStudent: false }));
+  assert.deepEqual(posted, [[21, { kind: "consultation_completed", bookingId: BOOKING, startsAt: STARTS, mode: "online", actorId: STAFF }]]);
+  assert.deepEqual(pushes, [true]);
+  assert.deepEqual(outcomes, []);
+  assert.deepEqual(notes, []);
+});
+
+test("19.3 a No-show retry re-posts silent when the original was unticked, whatever the retry ticks", async () => {
+  booking = { ...booking!, status: "no_show", latest: fresh({ result: "no_show", outcome: null, routeId: null, notes: null }) };
+  await actions().recordOutcome(noShow({ notifyStudent: true }));
+  assert.deepEqual(posted.map(([, e]) => e.kind), ["consultation_no_show"]);
+  assert.deepEqual(pushes, [false]);
+});
+
+test("19.3 a Change outcome retry re-posts silent (a change never pushes)", async () => {
+  booking = { ...booking!, status: "completed", latest: fresh({ outcome: "not_now", routeId: null, notes: null }) };
+  stored.set(`${BOOKING}:booking_completed`, { actorId: STAFF, notified: true });
+  await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now", routeId: null, notes: null });
+  assert.deepEqual(pushes, [false]);
+  assert.equal(posted.length, 1);
+});
+
+test("19.3 another staff member's save or a stale one is not a replay: nothing re-posted", async () => {
+  booking = { ...booking!, status: "completed", latest: fresh({ recordedBy: 9 }) };
+  stored.set(`${BOOKING}:booking_completed`, { actorId: STAFF, notified: true });
+  // Another staff member completed it: this is a new row (Change outcome rules), posted with this tick.
+  await actions().recordOutcome(completed({ notifyStudent: false }));
+  assert.equal(outcomes.length, 1);
+  assert.deepEqual(pushes, [false]);
+  posted = [];
+  booking = { ...booking!, status: "cancelled", latest: fresh({ result: "no_show", outcome: null, routeId: null, notes: null }) };
+  await actions().recordOutcome(noShow());
+  assert.deepEqual(posted, []);
+});
+
+const moved = (over: Partial<NonNullable<LockedBooking["latest"]>> = {}) =>
+  fresh({ result: "moved", outcome: null, routeId: null, notes: null, id: "o-9", previousStartsAt: STARTS, newStartsAt: NEW, ...over });
+
+test("19.3 a reschedule retry re-posts the move's line (its own move id) and always pushes", async () => {
+  booking = { ...booking!, startsAt: NEW, latest: moved() };
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: true, next: null, kept: true });
+  assert.deepEqual(posted, [
+    [21, { kind: "consultation_rescheduled", bookingId: BOOKING, startsAt: NEW, previousStartsAt: STARTS, mode: "online", moveId: "o-9", actorId: STAFF }],
+  ]);
+  assert.deepEqual(pushes, [true]);
+  assert.deepEqual(outcomes, []);
+  assert.deepEqual(notes, []);
+});
+
+test("19.3 the booking at the new time by another staff member's move, or from another start, re-posts nothing", async () => {
+  for (const latest of [moved({ recordedBy: 9 }), moved({ previousStartsAt: "2026-10-04T03:30:00.000Z" }), null]) {
+    booking = { ...booking!, startsAt: NEW, latest };
+    assert.deepEqual(await actions().rescheduleBooking(move()), { ok: true, next: null, kept: true });
+  }
+  assert.deepEqual(posted, []);
+});
+
+test("19.3 a move retry after the new time has passed is still ok and re-posts; any other past slot is INVALID", async () => {
+  nowAt = Date.parse(NEW) + 60_000;
+  booking = { ...booking!, startsAt: NEW, latest: moved() };
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: true, next: null, kept: true });
+  assert.equal(posted.length, 1);
+  // Not this staff member's landed move: the past slot is refused as before, nothing written or posted.
+  booking = { ...booking!, startsAt: STARTS, latest: null };
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: false, code: "INVALID" });
+  booking = { ...booking!, startsAt: NEW, latest: moved({ recordedBy: 9 }) };
+  assert.deepEqual(await actions().rescheduleBooking(move()), { ok: false, code: "INVALID" });
+  assert.equal(posted.length, 1);
+  assert.deepEqual(outcomes, []);
+  // Off-grid or a move to the same time never opens a transaction.
+  const before = events.length;
+  assert.deepEqual(await actions().rescheduleBooking(move({ hour: 3 })), { ok: false, code: "INVALID" });
+  assert.equal(events.length, before);
+});
+
+test("19.3 security: a stored row written by another staff member never pushes this staff member's replay", async () => {
+  booking = { ...booking!, status: "completed", latest: fresh() };
+  stored.set(`${BOOKING}:booking_completed`, { actorId: 9, notified: true });
+  await actions().recordOutcome(completed());
+  assert.equal(posted.length, 1);
+  assert.deepEqual(pushes, [false]);
 });

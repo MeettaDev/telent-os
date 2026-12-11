@@ -45,6 +45,7 @@ import {
   type DecideTx,
   type DecideWrite,
   type LockedJourney,
+  type PaperStepState,
 } from "./evidence-review-tx";
 
 /** A review row written in the transaction, as its 13.3 chat event (posted after the commit). */
@@ -223,8 +224,16 @@ export async function decide(
         made &&
         made.reviewerId === reviewerId &&
         made.status === input.decision
-      )
+      ) {
+        // 19.3: re-post its line (same id) with the stored tick, only while it is still the newest
+        // state: no later review, the attempt still active and the step's latest.
+        if (attempt.reviewCount === next && attempt.active && attempt.latest)
+          await collect(sink, tx, {
+            reviewId: made.id, attemptId: attempt.id, paperId: null, status: made.status, actorId: reviewerId,
+            push: made.notifyStudent ?? false,
+          });
         return { ok: true, reviewId: made.id, sequence: next };
+      }
       if (!attempt.active || !attempt.latest || !made)
         return fail("STALE_ATTEMPT");
       return alreadyDecided(made);
@@ -318,7 +327,20 @@ async function decidePaper(
       own: await tx.paperReviews(attempt.id, input.paperId),
       activeChecklistId: journey.activeChecklistId,
     });
-    if ("ok" in plan) return plan;
+    if ("ok" in plan) {
+      // 19.3: a replay of the decision that closed the attempt (decide intent, the attempt's last
+      // review, attempt now closed and still the step's latest) re-posts the close's lines with the
+      // stored ticks.
+      if (
+        plan.ok &&
+        input.intent === "decide" &&
+        plan.sequence === attempt.reviewCount &&
+        attempt.status !== "submitted" &&
+        attempt.latest
+      )
+        await closeLines(sink, tx, attempt.id, state, input.paperId, null);
+      return plan;
+    }
     const checklistId = journey.activeChecklistId;
     if (!checklistId) return fail("STALE_ATTEMPT");
     const code = state.papers.find((p) => p.id === input.paperId)?.code ?? "";
@@ -377,22 +399,9 @@ async function decidePaper(
     // 19.1: one papers_closed row; only the closing paper's line pushes, when any paper's final
     // review in the attempt was ticked.
     if (input.intent === "decide" && plan.attemptStatus !== null) {
-      const sent = state.attempts.find((a) => a.id === attempt.id);
-      const codes = sent ? historyOf(sent).papers : [];
-      const finals: { paperId: string; id: string; status: string; reviewerId: number; notifyStudent: boolean }[] = [];
-      for (const paper of state.papers.filter((p) => codes.includes(p.code))) {
-        const last =
-          paper.id === input.paperId
-            ? { id: reviewId, status: plan.review.status, reviewerId, notifyStudent: input.notifyStudent }
-            : (await tx.paperReviews(attempt.id, paper.id)).at(-1);
-        if (last) finals.push({ ...last, paperId: paper.id, notifyStudent: last.notifyStudent ?? false });
-      }
-      const ticked = finals.some((f) => f.notifyStudent);
-      for (const f of finals)
-        await collect(sink, tx, {
-          reviewId: f.id, attemptId: attempt.id, paperId: f.paperId, status: f.status, actorId: f.reviewerId,
-          push: ticked && f.paperId === input.paperId,
-        });
+      const { finals, ticked } = await closeLines(sink, tx, attempt.id, state, input.paperId, {
+        id: reviewId, status: plan.review.status, reviewerId, notifyStudent: input.notifyStudent,
+      });
       const step = await tx.chatFacts(attempt.id, null);
       if (step)
         await tx.notify({
@@ -411,6 +420,40 @@ async function decidePaper(
     }
     return { ok: true, reviewId, sequence };
   });
+}
+
+type FinalReview = { id: string; status: string; reviewerId: number; notifyStudent?: boolean };
+
+/**
+ * The close's chat lines: one per paper of the attempt from its final review (`decided` stands in
+ * for the closing paper's review written in this transaction; null on a replay, read back). Only
+ * the closing paper's line pushes, when any final review was ticked.
+ */
+async function closeLines(
+  sink: Written[],
+  tx: DecideTx,
+  attemptId: string,
+  state: PaperStepState,
+  closingPaperId: string,
+  decided: FinalReview | null,
+) {
+  const sent = state.attempts.find((a) => a.id === attemptId);
+  const codes = sent ? historyOf(sent).papers : [];
+  const finals: (FinalReview & { paperId: string; notifyStudent: boolean })[] = [];
+  for (const paper of state.papers.filter((p) => codes.includes(p.code))) {
+    const last =
+      paper.id === closingPaperId && decided
+        ? decided
+        : (await tx.paperReviews(attemptId, paper.id)).at(-1);
+    if (last) finals.push({ ...last, paperId: paper.id, notifyStudent: last.notifyStudent ?? false });
+  }
+  const ticked = finals.some((f) => f.notifyStudent);
+  for (const f of finals)
+    await collect(sink, tx, {
+      reviewId: f.id, attemptId, paperId: f.paperId, status: f.status, actorId: f.reviewerId,
+      push: ticked && f.paperId === closingPaperId,
+    });
+  return { finals, ticked };
 }
 
 /**
@@ -463,7 +506,8 @@ function visaClose(
 /**
  * decideSubmission for the "use server" file: staff session first; reviewer = session user. After
  * the transaction commits, the chat events (13.3; paper scope: only when the decision closes the
- * attempt, one per paper); a replay or refusal posts none.
+ * attempt, one per paper). 19.3: a replay re-posts the same lines with the stored ticks; a refusal
+ * posts none.
  */
 export async function decideSubmission(
   input: unknown,

@@ -21,15 +21,16 @@ import { errorTag, isFrozen, isNotFound, secret } from "./stream-gateway";
 // review calls go in through the 09–11 sessions):
 // - `await postChatEvent(studentId, event)` only AFTER the write has resolved (after
 //   `db.$transaction(...)` returns, or the one-statement write returns), never inside it, and only
-//   when the action changed something (not on a no-op replay or a refused/stale call).
+//   when the action changed something or is a replay of it (never on a refused/stale call).
 // - `studentId` comes from the record the action loaded or wrote (journey.student_id), never
 //   from form input alone.
 // - 19.1: silent unless push. `{ push: true }` = the staff ticked Notify the student, or an
 //   always-push action (plan sent, Book a call, Move). The line then pushes only when the student is
 //   active and notify_tasks is on (re-read here; no row = on): no silent/skip_push, mentioned_users
 //   [student]. Otherwise silent + skip_push. The introduction and student-caused lines never push.
-//   One id per event: whether it pushes is fixed by its first post (a replay sends no push).
-// - It never throws, never fails the action and gives up after 3 s. Result: 'sent' | 'duplicate'
+//   One id per event: whether it pushes is fixed by its first post (Stream drops a later duplicate).
+// - It never throws and never fails the action. 19.3: the student and notify_tasks reads run first;
+//   the 3 s limit covers the Stream calls only (the reads have their own 8 s cap). Result: 'sent' | 'duplicate'
 //   (a retry; counts as sent) | 'skipped' (no active student) | 'invalid' | 'failed'.
 // - `actorId` = the signed-in staff user's users.id (`staff.userId`); never a name or email. The
 //   Inbox shows the current name from Neon ("A staff member" when the row is gone).
@@ -49,14 +50,33 @@ import { errorTag, isFrozen, isNotFound, secret } from "./stream-gateway";
 // 19.1 push: plan_sent, consultation_booked and consultation_rescheduled always pass { push: true };
 // consultation_completed / _no_show (record, Consultations page), paper_* (attempt decide; on a paper
 // close only the closing paper's line) and change_request_declined pass the Notify the student tick.
-// Retries and refused, stale or rolled-back calls post nothing (except plan_confirmed replays, which
-// dedupe on the fixed id).
+// 19.3: a replay (same actor, same decision, already committed) posts the same event again with the
+// push the ORIGINAL action stored (notifications.notified / submission_reviews.notify_student; plan
+// sent, Book and Move always true), never the retry's tickbox: the fixed id drops it if the first post
+// landed and heals it if that was lost. Refused, stale or rolled-back calls post nothing.
 
 type Ensure = (studentId: number) => Promise<{ channelId: string } | null>;
 type Send = (channelId: string, message: SystemMessage) => Promise<"sent" | "duplicate">;
 export type PostResult = "sent" | "duplicate" | "invalid" | "skipped" | "failed";
 
 export const POST_TIMEOUT_MS = 3000;
+/** 19.3: the student and notify_tasks reads get their own looser cap (a cold Neon start fits; a hung socket doesn't block the action). */
+export const READ_TIMEOUT_MS = 8000;
+
+/** Rejects with a `Timeout` error after `ms`; the timer is always cleared. */
+async function capped<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { name: "Timeout" })), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const studentIdSchema = z.number().int().positive().max(2147483647);
 // Kind only: the payload holds titles.
 const kindOf = (event: unknown) => {
@@ -77,6 +97,7 @@ export function createChatEvents({
   secret,
   notifyTasks,
   timeoutMs = POST_TIMEOUT_MS,
+  readTimeoutMs = READ_TIMEOUT_MS,
   log = (line) => console.error(line),
 }: {
   ensureChannel: Ensure;
@@ -90,6 +111,7 @@ export function createChatEvents({
   /** 19.1: user_preferences.notify_tasks, true without a row. */
   notifyTasks: (studentId: number) => Promise<boolean>;
   timeoutMs?: number;
+  readTimeoutMs?: number;
   log?: (line: string) => void;
 }) {
   const failed = (studentId: number, event: ChatEvent, error: unknown) =>
@@ -123,11 +145,8 @@ export function createChatEvents({
     return send(channel.channelId, message);
   }
 
-  async function post(studentId: number, event: ChatEvent, push: boolean): Promise<PostResult> {
-    // 16.1: nothing goes to a deactivated student's (frozen) channel.
-    if (!(await activeStudent(studentId))) return "skipped";
-    const key = secret();
-    const result = await sendOne(studentId, event, key, push && (await notifyTasks(studentId)));
+  async function post(studentId: number, event: ChatEvent, key: string, push: boolean): Promise<PostResult> {
+    const result = await sendOne(studentId, event, key, push);
     if (event.kind === "consultation_booked" && result !== "skipped") {
       const { bookingId, startsAt, mode } = event;
       const intro: ChatEvent = { kind: "introduction", studentId, bookingId, startsAt, mode };
@@ -140,8 +159,9 @@ export function createChatEvents({
   return {
     /**
      * Validates, sends as `meetta` to student-<id> (a missing channel is ensured and the send
-     * retried once); `consultation_booked` also tries the introduction. 3 s in all; logs kind,
-     * base id and Stream code only; never throws.
+     * retried once); `consultation_booked` also tries the introduction. 19.3: the Neon reads run
+     * first under their own 8 s cap, so the 3 s limit covers Stream only; logs kind, base id and
+     * Stream code only; never throws.
      */
     async postChatEvent(studentId: number, event: ChatEvent, { push = false }: { push?: boolean } = {}): Promise<PostResult> {
       const parsed = chatEventSchema.safeParse(event);
@@ -149,19 +169,18 @@ export function createChatEvents({
         log(`chat.event_invalid kind=${kindOf(event)}`);
         return "invalid";
       }
-      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        return await Promise.race([
-          post(studentId, parsed.data, push),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { name: "Timeout" })), timeoutMs);
-          }),
-        ]);
+        const reads = async () => {
+          // 16.1: nothing goes to a deactivated student's (frozen) channel.
+          if (!(await activeStudent(studentId))) return null;
+          return { pushes: push && (await notifyTasks(studentId)) };
+        };
+        const read = await capped(reads(), readTimeoutMs);
+        if (!read) return "skipped";
+        return await capped(post(studentId, parsed.data, secret(), read.pushes), timeoutMs);
       } catch (error) {
         failed(studentId, parsed.data, error);
         return "failed";
-      } finally {
-        clearTimeout(timer);
       }
     },
   };

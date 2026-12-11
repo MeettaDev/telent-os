@@ -7,7 +7,7 @@ import {
   type BookingActionResult,
 } from "@/features/consultations/types";
 import { postChatEvent } from "./chat-events";
-import { bookingNotification } from "./notifications";
+import { bookingNotification, storedBookingNotification } from "./notifications";
 import { bookingRow, bookingSelect, gridHours } from "./consultations";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
@@ -41,6 +41,11 @@ export type BookingStore = {
    * practice_done when it counts (practiceCounts); the booking row, or null when none matched.
    */
   completePractice(bookingId: string, userId: number): Promise<unknown>;
+  /** 19.3: the booking's stored student row for Complete / No-show (who wrote it, its notified), or null. */
+  notification(
+    bookingId: string,
+    event: "booking_completed" | "booking_no_show",
+  ): Promise<{ actorId: number; notified: boolean } | null>;
 };
 
 const YANGON = "Asia/Yangon";
@@ -114,6 +119,8 @@ export const sqlStore = (
   },
   completePractice: (bookingId, userId) =>
     dbTransact((run) => completePracticeTx(run, bookingId, userId)),
+  notification: (bookingId, event) =>
+    storedBookingNotification((query) => client.$queryRaw<unknown[]>(query), bookingId, event),
 });
 const dbStore = sqlStore(db);
 
@@ -291,7 +298,14 @@ export function createBookingActions({
         const done = await store.completePractice(bookingId, staff.userId);
         if (done) return { ok: true, booking: bookingRow.parse(done) };
       }
-      return explain(action, found);
+      const result = explain(action, found);
+      // 19.3: already done by this staff member (its stored row says so): re-post the line (same id)
+      // with the notified that row stored, never this retry's tick. Someone else's action posts nothing.
+      if (result.ok && (action === "complete" || action === "no_show")) {
+        const stored = await store.notification(bookingId, action === "complete" ? "booking_completed" : "booking_no_show");
+        if (stored?.actorId === staff.userId) await postOutcome(action, found, staff.userId, stored.notified);
+      }
+      return result;
     }
     const booking = bookingRow.parse(updated);
     await postOutcome(action, updated, staff.userId, notifyStudent);

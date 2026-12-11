@@ -35,9 +35,15 @@ let hang: boolean;
 let secret: () => string;
 /** 19.1: students whose notify_tasks is off (no row = on). */
 let tasksOff: Set<number>;
+/** 19.3: ms each Neon read (activeStudent, notifyTasks) and each Stream send take. */
+let readDelay: number;
+let sendDelay: number;
+const wait = (ms: number) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
 
 beforeEach(() => {
   tasksOff = new Set();
+  readDelay = 0;
+  sendDelay = 0;
   sent = [];
   stored = new Set();
   channels = new Set(["student-7"]);
@@ -62,6 +68,7 @@ const events = () => {
       return { channelId: `student-${id}` };
     },
     activeStudent: async (id) => {
+      await wait(readDelay);
       const first = !checked.has(id);
       checked.add(id);
       return first || recheck.length === 0 ? students.has(id) : recheck.shift()!;
@@ -72,6 +79,7 @@ const events = () => {
     },
     send: async (channelId, message) => {
       if (hang) return new Promise<never>(() => {});
+      await wait(sendDelay);
       if (failWith) throw Object.assign(new Error("secret request details Nang Mya"), failWith);
       // node-sdk errors carry the HTTP status in metadata.responseCode, not `status`.
       if (!channels.has(channelId)) throw Object.assign(new Error("channel missing"), { name: "StreamError", metadata: { responseCode: 404 } });
@@ -82,8 +90,12 @@ const events = () => {
       return "sent";
     },
     secret: () => secret(),
-    notifyTasks: async (id) => !tasksOff.has(id),
+    notifyTasks: async (id) => {
+      await wait(readDelay);
+      return !tasksOff.has(id);
+    },
     timeoutMs: 20,
+    readTimeoutMs: 500,
     log: (line) => void logged.push(line),
   });
 };
@@ -295,4 +307,56 @@ test("19.1: change_request_declined has its own id and fallback; a move's id is 
   // A→B→A: the same time again is a new move, so a new line.
   assert.match(mod.chatEventMessageId(moved("m1"), SECRET), new RegExp(`^event-booking-${bookingId}-moved-m1-`));
   assert.notEqual(mod.chatEventMessageId(moved("m1"), SECRET), mod.chatEventMessageId(moved("m3"), SECRET));
+});
+
+// 19.3: the limit covers Stream only; a slow Neon start must not eat it.
+test("19.3: slow Neon reads before a slow Stream post still land: the limit covers Stream only", async () => {
+  // Scaled down from 3 s: reads 30 ms + 30 ms, Stream 15 ms, limit 20 ms.
+  readDelay = 30;
+  sendDelay = 15;
+  const [[event]] = staffEvents;
+  assert.equal(await post(7, event, { push: true }), "sent");
+  assert.deepEqual(sent.map((s) => [s.message.silent, s.message.mentionedUsers]), [[false, ["7"]]]);
+  assert.deepEqual(logged, []);
+});
+
+test("19.3: a hung Neon read hits its own looser cap: logged as a timeout, never thrown", async () => {
+  const hung = mod.createChatEvents({
+    ensureChannel: async () => null,
+    activeStudent: () => new Promise<never>(() => {}),
+    unfreeze: async () => {},
+    send: async () => "sent",
+    secret: () => SECRET,
+    notifyTasks: async () => true,
+    timeoutMs: 20,
+    readTimeoutMs: 40,
+    log: (line) => void logged.push(line),
+  });
+  const started = Date.now();
+  assert.equal(await hung.postChatEvent(7, staffEvents[0][0], { push: true }), "failed");
+  assert.ok(Date.now() - started < 1000);
+  assert.deepEqual(logged, [`chat.event_failed student=7 kind=consultation_completed base=event-booking-${bookingId}-completed error=Timeout code=none`]);
+});
+
+test("19.3: the read cap is about 8 s, looser than Stream's 3 s", () => {
+  assert.equal(mod.READ_TIMEOUT_MS, 8000);
+});
+
+test("19.3: a failing Neon read is logged and never thrown", async () => {
+  const failing = mod.createChatEvents({
+    ensureChannel: async () => null,
+    activeStudent: async () => {
+      throw Object.assign(new Error("connect Nang Mya"), { name: "PrismaClientKnownRequestError", code: "P1001" });
+    },
+    unfreeze: async () => {},
+    send: async () => "sent",
+    secret: () => SECRET,
+    notifyTasks: async () => true,
+    timeoutMs: 20,
+    log: (line) => void logged.push(line),
+  });
+  assert.equal(await failing.postChatEvent(7, staffEvents[0][0], { push: true }), "failed");
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /^chat\.event_failed student=7 kind=consultation_completed base=event-booking-\S+-completed error=PrismaClientKnownRequestError code=/);
+  assert.doesNotMatch(logged[0], /Nang Mya/);
 });

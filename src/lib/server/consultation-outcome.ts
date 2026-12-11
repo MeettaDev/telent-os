@@ -18,7 +18,7 @@ import {
 } from "@/features/students/lib/consultation-outcome";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { postChatEvent } from "./chat-events";
-import { bookingNotification, type BookingNotification } from "./notifications";
+import { bookingNotification, storedBookingNotification, type BookingNotification } from "./notifications";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
@@ -43,6 +43,10 @@ export type LatestOutcome = {
   notes: string | null;
   recordedBy: number;
   fresh: boolean;
+  /** 19.3: the row id and, on a move, its times (a reschedule retry re-posts its line). */
+  id: string;
+  previousStartsAt: string | null;
+  newStartsAt: string | null;
 };
 
 /** The locked booking, read after the lock. `started`: starts_at <= now(). */
@@ -112,6 +116,11 @@ export type OutcomeTx = {
    * the owner fill.
    */
   studentClosed(journeyId: string): Promise<boolean>;
+  /** 19.3: the booking's stored completed / no-show student row (who wrote it, its notified), or null. */
+  notification(
+    bookingId: string,
+    event: "booking_completed" | "booking_no_show",
+  ): Promise<{ actorId: number; notified: boolean } | null>;
 };
 
 export type OutcomeStore = { transact<T>(fn: (tx: OutcomeTx) => Promise<T>): Promise<T> };
@@ -126,6 +135,9 @@ const latestSchema = z
     notes: z.string().nullable(),
     recordedBy: z.number().int(),
     fresh: z.boolean(),
+    id: z.string(),
+    previousStartsAt: instant.nullable(),
+    newStartsAt: instant.nullable(),
   })
   .nullable();
 const lockedRow = z.object({
@@ -142,7 +154,8 @@ const lockedRow = z.object({
 // Booking `b`'s latest outcome row matching `where` (as LatestOutcome JSON), or NULL.
 const latestOutcome = (where: Prisma.Sql) => sql`(SELECT json_build_object('result', o.result,
     'outcome', o.outcome, 'routeId', o.route_id, 'notes', o.notes, 'recordedBy', o.recorded_by,
-    'fresh', o.recorded_at > clock_timestamp() - interval '60 seconds')
+    'fresh', o.recorded_at > clock_timestamp() - interval '60 seconds', 'id', o.id::text,
+    'previousStartsAt', o.previous_starts_at, 'newStartsAt', o.new_starts_at)
   FROM consultation_outcomes o WHERE o.booking_id = b.id AND ${where}
   ORDER BY o.recorded_at DESC, o.id DESC LIMIT 1)`;
 const PLAN_SENT = (journeyId: Prisma.Sql) =>
@@ -279,6 +292,7 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
         FROM student_journeys j JOIN users u ON u.id = j.student_id WHERE j.id = ${journeyId}`);
       return Reflect.get(Object(row), "deactivated") === true;
     },
+    notification: (bookingId, event) => storedBookingNotification(run, bookingId, event),
   };
 }
 
@@ -405,7 +419,24 @@ export function createOutcomeActions({
       const b = await tx.lockBooking(studentId, bookingId);
       // A practice completes on the Consultations page; it never takes a consultation outcome.
       if (!b || b.purpose !== "consultation") return fail("NOT_FOUND");
-      if (isRetry(b.latest, saved, staffId)) return { result: success(saved, b.planSent) };
+      if (isRetry(b.latest, saved, staffId)) {
+        // 19.3: the same save by the same staff, already committed: re-post its line (same id) with
+        // the push the original stored (a Change outcome never pushes). Only while the booking still
+        // shows that result.
+        if (b.status !== saved.result) return { result: success(saved, b.planSent) };
+        const kind = saved.result === "completed" ? "consultation_completed" : "consultation_no_show";
+        // Only the row this staff member wrote is their original tick (the Consultations page may have
+        // written it first).
+        const stored =
+          expectedStartsAt === null
+            ? null
+            : await tx.notification(bookingId, saved.result === "completed" ? "booking_completed" : "booking_no_show");
+        const push = stored?.actorId === staffId && stored.notified;
+        return {
+          result: success(saved, b.planSent),
+          chat: { studentId, event: { kind, bookingId, startsAt: b.startsAt, mode: b.mode, actorId: staffId }, push },
+        };
+      }
       const open = isOpen(b.status);
       if (open && (expectedStartsAt === null || !sameInstant(b.startsAt, expectedStartsAt)))
         return fail("BOOKING_CHANGED");
@@ -453,18 +484,53 @@ export function createOutcomeActions({
 
   async function reschedule(input: z.output<typeof rescheduleInputSchema>, staffId: number): Promise<OutcomeResult> {
     const { studentId, bookingId, expectedStartsAt } = input;
-    if (rescheduleSlotError(input, expectedStartsAt, now())) return { ok: false, code: "INVALID" };
+    const slotError = rescheduleSlotError(input, expectedStartsAt, now());
+    // 19.3: a past slot may still be this staff member's move landing again (the retry came after the
+    // new time); everything else about the slot is refused before any read.
+    if (slotError && slotError !== "past") return { ok: false, code: "INVALID" };
     const newStartsAt = yangonInstant(input.date, input.hour);
+    if (sameInstant(newStartsAt, expectedStartsAt)) return { ok: false, code: "INVALID" };
     const kept: OutcomeResult = { ok: true, next: null, kept: true };
+    /** The latest row is this staff member's move from the expected start to this new start. */
+    const landedMove = (b: LockedBooking) => {
+      const m = b.latest;
+      return m?.result === "moved" && m.recordedBy === staffId && m.previousStartsAt !== null && m.newStartsAt !== null &&
+        sameInstant(b.startsAt, newStartsAt) && sameInstant(m.previousStartsAt, expectedStartsAt) &&
+        sameInstant(m.newStartsAt, newStartsAt)
+        ? { id: m.id, previousStartsAt: m.previousStartsAt }
+        : null;
+    };
+    const replay = (b: LockedBooking, m: { id: string; previousStartsAt: string }): Done => ({
+      result: kept,
+      chat: {
+        studentId,
+        event: {
+          kind: "consultation_rescheduled", bookingId, startsAt: newStartsAt, previousStartsAt: m.previousStartsAt,
+          mode: b.mode, moveId: m.id, actorId: staffId,
+        },
+        // Move always pushes.
+        push: true,
+      },
+    });
     try {
       return await transact(async (tx): Promise<Done> => {
+        if (slotError === "past") {
+          // Read-only: only the replay of a landed move succeeds; nothing is written.
+          const b = await tx.lockBooking(studentId, bookingId);
+          const m = b && b.purpose === "consultation" && isOpen(b.status) ? landedMove(b) : null;
+          return b && m ? replay(b, m) : fail("INVALID");
+        }
         // 16.1: a move puts a booking in the future: refused for a deactivated student.
         await tx.guardStudent(studentId);
         const b = await tx.lockBooking(studentId, bookingId);
         if (!b) return fail("NOT_FOUND");
         if (b.purpose !== "consultation") return fail("PRACTICE_NOT_RESCHEDULABLE");
         if (!isOpen(b.status)) return fail("BOOKING_CHANGED");
-        if (sameInstant(b.startsAt, newStartsAt)) return { result: kept }; // a retry that already landed
+        if (sameInstant(b.startsAt, newStartsAt)) {
+          // A retry that already landed. 19.3: this staff member's move re-posts its line (same move id).
+          const m = landedMove(b);
+          return m ? replay(b, m) : { result: kept };
+        }
         if (!sameInstant(b.startsAt, expectedStartsAt)) return fail("BOOKING_CHANGED");
         const slot = await tx.slot(newStartsAt, bookingId);
         if (slot.blocked) return fail("BLOCKED");

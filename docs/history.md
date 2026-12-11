@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — 19.3 Push reliability (built, UAT next)
+
+- `postChatEvent` (`chat-events.ts`): the active-student and `notify_tasks` reads run before the 3 s Stream limit, with their own 8 s cap; a timeout logs and returns "failed".
+- A replayed staff action re-posts its chat event with the same fixed id and the push flag the original stored (Stream drops a duplicate id, so a lost line is healed and a landed one isn't repeated), only for the same staff member and only while it is still the newest state: attempt and closing-paper decisions (`evidence-review-actions.ts`, `evidence-review-tx.ts` reads `notify_student`), outcome record and Move (`consultation-outcome.ts`; a Move retry after the new slot time now returns ok), Complete / No-show (`consultation-actions.ts`), plan send and decline (`student-plan.ts`). A same-staff resend of an identical plan returns ok; an edited one stays STALE_PLAN. Shared `storedBookingNotification` in `notifications.ts`; `latestMove` dropped for the outcome `lockBooking` already loads.
+- Reviews: security nothing blocking (actor filter on the outcome replay added); edge-cases B1 (edited plan resend returned ok) fixed and re-verified; N1–N3 fixed.
+- Checks: typecheck, lint (one old warning), 1686 tests, 0 failed, 128 DB tests skipped. Build passed on a clean copy of HEAD plus these files (`/private/tmp/…/scratchpad/tos-build`): area 22's uncommitted `NewAnnouncementDialog.tsx` fails typecheck in the shared checkout. Live SQL only EXPLAIN-checked (1288 has no plan). Next: Android UAT.
+
 ## 2026-12-11 — 22.1 Announcements (admin)
 
 - New **Announcements** page (`/announcements`, sidebar item under Inbox, `Megaphone`): list of sent announcements (20 per page, no rows-per-page select; the shared `Pagination` now hides its size select when `onPageSizeChange` is absent), read-only detail dialog, and **New announcement** (Write → Confirm "Send to {n} students?" → Send). Any active staff member can send; one language; no delete.

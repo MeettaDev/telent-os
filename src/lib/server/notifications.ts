@@ -49,8 +49,15 @@ export type BookingNotification = {
  * transaction: consultations of an active student only (a past booking of a deactivated student
  * still records, with no row); a replay or a second entry point hits the dedupe key.
  */
+const bookingSuffix = {
+  booking_staff_booked: "booked",
+  booking_completed: "completed",
+  booking_no_show: "no_show",
+  booking_staff_moved: "moved",
+} as const;
+
 export const bookingNotification = (ids: Prisma.Sql, { event, actorId, notified, move }: BookingNotification) => {
-  const suffix = { booking_staff_booked: "booked", booking_completed: "completed", booking_no_show: "no_show", booking_staff_moved: "moved" }[event];
+  const suffix = bookingSuffix[event];
   return sql`INSERT INTO notifications (student_id, actor_id, audience, event_code, payload, target, dedupe_key, notified)
     SELECT nj.student_id, ${actorId}::int, 'student', ${event},
       jsonb_build_object('bookingId', nb.id::text, 'startsAt', ${isoUtc(sql`nb.starts_at`)}, 'mode', nb.mode::text)
@@ -62,6 +69,26 @@ export const bookingNotification = (ids: Prisma.Sql, { event, actorId, notified,
     WHERE nb.id IN (${ids}) AND nb.purpose = 'consultation'
     ON CONFLICT DO NOTHING`;
 };
+
+const storedRow = z.object({ actorId: z.number().int(), notified: z.boolean() });
+
+/**
+ * 19.3: a booking's stored Complete / No-show student row (who wrote it, its notified), or null: a
+ * replay re-posts with the tick the original stored, and only for the staff member who wrote it.
+ */
+export async function storedBookingNotification(
+  run: RunSql,
+  bookingId: string,
+  event: "booking_completed" | "booking_no_show",
+): Promise<z.infer<typeof storedRow> | null> {
+  const [row] = await run(sql`
+    SELECT n.actor_id AS "actorId", n.notified FROM notifications n
+    WHERE n.student_id = (SELECT j.student_id FROM booking b JOIN student_journeys j ON j.id = b.journey_id
+        WHERE b.id = ${bookingId}::uuid AND b.purpose = 'consultation')
+      AND n.audience = 'student' AND n.dedupe_key = ${`booking-${bookingId.toLowerCase()}-${bookingSuffix[event]}`}`);
+  const parsed = storedRow.safeParse(row);
+  return parsed.success ? parsed.data : null;
+}
 
 const n = Prisma.raw("n.student_id");
 const readBy = (staffId: number) =>

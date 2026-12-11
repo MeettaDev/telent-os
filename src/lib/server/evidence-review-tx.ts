@@ -244,7 +244,7 @@ export function sqlDecideTx(run: RunSql): DecideTx {
     async reviewAt(submissionId, sequence) {
       const [row] = await run(sql`
         SELECT r.id::text, r.sequence, r.reviewer_id AS "reviewerId", u.name::text AS "reviewerName",
-          r.status::text, r.reviewed_at AS "reviewedAt"
+          r.status::text, r.reviewed_at AS "reviewedAt", r.notify_student AS "notifyStudent"
         FROM submission_reviews r JOIN users u ON u.id = r.reviewer_id
         WHERE r.submission_id = ${submissionId}::uuid AND r.sequence = ${sequence}::int`);
       return row ? reviewSchema.parse(row) : null;

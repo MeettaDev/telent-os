@@ -57,7 +57,13 @@ const store: BookingStore = {
     calls.push(["completePractice", bookingId, userId]);
     return practiceDone;
   },
+  async notification(bookingId, event) {
+    calls.push(["notification", bookingId, event]);
+    return storedRow;
+  },
 };
+/** 19.3: the booking's stored completed / no-show row (actor and notified), or null. */
+let storedRow: { actorId: number; notified: boolean } | null = null;
 let practiceDone: unknown = null;
 let posted: [number, ChatEvent][] = [];
 /** 19.1: the notify flag each update got, and the push of each post. */
@@ -78,6 +84,7 @@ beforeEach(async () => {
   pushes = [];
   postResult = "sent";
   closed = false;
+  storedRow = null;
   mod = await import("./consultation-actions");
   const { createStaffGuards } = await import("./staff");
   ({ getStaff } = createStaffGuards(() =>
@@ -471,10 +478,45 @@ test("19.1 Complete and No-show: the tickbox reaches the write (its row's notifi
   assert.deepEqual(await actions().completeBooking({ bookingId: ID, notifyStudent: "yes" }), { ok: false, code: "INVALID" });
 });
 
-test("19.1 a replay (state already reached) writes and posts nothing, tickbox ignored", async () => {
+test("19.1 a replay (state already reached) writes nothing; with no stored row it posts nothing", async () => {
   await signInAs("admin@meetta.test");
-  current = { ...row({ status: "completed" }), started: true };
+  current = { ...written({ status: "completed" }), started: true };
   assert.equal(((await actions().completeBooking({ bookingId: ID, notifyStudent: true })) as { ok: boolean }).ok, true);
+  assert.deepEqual(posted, []);
+});
+
+// 19.3: the same staff member's Complete / No-show already committed re-posts its line (fixed id)
+// with the notified its row stored; someone else's earlier action posts nothing.
+test("19.3 a replayed Complete / No-show re-posts its line once with the stored tick, not the retry's", async () => {
+  await signInAs("admin@meetta.test");
+  const me = Number(t.store.user.find((r) => r.email === "admin@meetta.test")?.id);
+  const base = { bookingId: ID, startsAt: "2026-10-05T03:30:00.000Z", mode: "online" as const, actorId: me };
+  current = { ...written({ status: "completed" }), started: true };
+  storedRow = { actorId: me, notified: true };
+  assert.equal(((await actions().completeBooking({ bookingId: ID, notifyStudent: false })) as { ok: boolean }).ok, true);
+  current = { ...written({ status: "no_show" }), started: true };
+  storedRow = { actorId: me, notified: false };
+  await actions().markNoShow({ bookingId: ID, notifyStudent: true });
+  assert.deepEqual(posted, [
+    [13, { kind: "consultation_completed", ...base }],
+    [13, { kind: "consultation_no_show", ...base }],
+  ]);
+  assert.deepEqual(pushes, [true, false]);
+  assert.ok(calls.some((c) => c[0] === "notification" && c[2] === "booking_no_show"));
+});
+
+test("19.3 another staff member's earlier action, a practice, Delayed or a refusal re-posts nothing", async () => {
+  await signInAs("admin@meetta.test");
+  current = { ...written({ status: "completed" }), started: true };
+  storedRow = { actorId: 99999, notified: true };
+  await actions().completeBooking({ bookingId: ID });
+  current = { ...written({ status: "delayed" }), started: true };
+  await actions().markDelayed({ bookingId: ID });
+  current = { ...written({ status: "cancelled" }), started: true };
+  await actions().completeBooking({ bookingId: ID });
+  current = { ...written({ status: "no_show", purpose: "interview_practice" }), started: true };
+  storedRow = { actorId: 1, notified: true };
+  await actions().markNoShow({ bookingId: ID });
   assert.deepEqual(posted, []);
 });
 

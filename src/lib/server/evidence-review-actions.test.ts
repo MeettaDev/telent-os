@@ -677,11 +677,49 @@ test("chat: a fix request posts paper_fix_requested", async () => {
   ]);
 });
 
-test("chat: a replayed decision posts nothing", async () => {
+// 19.3: a replay re-posts the same line (fixed id) with the tick the original stored; Stream drops it
+// if the first post landed, and heals it if that post was lost.
+test("19.3 chat: a replayed decision re-posts its line once, with the original tick, not the retry's", async () => {
   attempt = { ...attempt!, status: "changes_requested", stepStatus: "changes_requested", reviewCount: 1 };
-  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "changes_requested", reviewedAt: "2026-12-02T04:00:00.000Z" });
+  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "changes_requested", reviewedAt: "2026-12-02T04:00:00.000Z", notifyStudent: true });
   const deps = chatDeps();
-  assert.deepEqual(await mod.decideSubmission(fix(), deps), { ok: true, reviewId: "r1", sequence: 1 });
+  assert.deepEqual(await mod.decideSubmission(fix({ notifyStudent: false }), deps), { ok: true, reviewId: "r1", sequence: 1 });
+  assert.deepEqual(posted, [
+    [77, { kind: "paper_fix_requested", reviewId: "r1", attemptId: SUB, title: { en: "Passport copy", mm: "" }, version: 2, actorId: 42 }],
+  ]);
+  assert.deepEqual(pushes, [true]);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(notes, []);
+});
+
+test("19.3 chat: an unticked original replayed with the tick stays silent", async () => {
+  attempt = { ...attempt!, status: "approved", stepStatus: "completed", reviewCount: 1 };
+  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "approved", reviewedAt: "2026-12-02T04:00:00.000Z", notifyStudent: false });
+  const deps = chatDeps();
+  assert.equal((await mod.decideSubmission(approve({ notifyStudent: true }), deps)).ok, true);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(pushes, [false]);
+});
+
+test("19.3 chat: a replay on an attempt no longer active or latest (plan replaced, a newer upload) re-posts nothing", async () => {
+  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "approved", reviewedAt: "2026-12-02T04:00:00.000Z", notifyStudent: true });
+  const deps = chatDeps();
+  for (const over of [{ active: false }, { latest: false }]) {
+    attempt = { ...attempt!, status: "approved", stepStatus: "completed", reviewCount: 1, active: true, latest: true, ...over };
+    assert.deepEqual(await mod.decideSubmission(approve(), deps), { ok: true, reviewId: "r1", sequence: 1 }, JSON.stringify(over));
+  }
+  assert.deepEqual(posted, []);
+});
+
+test("19.3 chat: another reviewer's decision, or a replay superseded by a later review, posts nothing", async () => {
+  attempt = { ...attempt!, status: "changes_requested", stepStatus: "changes_requested", reviewCount: 1 };
+  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 43, reviewerName: "Staff Mo", status: "changes_requested", reviewedAt: "2026-12-02T04:00:00.000Z", notifyStudent: true });
+  const deps = chatDeps();
+  assert.equal((await mod.decideSubmission(fix(), deps)).ok, false);
+  // Our own approval, since reopened by Request a new copy (review 2): the old line isn't re-posted.
+  attempt = { ...attempt!, reviewCount: 2 };
+  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "approved", reviewedAt: "2026-12-02T04:00:00.000Z", notifyStudent: true });
+  assert.deepEqual(await mod.decideSubmission(approve(), deps), { ok: true, reviewId: "r1", sequence: 1 });
   assert.deepEqual(posted, []);
 });
 
@@ -805,7 +843,7 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
       },
     );
   const fixOf = { decision: "changes_requested", reasons: ["other"], feedback: "Blurry" };
-  return { run, sent, order, fixOf, pushed, posts, notes };
+  return { run, sent, order, fixOf, pushed, posts, notes, state };
 }
 const line = (kind: string, reviewId: string, title: string, actorId = 42) => [
   77,
@@ -927,7 +965,8 @@ test("19.1 a replayed or refused decision writes no row; a bad tickbox is INVALI
   assert.equal((await mod.decideSubmission(fix({ notifyStudent: true }), deps)).ok, true);
   assert.deepEqual(await mod.decideSubmission(fix({ notifyStudent: "yes" }), deps), { ok: false, code: "INVALID" });
   assert.deepEqual(notes, []);
-  assert.deepEqual(posted, []);
+  // 19.3: the replay re-posts its line (silent: no stored tick); the INVALID call posts nothing.
+  assert.deepEqual(pushes, [false]);
 });
 
 test("19.1 paper scope: decisions before the close write no row; the close writes one papers_closed and pushes one line if any paper was ticked", async () => {
@@ -963,4 +1002,50 @@ test("19.1 paper scope: a tick changed away before the close doesn't count (the 
   await w.run(PP.b);
   await w.run(PP.c);
   assert.equal(w.notes[0].notified, false);
+});
+
+// 19.3 paper scope: a replay of the closing decision re-posts the close's lines (same ids) with the
+// stored ticks; any other replay or refusal posts nothing.
+test("19.3 paper scope: a replayed closing decision re-posts each paper's line, pushing as the close did", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a, { notifyStudent: true });
+  await w.run(PP.b, w.fixOf, 43);
+  await w.run(PP.c);
+  const first = structuredClone(w.sent);
+  assert.deepEqual(await w.run(PP.c, { expectedPaperCount: 0, notifyStudent: false }), { ok: true, reviewId: "rev-3", sequence: 3 });
+  assert.deepEqual(w.sent.slice(3), first);
+  assert.deepEqual(w.pushed, [true, false, false, true, false, false]);
+  assert.equal(w.notes.length, 1);
+});
+
+test("19.3 paper scope: an unticked close replayed with the tick stays silent", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a);
+  await w.run(PP.b);
+  await w.run(PP.c);
+  assert.equal((await w.run(PP.c, { expectedPaperCount: 0, notifyStudent: true })).ok, true);
+  assert.deepEqual(w.pushed, [false, false, false, false, false, false]);
+});
+
+test("19.3 paper scope: replaying a decision that didn't close, or another reviewer's close, posts nothing", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a, { notifyStudent: true });
+  assert.equal((await w.run(PP.a, { expectedPaperCount: 0 })).ok, true);
+  assert.deepEqual(w.sent, []);
+  await w.run(PP.b);
+  await w.run(PP.c);
+  assert.equal(w.sent.length, 3);
+  // Reviewer 43 retrying with the page's old count: 42 closed it, so it is refused and nothing is re-posted.
+  assert.equal((await w.run(PP.c, { expectedPaperCount: 0 }, 43)).ok, false);
+  assert.equal(w.sent.length, 3);
+});
+
+test("19.3 paper scope: a replayed close re-posts nothing once a newer attempt holds the step", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a, { notifyStudent: true });
+  await w.run(PP.b);
+  await w.run(PP.c);
+  w.state.latest = false;
+  assert.equal((await w.run(PP.c, { expectedPaperCount: 0 })).ok, true);
+  assert.equal(w.sent.length, 3);
 });

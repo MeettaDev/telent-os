@@ -84,6 +84,14 @@ All call `getStaff()` first; `user_id` always comes from the session.
 - [ ] Every listed action shows the tickbox unticked; ticked/unticked reaches `postChatEvent` as `push`; plan sent, Book, Move push without a tickbox.
 - [ ] Dark mode, Myanmar, 1280 px and 375 px.
 
+### 19.3 Push reliability (admin side)
+
+**Base commit:** telent-os `9819a0d` (`dev`, 2026-12-11). Scope, checks and decisions 17–20 in [mobile 19.3](../../../meetta-v3/docs/features/19-notifications.md#193-push-reliability).
+
+- `postChatEvent` (`src/lib/server/chat-events.ts`) does its Neon reads before the 3 s timer; the limit covers Stream only.
+- Every replayed action re-posts its chat event with the same id and the push flag the original action stored: `evidence-review-actions.ts` (attempt and paper), `consultation-outcome.ts` (record, reschedule), `consultation-actions.ts` (Complete, No-show), `student-plan.ts` (send, decline). Replaces 19.1's "a replayed action ... posts nothing"; the retry's tickbox is still ignored.
+- Editor: backend (telent-os). No screen changes; Notify the student stays unticked.
+
 ## Decisions from grilling
 See [mobile 19](../../../meetta-v3/docs/features/19-notifications.md#decisions-from-grilling-2026-12-09). Staff get the in-app bell only; staff browser push is area 22.
 

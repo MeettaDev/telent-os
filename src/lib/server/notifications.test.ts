@@ -228,3 +228,25 @@ test("the admin composer never sets mentioned_users", async () => {
   assert.ok(files.length > 50, "the scan sees the app's source");
   for (const file of files) assert.doesNotMatch(await readFile(new URL(file, root), "utf8"), /mentioned_users/, file);
 });
+
+// 19.3: the one read of a booking's stored completed / no-show row (a replay's original actor and tick).
+test("storedBookingNotification: reads the student row by its dedupe key on the booking's student; null without one", async () => {
+  const BOOKING = "7330B90E-A655-4607-A528-403EE4E66C63";
+  const seen: PrismaNs.Sql[] = [];
+  let answer: unknown[] = [{ actorId: 7, notified: true }];
+  const run = async (query: PrismaNs.Sql) => {
+    seen.push(query);
+    return answer;
+  };
+  assert.deepEqual(await mod.storedBookingNotification(run, BOOKING, "booking_no_show"), { actorId: 7, notified: true });
+  const text = seen[0].sql.replace(/\s+/g, " ");
+  assert.match(text, /FROM notifications n/);
+  assert.match(text, /n\.audience = 'student'/);
+  assert.match(text, /b\.purpose = 'consultation'/);
+  assert.ok(seen[0].values.includes("booking-7330b90e-a655-4607-a528-403ee4e66c63-no_show"));
+  answer = [];
+  assert.equal(await mod.storedBookingNotification(run, BOOKING, "booking_completed"), null);
+  // A row whose actor is gone (NULL) can't be anyone's replay.
+  answer = [{ actorId: null, notified: true }];
+  assert.equal(await mod.storedBookingNotification(run, BOOKING, "booking_completed"), null);
+});

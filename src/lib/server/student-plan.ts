@@ -49,6 +49,10 @@ export type SendOutcome = {
   visa: boolean;
   planStatus: (typeof planStatuses)[number] | null;
   planVersion: number | null;
+  /** 19.3: who sent the current plan (student_plans.sent_by), or null. */
+  planSentBy: number | null;
+  /** 19.3: the current plan holds exactly what this request would write (a resend that already landed). */
+  planSame: boolean;
 };
 
 export type DeclineRow = z.output<typeof declineChangeRequestInputSchema> & { staffId: number };
@@ -59,6 +63,8 @@ export type DeclineOutcome = {
   status: "pending" | "approved" | "declined" | "superseded" | null;
   /** The request's journey when this call declined it (19.1 chat line). */
   journeyId: string | null;
+  /** 19.3: it was already declined by this staff member: its journey and the stored row's notified. */
+  replay: { journeyId: string; notified: boolean } | null;
 };
 
 export type WithdrawRow = z.output<typeof withdrawPlanReplacementInputSchema>;
@@ -187,7 +193,17 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
           JOIN ${liveProgram} ON up.id = x.id
         WHERE up.retired_at IS NULL),
       v AS (SELECT id FROM visas WHERE id = ${r.visaId}::text AND active),
-      cur AS (SELECT sp.version, sp.status::text AS status FROM student_plans sp JOIN j ON sp.journey_id = j.id),
+      -- 19.3: sent_by and whether the stored plan already holds exactly this request (a resend's replay).
+      cur AS (SELECT sp.version, sp.status::text AS status, sp.sent_by,
+          sp.route_id IS NOT DISTINCT FROM ${r.routeId}::text
+            AND sp.university_program_id IS NOT DISTINCT FROM ${r.universityProgramId}::text
+            AND sp.visa_id IS NOT DISTINCT FROM ${r.visaId}::text
+            AND sp.schedule = ${r.schedule} AND sp.topik = ${r.topik} AND sp.why = ${r.why}
+            AND sp.switch_if = ${r.switchIf} AND sp.note = ${r.note}
+            AND COALESCE((SELECT jsonb_agg(b.v->>'optionKey' ORDER BY b.ord)
+                FROM jsonb_array_elements(sp.plan_details->'backups') WITH ORDINALITY b(v, ord)), '[]'::jsonb)
+              = to_jsonb(${ids}::text[]) AS same
+        FROM student_plans sp JOIN j ON sp.journey_id = j.id),
       ok AS (SELECT j.id AS journey_id, b.id AS booking_id, m.university, m.program,
           COALESCE((SELECT string_agg(label, E'\n' ORDER BY ord) FROM bk), '') AS backup,
           jsonb_build_object('backups', COALESCE((SELECT jsonb_agg(
@@ -237,7 +253,8 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
         EXISTS (SELECT 1 FROM m) AS program,
         (SELECT count(*) FROM bk) = cardinality(${ids}::text[]) AS backups,
         EXISTS (SELECT 1 FROM v) AS visa,
-        (SELECT status FROM cur) AS "planStatus", (SELECT version FROM cur) AS "planVersion"`);
+        (SELECT status FROM cur) AS "planStatus", (SELECT version FROM cur) AS "planVersion",
+        (SELECT sent_by FROM cur) AS "planSentBy", COALESCE((SELECT same FROM cur), false) AS "planSame"`);
     return row;
   },
   async decline(r) {
@@ -246,7 +263,8 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
     const [row] = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<DeclineOutcome[]>`
       WITH j AS (SELECT j.id FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
           WHERE j.student_id = ${r.studentId}::int AND j.status = 'active'),
-        rc AS (SELECT rc.id, rc.status::text AS status FROM route_change_requests rc JOIN j ON rc.journey_id = j.id
+        rc AS (SELECT rc.id, rc.status::text AS status, rc.journey_id, rc.requested_at, rc.source_plan_version
+          FROM route_change_requests rc JOIN j ON rc.journey_id = j.id
           WHERE rc.id = ${r.requestId}::uuid),
         upd AS (UPDATE route_change_requests t SET status = 'declined', resolved_by = ${r.staffId}::int,
             resolved_at = now(), resolution_note = ${r.messageToStudent}
@@ -259,7 +277,17 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
             'cr-' || upd.id::text || '-declined', ${r.notifyStudent}::boolean
           FROM upd ON CONFLICT DO NOTHING)
       SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status,
-        (SELECT journey_id FROM upd) AS "journeyId"`);
+        (SELECT journey_id FROM upd) AS "journeyId",
+        -- 19.3: declined before this call by this staff member (its stored row's actor) and still the
+        -- newest state (no later request, no newer plan version on the journey): a replay.
+        (SELECT json_build_object('journeyId', rc.journey_id, 'notified', n.notified) FROM rc
+          JOIN notifications n ON n.student_id = ${r.studentId}::int AND n.audience = 'student'
+            AND n.dedupe_key = 'cr-' || rc.id::text || '-declined'
+          WHERE rc.status = 'declined' AND n.actor_id = ${r.staffId}::int
+            AND NOT EXISTS (SELECT 1 FROM route_change_requests later WHERE later.journey_id = rc.journey_id
+              AND (later.requested_at, later.id) > (rc.requested_at, rc.id))
+            AND NOT EXISTS (SELECT 1 FROM student_plans sp WHERE sp.journey_id = rc.journey_id
+              AND sp.version > rc.source_plan_version)) AS replay`);
     return row;
   },
   async withdraw(r) {
@@ -456,6 +484,18 @@ export function createPlanActions({
       );
       return { ok: true, version: seen.version };
     }
+    // 19.3: this staff member's identical send of expected + 1 already landed (a resend after a
+    // timeout): ok, like Withdraw's retry, and re-post its line (fixed id; Stream drops it if the
+    // first landed). Plan sent always pushes. An edited resend falls through to STALE_PLAN.
+    const replayed = (row.expectedPlanVersion ?? 0) + 1;
+    if (seen.planVersion === replayed && seen.planStatus === "sent" && seen.planSentBy === staff.userId && seen.planSame) {
+      await postEvent(
+        row.studentId,
+        { kind: "plan_sent", journeyId: row.journeyId, version: replayed, actorId: staff.userId },
+        { push: true },
+      );
+      return { ok: true, version: replayed };
+    }
     if (!seen.journey) return { ok: false, code: "INVALID" };
     if (!seen.consultation) return { ok: false, code: "NO_CONSULTATION" };
     if (!row.replace && seen.planStatus === "confirmed") return { ok: false, code: "PLAN_CONFIRMED" };
@@ -526,6 +566,13 @@ export function createPlanActions({
         );
       return { ok: true };
     }
+    // 19.3: this staff member's decline already committed: re-post its line with the stored tick.
+    if (seen.replay)
+      await postEvent(
+        row.studentId,
+        { kind: "change_request_declined", requestId: row.requestId, journeyId: seen.replay.journeyId, actorId: staff.userId },
+        { push: seen.replay.notified },
+      );
     return { ok: false, code: seen.status === null ? "NOT_FOUND" : "ALREADY_RESOLVED" };
   }
   /** Withdraw a replacement plan (09.0): the student's plan is the active checklist's again. */

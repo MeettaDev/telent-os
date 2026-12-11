@@ -29,6 +29,8 @@ const passing: SendOutcome = {
   visa: true,
   planStatus: null,
   planVersion: null,
+  planSentBy: null,
+  planSame: false,
 };
 
 const store: PlanStore = {
@@ -387,6 +389,40 @@ test("sendPlan (13.3): a refused, stale or failed send posts nothing; a chat fai
   assert.deepEqual(result, { ok: true, version: 1 });
 });
 
+// 19.3: a resend after this staff member's send already landed (the plan is at expected + 1, sent by
+// them, with the same content) is ok and re-posts plan_sent for it; plan sent always pushes. An
+// edited resend is a different send: STALE_PLAN, nothing posted.
+const landed = (planVersion: number, over: Partial<SendOutcome> = {}): SendOutcome => ({
+  ...passing, version: null, planStatus: "sent", planVersion, planSentBy: 3, planSame: true, ...over,
+});
+
+test("sendPlan (19.3): an identical resend after this staff member's send landed is ok and re-posts its line once, pushing", async () => {
+  outcome = landed(3);
+  assert.deepEqual(await actions().sendPlan(input({ expectedPlanVersion: 2 })), { ok: true, version: 3 });
+  outcome = landed(1);
+  assert.deepEqual(await actions().sendPlan(input()), { ok: true, version: 1 });
+  assert.deepEqual(events, [
+    [21, { kind: "plan_sent", journeyId: "j-1", version: 3, actorId: 3 }],
+    [21, { kind: "plan_sent", journeyId: "j-1", version: 1, actorId: 3 }],
+  ]);
+  assert.deepEqual(pushes, [true, true]);
+  assert.deepEqual(logged, []);
+});
+
+test("sendPlan (19.3): an edited resend, another staff member's send, a confirmed plan or a plan past expected + 1 is refused as before, nothing posted", async () => {
+  for (const [seen, code] of [
+    [landed(3, { planSame: false }), "STALE_PLAN"],
+    [landed(3, { planSentBy: 4 }), "STALE_PLAN"],
+    [landed(3, { planStatus: "confirmed" }), "PLAN_CONFIRMED"],
+    [landed(4), "STALE_PLAN"],
+  ] as const) {
+    outcome = seen;
+    assert.deepEqual(await actions().sendPlan(input({ expectedPlanVersion: 2 })), { ok: false, code }, JSON.stringify(seen));
+  }
+  assert.deepEqual(events, []);
+  assert.deepEqual(logged, []);
+});
+
 test("sendPlan: why is stored as normalised lines", async () => {
   await actions().sendPlan(input({ why: "• Seoul \n\n - Language first " }));
   assert.equal(sent[0].why, "Seoul\nLanguage first");
@@ -618,7 +654,7 @@ const declineInput = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   declined = [];
-  declineAnswer = async () => ({ declined: true, status: "pending", journeyId: "j-1" });
+  declineAnswer = async () => ({ declined: true, status: "pending", journeyId: "j-1", replay: null });
 });
 
 test("declineChangeRequest: declines as the session staff with the trimmed message and logs ids only", async () => {
@@ -660,7 +696,7 @@ test("declineChangeRequest: 500 characters after trimming is allowed", async () 
 });
 
 test("declineChangeRequest: not on the student's active journey is NOT_FOUND", async () => {
-  declineAnswer = async () => ({ declined: false, status: null, journeyId: null });
+  declineAnswer = async () => ({ declined: false, status: null, journeyId: null, replay: null });
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "NOT_FOUND" });
   assert.deepEqual(logged, []);
 });
@@ -668,7 +704,7 @@ test("declineChangeRequest: not on the student's active journey is NOT_FOUND", a
 test("declineChangeRequest: no longer pending (a retry, or a replacement got there first) is ALREADY_RESOLVED", async () => {
   for (const status of ["declined", "approved", "superseded", "pending"] as const) {
     // "pending" here: the statement saw it pending, but another resolution won the row lock.
-    declineAnswer = async () => ({ declined: false, status, journeyId: null });
+    declineAnswer = async () => ({ declined: false, status, journeyId: null, replay: null });
     assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "ALREADY_RESOLVED" });
   }
   assert.deepEqual(logged, []);
@@ -683,11 +719,24 @@ test("declineChangeRequest (19.1): a decline posts change_request_declined, push
   assert.deepEqual(declined.map((d) => d.notifyStudent), [true, false]);
 });
 
-test("declineChangeRequest (19.1): a replay, refusal or bad tickbox posts nothing", async () => {
-  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null });
+test("declineChangeRequest (19.1): a decline by someone else, a refusal or a bad tickbox posts nothing", async () => {
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, replay: null });
   await declineActions().declineChangeRequest(declineInput({ notifyStudent: true }));
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput({ notifyStudent: "yes" })), { ok: false, code: "INVALID" });
   assert.deepEqual(events, []);
+});
+
+// 19.3: this staff member's decline already committed (its stored row says who): re-post the line
+// (fixed id) with the stored tick, never the retry's. The result stays ALREADY_RESOLVED.
+test("declineChangeRequest (19.3): a replayed decline re-posts its line once with the stored tick", async () => {
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, replay: { journeyId: "j-1", notified: true } });
+  assert.deepEqual(await declineActions().declineChangeRequest(declineInput({ notifyStudent: false })), { ok: false, code: "ALREADY_RESOLVED" });
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, replay: { journeyId: "j-1", notified: false } });
+  await declineActions().declineChangeRequest(declineInput({ notifyStudent: true }));
+  const event = { kind: "change_request_declined", requestId: REQUEST, journeyId: "j-1", actorId: 3 };
+  assert.deepEqual(events, [[21, event], [21, event]]);
+  assert.deepEqual(pushes, [true, false]);
+  assert.deepEqual(logged, []);
 });
 
 test("declineChangeRequest: a store failure is FAILED", async () => {
