@@ -1,5 +1,5 @@
 // 08.3 paper-scope decisions on the real database (Neon), each inside a transaction that is always
-// rolled back (no rows remain). Uses UAT student 13's Legalized papers task: a stage step with no
+// rolled back (no rows remain). Uses UAT student 1240's Legalized papers task: a stage step with no
 // attempts is made `submitted` and given a seeded attempt inside the transaction, so the tests don't
 // depend on the live Originals attempt. Run: npm run review:db-test (skipped by npm test).
 // REVIEW_DB_STUDENT=<id> runs it on another test student (08.4: the per-paper test student).
@@ -15,7 +15,7 @@ const opts = {
   concurrency: false,
 };
 
-const STUDENT = Number(process.env.REVIEW_DB_STUDENT ?? 13);
+const STUDENT = Number(process.env.REVIEW_DB_STUDENT ?? 1240);
 
 type Mods = {
   sql: typeof import("./sql");
@@ -88,7 +88,7 @@ async function rolledBack(
   );
 }
 
-/** The last Legalized stage of student 13 with no attempts, made `submitted` in this transaction. */
+/** The last Legalized stage of the test student with no attempts, made `submitted` in this transaction. */
 async function fixture(run: RunSql): Promise<Fixture> {
   const sql = m.Prisma.sql;
   const [step] = rowsOf(

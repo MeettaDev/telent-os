@@ -1,6 +1,6 @@
 // Real-database checks of sqlDecideTx on Neon, each inside a transaction that is always rolled back
-// (no rows remain). Uses the UAT student 13's Passport attempt 7330b90e… while it waits for staff;
-// once it is decided for real, a fresh attempt is seeded inside the rolled-back transaction.
+// (no rows remain). Uses UAT student 1240's Passport step (documents stage): its waiting attempt, or
+// a fresh one seeded inside the rolled-back transaction. Student 13 moved past documents.
 // Run: npm run review:db-test (skipped by npm test).
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
@@ -14,7 +14,7 @@ const opts = {
   concurrency: false,
 };
 
-const STUDENT = 13;
+const STUDENT = 1240;
 const ok = {
   "guidance-1": "ok",
   "guidance-2": "ok",
@@ -72,7 +72,7 @@ async function rolledBack(
 
 type Fixture = { submissionId: string; stepId: string; taskId: string };
 
-/** Student 13's Passport step with a waiting latest attempt: 7330b90e… while it waits, else a seeded one. */
+/** The Passport step with its waiting latest attempt, else a seeded one. */
 async function fixture(run: RunSql): Promise<Fixture> {
   const sql = m.Prisma.sql;
   const [step] = rowsOf(
@@ -86,7 +86,7 @@ async function fixture(run: RunSql): Promise<Fixture> {
       JOIN task_steps s ON s.task_id = t.id AND s.step_key = 'passport-copy:upload'
     WHERE j.student_id = ${STUDENT} AND j.status = 'active'`),
   );
-  assert.ok(step, "student 13 needs an active checklist with a Passport step");
+  assert.ok(step, "student 1240 needs an active checklist with a Passport step");
   const stepId = String(step.stepId);
   const taskId = String(step.taskId);
   if (step.waiting)

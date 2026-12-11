@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Stale DB tests moved to test student 1240
+
+- `application-records.db.test.ts`, `evidence-review.db.test.ts` and `evidence-review-papers.db.test.ts` used UAT student 13, who has moved on to the study stage (no waiting Passport attempt, no Legalized stage without attempts, application recorded). They now use UAT student 1240 (documents stage); the papers test still takes `REVIEW_DB_STUDENT`. Tests only, no product code.
+- Checks: typecheck, lint, 1591 tests, 0 failed; `npm run review:db-test` 138/138, all rolled back (13 failed before).
+
 ## 2026-12-11 — 09.5 TOPIK calendar: views, delete, results from the test date, past exams
 
 - `/topik-calendar` now has **TOPIKs** and **Students** view chips (`?view=students`, the Students page `Pill` row and table card look); header actions follow the view; "Show retired" is a chip; row actions sit in one menu.
