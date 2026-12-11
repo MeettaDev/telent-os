@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Small fix: Inbox conversation list opens as a drawer on phones
+
+- Below `md` an open thread hid the conversation list and the header's back arrow cleared the thread to get back to it. The arrow is now a "Show conversations" button (`MessagesSquare`, `size-9`, 44 px on touch) that opens the same thread list in the admin's left `Sheet` (`w-80`, title and a 44 px close button). Picking a conversation, tapping outside, Escape or the close button closes it; it also closes if the window grows to `md`. `InboxView.tsx` builds the list once and shows it in the column and the drawer; `ConversationHeader.tsx`/`Conversation.tsx` take `onList`/`listLabel` instead of `onBack`/`backLabel`. Strings: `inboxWorkspace.back` replaced by `openList` and `closeList` (en/my). `md` and wider is unchanged.
+- Checks: typecheck, lint (one old warning in `chat-actions.test.ts`), 1742 tests, 0 failed; typecheck on a clean copy of HEAD plus these files. Signed in as the UAT admin at 375 px (light/dark, en/my) on UAT Student 2 and 3 threads: the drawer opens, picking UAT Student 3 opens it and closes the drawer, Escape and an outside tap close it, the button is 44×44 under touch emulation; at 1440 px light/dark the layout is as before. No message sent, no data changed.
+
 ## 2026-12-11 — Small fix: Do first rows give the task column room on desktop
 
 - `QueueRow.tsx`: the one-line desktop row (`xl`) had fixed columns of 12 + 10 + 6 + 5 + 14 rem, so at 1280 px with the sidebar the task column ("Write the plan · …") got about 50 px and broke every few letters. Now 8 + 9 + 6 + 5 + 10 rem: the task column gets 194 px at 1280 px. Long action labels ("Open in Consultations", Myanmar) wrap inside the button as before; the two-line rows below 1280 px are unchanged.

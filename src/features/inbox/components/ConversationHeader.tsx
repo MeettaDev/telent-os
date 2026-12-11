@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Info, UserRound } from "lucide-react";
+import { Info, MessagesSquare, UserRound } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { ThreadAvatar } from "./ThreadAvatar";
@@ -16,15 +16,15 @@ type Props = {
   activeNowLabel?: string;
   openStudentHref: string;
   openStudentLabel: string;
-  /** Phone: back to the thread list. */
-  onBack: () => void;
-  backLabel: string;
+  /** Phone: opens the conversation list drawer. */
+  onList: () => void;
+  listLabel: string;
   /** Below xl: opens the side panel sheet. */
   onInfo: () => void;
   infoLabel: string;
 };
 
-/** One compact row: back, avatar, name with a one-line status under it, icon actions. */
+/** One compact row: conversation list (phone), avatar, name with a one-line status under it, icon actions. */
 export function ConversationHeader({
   name,
   studentId,
@@ -34,16 +34,16 @@ export function ConversationHeader({
   activeNowLabel,
   openStudentHref,
   openStudentLabel,
-  onBack,
-  backLabel,
+  onList,
+  listLabel,
   onInfo,
   infoLabel,
 }: Props) {
   const icon = "size-9 pointer-coarse:size-11";
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-2.5 py-2 sm:gap-3 sm:px-5 sm:py-4">
-      <Button type="button" size="icon" variant="ghost" className={`${icon} -ms-1 md:hidden`} aria-label={backLabel} onClick={onBack}>
-        <ArrowLeft aria-hidden="true" />
+      <Button type="button" size="icon" variant="ghost" className={`${icon} -ms-1 md:hidden`} aria-label={listLabel} title={listLabel} onClick={onList}>
+        <MessagesSquare aria-hidden="true" />
       </Button>
       {name ? (
         <ThreadAvatar name={name} studentId={studentId} image={image} className="size-9 text-sm sm:size-10 sm:text-base" />

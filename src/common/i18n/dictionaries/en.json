@@ -1656,7 +1656,8 @@
       "mine": "Mine"
     },
     "openStudent": "Open student",
-    "back": "Back to conversations",
+    "openList": "Show conversations",
+    "closeList": "Close conversations",
     "compose": "Write in English or Burmese…",
     "emptyFilter": "No conversations in this filter.",
     "selectThread": "Select a conversation to open it.",

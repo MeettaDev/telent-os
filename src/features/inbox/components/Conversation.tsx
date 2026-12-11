@@ -37,12 +37,13 @@ type Props = {
   stepLine?: string;
   /** The student has an active journey (Book a call is allowed); unknown while loading counts as yes. */
   canBook?: boolean;
-  onBack: () => void;
+  /** Phone: opens the conversation list drawer. */
+  onList: () => void;
   onInfo: () => void;
 };
 
 /** One open thread: header, messages and composer. Remount it (key) when the thread changes. */
-export function Conversation({ studentId, channelId, name, image, stepLoading, stepLine, canBook = true, onBack, onInfo }: Props) {
+export function Conversation({ studentId, channelId, name, image, stepLoading, stepLine, canBook = true, onList, onInfo }: Props) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
   const session = useStaffSession();
@@ -157,8 +158,8 @@ export function Conversation({ studentId, channelId, name, image, stepLoading, s
         activeNowLabel={thread.studentOnline ? t.activeNow : undefined}
         openStudentHref={`/students/${studentId}`}
         openStudentLabel={t.openStudent}
-        onBack={onBack}
-        backLabel={t.back}
+        onList={onList}
+        listLabel={t.openList}
         onInfo={onInfo}
         infoLabel={t.info}
       />

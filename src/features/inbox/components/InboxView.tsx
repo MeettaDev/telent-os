@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -59,6 +60,8 @@ export function InboxView() {
   const list = useInboxThreads({ filter, q });
   const detail = useInboxThread(studentId);
   const [infoOpen, setInfoOpen] = useState(false);
+  // Phone: the thread list opens as a drawer over the open conversation.
+  const [listOpen, setListOpen] = useState(false);
   const threads = list.data?.threads ?? [];
   const waitingCount = list.data?.waitingCount ?? 0;
 
@@ -77,6 +80,14 @@ export function InboxView() {
     return () => window.removeEventListener("focus", refresh);
   }, [filter, queryClient]);
 
+  // The drawer is phone-only: close it when the window grows to the two-column layout.
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 768px)");
+    const close = () => wide.matches && setListOpen(false);
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
+
   function select(id: number) {
     // Neon data in the header and side panel is read when the thread opens.
     void queryClient.invalidateQueries({ queryKey: inboxKeys.thread(id) });
@@ -86,6 +97,74 @@ export function InboxView() {
   const row = threads.find((thread) => thread.studentId === studentId);
   const name = detail.data?.name ?? row?.name ?? "";
   const open = studentId !== null;
+
+  const threadList = (
+    <ThreadList
+      loading={list.isPending}
+      error={
+        list.isError ? (
+          <div className="space-y-2 p-3">
+            <p role="alert" className="text-sm text-destructive">
+              {t.loadError}
+            </p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void list.refetch()}>
+              {t.retryLoad}
+            </Button>
+          </div>
+        ) : undefined
+      }
+      filters={inboxFilters.map((id) => ({
+        id,
+        label: t.filters[id],
+        count: id === "waiting" && list.data ? waitingCount : undefined,
+      }))}
+      activeFilter={filter}
+      onFilter={(id) => update({ filter: id as InboxFilter, student: null })}
+      filterLabel={t.filterLabel}
+      search={
+        <ParamSearchInput
+          initialValue={q}
+          debounceMs={SEARCH_DEBOUNCE_MS}
+          placeholder={t.searchPlaceholder}
+          loadingLabel={t.searching}
+        />
+      }
+      threads={threads.map((thread) => ({
+        id: String(thread.studentId),
+        name: thread.name,
+        studentId: thread.studentId,
+        image: thread.image,
+        time: rowTime(thread.lastMessage?.at, locale, t.yesterday),
+        preview:
+          thread.lastMessage?.text ||
+          (thread.lastMessage ? attachmentLabel(t, thread.lastMessage.attachments) : ""),
+        waiting: thread.waiting,
+        selected: thread.studentId === studentId,
+        onSelect: () => {
+          select(thread.studentId);
+          setListOpen(false);
+        },
+      }))}
+      listLabel={t.threadList}
+      emptyLabel={t.emptyFilter}
+      footer={
+        list.hasNextPage && (
+          <div className="shrink-0 p-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="w-full pointer-coarse:min-h-11"
+              disabled={list.isFetchingNextPage}
+              onClick={() => void list.fetchNextPage()}
+            >
+              {list.isFetchingNextPage ? t.loadMore : t.loadMoreAction}
+            </Button>
+          </div>
+        )
+      }
+    />
+  );
 
   return (
     <main
@@ -97,68 +176,7 @@ export function InboxView() {
       <h1 className="sr-only">{dictionary.sidebar.inbox}</h1>
       <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 p-4 md:grid-cols-5 md:px-6 xl:grid-cols-12 xl:px-8">
         <Card className={cn("min-h-0 min-w-0 overflow-hidden rounded-3xl border-0 p-3 shadow-none md:col-span-2 md:flex xl:col-span-3", open && "max-md:hidden")}>
-          <ThreadList
-            loading={list.isPending}
-            error={
-              list.isError ? (
-                <div className="space-y-2 p-3">
-                  <p role="alert" className="text-sm text-destructive">
-                    {t.loadError}
-                  </p>
-                  <Button type="button" size="sm" variant="outline" onClick={() => void list.refetch()}>
-                    {t.retryLoad}
-                  </Button>
-                </div>
-              ) : undefined
-            }
-            filters={inboxFilters.map((id) => ({
-              id,
-              label: t.filters[id],
-              count: id === "waiting" && list.data ? waitingCount : undefined,
-            }))}
-            activeFilter={filter}
-            onFilter={(id) => update({ filter: id as InboxFilter, student: null })}
-            filterLabel={t.filterLabel}
-            search={
-              <ParamSearchInput
-                initialValue={q}
-                debounceMs={SEARCH_DEBOUNCE_MS}
-                placeholder={t.searchPlaceholder}
-                loadingLabel={t.searching}
-              />
-            }
-            threads={threads.map((thread) => ({
-              id: String(thread.studentId),
-              name: thread.name,
-              studentId: thread.studentId,
-              image: thread.image,
-              time: rowTime(thread.lastMessage?.at, locale, t.yesterday),
-              preview:
-                thread.lastMessage?.text ||
-                (thread.lastMessage ? attachmentLabel(t, thread.lastMessage.attachments) : ""),
-              waiting: thread.waiting,
-              selected: thread.studentId === studentId,
-              onSelect: () => select(thread.studentId),
-            }))}
-            listLabel={t.threadList}
-            emptyLabel={t.emptyFilter}
-            footer={
-              list.hasNextPage && (
-                <div className="shrink-0 p-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="w-full pointer-coarse:min-h-11"
-                    disabled={list.isFetchingNextPage}
-                    onClick={() => void list.fetchNextPage()}
-                  >
-                    {list.isFetchingNextPage ? t.loadMore : t.loadMoreAction}
-                  </Button>
-                </div>
-              )
-            }
-          />
+          {threadList}
         </Card>
 
         {open ? (
@@ -171,7 +189,7 @@ export function InboxView() {
             stepLoading={detail.isPending}
             stepLine={stepLine(detail.data, s.stages, locale)}
             canBook={detail.data ? detail.data.stage !== null : true}
-            onBack={() => update({ student: null })}
+            onList={() => setListOpen(true)}
             onInfo={() => setInfoOpen(true)}
           />
         ) : (
@@ -186,6 +204,19 @@ export function InboxView() {
           </aside>
         )}
       </div>
+      <Sheet open={open && listOpen} onOpenChange={setListOpen}>
+        <SheetContent side="left" aria-describedby={undefined} className="w-80 gap-1 p-3 md:hidden">
+          <div className="flex shrink-0 items-center justify-between gap-2 pl-2">
+            <SheetTitle className="text-base font-semibold">{t.threadList}</SheetTitle>
+            <SheetClose asChild>
+              <Button type="button" size="icon" variant="ghost" className="size-11" aria-label={t.closeList}>
+                <X aria-hidden="true" />
+              </Button>
+            </SheetClose>
+          </div>
+          <div className="flex min-h-0 flex-1">{threadList}</div>
+        </SheetContent>
+      </Sheet>
       <Sheet open={infoOpen} onOpenChange={setInfoOpen}>
         <SheetContent side="right" className="w-full sm:w-80 xl:hidden">
           <SheetTitle className="sr-only">{t.info}</SheetTitle>
