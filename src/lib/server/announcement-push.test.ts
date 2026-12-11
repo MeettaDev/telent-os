@@ -149,23 +149,32 @@ test("a late batch (over its 10 s limit) counts as not reached and the next batc
 });
 
 test("past the 60 s total, the remaining batches are not sent and count as not reached", async () => {
+  // A stubbed clock: each batch "takes" 30 ms, so the test doesn't depend on timer timing under load.
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
   let started = 0;
   const sender: FcmSender = async (messages) => {
     started++;
-    await new Promise((r) => setTimeout(r, 30));
+    clock += 30;
     return { responses: messages.map(() => ({ success: true })) };
   };
-  const result = await pushAnnouncement({
-    announcement,
-    targets: targets(1500),
-    sender,
-    log,
-    now,
-    limits: { batchMs: 1000, totalMs: 45 },
-  });
-  // Batch 1 answers in time; batch 2 runs out the total; batch 3 never starts.
-  assert.deepEqual(result, { targeted: 1500, reached: 500, gone: [] });
-  assert.equal(started, 2);
+  try {
+    const result = await pushAnnouncement({
+      announcement,
+      targets: targets(1500),
+      sender,
+      log,
+      now,
+      limits: { batchMs: 1000, totalMs: 45 },
+    });
+    // Batches 1 and 2 start inside the 45 ms; by then 60 ms have passed, so batch 3 never starts.
+    assert.deepEqual(result, { targeted: 1500, reached: 1000, gone: [] });
+    assert.equal(started, 2);
+    assert.match(logged.join("\n"), /skipped=500/);
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test("an answer with a missing response counts that token as not reached", async () => {

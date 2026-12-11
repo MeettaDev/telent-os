@@ -2,6 +2,10 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Small fix: announcement push total-time test no longer flaky
+
+- `src/lib/server/announcement-push.test.ts`: the "past the 60 s total" test ran on real 30 ms timers against a 45 ms total, so under a loaded full run batch 1 could answer late and the counts changed (seen in the 13.6 run). It now stubs `Date.now` (each batch takes 30 ms of stubbed time): 1000 reached, 500 skipped, 2 batches started. Test only; no code change. Full suite 1743 tests, 0 failed; ran the file 3 times.
+
 ## 2026-12-11 — 13.6 Inbox unread message counts (per staff member)
 
 - User's ask: one student sending 10 messages still showed as one. Each Inbox thread row now shows a round count of that student's messages **you** haven't read (Stream `last_read` per staff member, student-authored, not deleted, no events or cards, newest 25 messages; no "+", user's call after the first check). The sidebar Inbox badge is your total (`counts.inboxUnread`; was Chat replies), 99+ cap (now on every sidebar count, so Today too). Notifications "{student} sent a message" rows show only while Waiting and you have unread messages from that student, so reading clears them for you (user's call). Waiting, its pill, the Today Chat replies tile and the mobile app are unchanged.
