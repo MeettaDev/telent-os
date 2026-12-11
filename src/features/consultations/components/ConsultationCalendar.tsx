@@ -6,6 +6,7 @@ import {
   SkeletonBlock,
 } from "@/common/components/RegionSkeleton";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/menu-select";
 import { useConsultationMonth } from "@/features/consultations/queries";
 import {
   gridDays,
@@ -32,7 +33,17 @@ export function ConsultationCalendar({
   const t = useLocale().dictionary.consultations;
   const { data, isError, refetch } = useConsultationMonth({ month, cancelled });
   const today = yangonToday();
-  const monthName = monthTitle(month, t);
+  const [year, monthNumber] = month.split("-").map(Number);
+  // Today's year, a year back for history, and a few ahead; always include the one shown.
+  const thisYear = Number(today.slice(0, 4));
+  const years = Array.from(
+    { length: 5 },
+    (_, index) => thisYear - 1 + index,
+  );
+  if (!years.includes(year)) years.push(year);
+  years.sort((a, b) => a - b);
+  const pickMonth = (nextYear: number, nextMonth: number) =>
+    onMonthChange(`${nextYear}-${String(nextMonth).padStart(2, "0")}`);
   const weekdays = [1, 2, 3, 4, 5, 6, 0].map((index) => t.weekdaysShort[index]);
   const byDate = new Map(data?.days.map((day) => [day.date, day]));
   const currentMonth = today.slice(0, 7);
@@ -40,9 +51,32 @@ export function ConsultationCalendar({
   return (
     <div aria-busy={!data && !isError} className="p-3 md:p-5">
       <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="min-w-0 text-lg font-semibold tracking-tight">
-          {monthName}
-        </h2>
+        {/* The heading stays for screen readers; the pickers are the visible control. */}
+        <h2 className="sr-only">{monthTitle(month, t)}</h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <MenuSelect
+            aria-label={t.chooseMonth}
+            wrapperClassName="w-auto"
+            className="h-9 font-semibold"
+            value={String(monthNumber)}
+            onValueChange={(value) => pickMonth(year, Number(value))}
+            options={t.months.map((name, index) => ({
+              value: String(index + 1),
+              label: name,
+            }))}
+          />
+          <MenuSelect
+            aria-label={t.chooseYear}
+            wrapperClassName="w-auto"
+            className="h-9 font-semibold"
+            value={String(year)}
+            onValueChange={(value) => pickMonth(Number(value), monthNumber)}
+            options={years.map((value) => ({
+              value: String(value),
+              label: String(value),
+            }))}
+          />
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button
             variant="outline"

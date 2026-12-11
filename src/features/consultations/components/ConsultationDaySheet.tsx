@@ -27,6 +27,11 @@ import { useConsultationDay } from "@/features/consultations/queries";
 import type { ConsultationDay } from "@/features/consultations/types";
 import { dayTitle } from "@/features/consultations/lib/date-labels";
 import { useLocale } from "@/providers/locale-provider";
+import { cn } from "@/lib/utils";
+
+// A past day or ended hour reads as unavailable, not as a washed-out active button.
+const disabledLook =
+  "disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100";
 
 type Slot = ConsultationDay["slots"][number];
 type Block = NonNullable<Slot["block"]>;
@@ -62,7 +67,13 @@ function SlotRow({
       data-time={slot.time}
       className="flex gap-3 border-b px-4 py-3 last:border-b-0 md:px-6"
     >
-      <span className="w-12 shrink-0 pt-0.5 text-sm font-semibold tabular-nums text-muted-foreground">
+      <span
+        className={cn(
+          "w-12 shrink-0 text-sm font-semibold tabular-nums text-muted-foreground",
+          // Line the hour up with the row's first line: the Block button, a card title, or the blocked label.
+          block ? "pt-0.5" : open ? "pt-2" : "pt-3.5",
+        )}
+      >
         {slot.time}
       </span>
       <div className="min-w-0 flex-1 space-y-2">
@@ -91,6 +102,7 @@ function SlotRow({
                   aria-label={`${t.block} ${slot.time}`}
                   size="sm"
                   variant="outline"
+                  className={disabledLook}
                   disabled={ended}
                   aria-disabled={busy}
                   onClick={onBlock}
@@ -176,7 +188,7 @@ export function ConsultationDaySheet({
             </Button>
           </SheetClose>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto pb-8">
           {shown && <DayBody date={shown} cancelled={cancelled} />}
         </div>
       </SheetContent>
@@ -230,7 +242,10 @@ function DayBody({ date, cancelled }: { date: string; cancelled: boolean }) {
         <Button
           size="sm"
           variant="outline"
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className={cn(
+            disabledLook,
+            "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+          )}
           data-day-block
           disabled={past}
           aria-disabled={allBlocked || pending}

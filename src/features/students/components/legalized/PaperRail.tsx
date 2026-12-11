@@ -1,7 +1,7 @@
 "use client";
 import { Check } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
+import { MenuSelect } from "@/components/ui/menu-select";
 import { localized } from "@/features/task-templates/labels";
 import type { PaperStep } from "@/features/students/types/review";
 import { cn } from "@/lib/utils";
@@ -77,19 +77,16 @@ export function PaperRail({
             .replace("{n}", String(rows.length))
             .replace("{ok}", String(ok))}
         </h2>
-        <NativeSelect
+        <MenuSelect
           aria-label={p.selectPaper}
           wrapperClassName="sm:hidden"
           value={selected}
-          onChange={(event) => onSelect(event.target.value)}
-        >
-          {rows.map(({ paper, label, title }) => (
-            <option key={paper.code} value={paper.code}>
-              {title} · {paper.versions > 0 ? `v${paper.versions} · ` : ""}
-              {label}
-            </option>
-          ))}
-        </NativeSelect>
+          onValueChange={onSelect}
+          options={rows.map(({ paper, label, title }) => ({
+            value: paper.code,
+            label: `${title} · ${paper.versions > 0 ? `v${paper.versions} · ` : ""}${label}`,
+          }))}
+        />
         <ul aria-label={p.railLabel} className="hidden space-y-2 sm:block">
           {rows.map(({ paper, kind, label, title }) => {
             const on = paper.code === selected;

@@ -7,7 +7,7 @@ import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
+import { MenuSelect } from "@/components/ui/menu-select";
 import {
   Table,
   TableBody,
@@ -103,22 +103,21 @@ export function StudentsSection() {
       {data && (
         <div className="max-w-sm">
           <FormField id="topik-students-filter" label={t.filter.label}>
-            <NativeSelect
+            <MenuSelect
               id="topik-students-filter"
               value={filterValue}
-              onChange={(event) => {
-                setSession(event.target.value);
+              onValueChange={(value) => {
+                setSession(value);
                 setPage(1);
               }}
-            >
-              <option value="all">{t.filter.all}</option>
-              {data.sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {sessionName(s.label)} · {formatDay(s.testDate, locale)}
-                  {s.retired ? ` (${t.retired})` : ""}
-                </option>
-              ))}
-            </NativeSelect>
+              options={[
+                { value: "all", label: t.filter.all },
+                ...data.sessions.map((s) => ({
+                  value: s.id,
+                  label: `${sessionName(s.label)} · ${formatDay(s.testDate, locale)}${s.retired ? ` (${t.retired})` : ""}`,
+                })),
+              ]}
+            />
           </FormField>
         </div>
       )}

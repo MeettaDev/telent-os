@@ -1,6 +1,6 @@
 "use client";
 
-import { NativeSelect } from "@/components/ui/native-select";
+import { MenuSelect } from "@/components/ui/menu-select";
 import { useId, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -79,20 +79,16 @@ export function Pagination({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
           <label htmlFor={selectId}>{copy.rowsPerPage}</label>
-          <NativeSelect
+          <MenuSelect
             id={selectId}
             wrapperClassName="w-auto"
-            value={pageSize}
-            onChange={(event) =>
-              onPageSizeChange(Number(event.target.value) as PageSize)
-            }
-          >
-            {PAGE_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </NativeSelect>
+            value={String(pageSize)}
+            onValueChange={(value) => onPageSizeChange(Number(value) as PageSize)}
+            options={PAGE_SIZES.map((size) => ({
+              value: String(size),
+              label: String(size),
+            }))}
+          />
         </div>
         {totalPages > 1 && (
           <div className="flex flex-wrap items-center gap-1.5">

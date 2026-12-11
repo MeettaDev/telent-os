@@ -5,7 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
+import { MenuSelect } from "@/components/ui/menu-select";
 import { useLocale } from "@/providers/locale-provider";
 import {
   educationOptions,
@@ -110,11 +110,11 @@ export function RoutePreview({
   const pick = (name: keyof typeof answers, text: string) => (
     <label className="block space-y-1.5 text-sm font-semibold">
       <span>{text}</span>
-      <NativeSelect
+      <MenuSelect
         value={answers[name] as string}
-        onChange={(event) => {
+        onValueChange={(value) => {
           // Options come from the shared codes, so this always parses.
-          const edit = { ...answers, [name]: event.target.value };
+          const edit = { ...answers, [name]: value };
           // A grade from the other band list no longer applies.
           const grade = gradesFor(edit.edu).some((code) => code === edit.grade)
             ? edit.grade
@@ -122,29 +122,27 @@ export function RoutePreview({
           const next = matchAnswersSchema.safeParse({ ...edit, grade });
           if (next.success) setAnswers(next.data);
         }}
-      >
-        {(name === "edu"
+        options={(name === "edu"
           ? educationOptions
           : name === "goal"
             ? goalCodes
             : name === "grade"
               ? gradesFor(answers.edu)
               : topikCodes
-        ).map((code) => (
-          <option key={code} value={code}>
-            {label(
-              name === "edu"
-                ? t.educationLevels
-                : name === "goal"
-                  ? t.goals
-                  : name === "grade"
-                    ? t.grades
-                    : t.topikLevels,
-              code,
-            )}
-          </option>
-        ))}
-      </NativeSelect>
+        ).map((code) => ({
+          value: code,
+          label: label(
+            name === "edu"
+              ? t.educationLevels
+              : name === "goal"
+                ? t.goals
+                : name === "grade"
+                  ? t.grades
+                  : t.topikLevels,
+            code,
+          ),
+        }))}
+      />
     </label>
   );
 
