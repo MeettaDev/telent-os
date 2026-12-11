@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Paperclip } from "lucide-react";
+import { ArrowUp, Check, Loader2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocale } from "@/providers/locale-provider";
@@ -117,9 +117,8 @@ export function Composer({
       {attachments}
       <form
         onSubmit={submit}
-        className="flex items-end gap-2"
+        className="flex items-end gap-0.5 rounded-[26px] border bg-card p-1.5 focus-within:ring-2 focus-within:ring-primary/30 sm:gap-1"
       >
-        <div className="flex min-w-0 flex-1 items-end gap-0.5 rounded-3xl bg-muted p-1 focus-within:ring-2 focus-within:ring-primary/30 sm:gap-1 sm:p-1.5">
         {onAttach && (
           <>
             <input
@@ -138,7 +137,7 @@ export function Composer({
               type="button"
               size="icon"
               variant="ghost"
-              className="size-9 shrink-0 sm:size-10 pointer-coarse:size-10"
+              className="size-10 shrink-0 rounded-full text-muted-foreground [&_svg]:size-5"
               aria-label={attachLabel}
               onClick={() => picker.current?.click()}
             >
@@ -153,7 +152,7 @@ export function Composer({
           maxLength={MAX_LENGTH}
           placeholder={t.compose}
           rows={1}
-          className="inbox-scroll h-10 min-h-10 max-h-30 min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2.5 text-base leading-5 placeholder:text-sm focus:ring-0 sm:px-2 sm:text-sm pointer-coarse:min-h-11 pointer-coarse:text-base"
+          className="inbox-scroll h-10 min-h-10 max-h-30 min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2.5 text-base leading-5 placeholder:text-sm focus:ring-0 sm:px-2 sm:text-sm pointer-coarse:text-base"
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
         />
@@ -172,13 +171,21 @@ export function Composer({
           pickerLabel={t.emojiPicker}
           onPick={insert}
         />
-        </div>
         <Button
           type="submit"
-          className="h-11 shrink-0 rounded-full px-5 text-base font-semibold sm:px-7 pointer-coarse:min-h-11"
+          size="icon"
+          aria-label={busy ? t.sending : editing ? t.save : t.send}
+          title={busy ? t.sending : editing ? t.save : t.send}
+          className="size-10 shrink-0 rounded-full disabled:bg-border disabled:opacity-100 [&_svg]:size-5"
           disabled={empty || busy}
         >
-          {busy ? t.sending : editing ? t.save : t.send}
+          {busy ? (
+            <Loader2 aria-hidden="true" className="animate-spin" />
+          ) : editing ? (
+            <Check aria-hidden="true" />
+          ) : (
+            <ArrowUp aria-hidden="true" />
+          )}
         </Button>
       </form>
       {error && (

@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Small fix: Inbox composer is one pill, like the mobile chat
+
+- User's ask: "make the chat of the admin to send group like mobile but keep ... for more actions". `Composer.tsx` now draws attach, text, emoji and a round arrow Send inside one bordered `bg-card` pill (mobile `40255c2` one-pill composer, in admin tokens); Send is grey while disabled, a check while editing, a spinner while sending, and keeps its "Send" / "Save" / "Sending…" name as `aria-label` and title. The separate text Send button is gone, so the placeholder no longer clips at 375 px (Myanmar wraps to a second line). `EmojiPicker.tsx` button matches the pill's round 40 px buttons. The per-message "…" menu and the badge row (Ask for a file, Book a call, Share a guide, Templates) are unchanged.
+- Checks: typecheck, lint (one old warning in `chat-actions.test.ts`), 1736 tests, 0 failed; `npm run build` passed. Signed in as the UAT admin on UAT Student's thread, en/my, light/dark, 1280 and 375 px: Send enables with text, "…" menu and Reply banner work, Ask for a file opens its drawer. No message sent.
+
 ## 2026-12-11 — Small fix: Today and Students board tile rings no longer cropped on top
 
 - `SummaryMetrics.tsx` (Today tiles) and `StudentsBoard.tsx` (board tiles): the ring a clicked, pressed or focused tile shows sat 2 px outside the card, so the sticky page header painted over its top edge. The rings are now `ring-inset`, inside the card's edge, so nothing covers them.
