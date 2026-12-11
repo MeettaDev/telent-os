@@ -8,6 +8,7 @@ import {
   useSearchParams,
 } from "next/navigation";
 import { Pencil } from "lucide-react";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   LoadingStatus,
   SkeletonBlock,
@@ -66,6 +67,25 @@ import {
 } from "@/features/students/types/list";
 import type { StudentJourney } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
+
+/** A card placeholder: title bar plus label/value rows, like the detail cards. */
+function DetailCardSkeleton({ rows }: { rows: number }) {
+  return (
+    <Card>
+      <CardHeader className="pb-4">
+        <SkeletonBlock className="h-5 w-40" />
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {Array.from({ length: rows }, (_, index) => (
+          <div key={index} className="space-y-1.5">
+            <SkeletonBlock className="h-3.5 w-24" />
+            <SkeletonBlock className="h-5 w-3/4" />
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
 
 const tabs = ["overview", "profile"] as const;
 type Tab = (typeof tabs)[number];
@@ -164,16 +184,81 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
         <LoadingStatus />
         <WorkspacePageHeader
           title={<SkeletonBlock className="h-8 w-48 max-w-full" />}
+          avatar={
+            <SkeletonBlock className="mt-0.5 size-10 shrink-0 rounded-full sm:size-14" />
+          }
           breadcrumbs={breadcrumbs}
           back={back}
-          actions={reloadAction}
-        />
+          actions={
+            <>
+              {reloadAction}
+              <SkeletonBlock className="h-8 w-24 rounded-full" />
+              <SkeletonBlock className="h-8 w-28 rounded-full" />
+              <SkeletonBlock className="h-8 w-28 rounded-full" />
+            </>
+          }
+        >
+          <div className="flex items-center gap-3">
+            <SkeletonBlock className="h-6 w-24 rounded-full" />
+            <SkeletonBlock className="h-4 w-56 max-w-full" />
+          </div>
+        </WorkspacePageHeader>
         <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
-          <SkeletonBlock className="h-20 rounded-2xl" />
-          <SkeletonBlock className="h-24 rounded-2xl" />
-          <div className="grid items-start gap-5 xl:grid-cols-3">
-            <SkeletonBlock className="h-80 rounded-2xl xl:col-span-2" />
-            <SkeletonBlock className="h-64 rounded-2xl" />
+          <div className="space-y-1.5 pb-2 pt-1.5 sm:space-y-3">
+            <div className="inline-flex max-w-full gap-1 rounded-full border bg-card p-1 shadow-sm">
+              {tabs.map((name) => (
+                <span
+                  key={name}
+                  className={
+                    "rounded-full px-5 py-1.5 text-sm font-semibold sm:py-2 " +
+                    (name === "overview"
+                      ? "bg-foreground text-background"
+                      : "text-muted-foreground")
+                  }
+                >
+                  {name === "overview"
+                    ? dictionary.detailLayout.tabOverview
+                    : dictionary.detailLayout.tabProfile}
+                </span>
+              ))}
+            </div>
+            <Card className="overflow-hidden sm:rounded-full">
+              <CardContent className="overflow-x-auto px-2 py-1.5 sm:px-2.5 sm:py-2">
+                <div className="grid min-w-3xl grid-cols-6 gap-1.5">
+                  {journeyStages.map((item) => (
+                    <div
+                      key={item}
+                      className="flex items-center justify-center gap-2 rounded-full border px-2.5 py-1.5 sm:px-3 sm:py-2"
+                    >
+                      <SkeletonBlock className="size-6 shrink-0 rounded-full" />
+                      <span className="min-w-0 space-y-1">
+                        <SkeletonBlock className="h-3.5 w-16" />
+                        <SkeletonBlock className="h-3 w-12" />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+          <Card>
+            <CardContent className="flex items-center justify-between gap-3 px-5 py-4">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <SkeletonBlock className="mt-0.5 size-5 shrink-0 rounded-full" />
+                <SkeletonBlock className="h-6 w-2/3" />
+              </div>
+              <SkeletonBlock className="h-8 w-28 rounded-full" />
+            </CardContent>
+          </Card>
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <div className="min-w-0 space-y-5">
+              <DetailCardSkeleton rows={4} />
+              <DetailCardSkeleton rows={3} />
+            </div>
+            <div className="min-w-0 space-y-5">
+              <DetailCardSkeleton rows={3} />
+              <DetailCardSkeleton rows={4} />
+            </div>
           </div>
         </div>
       </main>

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import {
   LoadingStatus,
@@ -33,6 +33,117 @@ const isOlderThan4Minutes = (updatedAt: number) =>
   Date.now() - updatedAt >= 4 * 60_000;
 
 /** The Legalized papers review: stage switcher, the stage's papers, the selected paper's files, its decision and history. */
+// Loading placeholders shaped like StageSwitcher, PaperRail, PaperFiles, PaperDecisionPanel and LegalizedHistory.
+function StageTilesSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-2 px-4 pb-5 sm:grid-cols-2 md:px-6 xl:grid-cols-4 xl:px-8">
+      {[0, 1, 2, 3].map((n) => (
+        <div
+          key={n}
+          className="flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3"
+        >
+          <SkeletonBlock className="h-4 w-3/5" />
+          <SkeletonBlock className="h-5 w-16 shrink-0 rounded-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RailSkeleton() {
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <SkeletonBlock className="mx-1 mb-4 h-3 w-2/3" />
+        <SkeletonBlock className="h-10 sm:hidden" />
+        <div className="hidden space-y-2 sm:block">
+          {Array.from({ length: 6 }, (_, n) => (
+            <div key={n} className="flex items-center gap-3 px-3 py-2.5">
+              <SkeletonBlock className="size-6 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <SkeletonBlock className="h-4 w-4/5" />
+                <SkeletonBlock className="h-3 w-1/2" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function FilesSkeleton() {
+  return (
+    <Card className="min-w-0">
+      <CardContent className="p-4 sm:p-6">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <SkeletonBlock className="h-5 w-1/2" />
+          <SkeletonBlock className="h-9 w-24 rounded-full" />
+        </div>
+        <div className="rounded-2xl bg-slate-800 p-3 sm:p-4">
+          <SkeletonBlock className="h-72 rounded-xl bg-slate-700" />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DecisionSkeleton() {
+  return (
+    <>
+      <Card>
+        <CardHeader>
+          <SkeletonBlock className="h-5 w-1/3" />
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <SkeletonBlock className="h-3 w-4/5" />
+          {[0, 1, 2, 3].map((n) => (
+            <SkeletonBlock key={n} className="h-4 w-11/12" />
+          ))}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <SkeletonBlock className="h-5 w-1/3" />
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <SkeletonBlock className="h-3 w-2/3" />
+          <SkeletonBlock className="h-10 w-full rounded-full" />
+          <SkeletonBlock className="h-10 w-full rounded-full" />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <SkeletonBlock className="h-5 w-1/2" />
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <SkeletonBlock className="h-3 w-3/4" />
+          <SkeletonBlock className="h-20 w-full" />
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
+function HistorySkeleton() {
+  return (
+    <Card>
+      <CardHeader>
+        <SkeletonBlock className="h-5 w-1/4" />
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center gap-3">
+          <SkeletonBlock className="h-4 w-20" />
+          <SkeletonBlock className="h-3 w-1/3" />
+        </div>
+        {[0, 1].map((n) => (
+          <SkeletonBlock key={n} className="h-14 w-full rounded-xl" />
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function LegalizedReviewView({
   studentId,
   stage,
@@ -170,10 +281,20 @@ export function LegalizedReviewView({
       <main id="main-content" aria-busy="true">
         <LoadingStatus />
         {header()}
+        {page === "legalized-papers" && <StageTilesSkeleton />}
         <div className={gridClass}>
-          <SkeletonBlock className="h-96 rounded-2xl xl:col-span-3" />
-          <SkeletonBlock className="h-96 rounded-2xl xl:col-span-5" />
-          <SkeletonBlock className="h-96 rounded-2xl xl:col-span-4" />
+          <div className="min-w-0 xl:col-span-3">
+            <RailSkeleton />
+          </div>
+          <div className="min-w-0 xl:col-span-5">
+            <FilesSkeleton />
+          </div>
+          <div className="min-w-0 space-y-5 xl:col-span-4 xl:row-span-2">
+            <DecisionSkeleton />
+          </div>
+          <div className="min-w-0 xl:col-span-5 xl:col-start-4">
+            <HistorySkeleton />
+          </div>
         </div>
       </main>
     );

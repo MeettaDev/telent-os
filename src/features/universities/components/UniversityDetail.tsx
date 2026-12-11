@@ -257,15 +257,56 @@ function HistoryPanel({ id }: { id: string }) {
   );
 }
 
-function SkeletonPanel({ title, rows }: { title: string; rows: number }) {
+type SkeletonKind = "programs" | "rows" | "people";
+
+/** A card whose title and rows are placeholders shaped like the loaded content. */
+function SkeletonPanel({ kind, rows }: { kind: SkeletonKind; rows: number }) {
   return (
-    <Panel title={title}>
-      <div className="space-y-4 pt-2">
-        {Array.from({ length: rows }, (_, i) => (
-          <SkeletonBlock key={i} className="h-5 w-full" />
-        ))}
-      </div>
-    </Panel>
+    <Card className="min-w-0">
+      <CardHeader className="min-h-12 flex-row items-center justify-between gap-3 pb-2">
+        <SkeletonBlock className="h-5 w-32" />
+        {kind === "programs" && (
+          <SkeletonBlock className="h-8 w-32 rounded-md" />
+        )}
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className={kind === "people" ? "space-y-3 pt-1" : "divide-y"}>
+          {Array.from({ length: rows }, (_, i) =>
+            kind === "programs" ? (
+              <div
+                key={i}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 py-4 first:pt-2 last:pb-1 md:grid-cols-[minmax(0,1fr)_7rem_6rem_7rem_auto]"
+              >
+                <div className="space-y-1.5">
+                  <SkeletonBlock className="h-5 w-3/4" />
+                  <SkeletonBlock className="h-4 w-1/2" />
+                </div>
+                <SkeletonBlock className="hidden h-5 w-full md:block" />
+                <SkeletonBlock className="hidden h-5 w-full md:block" />
+                <SkeletonBlock className="hidden h-5 w-full md:block" />
+                <SkeletonBlock className="size-9 rounded-md md:order-last" />
+              </div>
+            ) : kind === "rows" ? (
+              <div
+                key={i}
+                className="grid gap-1 py-3 first:pt-1 last:pb-1 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4"
+              >
+                <SkeletonBlock className="h-5 w-24" />
+                <SkeletonBlock className="h-5 w-2/3" />
+              </div>
+            ) : (
+              <div key={i} className="flex items-center gap-3">
+                <SkeletonBlock className="size-9 shrink-0 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <SkeletonBlock className="h-4 w-32" />
+                  <SkeletonBlock className="h-3 w-24" />
+                </div>
+              </div>
+            ),
+          )}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -297,7 +338,15 @@ export function UniversityDetail({ id }: { id: string }) {
     return (
       <main id="main-content">
         <WorkspacePageHeader
-          title={<SkeletonBlock className="h-8 w-56" />}
+          title={<SkeletonBlock className="h-8 w-56 max-w-full" />}
+          description={<SkeletonBlock className="h-4 w-72 max-w-full" />}
+          actions={
+            <>
+              <SkeletonBlock className="h-6 w-20 rounded-full" />
+              <SkeletonBlock className="h-9 w-36 rounded-md" />
+              <SkeletonBlock className="h-9 w-20 rounded-md" />
+            </>
+          }
           breadcrumbLabel={dictionary.sidebar.universities}
           back={{
             href: "/universities",
@@ -311,14 +360,14 @@ export function UniversityDetail({ id }: { id: string }) {
           <LoadingStatus />
           {layout(
             <>
-              <SkeletonPanel title={t.programsLabel} rows={4} />
-              <SkeletonPanel title={d.intakeTitle} rows={4} />
-              <SkeletonPanel title={d.requirementsTitle} rows={4} />
+              <SkeletonPanel kind="programs" rows={3} />
+              <SkeletonPanel kind="rows" rows={4} />
+              <SkeletonPanel kind="rows" rows={4} />
             </>,
             <>
-              <SkeletonPanel title={d.studentsTitle} rows={3} />
-              <SkeletonPanel title={d.contactsTitle} rows={2} />
-              <SkeletonPanel title={d.historyTitle} rows={2} />
+              <SkeletonPanel kind="people" rows={3} />
+              <SkeletonPanel kind="rows" rows={2} />
+              <SkeletonPanel kind="rows" rows={3} />
             </>,
           )}
         </div>

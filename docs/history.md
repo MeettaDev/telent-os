@@ -2,6 +2,19 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Orphaned admin work committed (small fixes)
+
+Uncommitted telent-os work with no session behind it, triaged and committed in six commits (user's call, 2026-12-11):
+
+- Sidebar and pages: Guides and Templates are their own sidebar pages (`/guides`, `/templates`; `GuidesTemplatesView` `only` prop); `/settings/guides` redirects there, and the Inbox drawers and My account link to them. Students badge dropped, badges use the primary colour, collapsed sidebar and profile avatar line up with the nav icons. 20 doc decision 6 matches.
+- Today loading: the Today page moves into a `(today)` route group (still `/`) with its own `loading.tsx`, so the sidebar stays while it loads.
+- Inbox restyle: rounder cards, bubbles and composer, segmented filter, solid avatar colours, no page header, time under every bubble.
+- Dropdown menus: `components/ui/menu-select.tsx` (popover menu) for filters and pickers: Pagination rows per page, Legalized paper picker on phones, TOPIK students filter, Route preview, and month and year pickers on the Consultations calendar (`chooseMonth`, `chooseYear`). Form fields keep `NativeSelect`. Past days and hours on the Consultations day sheet read as unavailable.
+- University date pickers and the dev-tunnel config: entries below.
+- Small: Today queue buttons wrap long or Myanmar labels; skeletons shaped like the loaded page on Student detail, Legalized review and University detail.
+- Dropped: a dev-server `next-env.d.ts` change, two stray screenshots, an empty `.npm-cache/`. Also removed a duplicate "Mark as completed" entry from this file.
+- Validation on the full tree: typecheck, lint (one existing warning), 1610 tests run, 0 failed. Not checked in a browser except the university date pickers; build not run (runs before the next area commit).
+
 ## 2026-12-11 — 19 Notifications retro
 
 - Keep: a reviewer recheck after every fix round and after any library or native change (caught the Android manifest color conflict before any build); security re-reads the push template whenever more text leaves the app.
@@ -21,6 +34,15 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Student page, Consultation card: **Mark as completed** now asks to confirm and completes the booking (`completeBooking`, `MarkCompletedDialog.tsx`), in place of opening the Record outcome sheet. Step 2 turns done and step 3 Record the outcome becomes current with its **Record** button. A booking closed elsewhere shows the existing error and refreshes (user, 2026-12-09).
 - `completeBooking` lets a consultation complete before its start time (user's choice); No-show and a practice still wait for it. Consultations page: Complete unlocks before the start for consultations, and the hint names only No-show (`noShowNotStartedHint`). 02 and 03 docs updated.
 - Validation: typecheck, lint (one existing Inbox warning), 1424 tests pass. On :3000 as UAT_ADMIN, test student 21 (two seeded bookings, both deleted afterwards): one past booking completed and step 3 became current, with Record opening the sheet; a cancelled-under-the-page booking showed "This booking is already closed."; a future booking completed early. Each Complete posts the normal "consultation completed" line to student 21's chat. Not run: `npm run build` (area 13 UAT on the shared dev server); the Consultations page and Myanmar not checked live.
+
+## 2026-12-09 — Fix: date pickers in the university dialog
+
+- `UniversityDialog.tsx` uses the shared date picker for intake milestones and Last contact, with a Date/Note switch. Saved ISO dates open in the calendar, and existing notes open as text. The switch preserves the current value until staff edit it.
+- Typecheck, lint and tests passed. Chrome verified date selection, note switching and the calendar at 375 px. Browser changes were discarded without saving.
+
+## 2026-12-09 — Fix: Server Actions failing through a dev tunnel
+
+- `next.config.ts`: in development only, `serverActions.allowedOrigins` includes `localhost:3000`. The dev log showed 7 "Invalid Server Actions request" aborts (`x-forwarded-host` was a devtunnels.ms host, `origin` was `localhost:3000`), which makes Save on Edit name show its error. Production config is unchanged. Not verified in the browser; needs a dev server restart. A no-op name write through the same `updateMany` worked (count 1) and typecheck, lint pass.
 
 ## 2026-12-09 — 23 Students Board and List retro
 
@@ -54,12 +76,6 @@ Add one short entry after each completed feature: where it changed, what works, 
 - One Stream module `src/lib/server/stream-gateway.ts` (client, `secret()`, error predicates, shared `errorTag` that now logs HTTP status and network cause); `inbox-file-request`, `chat`, `inbox` and `inbox-book-call` split under 250 lines; `askForFile` loads every step's attempts in one query under the journey lock.
 - UAT passed (see meetta-v3 history, same date). Follow-ups: split `GuidesTemplatesView.tsx`, `InboxView.tsx`, `Conversation.tsx`, `AskForFileDrawer.tsx` (over 250 lines, hold the user's uncommitted Inbox restyle); at 375 px the sidebar and profile menu aren't reachable, the composer placeholder clips, the Myanmar Waiting pill wraps.
 - Validation: typecheck, lint, tests, build. Next: area 13 retro, then the area 19 grill.
-
-## 2026-12-09 — Mark as completed moves the student page to Record the outcome (small fix, admin)
-
-- Student page, Consultation card: **Mark as completed** now asks to confirm and completes the booking (`completeBooking`, `MarkCompletedDialog.tsx`), in place of opening the Record outcome sheet. Step 2 turns done and step 3 Record the outcome becomes current with its **Record** button. A booking closed elsewhere shows the existing error and refreshes (user, 2026-12-09).
-- `completeBooking` lets a consultation complete before its start time (user's choice); No-show and a practice still wait for it. Consultations page: Complete unlocks before the start for consultations, and the hint names only No-show (`noShowNotStartedHint`). 02 and 03 docs updated.
-- Validation: typecheck, lint (one existing Inbox warning), 1424 tests pass. On :3000 as UAT_ADMIN, test student 21 (two seeded bookings, both deleted afterwards): one past booking completed and step 3 became current, with Record opening the sheet; a cancelled-under-the-page booking showed "This booking is already closed."; a future booking completed early. Each Complete posts the normal "consultation completed" line to student 21's chat. Not run: `npm run build` (area 13 UAT on the shared dev server); the Consultations page and Myanmar not checked live.
 
 ## 2026-12-09 — 21 Employers retro
 
@@ -115,6 +131,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 
 - `threadOf` (`src/lib/server/inbox.ts`): a thread is no longer Waiting when a staff-caused event (consultation booked, moved, cancelled, completed or missed, plan sent or confirmed by staff, paper approved or fix requested; payload has `actorId`) is newer than the student's last message. `chatMessageOf` marks these with `staffEvent`. Student and system events (student booking, plan change request, paper received, introduction) and deleted events change nothing; the preview is still the last real message. The Today page's Chat replies use the same read.
 - Validation: typecheck, lint (one existing warning), 1368 tests pass (new: staff event ends Waiting, newer student message restores it, deleted event answers nothing, `staffEvent` flag).
+
+## 2026-12-08 — Sidebar: badges only where staff must act (admin)
+
+- `AppSidebar.tsx`: the Students badge (total active students) is gone; only Today (Do first queue rows) and Inbox (Chat replies) show a count, and a zero shows nothing. `counts.students` is still in the dashboard read. 20 doc updated.
+- Today badge: `counts.queue` now counts only Overdue, Today and No next action rows; Tomorrow and Later stay in the queue but not in the badge. Tests and 20 doc updated.
+- Validation: typecheck, tests. Not checked in a browser.
 
 ## 2026-12-08 — 16.2 Staff deactivate and reactivate students (admin)
 
