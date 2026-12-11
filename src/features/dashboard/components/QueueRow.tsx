@@ -118,7 +118,7 @@ export function QueueRow({ row, now }: { row: DashboardRow; now: number }) {
   return (
     <li
       className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 xl:grid xl:grid-cols-[12rem_10rem_minmax(0,1fr)_6rem_5rem_14rem] xl:gap-x-3 xl:px-4",
+        "flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 xl:grid xl:grid-cols-[8rem_9rem_minmax(0,1fr)_6rem_5rem_10rem] xl:gap-x-3 xl:px-4",
       )}
     >
       <p className="order-1 min-w-0 text-sm xl:order-none">

@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — Small fix: Do first rows give the task column room on desktop
+
+- `QueueRow.tsx`: the one-line desktop row (`xl`) had fixed columns of 12 + 10 + 6 + 5 + 14 rem, so at 1280 px with the sidebar the task column ("Write the plan · …") got about 50 px and broke every few letters. Now 8 + 9 + 6 + 5 + 10 rem: the task column gets 194 px at 1280 px. Long action labels ("Open in Consultations", Myanmar) wrap inside the button as before; the two-line rows below 1280 px are unchanged.
+- Checks: on a clean copy of HEAD plus this file: typecheck, 1732 tests, 0 failed, build. Lint passes. In the shared checkout, typecheck and 5 tests fail in another session's uncommitted inbox and dashboard server work, not in this file. Signed in as the UAT admin at 1100, 1280 and 1536 px.
+
 ## 2026-12-11 — Small fix: Inbox composer is one pill, like the mobile chat
 
 - User's ask: "make the chat of the admin to send group like mobile but keep ... for more actions". `Composer.tsx` now draws attach, text, emoji and a round arrow Send inside one bordered `bg-card` pill (mobile `40255c2` one-pill composer, in admin tokens); Send is grey while disabled, a check while editing, a spinner while sending, and keeps its "Send" / "Save" / "Sending…" name as `aria-label` and title. The separate text Send button is gone, so the placeholder no longer clips at 375 px (Myanmar wraps to a second line). `EmojiPicker.tsx` button matches the pill's round 40 px buttons. The per-message "…" menu and the badge row (Ask for a file, Book a call, Share a guide, Templates) are unchanged.
