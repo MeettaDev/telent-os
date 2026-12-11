@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-11 — 19 Notifications retro
+
+- Keep: a reviewer recheck after every fix round and after any library or native change (caught the Android manifest color conflict before any build); security re-reads the push template whenever more text leaves the app.
+- Slowed us: telent-os 19.1 sat uncommitted two days and got tangled with four other changes (hand split, three fixes committed with it); notify-kit was built and reviewed before switching to expo-notifications; the iOS path-space fix was rediscovered by failing builds.
+- Changes: `/build-feature` commits a step in every repo at once when its review passes, adds the recheck rule, and skips ui when a step's only visual work is image assets; `docs/grill-checklist.md` adds "Devices and libraries" (a library already in `package.json` first, real-device checks before UAT passes, what a locked, shared or signed-out phone shows); workspace `AGENTS.md` names the two iOS scripts and the exact quoting; `ROADMAP.md` Next rewritten, reminders for the 19.2 phone checks and the orphaned telent-os work.
+
 ## 2026-12-11 — 19 Notifications: staff bell, Notify the student, pushes (admin)
 
 - Staff bell: a Notifications row above Settings in the sidebar (unread count) and the `/notifications` page with All / Unread, a Messages section for waiting chats, Load more and Mark all as read (`src/features/notifications/`, `GET /api/notifications`, `src/lib/server/notifications.ts`). Rows go to the owner, else all active staff, read per staff (`notification_reads`). The mock header bell is gone.
