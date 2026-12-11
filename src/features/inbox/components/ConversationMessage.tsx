@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { pickText, yangonDayText } from "../lib/ask-file";
 import { attachmentLabel } from "../lib/attachment-label";
 import { timeLabel } from "../lib/format";
-import type { ThreadMessage } from "../lib/messages";
+import { runPlace, type ThreadMessage } from "../lib/messages";
 import type { useThread } from "../hooks/useThread";
 import { ActionCard } from "./ActionCard";
 import { GuideCard } from "./GuideCard";
@@ -80,12 +81,16 @@ export function ConversationMessage({ message: m, thread, nameOf, studentId, see
     );
   }
   const canAct = m.state === "sent" && !m.deleted;
+  const { joinAbove, joinBelow } = runPlace(thread.messages, m.id);
   return (
-    <div id={`msg-${m.id}`} className="flex flex-col">
+    // A run stacks tight: the list's gap shrinks to 2px above a joined bubble.
+    <div id={`msg-${m.id}`} className={cn("flex flex-col", joinAbove && "-mt-2 sm:-mt-2.5")}>
       <MessageBubble
         text={m.text}
         from={m.fromStudent ? "student" : "staff"}
         meta={`${nameOf(m.senderId)} · ${timeLabel(m.at, locale)}`}
+        joinAbove={joinAbove}
+        joinBelow={joinBelow}
         seenLabel={seen ? t.seen : undefined}
         editedLabel={m.edited ? t.edited : undefined}
         deletedLabel={m.deleted ? t.messageDeleted : undefined}

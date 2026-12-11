@@ -248,6 +248,30 @@ export function buildThreadItems(messages: ThreadMessage[]): ThreadItem[] {
   });
 }
 
+const RUN_GAP_MS = 2 * 60 * 1000;
+const isBubble = (m: ThreadMessage) => !m.event && m.action?.kind !== "file_request" && m.action?.kind !== "guide";
+
+/** Two neighbouring bubbles from the same sender, on the same day and within 2 minutes, stack as one run (as on mobile). */
+export function sameRun(a: ThreadMessage | undefined, b: ThreadMessage | undefined): boolean {
+  if (!a || !b || !isBubble(a) || !isBubble(b) || a.senderId !== b.senderId || dayKey(a.at) !== dayKey(b.at)) return false;
+  return Math.abs(a.at.getTime() - b.at.getTime()) <= RUN_GAP_MS;
+}
+
+export type RunPlace = { joinAbove: boolean; joinBelow: boolean };
+const runCache = new WeakMap<ThreadMessage[], Map<string, RunPlace>>();
+
+/** Where a message sits in its run; worked out once per messages array. */
+export function runPlace(messages: ThreadMessage[], id: string): RunPlace {
+  let places = runCache.get(messages);
+  if (!places) {
+    places = new Map(
+      messages.map((m, i) => [m.id, { joinAbove: sameRun(messages[i - 1], m), joinBelow: sameRun(m, messages[i + 1]) }]),
+    );
+    runCache.set(messages, places);
+  }
+  return places.get(id) ?? { joinAbove: false, joinBelow: false };
+}
+
 /** The newest staff message the student has read: "Seen" goes under it. */
 export function lastSeenStaffId(messages: ThreadMessage[]): string | undefined {
   return messages.findLast((m) => !m.fromStudent && !m.deleted && m.state === "sent" && m.senderId !== "meetta" && m.seen)?.id;

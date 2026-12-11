@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachmentsOf, buildThreadItems, buildThreadMessages, lastSeenStaffId, isAlreadyExists, sendVerdict, type StreamMessageLike } from "./messages";
+import { attachmentsOf, buildThreadItems, buildThreadMessages, lastSeenStaffId, isAlreadyExists, runPlace, sendVerdict, type StreamMessageLike } from "./messages";
 
 const student: StreamMessageLike = { id: "s1", text: "Hi", type: "regular", created_at: "2026-08-10T09:00:00Z", user: { id: "9" } };
 const staff: StreamMessageLike = {
@@ -119,4 +119,24 @@ test("an unsent message with files shows its uploads and state", () => {
   const entry = { id: "e1", text: "", at: new Date(0), failed: true, files: [file] };
   const [m] = buildThreadMessages([], [entry], "3", "9", 0);
   assert.deepEqual(m.uploads.map((u) => [u.name, u.status, u.progress]), [["a.pdf", "failed", 0.4]]);
+});
+
+test("bubbles from one sender within 2 minutes stack as a run; another sender or a gap breaks it", () => {
+  const at = (minute: number) => `2026-08-10T09:${String(minute).padStart(2, "0")}:00Z`;
+  const msg = (id: string, user: string, minute: number, extra: Partial<StreamMessageLike> = {}): StreamMessageLike => ({
+    id, text: id, type: "regular", created_at: at(minute), user: { id: user }, ...extra,
+  });
+  const messages = buildThreadMessages(
+    [msg("a", "9", 0), msg("b", "9", 1), msg("c", "9", 2), msg("d", "3", 2), msg("e", "4", 3), msg("f", "4", 9)],
+    [], "3", "9", 0,
+  );
+  const places = messages.map((m) => runPlace(messages, m.id));
+  assert.deepEqual(places, [
+    { joinAbove: false, joinBelow: true },
+    { joinAbove: true, joinBelow: true },
+    { joinAbove: true, joinBelow: false },
+    { joinAbove: false, joinBelow: false },
+    { joinAbove: false, joinBelow: false },
+    { joinAbove: false, joinBelow: false },
+  ]);
 });

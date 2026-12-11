@@ -7,6 +7,10 @@ type Props = {
   from: "student" | "staff";
   /** Staff: "Hsu Wai · 08:40" above the bubble ("Meetta · 08:40" for system). Student: "May Zin · 09:12" under it. */
   meta: string;
+  /** Stacked under an earlier bubble of the same run: the corner facing it tightens. */
+  joinAbove?: boolean;
+  /** Another bubble of the run follows: this corner tightens and the name and time wait for the last one. */
+  joinBelow?: boolean;
   /** "Seen" under a staff message once the student read it. */
   seenLabel?: string;
   editedLabel?: string;
@@ -27,6 +31,8 @@ export function MessageBubble({
   text,
   from,
   meta,
+  joinAbove,
+  joinBelow,
   seenLabel,
   editedLabel,
   deletedLabel,
@@ -38,10 +44,11 @@ export function MessageBubble({
   actions,
 }: Props) {
   const staff = from === "staff";
-  const metaLine = [meta, editedLabel, seenLabel].filter(Boolean).join(" · ");
-  const metaNode = (
+  // A run shows the name and time once, under its last bubble; Seen always keeps them.
+  const metaLine = [joinBelow && !seenLabel ? undefined : meta, editedLabel, seenLabel].filter(Boolean).join(" · ");
+  const metaNode = metaLine ? (
     <p className="text-xs text-muted-foreground wrap-anywhere">{metaLine}</p>
-  );
+  ) : null;
   return (
     <div
       className={cn(
@@ -55,6 +62,8 @@ export function MessageBubble({
           className={cn(
             "w-fit min-w-0 max-w-full rounded-3xl px-4 py-2.5 text-[15px] leading-6 sm:px-5 sm:py-3",
             staff ? "bg-primary-tint" : "bg-muted",
+            joinAbove && (staff ? "rounded-tr-md" : "rounded-tl-md"),
+            joinBelow && (staff ? "rounded-br-md" : "rounded-bl-md"),
             sending && "opacity-50",
           )}
         >
