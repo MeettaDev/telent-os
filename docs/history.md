@@ -10,6 +10,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Checks: typecheck, lint (0 errors), 1778 tests, `npm run build`. Review: security no blocking (N1, N2, N4 fixed, N3 audit-table follow-up for feature 15); edge-cases 1 blocking (Korean names on mobile, fixed) and 8 non-blocking (fixed or accepted); ui no blocking. Test rows `uat_route_1` and `uat_route_2`. UAT: the uat agent was stopped by the user mid-run (it had renamed `d4`; restored to the original text, version stays 6); the user ran the UAT themselves and it passed 2026-12-14.
 - Follow-ups: move `catalog.route_create` to the staff audit table with feature 15; Students route groups and Employers for new routes if staff want them; wider popup for route dropdowns needs a `popupClassName` prop on the shared dropdowns.
 
+## 2026-12-14 — 24.2 Programs list, program first
+
+- User's ask: show program data first in the Programs list, university later. Columns now: Program (degree under it), Type (program type badge, route name under it), Departments, Visa, TOPIK, Deadline, Status, University (Korean name under it, link), Last checked, row menu. Default order is route, then program name, then university (was university first). Search also matches the program name. `programType` is a new field on the list row only (from `routes.program_type`); the university page rows are unchanged. Table text and padding tightened: at 1280 px it scrolls about 203 px sideways (was about 357).
+- Checks: typecheck, lint (only the old `_omit` warning), 1643 tests passed, `npm run build` passed. Browser (ui): column order, Type badge matches every route, default order, search by program name, English and Myanmar, light and dark.
+- Not covered: no separate security or edge-cases pass (read-only change on the same staff-only endpoint; no new write path, no schema change); Myanmar search placeholder clips at 375 px.
+
 ## 2026-12-14 — Docs: catalog structure and 24.2 planned
 
 - User's ask: describe the flow and database structure of programs and routes, and show programs first in the Programs list. Checked the live database and the Data Sheet (tabs 12 and 13): the catalog already matches the sheet (144 programs, nine routes); the 137 empty program bank-proof amounts are by design (route amount is the fallback) and the database has 7 extra programs.

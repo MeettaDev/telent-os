@@ -1967,7 +1967,7 @@
   "universityWorkspace": {
     "programsPage": {
       "description": "Every program across all universities. Search, filter, add, edit and retire programs here.",
-      "search": "Search by university or department",
+      "search": "Search by program, university or department",
       "clearSearch": "Clear search",
       "searching": "Updating search",
       "filterLabel": "Filter programs",
@@ -1977,6 +1977,8 @@
       "allVisas": "All visas",
       "filters": { "all": "All", "needsCheck": "Needs check", "noFields": "No fields", "retired": "Retired" },
       "columns": {
+        "program": "Program",
+        "type": "Type",
         "university": "University",
         "route": "Route",
         "visa": "Visa",
@@ -1987,6 +1989,9 @@
         "status": "Status",
         "checked": "Last checked",
         "actions": "Actions"
+      },
+      "types": {
+        "caregiver": "Caregiver", "E-7-M": "E-7-M", "root": "Root", "metro": "Regional visa", "general": "General", "GKS": "GKS scholarship"
       },
       "status": { "confirmed": "Confirmed", "needsCheck": "Needs check", "retired": "Retired" },
       "add": "Add program",

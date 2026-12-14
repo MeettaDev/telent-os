@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  catalogProgramListRowSchema,
+  catalogProgramSchema,
   catalogUniversityHistoryPageSchema,
   createRouteInputSchema,
   historyQuerySchema,
@@ -251,6 +253,16 @@ test("programListQuerySchema: bad values fall back instead of failing", () => {
       filter: "all",
     },
   );
+});
+
+// 24.2: the list row carries the route's program type; the university page row does not.
+
+test("catalogProgramListRowSchema: programType is a string or null and required", () => {
+  const programType = catalogProgramListRowSchema.shape.programType;
+  assert.equal(programType.parse("caregiver"), "caregiver");
+  assert.equal(programType.parse(null), null);
+  assert.equal(programType.safeParse(undefined).success, false);
+  assert.equal("programType" in catalogProgramSchema.shape, false);
 });
 
 // 25.1: route identity (names, program type, degrees) on add and on the 17.2 save.

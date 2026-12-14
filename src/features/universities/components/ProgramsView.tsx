@@ -46,14 +46,14 @@ import { ProgramDialog } from "./ProgramDialog";
 
 const filters: ProgramFilter[] = ["all", "needsCheck", "noFields", "retired"];
 const columns = [
-  "university",
-  "route",
-  "visa",
-  "degree",
+  "program",
+  "type",
   "departments",
+  "visa",
   "topik",
   "deadline",
   "status",
+  "university",
   "checked",
 ] as const;
 
@@ -230,7 +230,7 @@ export function ProgramsView() {
                 }}
               />
             </div>
-            <div className="relative w-full min-w-0 sm:w-96">
+            <div className="relative w-full min-w-0 sm:w-[26rem]">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
@@ -299,7 +299,7 @@ export function ProgramsView() {
               <TableSkeleton
                 rows={pageSize}
                 label={title}
-                className="min-w-7xl"
+                className="min-w-5xl"
                 compact
                 columns={[
                   ...columns.map((key) => ({
@@ -308,7 +308,7 @@ export function ProgramsView() {
                       | "badge"
                       | "text",
                     width:
-                      key === "university"
+                      key === "program" || key === "university"
                         ? "w-40"
                         : key === "departments"
                           ? "w-32"
@@ -324,7 +324,11 @@ export function ProgramsView() {
               />
             ) : (
               <>
-                <Table className="min-w-7xl" aria-label={title} compact>
+                <Table
+                  className="min-w-5xl text-sm [&>thead>tr>th]:px-3 [&>tbody>tr>td]:px-3"
+                  aria-label={title}
+                  compact
+                >
                   <TableHeader>
                     <TableRow>
                       {columns.map((key) => (
@@ -343,30 +347,34 @@ export function ProgramsView() {
                           key={row.id}
                           className={cn(retired && "text-muted-foreground")}
                         >
-                          <TableCell className="min-w-48">
-                            <Link
-                              href={
-                                "/universities/" +
-                                encodeURIComponent(row.universityId)
-                              }
-                              className="font-semibold wrap-anywhere text-foreground hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              {row.universityName}
-                            </Link>
-                            <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
-                              {row.universityNameKo || "—"}
+                          <TableCell className="min-w-44">
+                            <p className="font-semibold wrap-anywhere">
+                              {row.name || "—"}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {label(t.degrees, row.degree)}
                             </p>
                           </TableCell>
-                          <TableCell className="min-w-44">{routeName(row.routeId)}</TableCell>
-                          <TableCell>{visaCode(row.visaId)}</TableCell>
-                          <TableCell>{label(t.degrees, row.degree)}</TableCell>
-                          <TableCell className="min-w-44 max-w-56 wrap-anywhere">
+                          <TableCell className="min-w-28">
+                            {row.programType ? (
+                              <Badge variant="secondary" className="text-xs">
+                                {label(p.types, row.programType)}
+                              </Badge>
+                            ) : (
+                              "—"
+                            )}
+                            <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
+                              {routeName(row.routeId)}
+                            </p>
+                          </TableCell>
+                          <TableCell className="min-w-24 max-w-48 wrap-anywhere">
                             {row.departments.length
                               ? row.departments.length > 2
                                 ? `${row.departments.slice(0, 2).join(", ")} +${row.departments.length - 2}`
                                 : row.departments.join(", ")
                               : "—"}
                           </TableCell>
+                          <TableCell>{visaCode(row.visaId)}</TableCell>
                           <TableCell>{topik(row)}</TableCell>
                           <TableCell className="whitespace-nowrap">
                             {formatDate(row.deadline)}
@@ -395,6 +403,20 @@ export function ProgramsView() {
                                 </Badge>
                               )}
                             </div>
+                          </TableCell>
+                          <TableCell className="min-w-36">
+                            <Link
+                              href={
+                                "/universities/" +
+                                encodeURIComponent(row.universityId)
+                              }
+                              className="font-semibold wrap-anywhere text-foreground hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {row.universityName}
+                            </Link>
+                            <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
+                              {row.universityNameKo || "—"}
+                            </p>
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
                             {formatDate(row.checkedAt)}

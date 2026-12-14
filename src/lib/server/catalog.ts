@@ -144,6 +144,7 @@ const studentSchema = z.object({
 });
 const routeSchema = z.object({
   id: z.string(),
+  programType: z.string(),
   active: z.boolean(),
   educationLevels: z.array(z.string()).nullable(),
   minTopik: amount,
@@ -206,7 +207,7 @@ const dbReader: CatalogReader = {
       LEFT JOIN users e ON e.id = p.updated_by
     WHERE ${universityId ?? null}::bigint IS NULL OR p.university_id = ${universityId ?? null}::bigint`,
   routes: () => db.$queryRaw<unknown[]>`
-    SELECT r.id, r.active, r.education_levels AS "educationLevels",
+    SELECT r.id, r.program_type::text AS "programType", r.active, r.education_levels AS "educationLevels",
       r.min_topik::text AS "minTopik", r.bank_proof_regional_krw::text AS "bankProofRegionalKrw",
       r.bank_proof_capital_krw::text AS "bankProofCapitalKrw", r.sort_order AS "sortOrder"
     FROM routes r`,
@@ -481,9 +482,10 @@ const programFilters: Record<ProgramFilter, (program: Program) => boolean> = {
 };
 
 /**
- * 24.1: one page of programs across every university, by university name, then route order,
- * degree and id. Route and visa narrow rows and chip counts; the search (university English or
- * Korean name, or a department, any case) narrows rows only.
+ * 24.1, 24.2: one page of programs across every university, by route sort order (no route last),
+ * then program name, university name and id. Route and visa narrow rows and chip counts; the
+ * search (program name, university English or Korean name, or a department, any case) narrows
+ * rows only. Each row carries its route's program type (null without a known route).
  */
 export async function listPrograms(
   query: ProgramListQuery,
@@ -492,9 +494,10 @@ export async function listPrograms(
   const { universities, programs, routes } = await readAll(reader);
   // shortcut: a few hundred programs, so all are read and filtered here, not in SQL.
   const byId = new Map(universities.map((u) => [u.id, u]));
-  const routeIndex = new Map(routes.map((route, i) => [route.id, i]));
+  const routeById = new Map(routes.map((route, i) => [route.id, { route, i }]));
   const index = (routeId: string | null) =>
-    routeIndex.get(routeId ?? "") ?? Infinity;
+    routeById.get(routeId ?? "")?.i ?? Infinity;
+  const lower = (text: string) => text.toLowerCase();
   // Each program with its university, under the route and visa dropdowns.
   const inDropdowns = programs.flatMap((program) => {
     const university = byId.get(program.universityId);
@@ -513,18 +516,18 @@ export async function listPrograms(
     .filter(
       ({ program, university }) =>
         !search ||
-        [university.name, university.nameKo, ...program.departments].some(
-          (text) => text?.normalize("NFC").toLowerCase().includes(search),
-        ),
+        [
+          program.name,
+          university.name,
+          university.nameKo,
+          ...program.departments,
+        ].some((text) => text?.normalize("NFC").toLowerCase().includes(search)),
     )
     .sort(
       (a, b) =>
-        a.university.name
-          .toLowerCase()
-          .localeCompare(b.university.name.toLowerCase()) ||
-        Number(a.university.id) - Number(b.university.id) ||
         index(a.program.routeId) - index(b.program.routeId) ||
-        byDegree(a.program.degree, b.program.degree) ||
+        lower(a.program.name).localeCompare(lower(b.program.name)) ||
+        lower(a.university.name).localeCompare(lower(b.university.name)) ||
         a.program.id.localeCompare(b.program.id),
     );
   const start = (query.page - 1) * query.pageSize;
@@ -533,6 +536,8 @@ export async function listPrograms(
       .slice(start, start + query.pageSize)
       .map(({ program, university }) => ({
         ...catalogProgram(program, routes),
+        programType:
+          routeById.get(program.routeId ?? "")?.route.programType ?? null,
         universityId: university.id,
         universityName: university.name,
         universityNameKo: university.nameKo,

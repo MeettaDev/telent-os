@@ -234,7 +234,7 @@ const optionalId = z
   .default(null);
 export const programListQuerySchema = z.object({
   ...pageQuery,
-  /** University English or Korean name, or a department name. */
+  /** Program name, university English or Korean name, or a department name. */
   q: z.string().max(100).catch(""),
   routeId: optionalId,
   /** visas.id. */
@@ -242,12 +242,14 @@ export const programListQuerySchema = z.object({
   filter: programFilterSchema.catch("all"),
 });
 export const catalogProgramListRowSchema = catalogProgramSchema.extend({
+  /** The route's routes.program_type; null when the program has no route or it is gone. */
+  programType: z.string().nullable(),
   universityId: z.string(),
   universityName: z.string(),
   universityNameKo: z.string().nullable(),
 });
 export const catalogProgramPageSchema = z.object({
-  /** By university name, then route sort_order, degree and id. */
+  /** By route sort_order (no route last), then program name, university name and id. */
   rows: z.array(catalogProgramListRowSchema),
   ...pageEnvelope,
   /** Chip counts under the route and visa dropdowns; they ignore the search. */

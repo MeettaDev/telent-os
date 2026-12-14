@@ -14,6 +14,7 @@ before(async () => {
 const routes = [
   {
     id: "d4",
+    programType: "root",
     active: true,
     educationLevels: ["highSchool"],
     minTopik: null,
@@ -23,6 +24,7 @@ const routes = [
   },
   {
     id: "bachelor",
+    programType: "general",
     active: true,
     educationLevels: ["highSchool", "university"],
     minTopik: "3.0",
@@ -32,6 +34,7 @@ const routes = [
   },
   {
     id: "gks",
+    programType: "GKS",
     active: false,
     educationLevels: [],
     minTopik: null,
@@ -1143,32 +1146,33 @@ const withRetired = (): CatalogReader => ({
 });
 const ids = (page: { rows: { id: string }[] }) => page.rows.map((r) => r.id);
 
-test("listPrograms: live programs by university name, then route order and degree, with university names", async () => {
+test("listPrograms: live programs by route order (no route last), then program name, with program type and university names", async () => {
   const page = await catalog.listPrograms(programQuery, withRetired());
   assert.deepEqual(ids(page), [
-    "p-ajou-none",
     "p-busan-ba",
     "p-busan-ma",
     "p-busan-gks",
+    "p-ajou-none",
   ]);
   assert.deepEqual(
     page.rows.map((row) => [
+      row.programType,
       row.universityId,
       row.universityName,
       row.universityNameKo,
     ]),
     [
-      ["1", "Ajou University", null],
-      ["2", "busan University", "부산대학교"],
-      ["2", "busan University", "부산대학교"],
-      ["2", "busan University", "부산대학교"],
+      ["general", "2", "busan University", "부산대학교"],
+      ["general", "2", "busan University", "부산대학교"],
+      ["GKS", "2", "busan University", "부산대학교"],
+      [null, "1", "Ajou University", null],
     ],
   );
   assert.deepEqual(
     [page.total, page.page, page.pageSize, page.counts],
     [4, 1, 10, { all: 4, needsCheck: 2, noFields: 1, retired: 1 }],
   );
-  const ba = page.rows[1];
+  const ba = page.rows[0];
   assert.deepEqual(
     [
       ba?.minTopik,
@@ -1182,7 +1186,56 @@ test("listPrograms: live programs by university name, then route order and degre
     [3, 18000000, 16000000, 0, true, "2026-11-30T06:38:12.788Z", 4],
   );
   // An unset confirmed flag is false (needs check).
-  assert.equal(page.rows[2]?.confirmed, false);
+  assert.equal(page.rows[1]?.confirmed, false);
+});
+
+test("listPrograms: same route sorts by program name (any case), then university name, then id; unknown route has no type", async () => {
+  const row = (
+    id: string,
+    universityId: string,
+    name: string,
+    routeId: string | null,
+  ) => ({
+    ...programs[3],
+    id,
+    universityId,
+    name,
+    routeId,
+  });
+  const reader: CatalogReader = {
+    ...fakeReader(),
+    programs: async () => [
+      row("p-z", "2", "banana", "bachelor"),
+      row("p-y", "2", "Apple", "bachelor"),
+      row("p-x", "2", "apple", "bachelor"),
+      row("p-w", "1", "apple", "bachelor"),
+      row("p-v", "1", "Zoo", "d4"),
+      row("p-u", "1", "Aa", "gone"),
+      row("p-t", "1", "Ab", null),
+    ],
+  };
+  const page = await catalog.listPrograms(programQuery, reader);
+  assert.deepEqual(ids(page), [
+    "p-v",
+    "p-w",
+    "p-x",
+    "p-y",
+    "p-z",
+    "p-u",
+    "p-t",
+  ]);
+  assert.deepEqual(
+    page.rows.map((r) => r.programType),
+    ["root", "general", "general", "general", "general", null, null],
+  );
+});
+
+test("listPrograms: the university page rows carry no program type", async () => {
+  const university = await catalog.getUniversity("2", fakeReader());
+  assert.equal(
+    university?.programs.some((p) => "programType" in p),
+    false,
+  );
 });
 
 test("listPrograms: each chip filters the rows; counts stay the same", async () => {
@@ -1246,7 +1299,7 @@ test("listPrograms: route and visa narrow the rows and the chip counts", async (
   });
 });
 
-test("listPrograms: search matches university English or Korean name or a department, any case; counts ignore it", async () => {
+test("listPrograms: search matches program name, university English or Korean name or a department, any case; counts ignore it", async () => {
   const search = async (q: string, filter: "all" | "retired" = "all") =>
     catalog.listPrograms({ ...programQuery, q, filter }, withRetired());
   assert.deepEqual(ids(await search("  AJOU ")), ["p-ajou-none"]);
@@ -1260,7 +1313,14 @@ test("listPrograms: search matches university English or Korean name or a depart
   assert.deepEqual(ids(await search("korean", "retired")), ["p-busan-retired"]);
   // Decomposed Hangul matches the stored composed form.
   assert.deepEqual(ids(await search("부산".normalize("NFD"))).length, 3);
-  // Not the city, program name or note.
+  // The program's own name.
+  assert.deepEqual(ids(await search("business ADMIN")), ["p-busan-ba"]);
+  assert.deepEqual(ids(await search("program")), [
+    "p-busan-ma",
+    "p-busan-gks",
+    "p-ajou-none",
+  ]);
+  // Not the city or note.
   assert.deepEqual(ids(await search("Fall only")), []);
   const none = await search("%");
   assert.deepEqual([ids(none), none.total], [[], 0]);

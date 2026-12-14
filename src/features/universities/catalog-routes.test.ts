@@ -117,6 +117,7 @@ const reader: CatalogReader = {
     return [
       {
         id: "root",
+        programType: "root",
         active: true,
         educationLevels: ["highSchool"],
         minTopik: "3.0",
@@ -649,8 +650,9 @@ test("staff get 200 with the programs page shape, no-store", async () => {
         row.universityName,
         row.universityNameKo,
         row.routeBankProofKrw,
+        row.programType,
       ]),
-      [["p1", "7", "Busan University", null, 16000000]],
+      [["p1", "7", "Busan University", null, 16000000, "root"]],
     );
     assert.deepEqual(
       [page.total, page.page, page.pageSize, page.counts],
