@@ -305,8 +305,7 @@ export function ProgramsView() {
                   ...columns.map((key) => ({
                     label: p.columns[key],
                     placeholder: (key === "status" ? "badge" : "text") as
-                      | "badge"
-                      | "text",
+                      "badge" | "text",
                     width:
                       key === "program" || key === "university"
                         ? "w-40"
@@ -348,12 +347,21 @@ export function ProgramsView() {
                           className={cn(retired && "text-muted-foreground")}
                         >
                           <TableCell className="min-w-44">
-                            <p className="font-semibold wrap-anywhere">
-                              {row.name || "—"}
-                            </p>
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              {label(t.degrees, row.degree)}
-                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditing(row);
+                                setDialogOpen(true);
+                              }}
+                              className="block cursor-pointer rounded-sm text-left hover:text-primary-hover focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <span className="block font-semibold wrap-anywhere hover:underline">
+                                {row.name || "—"}
+                              </span>
+                              <span className="mt-0.5 block text-xs text-muted-foreground">
+                                {label(t.degrees, row.degree)}
+                              </span>
+                            </button>
                           </TableCell>
                           <TableCell className="min-w-28">
                             {row.programType ? (

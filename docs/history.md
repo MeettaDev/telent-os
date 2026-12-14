@@ -10,6 +10,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Checks: typecheck, lint (0 errors), 1778 tests, `npm run build`. Review: security no blocking (N1, N2, N4 fixed, N3 audit-table follow-up for feature 15); edge-cases 1 blocking (Korean names on mobile, fixed) and 8 non-blocking (fixed or accepted); ui no blocking. Test rows `uat_route_1` and `uat_route_2`. UAT: the uat agent was stopped by the user mid-run (it had renamed `d4`; restored to the original text, version stays 6); the user ran the UAT themselves and it passed 2026-12-14.
 - Follow-ups: move `catalog.route_create` to the staff audit table with feature 15; Students route groups and Employers for new routes if staff want them; wider popup for route dropdowns needs a `popupClassName` prop on the shared dropdowns.
 
+## 2026-12-14 — Small fix: click a program to open its edit dialog
+
+- User's ask: clicking the program on `/programs` opens its Edit dialog. The Program cell (name and degree) in `ProgramsView.tsx` is now a button that opens the same dialog as the row menu's Edit; the University link and the row menu are unchanged. Checks: typecheck, 1643 tests, `npm run build` passed. ux checked in the browser: opens the right program, Escape closes without saving, keyboard focus ring, 375 px in English and Myanmar.
+- The user will send later changes to the Add program dialog (fields to add and remove); not started.
+
 ## 2026-12-14 — 24.2 Programs list, program first
 
 - User's ask: show program data first in the Programs list, university later. Columns now: Program (degree under it), Type (program type badge, route name under it), Departments, Visa, TOPIK, Deadline, Status, University (Korean name under it, link), Last checked, row menu. Default order is route, then program name, then university (was university first). Search also matches the program name. `programType` is a new field on the list row only (from `routes.program_type`); the university page rows are unchanged. Table text and padding tightened: at 1280 px it scrolls about 203 px sideways (was about 357).
