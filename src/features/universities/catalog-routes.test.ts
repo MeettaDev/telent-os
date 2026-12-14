@@ -88,6 +88,7 @@ const reader: CatalogReader = {
       visaId: null,
       degree: "bachelor",
       departments: ["Korean"],
+      departmentsInUse: [],
       fields: [],
       topikRequirement: null,
       minTopik: "3.0",

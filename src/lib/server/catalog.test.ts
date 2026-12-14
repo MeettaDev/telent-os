@@ -128,6 +128,7 @@ const programs = [
     routeId: "gks",
     degree: "bachelor",
     departments: [],
+    departmentsInUse: [],
     fields: [],
     confirmed: false,
     checkedAt: null,
@@ -141,6 +142,7 @@ const programs = [
     visaId: "D-2-2",
     degree: "bachelor",
     departments: ["Business", "Korean"],
+    departmentsInUse: ["Korean"],
     fields: ["business"],
     topikRequirement: "TOPIK 3 or KLI level 3",
     minTopik: "3.0",
@@ -168,6 +170,7 @@ const programs = [
     routeId: "bachelor",
     degree: "master",
     departments: ["Law"],
+    departmentsInUse: [],
     fields: ["law"],
     confirmed: null,
     checkedAt: null,
@@ -179,6 +182,7 @@ const programs = [
     routeId: null,
     degree: null,
     departments: [],
+    departmentsInUse: [],
     fields: ["it"],
     confirmed: true,
     checkedAt: null,
@@ -428,6 +432,7 @@ test("getUniversity returns facts and programs ordered by route sort order, then
     visaId: "D-2-2",
     degree: "bachelor",
     departments: ["Business", "Korean"],
+    departmentsInUse: ["Korean"],
     fields: ["business"],
     topikRequirement: "TOPIK 3 or KLI level 3",
     minTopik: 3,
@@ -1020,7 +1025,7 @@ test("every save, retire and restore statement writes its history row in the sam
   const replies: unknown[][] = [
     [{ id: "7", version: 2, duplicate: false, current: 1 }],
     [{ id: "7", version: 1, duplicate: false, current: null }],
-    [{ id: "p1", version: 2, valid: true, current: 1 }],
+    [{ id: "p1", version: 2, valid: true, current: 1, inUse: [] }],
     [{ version: 3, found: true }],
   ];
   const writer = catalog.createEditWriter(async (query) => {
@@ -1097,45 +1102,107 @@ test("every save, retire and restore statement writes its history row in the sam
     assert.match(text, /SELECT s\.university_id, s\.id,/);
 });
 
-test("a program save keeps a department link that a plan or an employer uses (21.1)", async () => {
+// 26.3: removing a department whose link a plan or an employer uses refuses the whole save.
+
+const editedProgram = (departments: string[]) => ({
+  id: "p1",
+  universityId: BigInt(7),
+  expectedVersion: 1,
+  program: {
+    name: "Korean",
+    routeId: "d4",
+    visaId: null,
+    degree: null,
+    departments,
+    fields: [],
+    topikRequirement: null,
+    minTopik: null,
+    bankProofKrw: null,
+    tuitionKrw: null,
+    applicationFeeKrw: null,
+    deadline: null,
+    rounds: null,
+    selection: null,
+    source: null,
+    note: null,
+    confirmed: false,
+    checkedAt: null,
+  },
+  userId: 5,
+});
+
+test("a program save that would unlink an in-use department is DEPARTMENT_IN_USE with the names, in one statement", async () => {
   const statements: string[] = [];
   const writer = catalog.createEditWriter(async (query) => {
     statements.push(query.text);
-    return [{ id: "p1", version: 2, valid: true, current: 1 }];
+    return [
+      {
+        id: null,
+        version: null,
+        valid: true,
+        current: 1,
+        inUse: ["Global Care", "Law"],
+      },
+    ];
   });
-  await writer.saveProgram({
-    id: "p1",
-    universityId: BigInt(7),
-    expectedVersion: 1,
-    program: {
-      name: "Korean",
-      routeId: "d4",
-      visaId: null,
-      degree: null,
-      departments: [],
-      fields: [],
-      topikRequirement: null,
-      minTopik: null,
-      bankProofKrw: null,
-      tuitionKrw: null,
-      applicationFeeKrw: null,
-      deadline: null,
-      rounds: null,
-      selection: null,
-      source: null,
-      note: null,
-      confirmed: false,
-      checkedAt: null,
-    },
-    userId: 5,
+  assert.deepEqual(await writer.saveProgram(editedProgram(["Korean"])), {
+    departmentsInUse: ["Global Care", "Law"],
   });
-  const unlink =
-    statements[0].match(/unlinked AS \(([\s\S]*?)RETURNING/)?.[1] ?? "";
-  assert.match(unlink, /NOT EXISTS \(SELECT 1 FROM university_assignments a/);
+  assert.equal(statements.length, 1);
+  const [text] = statements;
+  // The check runs in the same statement and gates the row update, so nothing is written.
+  assert.match(text, /in_use AS \(/);
   assert.match(
-    unlink,
-    /NOT EXISTS \(SELECT 1 FROM employer_departments ed\s+WHERE ed\.university_program_department_id = university_program_departments\.id\)/,
+    text,
+    /UPDATE university_programs[\s\S]*AND NOT EXISTS \(SELECT 1 FROM in_use\)/,
   );
+  // The silent keep is gone: the unlink deletes every link no longer listed.
+  const unlink = text.match(/unlinked AS \(([\s\S]*?)RETURNING/)?.[1] ?? "";
+  assert.doesNotMatch(unlink, /university_assignments|employer_departments/);
+});
+
+test("a stale save that would also unlink an in-use department is STALE_VERSION (the dialog refetches)", async () => {
+  const writer = catalog.createEditWriter(async () => [
+    { id: null, version: null, valid: true, current: 3, inUse: ["Law"] },
+  ]);
+  assert.equal(await writer.saveProgram(editedProgram([])), "STALE_VERSION");
+});
+
+test("a program save with nothing in use returns the saved row", async () => {
+  const writer = catalog.createEditWriter(async () => [
+    { id: "p1", version: 2, valid: true, current: 1, inUse: [] },
+  ]);
+  assert.deepEqual(await writer.saveProgram(editedProgram([])), {
+    id: "p1",
+    version: 2,
+  });
+});
+
+test("a plan or employer link added after the statement's snapshot: the FK refusal is DEPARTMENT_IN_USE too", async () => {
+  const statements: string[] = [];
+  const writer = catalog.createEditWriter(async (query) => {
+    statements.push(query.text);
+    if (statements.length === 1)
+      throw pgError("23503", { kind: "ForeignKeyConstraintViolation" });
+    return [{ inUse: ["Global Care"] }];
+  });
+  assert.deepEqual(await writer.saveProgram(editedProgram(["Korean"])), {
+    departmentsInUse: ["Global Care"],
+  });
+  // The second statement only reads which removed links are in use.
+  assert.match(statements[1] ?? "", /in_use AS \(/);
+  assert.doesNotMatch(statements[1] ?? "", /INSERT|UPDATE|DELETE/);
+});
+
+test("an FK refusal with no in-use link removed is thrown, not hidden", async () => {
+  let calls = 0;
+  const writer = catalog.createEditWriter(async () => {
+    calls++;
+    if (calls === 1)
+      throw pgError("23503", { kind: "ForeignKeyConstraintViolation" });
+    return [{ inUse: [] }];
+  });
+  await assert.rejects(writer.saveProgram(editedProgram(["Korean"])), /db/);
 });
 
 // 24.1 Programs page: every program across universities.
@@ -1192,6 +1259,11 @@ test("listPrograms: live programs by route order (no route last), then program n
       ba?.studentCount,
     ],
     [3, 18000000, 16000000, 0, true, "2026-11-30T06:38:12.788Z", 4],
+  );
+  // 26.3: the dialog locks the departments a plan or an employer uses.
+  assert.deepEqual(
+    page.rows.map((row) => row.departmentsInUse),
+    [["Korean"], [], [], []],
   );
   // An unset confirmed flag is false (needs check).
   assert.equal(page.rows[1]?.confirmed, false);

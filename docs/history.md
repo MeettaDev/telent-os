@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-14 — 26.3 Departments: the removal rule
+
+- Where: `saveProgramRow` (`catalog.ts`) no longer silently keeps an in-use department link: removing a department linked to a student plan (`university_assignments`) or an employer (`employer_departments`) refuses the whole save with `DEPARTMENT_IN_USE` and the names; nothing is written. The FK stays the backstop (23503 → the same refusal). Offering rows carry `departmentsInUse`; the offering dialog shows those rows locked (lock icon, reason, no remove), re-locks after a refusal or a stale reload, and locks by row, not by typed value. The picker with inline "Add <name>" is unchanged (17.3).
+- Case handling: a listed name keeps every linked department with the same lower-case name; an unlinked name links the exact-case department first, then the lowest id; a save never renames a global department; the dialog keeps the first-typed casing. Neon had 0 case-twin departments and 0 offerings with case pairs (counted 2026-12-14).
+- Checks: typecheck, lint (0 errors), 1684 tests pass, `npm run build`; 14 real-SQL cases on a local PGlite (scratchpad only; `@electric-sql/pglite` is not a declared dependency). Reviews: security, edge-cases and ui no blocking; all non-blocking fixed except N2 (an unrelated FK error during a concurrent link could read as DEPARTMENT_IN_USE; accepted). ux tested signed in, English and Myanmar, light and dark, 1280 and 375 px, and a live stale-dialog refusal (employer link added while the dialog was open).
+- Test data: offering `baekseok-university-d4-uat-26-3`, departments `uat dept 26.3` and `UAT Dept 26.3 B`, two temporary `employer_departments` rows (employer 13), their links, history rows and program-name row deleted; the orphan program-name row left by the 26.2 test also deleted.
+- Next: 26.4 (grouped department rows, no offering name). Known: Escape in the department picker closes the whole dialog (fixed in 26.4).
+
 ## 2026-12-14 — 26.2 Universities under the route
 
 - Where: route detail (`/routes/[routeId]`) gets a **Universities** section below the settings: `ProgramsView` with a required `routeId` (no Route dropdown, no Type column; search, Visa, chips, paging and URL params kept). **Add university** opens `ProgramDialog` with the route locked (read-only box); Edit can still move an offering to another route. `RoutePreview` reruns after a section write. Screens only: no server, API or schema change (`/api/universities/programs?routeId=` already filtered).

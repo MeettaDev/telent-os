@@ -50,6 +50,8 @@ export const catalogProgramSchema = z.object({
   visaId: z.string().nullable(),
   degree: z.string().nullable(),
   departments: z.array(z.string()),
+  /** 26.3: the departments (a subset, same order) whose link a student plan or an employer uses; they cannot be removed. */
+  departmentsInUse: z.array(z.string()),
   /** fields.field codes. */
   fields: z.array(z.string()),
   topikRequirement: z.string().nullable(),
@@ -774,7 +776,9 @@ export type SaveUniversityResult =
     };
 export type SaveProgramResult =
   | { ok: true; id: string; version: number }
-  | { ok: false; error: "STALE_VERSION" | "INVALID" | "NOT_FOUND" };
+  | { ok: false; error: "STALE_VERSION" | "INVALID" | "NOT_FOUND" }
+  /** 26.3: the save would remove these departments (A to Z), which a plan or an employer uses; nothing was written. */
+  | { ok: false; error: "DEPARTMENT_IN_USE"; departments: string[] };
 /** retireProgram and restoreProgram. */
 export type RetireProgramResult =
   | { ok: true; version: number }

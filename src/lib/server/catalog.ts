@@ -131,6 +131,7 @@ const programSchema = z.object({
   visaId: z.string().nullable(),
   degree: z.string().nullable(),
   departments: z.array(z.string()),
+  departmentsInUse: z.array(z.string()),
   fields: z.array(z.string()),
   topikRequirement: z.string().nullable(),
   minTopik: amount,
@@ -187,9 +188,45 @@ const universityListRowSchema = catalogUniversityRowSchema.extend({
   regionalVisa: z.boolean().nullable(),
 });
 
+/** 26.3: the university_program_departments row aliased pd is used by a student plan or an employer. */
+const pdLinkInUse = sql`(EXISTS (SELECT 1 FROM university_assignments a
+      WHERE a.university_program_department_id = pd.id)
+    OR EXISTS (SELECT 1 FROM employer_departments ed
+      WHERE ed.university_program_department_id = pd.id))`;
+
 /** The route's program from a LEFT JOIN program_types p, or NULL. */
 const programOf = sql`CASE WHEN p.id IS NULL THEN NULL
   ELSE json_build_object('id', p.id, 'nameEn', p.name_en, 'nameMm', p.name_mm) END`;
+
+/** The university page and Programs page rows: one university's programs, or every one (no id). */
+export const programRowsSql = (universityId?: bigint) => sql`
+  SELECT p.id, p.university_id::text AS "universityId", n.name::text AS name,
+    p.route_id AS "routeId", p.visa_id AS "visaId", p.degree,
+    ARRAY(SELECT d.name::text FROM university_program_departments pd
+      JOIN departments d ON d.id = pd.department_id WHERE pd.university_program_id = p.id
+      ORDER BY d.name) AS departments,
+    -- 26.3: links a plan or an employer uses; the save refuses to remove them.
+    ARRAY(SELECT d.name::text FROM university_program_departments pd
+      JOIN departments d ON d.id = pd.department_id WHERE pd.university_program_id = p.id
+        AND ${pdLinkInUse}
+      ORDER BY d.name) AS "departmentsInUse",
+    ARRAY(SELECT f.field::text FROM university_program_fields pf
+      JOIN fields f ON f.id = pf.field_id WHERE pf.university_program_id = p.id
+      ORDER BY f.field) AS fields,
+    p.topik_requirement AS "topikRequirement", p.min_topik::text AS "minTopik",
+    p.bank_proof_krw::text AS "bankProofKrw", p.tuition_krw::text AS "tuitionKrw",
+    p.application_fee_krw::text AS "applicationFeeKrw", p.application_deadline::text AS deadline,
+    p.application_rounds AS rounds, p.selection, p.confirmed, p.checked_at::text AS "checkedAt",
+    p.source, p.note, p.retired_at AS "retiredAt",
+    p.version, p.updated_at AS "updatedAt", e.name::text AS "updatedByName",
+    p.length, p.seats,
+    (SELECT count(DISTINCT j.student_id)::int FROM university_program_departments pd
+      JOIN university_assignments a ON a.university_program_department_id = pd.id
+      JOIN student_journeys j ON j.id = a.journey_id
+      WHERE pd.university_program_id = p.id) AS "studentCount"
+  FROM university_programs p JOIN programs n ON n.id = p.program_id
+    LEFT JOIN users e ON e.id = p.updated_by
+  WHERE ${universityId ?? null}::bigint IS NULL OR p.university_id = ${universityId ?? null}::bigint`;
 
 const dbReader: CatalogReader = {
   universityRows: (query) => db.$queryRaw<unknown[]>(query),
@@ -207,29 +244,8 @@ const dbReader: CatalogReader = {
       )}
     FROM universities u LEFT JOIN users e ON e.id = u.updated_by
     WHERE ${id ?? null}::bigint IS NULL OR u.id = ${id ?? null}::bigint`,
-  programs: (universityId) => db.$queryRaw<unknown[]>`
-    SELECT p.id, p.university_id::text AS "universityId", n.name::text AS name,
-      p.route_id AS "routeId", p.visa_id AS "visaId", p.degree,
-      ARRAY(SELECT d.name::text FROM university_program_departments pd
-        JOIN departments d ON d.id = pd.department_id WHERE pd.university_program_id = p.id
-        ORDER BY d.name) AS departments,
-      ARRAY(SELECT f.field::text FROM university_program_fields pf
-        JOIN fields f ON f.id = pf.field_id WHERE pf.university_program_id = p.id
-        ORDER BY f.field) AS fields,
-      p.topik_requirement AS "topikRequirement", p.min_topik::text AS "minTopik",
-      p.bank_proof_krw::text AS "bankProofKrw", p.tuition_krw::text AS "tuitionKrw",
-      p.application_fee_krw::text AS "applicationFeeKrw", p.application_deadline::text AS deadline,
-      p.application_rounds AS rounds, p.selection, p.confirmed, p.checked_at::text AS "checkedAt",
-      p.source, p.note, p.retired_at AS "retiredAt",
-      p.version, p.updated_at AS "updatedAt", e.name::text AS "updatedByName",
-      p.length, p.seats,
-      (SELECT count(DISTINCT j.student_id)::int FROM university_program_departments pd
-        JOIN university_assignments a ON a.university_program_department_id = pd.id
-        JOIN student_journeys j ON j.id = a.journey_id
-        WHERE pd.university_program_id = p.id) AS "studentCount"
-    FROM university_programs p JOIN programs n ON n.id = p.program_id
-      LEFT JOIN users e ON e.id = p.updated_by
-    WHERE ${universityId ?? null}::bigint IS NULL OR p.university_id = ${universityId ?? null}::bigint`,
+  programs: (universityId) =>
+    db.$queryRaw<unknown[]>(programRowsSql(universityId)),
   routes: () => db.$queryRaw<unknown[]>`
     SELECT r.id, r.program_type::text AS "programType", ${programOf} AS program, r.active,
       r.education_levels AS "educationLevels",
@@ -383,6 +399,7 @@ function catalogProgram(program: Program, routes: Route[]): CatalogProgram {
     visaId: program.visaId,
     degree: program.degree,
     departments: program.departments,
+    departmentsInUse: program.departmentsInUse,
     fields: program.fields,
     topikRequirement: program.topikRequirement,
     minTopik: program.minTopik,
@@ -1073,6 +1090,8 @@ export function freeProgramId(base: string, taken: Iterable<string>): string {
 }
 
 type Saved = { id: string; version: number };
+/** 26.3: the save would unlink these departments (A to Z), which a plan or an employer uses. */
+type DepartmentsInUse = { departmentsInUse: string[] };
 
 export type CatalogEditWriter = {
   /**
@@ -1090,7 +1109,8 @@ export type CatalogEditWriter = {
   /**
    * id null: a new program (new id, programs row, version 1). Else update at expectedVersion.
    * INVALID when the route, visa or a field code is not in the database. Departments and fields
-   * are replaced in the same statement.
+   * are replaced in the same statement. 26.3: when the save would unlink a department that a
+   * student plan or an employer uses, nothing is written and the names come back.
    */
   saveProgram(input: {
     id: string | null;
@@ -1098,7 +1118,9 @@ export type CatalogEditWriter = {
     expectedVersion: number | null;
     program: ProgramInput;
     userId: number;
-  }): Promise<Saved | "STALE_VERSION" | "INVALID" | "NOT_FOUND">;
+  }): Promise<
+    Saved | DepartmentsInUse | "STALE_VERSION" | "INVALID" | "NOT_FOUND"
+  >;
   /** Sets (retired; keeps the first retirement) or clears retired_at and retired_by together, bumping the version. */
   setProgramRetired(input: {
     id: string;
@@ -1265,7 +1287,10 @@ export const dbEditWriter: CatalogEditWriter = createEditWriter(runDb);
  * One statement: checks the route, visa and field codes exist, inserts (programs row + offering at
  * version 1) or updates at expectedVersion, then links departments (by name, any case, creating
  * missing ones) and fields, removing the ones no longer listed, and writes one history row (17.4).
- * Nothing is written unless the offering row is saved. Department and link ids follow the import's
+ * Nothing is written unless the offering row is saved, and it is not saved when a department to
+ * unlink is used by a plan or an employer (26.3; checked in the statement, the FK as backstop).
+ * A listed name keeps the department the offering already links in that case, so a case-only
+ * change is not a removal. Department and link ids follow the import's
  * scheme (meetta-v3 catalog-import-plan.ts): dep-<sha256(name)>, upd-<sha256(program id \0 name)>,
  * 16 hex chars.
  */
@@ -1286,7 +1311,9 @@ async function saveProgramRow(
     p: ProgramInput;
     userId: number;
   },
-): Promise<Saved | "STALE_VERSION" | "INVALID" | "NOT_FOUND"> {
+): Promise<
+  Saved | DepartmentsInUse | "STALE_VERSION" | "INVALID" | "NOT_FOUND"
+> {
   const values = sql`${p.routeId}, ${p.visaId}, ${p.degree}, ${p.topikRequirement},
     ${p.minTopik}::numeric, ${p.bankProofKrw}::bigint, ${p.tuitionKrw}::bigint,
     ${p.applicationFeeKrw}::bigint, ${p.deadline}::date, ${p.rounds}, ${p.selection},
@@ -1308,6 +1335,7 @@ async function saveProgramRow(
           version = version + 1, updated_by = ${userId}::int, updated_at = now()
         WHERE id = ${id} AND university_id = ${universityId}::bigint
           AND version = ${expectedVersion}::int AND (SELECT valid FROM ok)
+          AND NOT EXISTS (SELECT 1 FROM in_use)
         RETURNING *
       ), named AS (
         UPDATE programs SET name = ${p.name} WHERE id IN (SELECT program_id FROM saved)
@@ -1316,31 +1344,51 @@ async function saveProgramRow(
   const before = isNew
     ? sql`NULL::jsonb`
     : sql`(SELECT ${programSnapshot("o", storedProgram("o"))} FROM university_programs o WHERE o.id = s.id)`;
-  // After: the saved row, the new name, every department still linked (new links plus in-use
-  // ones the delete kept) and the listed fields. CTE reads see the old snapshot, hence built here.
+  // Each listed name keeps every department this offering already links under that name, any
+  // case; a name it does not link resolves to the exact-case department, else the lowest id, else
+  // a new one (existing null). in_use = the offering's links outside that list that a plan or an
+  // employer uses.
+  const inUse = sql`listed AS (
+      SELECT w.name FROM unnest(${p.departments}::text[]) AS w(name)
+    ), resolved AS (
+      SELECT w.name, d.id AS existing FROM listed w
+        JOIN departments d ON lower(d.name) = lower(w.name)
+        JOIN university_program_departments x
+          ON x.department_id = d.id AND x.university_program_id = ${id}
+      UNION ALL
+      SELECT w.name, (SELECT d.id FROM departments d WHERE lower(d.name) = lower(w.name)
+          ORDER BY d.name = w.name DESC, d.id LIMIT 1)
+      FROM listed w
+      WHERE NOT EXISTS (SELECT 1 FROM departments d
+        JOIN university_program_departments x
+          ON x.department_id = d.id AND x.university_program_id = ${id}
+        WHERE lower(d.name) = lower(w.name))
+    ), in_use AS (
+      SELECT d.name::text AS name FROM university_program_departments pd
+        JOIN departments d ON d.id = pd.department_id
+      WHERE pd.university_program_id = ${id}
+        AND pd.department_id NOT IN (SELECT existing FROM resolved WHERE existing IS NOT NULL)
+        AND ${pdLinkInUse}
+    )`;
+  const inUseNames = sql`ARRAY(SELECT name FROM in_use ORDER BY name)`;
+  // After: the saved row, the new name, the linked departments and the listed fields. CTE reads
+  // see the old snapshot, hence built here.
   const after = programSnapshot("s", {
     name: sql`${p.name}::text`,
-    departments: sql`ARRAY(SELECT name FROM (
-        SELECT name::text FROM linked_departments
-        UNION SELECT d.name::text FROM university_program_departments pd
-          JOIN departments d ON d.id = pd.department_id
-        WHERE pd.university_program_id = s.id
-          AND pd.department_id NOT IN (SELECT department_id FROM unlinked)
-      ) kept ORDER BY 1)`,
+    departments: sql`ARRAY(SELECT name::text FROM linked_departments ORDER BY 1)`,
     fields: sql`ARRAY(SELECT f.field::text FROM fields f
       WHERE f.field = ANY(${p.fields}::text[]) ORDER BY 1)`,
   });
-  const rows = await run(sql`
+  let rows: unknown[];
+  try {
+    rows = await run(sql`
     WITH ok AS (
       SELECT EXISTS (SELECT 1 FROM routes WHERE id = ${p.routeId})
         AND (${p.visaId}::text IS NULL OR EXISTS (SELECT 1 FROM visas WHERE id = ${p.visaId}))
         AND (SELECT count(*) FROM fields WHERE field = ANY(${p.fields}::text[]))
           = cardinality(${p.fields}::text[]) AS valid
-    ), ${save}, wanted AS (
-      SELECT w.name, (SELECT d.id FROM departments d WHERE lower(d.name) = lower(w.name)
-          ORDER BY d.id LIMIT 1) AS existing
-      FROM unnest(${p.departments}::text[]) AS w(name)
-      WHERE EXISTS (SELECT 1 FROM saved)
+    ), ${inUse}, ${save}, wanted AS (
+      SELECT * FROM resolved WHERE EXISTS (SELECT 1 FROM saved)
     ), created AS (
       INSERT INTO departments (id, name)
       SELECT 'dep-' || left(encode(sha256(convert_to(name, 'UTF8')), 'hex'), 16), name
@@ -1353,12 +1401,6 @@ async function saveProgramRow(
       DELETE FROM university_program_departments
       WHERE university_program_id IN (SELECT id FROM saved)
         AND department_id NOT IN (SELECT id FROM linked_departments)
-        -- shortcut: a department used by a plan stays linked; 04 decides how staff see that
-        AND NOT EXISTS (SELECT 1 FROM university_assignments a
-          WHERE a.university_program_department_id = university_program_departments.id)
-        -- 21.1: an employer's linked department stays too (its FK would refuse the delete)
-        AND NOT EXISTS (SELECT 1 FROM employer_departments ed
-          WHERE ed.university_program_department_id = university_program_departments.id)
       RETURNING department_id
     ), linked AS (
       INSERT INTO university_program_departments (id, university_program_id, department_id)
@@ -1382,12 +1424,30 @@ async function saveProgramRow(
     SELECT (SELECT id FROM saved) AS id, (SELECT version FROM saved) AS version,
       (SELECT valid FROM ok) AS valid,
       (SELECT version FROM university_programs
-        WHERE id = ${id} AND university_id = ${universityId}::bigint) AS current`);
-  const row = oneRow(editRow.extend({ valid: z.boolean() }), rows);
+        WHERE id = ${id} AND university_id = ${universityId}::bigint) AS current,
+      ${inUseNames} AS "inUse"`);
+  } catch (error) {
+    // Backstop: a plan or employer link added after this statement's snapshot makes the FK refuse
+    // the unlink, and the statement rolls back. Read which removed links are in use now.
+    if (!isForeignKeyViolation(error)) throw error;
+    const departmentsInUse = oneRow(
+      z.object({ inUse: z.array(z.string()) }),
+      await run(sql`WITH ${inUse} SELECT ${inUseNames} AS "inUse"`),
+    ).inUse;
+    if (departmentsInUse.length === 0) throw error;
+    return { departmentsInUse };
+  }
+  const row = oneRow(
+    editRow.extend({ valid: z.boolean(), inUse: z.array(z.string()) }),
+    rows,
+  );
   if (row.id !== null && row.version !== null)
     return { id: row.id, version: row.version };
   if (!row.valid) return "INVALID";
   if (row.current === null) return "NOT_FOUND";
+  if (row.current !== expectedVersion) return "STALE_VERSION";
+  if (row.inUse.length > 0) return { departmentsInUse: row.inUse };
+  // A concurrent save bumped the version after this statement's snapshot.
   return "STALE_VERSION";
 }
 
@@ -1455,6 +1515,12 @@ export function createCatalogEditActions(deps: {
         userId,
       });
       if (typeof saved === "string") return { ok: false, error: saved };
+      if ("departmentsInUse" in saved)
+        return {
+          ok: false,
+          error: "DEPARTMENT_IN_USE",
+          departments: saved.departmentsInUse,
+        };
       // The writer stored the history row (17.4); this line is the operational log.
       deps.log(
         `catalog.program_save actor=${userId} program=${saved.id} version=${saved.version}`,

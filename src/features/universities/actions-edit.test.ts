@@ -40,6 +40,8 @@ let requestHeaders: Headers;
 let universities: Map<string, University>;
 let programs: Map<string, Program>;
 let departments: Map<string, string>; // id → name
+/** 26.3: department ids a student plan or an employer uses, per program id. */
+let inUse: Map<string, Set<string>>;
 let logged: string[];
 let actions: CatalogEditActions;
 let catalog: typeof import("@/lib/server/catalog");
@@ -133,6 +135,14 @@ const writer: CatalogEditWriter = {
     )
       return "INVALID";
     if (current && current.version !== expectedVersion) return "STALE_VERSION";
+    // 26.3: unlinking a department a plan or an employer uses refuses the whole save.
+    const keep = new Set(p.departments.map((name) => name.toLowerCase()));
+    const blocked = (current?.departmentIds ?? [])
+      .filter((dep) => inUse.get(current?.id ?? "")?.has(dep))
+      .map((dep) => departments.get(dep) ?? dep)
+      .filter((name) => !keep.has(name.toLowerCase()))
+      .sort();
+    if (blocked.length > 0) return { departmentsInUse: blocked };
     const newId =
       id ??
       catalog.freeProgramId(
@@ -186,6 +196,7 @@ beforeEach(async () => {
   ]);
   programs = new Map();
   departments = new Map([["dep-1", "Korean Language"]]);
+  inUse = new Map();
   logged = [];
   const { createStaffGuards } = await import("@/lib/server/staff");
   actions = catalog.createCatalogEditActions({
@@ -397,6 +408,35 @@ test("an edit replaces departments and fields, bumps the version and renames", a
     [saved?.name, saved?.departments, saved?.fields],
     ["KLEC", ["IT"], []],
   );
+});
+
+test("removing a department a plan or an employer uses is DEPARTMENT_IN_USE with its names; nothing written or logged (26.3)", async () => {
+  await signInAs("admin");
+  const added = await addProgram({ departments: ["Global Care", "Law", "IT"] });
+  assert.ok(added.ok);
+  const saved = programs.get(added.id);
+  inUse.set(added.id, new Set(saved?.departmentIds.slice(0, 2)));
+  logged = [];
+  const edit = (departments: string[]) =>
+    actions.saveProgram({
+      id: added.id,
+      universityId: "7",
+      expectedVersion: 1,
+      program: { ...program, note: "edited", departments },
+    });
+  assert.deepEqual(await edit(["IT"]), {
+    ok: false,
+    error: "DEPARTMENT_IN_USE",
+    departments: ["Global Care", "Law"],
+  });
+  assert.deepEqual(logged, []);
+  assert.deepEqual(programs.get(added.id), saved);
+  // A case-only change keeps it; removing only the unused one saves.
+  assert.deepEqual(await edit(["global care", "Law"]), {
+    ok: true,
+    id: added.id,
+    version: 2,
+  });
 });
 
 test("two edits of the same program version: the second is STALE_VERSION and nothing is overwritten", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useState } from "react";
-import { X } from "lucide-react";
+import { Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,8 @@ type Props = {
   value: string;
   onChange: (value: string) => void;
   onRemove?: () => void;
+  /** Used by a student plan or employer: shown read-only, no remove button. */
+  locked?: boolean;
   /** Names already chosen in other rows. */
   exclude: string[];
   invalid?: boolean;
@@ -33,6 +35,7 @@ export const DepartmentCombobox = forwardRef<HTMLInputElement, Props>(
       value,
       onChange,
       onRemove,
+      locked,
       exclude,
       invalid,
       placeholder,
@@ -62,6 +65,33 @@ export const DepartmentCombobox = forwardRef<HTMLInputElement, Props>(
       onChange(index < matches.length ? matches[index].name : typed);
       setOpen(false);
       setActive(-1);
+    }
+
+    if (locked) {
+      return (
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="relative">
+              <Input
+                {...{ ref }}
+                id={id}
+                readOnly
+                value={value}
+                aria-describedby={`${id}-locked`}
+                className="bg-muted pr-9"
+              />
+              <Lock
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+            </div>
+            <p id={`${id}-locked`} className="text-xs text-muted-foreground">
+              {t.locked}
+            </p>
+          </div>
+          {onRemove && <span aria-hidden="true" className="size-10 shrink-0" />}
+        </div>
+      );
     }
 
     return (

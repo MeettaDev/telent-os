@@ -54,7 +54,7 @@ const schema = z
     visaId: z.string(),
     degree: z.string(),
     departments: z
-      .array(z.object({ value: text(120) }))
+      .array(z.object({ value: text(120), locked: z.boolean().optional() }))
       .refine((list) => list.filter((d) => d.value).length <= 20, "tooMany"),
     fields: z.array(z.string()),
     topikRequirement: text(200),
@@ -86,15 +86,16 @@ const schema = z
     routeId: v.routeId,
     visaId: orNull(v.visaId),
     degree: orNull(v.degree),
-    // Blank rows are dropped; a repeated name is kept once.
+    // Blank rows are dropped; a name repeated in any case is kept once, as first typed.
     departments: [
       ...new Map(
         v.departments
           .map((d) => d.value)
           .filter(Boolean)
-          .map((d) => [d.toLowerCase(), d]),
+          .reverse()
+          .map((d) => [d.toLowerCase(), d] as const),
       ).values(),
-    ],
+    ].reverse(),
     fields: v.fields,
     topikRequirement: orNull(v.topikRequirement),
     minTopik: toNumber(v.minTopik),
@@ -121,7 +122,13 @@ const toForm = (p?: CatalogProgram | null): FormIn => ({
   routeId: p?.routeId ?? "",
   visaId: p?.visaId ?? "",
   degree: p?.degree ?? "",
-  departments: (p?.departments ?? []).map((value) => ({ value })),
+  departments: (p?.departments ?? []).map((value) => ({
+    value,
+    // Rows loaded as in use (by name, any case) are locked.
+    locked: (p?.departmentsInUse ?? []).some(
+      (n) => n.trim().toLowerCase() === value.trim().toLowerCase(),
+    ),
+  })),
   fields: p?.fields ?? [],
   topikRequirement: p?.topikRequirement ?? "",
   minTopik: str(p?.minTopik),
@@ -385,6 +392,25 @@ function ProgramForm({
         void queryClient.invalidateQueries({
           queryKey: universityKeys.programsAll(),
         });
+      } else if (result.error === "DEPARTMENT_IN_USE") {
+        // Stale dialog: lock the named rows in this form (put a removed one back) so
+        // the next save succeeds; the refetch below refreshes the lists behind it.
+        const names = result.departments;
+        const rows = getValues("departments").map((d) => ({ ...d }));
+        for (const name of names) {
+          const key = name.trim().toLowerCase();
+          const same = (d: { value: string }) =>
+            d.value.trim().toLowerCase() === key;
+          if (rows.some((d) => d.locked && same(d))) continue;
+          const row = rows.find(same);
+          if (row) row.locked = true;
+          else rows.push({ value: name, locked: true });
+        }
+        departments.replace(rows);
+        setFormError(
+          p.departmentInUse.replace("{names}", () => names.join(", ")),
+        );
+        void invalidateUniversity(queryClient, universityId);
       } else
         setFormError(
           result.error === "INVALID" ? t.editor.invalid : t.editor.failed,
@@ -523,6 +549,7 @@ function ProgramForm({
                         ref={field.ref}
                         value={field.value}
                         onChange={field.onChange}
+                        locked={!!item.locked}
                         onRemove={() => departments.remove(index)}
                         exclude={watched
                           .filter((_, i) => i !== index)

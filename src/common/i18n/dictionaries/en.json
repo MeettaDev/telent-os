@@ -2477,6 +2477,7 @@
       "departmentN": "Department {n}",
       "removeDepartment": "Remove department {n}",
       "addDepartment": "Add department",
+      "departmentInUse": "These departments are used by a student plan or employer and can't be removed: {names}. Nothing was saved.",
       "fields": "Fields",
       "fieldsHelp": "Leave all unticked for every field.",
       "topikRequirement": "TOPIK requirement",
@@ -2503,7 +2504,8 @@
     "departmentPicker": {
       "listLabel": "Matching departments",
       "addNew": "Add \"{name}\" as new",
-      "remove": "Remove department"
+      "remove": "Remove department",
+      "locked": "Used by a student plan or employer; it can't be removed."
     },
     "import": {
       "button": "Upload universities",

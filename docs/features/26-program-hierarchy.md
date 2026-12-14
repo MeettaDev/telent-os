@@ -115,6 +115,41 @@ Built one at a time, only after you say yes; one UAT at the end of the area.
 
 **Test data:** add one offering `UAT 26.2` on route `d4` (5 live offerings; the sheet said 0) at an existing university, retire and restore it, then the lead deletes it with its department and field links. Login `UAT_ADMIN_*`.
 
+### 26.3 Departments: picker and the removal rule (decided by the lead 2026-12-14 from approved point 4)
+
+**Base commits:** telent-os `44ae514`, meetta-v3 `1556778` (untouched). No schema change.
+
+**Found in code:** the picker with inline create already exists (17.3: `DepartmentCombobox` suggests every department and offers "Add <name>" for a new one; the save links by name, any case, creating missing ones). What differs from decision 6 / validation 4: `saveProgramRow` silently **keeps** a department link that a student assignment or an employer link uses when staff remove it (`catalog.ts` ~1353–1362), so staff think it is gone.
+
+**Scope.**
+- Reads: every offering row the dialog opens from (university page, route Universities section) gains `departmentsInUse: string[]` (names whose link has a `university_assignments` or `employer_departments` row).
+- Save: removing an in-use department refuses the whole save with `DEPARTMENT_IN_USE` and `departments: [names]`; nothing is written. Other removals still delete the link. The silent keep goes. A concurrent assignment made between read and save is caught by the same check in the save statement (the FK stays the backstop).
+- Dialog: in-use departments show as locked (name, a lock icon, no remove button, a short reason "Used by a student plan or employer"); the refusal shows the names if it still happens (stale dialog) and refetches.
+- Departments stay one global list; no Departments page (decision 6). No delete of unused `departments` rows.
+
+**Response shapes:** offering rows add `departmentsInUse: string[]` (subset of `departments`). `saveProgram` keeps its existing result style and adds the code `DEPARTMENT_IN_USE` with `departments: string[]`.
+
+**Files.** backend: `src/lib/server/catalog.ts` + test, `catalog-schemas.ts` + test, `actions.ts` tests if the result type changes. ux: `ProgramDialog.tsx`, `DepartmentCombobox.tsx` (locked state), `en.json` + `my.json` (keys under `universityWorkspace.programDialog.*` or the dialog's existing prefix). ui: look only.
+
+**Acceptance checks:** an in-use department shows locked and cannot be removed in the dialog; a stale dialog that removes it is refused with its name and nothing changes; removing an unused department deletes only that link; a new department typed in the picker is created and linked; two departments differing only in case link to one row; the university page and the route section show the same departments after a save.
+
+**Test data:** offering `UAT 26.3` on route `d4` at one university, one new department `UAT Dept 26.3`, one temporary `employer_departments` link only if needed to make a department in use (the lead names it and deletes it). Login `UAT_ADMIN_*`.
+
+### Added 2026-12-14 (user, grilled mid-area): 26.4 and 26.5
+
+**Decisions (user):**
+
+1. **Departments page: full CRUD (A).** Sidebar item **Departments** after Universities. Table with search: name, universities, routes and in-use link counts; Add; rename (changes the name everywhere it is linked, mobile included); delete only when no offering links it (otherwise the reason); a row opens a "where it's used" modal listing universities and routes, each linking to that route's Universities section. No merge (later, if duplicates become a problem). This replaces decision 6's "no Departments page"; inline create in the offering dialog stays.
+2. **No offering "program name" for staff (Q2 = A).** Program types (Caregiver…) are the real programs. The offering's own name (`programs.name` via `university_programs.program_id`) leaves the route Universities table and the offering dialog; the dialog shows the **program type** read-only, from the chosen route. The server fills the hidden name itself on save (route name + degree), so `program_id` stays NOT NULL and nothing is dropped. New plan labels read "University · Department" when the plan picks one, else "University · Route"; plans already sent keep their stored labels.
+3. **One row per department, grouped (Q3 = A).** In the route Universities table each department is its own row; the University cell spans the offering's department rows; Visa, TOPIK, deadline, status, last checked and the row menu show once per offering, spanning the group; Edit and Retire act on the whole offering; an offering with no departments is one row with "—".
+
+**Lead's calls (low stakes):** the university page's own offerings table also drops the program name and shows route and program type (no grouping there). Search in the route section matches university and department names (no longer program names). Departments page pages and searches on the server like other catalog tables.
+
+| Step | Platform | Scope |
+|---|---|---|
+| 26.4 | Admin | Route Universities table: grouped department rows, program type, no program name; dialog without the name field, program type read-only; server auto-fills the name; plan label rule; university page drops the name |
+| 26.5 | Admin | Departments page: list, search, add, rename, delete-if-unused, where-used modal; sidebar item |
+
 ### SQL (draft, applied by hand after security reviews it; dry run rolled back first)
 
 ```sql
