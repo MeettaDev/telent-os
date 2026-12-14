@@ -1,6 +1,6 @@
 "use client";
 
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import {
   DueDateField,
   fieldLabel,
@@ -19,7 +19,8 @@ export type SlotError = RuleError | "dateRequired";
 /** The first whole Yangon hour still ahead: today, else tomorrow's first hour. */
 export function nextSlot() {
   const next = yangonHour() + 1;
-  return next <= consultationHours[consultationHours.length - 1] && next >= consultationHours[0]
+  return next <= consultationHours[consultationHours.length - 1] &&
+    next >= consultationHours[0]
     ? { date: yangonToday(), hour: next }
     : next < consultationHours[0]
       ? { date: yangonToday(), hour: consultationHours[0] }
@@ -59,24 +60,18 @@ export function HourSelect({
   return (
     <label className={`${fieldLabel} min-w-0 space-y-1.5`}>
       <span className="block">{label}</span>
-      <NativeSelect
+      <SelectDropdown
         id={id}
-        className="h-11"
-        aria-invalid={!!error}
-        aria-describedby={error ? id + "-error" : undefined}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-      >
-        {consultationHours.map((h) => (
-          <option
-            key={h}
-            value={h}
-            disabled={today && (hideFuture ? h > now : h <= now)}
-          >
-            {hourLabel(h)}
-          </option>
-        ))}
-      </NativeSelect>
+        invalid={!!error}
+        describedBy={error ? id + "-error" : undefined}
+        value={String(value)}
+        onValueChange={(next) => onChange(Number(next))}
+        options={consultationHours
+          .filter(
+            (h) => h === value || !(today && (hideFuture ? h > now : h <= now)),
+          )
+          .map((h) => ({ value: String(h), label: hourLabel(h) }))}
+      />
       {error && (
         <span id={id + "-error"} className="block text-sm text-destructive">
           {error}

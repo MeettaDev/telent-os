@@ -21,7 +21,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { useLocale } from "@/providers/locale-provider";
 import {
   educationOptions,
@@ -305,20 +305,18 @@ function RouteForm({
                   ] as const
                 ).map(([name, text, codes]) => (
                   <FormField key={name} id={field(name)} label={text}>
-                    <NativeSelect
+                    <SelectDropdown
                       id={field(name)}
                       value={draft[name]}
-                      onChange={(event) => edit({ [name]: event.target.value })}
-                    >
-                      <option value="">{s.none}</option>
-                      {codes
+                      onValueChange={(value) => edit({ [name]: value })}
+                      emptyLabel={s.none}
+                      options={codes
                         .filter((code) => code !== "unk")
-                        .map((code) => (
-                          <option key={code} value={code}>
-                            {label(t.grades, code)}
-                          </option>
-                        ))}
-                    </NativeSelect>
+                        .map((code) => ({
+                          value: code,
+                          label: label(t.grades, code),
+                        }))}
+                    />
                   </FormField>
                 ))}
               </div>
@@ -385,21 +383,19 @@ function RouteForm({
                     </div>
                     <div className="flex flex-wrap items-end justify-between gap-3">
                       <FormField id={field(`tone${tag.key}`)} label={s.tagTone}>
-                        <NativeSelect
+                        <SelectDropdown
                           id={field(`tone${tag.key}`)}
                           value={tag.tone}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             editTag(index, {
-                              tone: event.target.value as RouteTagInput["tone"],
+                              tone: value as RouteTagInput["tone"],
                             })
                           }
-                        >
-                          {tones.map((tone) => (
-                            <option key={tone} value={tone}>
-                              {s.tones[tone]}
-                            </option>
-                          ))}
-                        </NativeSelect>
+                          options={tones.map((tone) => ({
+                            value: tone,
+                            label: s.tones[tone],
+                          }))}
+                        />
                       </FormField>
                       <div className="flex gap-1">
                         <Button

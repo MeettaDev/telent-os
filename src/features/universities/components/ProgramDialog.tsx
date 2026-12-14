@@ -19,11 +19,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { yangonToday } from "@/features/students/lib/student-workflow";
 import { useLocale } from "@/providers/locale-provider";
 import { fieldCodes } from "@/shared/matching/answer-codes";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { saveProgram } from "../actions";
 import type { CatalogProgram, CatalogUniversity } from "../catalog-schemas";
 import { invalidateUniversity, reloadUniversity } from "../queries";
@@ -285,19 +285,21 @@ function ProgramForm({
       label={label}
       error={message(errors[key]?.message)}
     >
-      <NativeSelect
-        id={prefix + key}
-        aria-invalid={!!errors[key]}
-        aria-describedby={errors[key] ? `${prefix + key}-error` : undefined}
-        {...register(key)}
-      >
-        {empty !== undefined && <option value="">{empty}</option>}
-        {options.map(([value, text]) => (
-          <option key={value} value={value}>
-            {text}
-          </option>
-        ))}
-      </NativeSelect>
+      <Controller
+        control={control}
+        name={key}
+        render={({ field }) => (
+          <SelectDropdown
+            id={prefix + key}
+            value={field.value ?? ""}
+            onValueChange={field.onChange}
+            emptyLabel={empty}
+            invalid={!!errors[key]}
+            describedBy={errors[key] ? `${prefix + key}-error` : undefined}
+            options={options.map(([value, text]) => ({ value, label: text }))}
+          />
+        )}
+      />
     </FormField>
   );
   const entries = (map: object): [string, string][] => Object.entries(map);

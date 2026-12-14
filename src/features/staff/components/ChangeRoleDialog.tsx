@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { FormField } from "@/common/components/FormField";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { NativeSelect } from "@/components/ui/native-select";
 import { changeStaffRole } from "@/features/staff/actions";
 import { staffKeys } from "@/features/staff/queries";
 import { useLocale } from "@/providers/locale-provider";
@@ -107,17 +107,19 @@ export function ChangeRoleDialog({
         >
           <fieldset disabled={isPending} className="min-w-0 space-y-4">
             <FormField id={id} label={t.label}>
-              <NativeSelect
+              <SelectDropdown
                 id={id}
-                aria-describedby={id + "-help"}
+                describedBy={id + "-help"}
                 value={role}
-                onChange={(event) => setRole(event.target.value as Role)}
-              >
-                <option value="admin">{dictionary.sidebar.adminRole}</option>
-                <option value="super_admin">
-                  {dictionary.sidebar.superAdminRole}
-                </option>
-              </NativeSelect>
+                onValueChange={(next) => setRole(next as Role)}
+                options={[
+                  { value: "admin", label: dictionary.sidebar.adminRole },
+                  {
+                    value: "super_admin",
+                    label: dictionary.sidebar.superAdminRole,
+                  },
+                ]}
+              />
             </FormField>
             <p id={id + "-help"} className="text-sm text-muted-foreground">
               {t.help}

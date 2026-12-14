@@ -3,12 +3,20 @@
 import { useId, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { FormField } from "@/common/components/FormField";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { NativeSelect } from "@/components/ui/native-select";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useLocale } from "@/providers/locale-provider";
 import { recordTopikStudent } from "../actions";
-import type { TopikSessionRow, TopikStudentSearchRow as StudentSearchRow } from "../schema";
+import type {
+  TopikSessionRow,
+  TopikStudentSearchRow as StudentSearchRow,
+} from "../schema";
 import { formatDay } from "./formatDay";
 import { LevelFields, parseTotal } from "./LevelFields";
 import { StudentSearchSelect } from "./StudentSearchSelect";
@@ -41,8 +49,11 @@ export function RecordStudentDialog({
   const parsedTotal = parseTotal(total);
   const sendLevel = resultsOut ? level : null;
   const totalError =
-    touched && sendLevel !== null && parsedTotal === "invalid" ? t.errors.totalRange : undefined;
-  const valid = !!student && !!chosen && (sendLevel === null || parsedTotal !== "invalid");
+    touched && sendLevel !== null && parsedTotal === "invalid"
+      ? t.errors.totalRange
+      : undefined;
+  const valid =
+    !!student && !!chosen && (sendLevel === null || parsedTotal !== "invalid");
 
   const { save, isPending, error } = useStudentWrite(
     (requestId) =>
@@ -50,7 +61,8 @@ export function RecordStudentDialog({
         studentId: student!.studentId,
         sessionId,
         level: sendLevel,
-        totalScore: sendLevel !== null && parsedTotal !== "invalid" ? parsedTotal : null,
+        totalScore:
+          sendLevel !== null && parsedTotal !== "invalid" ? parsedTotal : null,
         requestId,
         expectedLatestId: student!.registrationId,
       }),
@@ -91,20 +103,19 @@ export function RecordStudentDialog({
               />
             </FormField>
             <FormField id={`${prefix}session`} label={t.fields.session}>
-              <NativeSelect
+              <SelectDropdown
                 id={`${prefix}session`}
                 value={sessionId}
-                onChange={(event) => setSessionId(event.target.value)}
-              >
-                <option value="">{t.fields.sessionPlaceholder}</option>
-                {options.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {(s.label ?? dictionary.topikCalendar.defaultName) +
-                      ` · ${formatDay(s.testDate)}` +
-                      (s.status === "retired" ? ` (${t.retired})` : "")}
-                  </option>
-                ))}
-              </NativeSelect>
+                onValueChange={setSessionId}
+                emptyLabel={t.fields.sessionPlaceholder}
+                options={options.map((s) => ({
+                  value: s.id,
+                  label:
+                    (s.label ?? dictionary.topikCalendar.defaultName) +
+                    ` · ${formatDay(s.testDate)}` +
+                    (s.status === "retired" ? ` (${t.retired})` : ""),
+                }))}
+              />
             </FormField>
             {chosen && resultsOut && (
               <LevelFields
@@ -118,7 +129,9 @@ export function RecordStudentDialog({
             )}
             {chosen && !resultsOut && (
               <p className="text-sm text-muted-foreground">
-                {t.levelOpensOn.replace("{date}", () => formatDay(chosen.testDate))}
+                {t.levelOpensOn.replace("{date}", () =>
+                  formatDay(chosen.testDate),
+                )}
               </p>
             )}
           </fieldset>
@@ -133,11 +146,18 @@ export function RecordStudentDialog({
             </p>
           )}
           <DialogFooter className="max-sm:mt-auto">
-            <Button type="button" variant="outline" disabled={isPending} onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isPending}
+              onClick={onClose}
+            >
               {t.dialog.cancel}
             </Button>
             <Button type="submit" disabled={isPending}>
-              {isPending && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}
+              {isPending && (
+                <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+              )}
               {isPending ? t.dialog.saving : t.dialog.save}
             </Button>
           </DialogFooter>

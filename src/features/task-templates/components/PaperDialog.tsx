@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { CheckboxGroup } from "@/features/universities/components/CheckboxGroup";
 import { useLocale } from "@/providers/locale-provider";
 import { addPaper, updatePaper } from "../actions";
@@ -328,29 +328,25 @@ function PaperForm({
               >
                 {t.group}
               </label>
-              <NativeSelect
+              <SelectDropdown
                 id={`${prefix}group`}
                 value={selected}
-                onChange={(event) =>
+                emptyLabel={t.groupNone}
+                options={[
+                  ...knownGroups.map((key) => ({
+                    value: key,
+                    label: label.group(key),
+                  })),
+                  { value: NEW_GROUP, label: t.groupNew },
+                ]}
+                onValueChange={(next) =>
                   setValue(
                     "group",
-                    event.target.value === ""
-                      ? null
-                      : event.target.value === NEW_GROUP
-                        ? ""
-                        : event.target.value,
+                    next === "" ? null : next === NEW_GROUP ? "" : next,
                     { shouldDirty: true, shouldValidate: !!errors.group },
                   )
                 }
-              >
-                <option value="">{t.groupNone}</option>
-                {knownGroups.map((key) => (
-                  <option key={key} value={key}>
-                    {label.group(key)}
-                  </option>
-                ))}
-                <option value={NEW_GROUP}>{t.groupNew}</option>
-              </NativeSelect>
+              />
             </div>
             <div className="min-w-0 space-y-1.5">
               <label
@@ -359,16 +355,21 @@ function PaperForm({
               >
                 {t.requirement}
               </label>
-              <NativeSelect
-                id={`${prefix}requirement`}
-                {...register("requirement")}
-              >
-                {REQUIREMENTS.map((value) => (
-                  <option key={value} value={value}>
-                    {label.requirement(value)}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Controller
+                control={control}
+                name="requirement"
+                render={({ field }) => (
+                  <SelectDropdown
+                    id={`${prefix}requirement`}
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    options={REQUIREMENTS.map((value) => ({
+                      value,
+                      label: label.requirement(value),
+                    }))}
+                  />
+                )}
+              />
             </div>
           </div>
           {selected === NEW_GROUP && (

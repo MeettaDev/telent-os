@@ -4,8 +4,8 @@ import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { recordContact } from "@/app/(workspace)/students/actions";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { fieldLabel } from "@/features/students/components/NextActionFields";
 import { StudentDialogFrame } from "@/features/students/components/StudentDialogFrame";
@@ -38,7 +38,8 @@ export function RecordContactDialog({
 }) {
   const { dictionary } = useLocale();
   const s = dictionary.recordContact;
-  const options: Record<string, string> = dictionary.contactHistory.options.channels;
+  const options: Record<string, string> =
+    dictionary.contactHistory.options.channels;
   const queryClient = useQueryClient();
   const prefix = useId();
   // One id per opening, kept across retries, so a retry after a lost response never adds twice.
@@ -72,16 +73,18 @@ export function RecordContactDialog({
         onClose();
         return;
       }
-      if (result.code === "INVALID" || result.code === "STUDENT_DEACTIVATED") setLocked(true);
-      if (result.code === "STUDENT_DEACTIVATED") void queryClient.invalidateQueries({ queryKey: studentKeys.all });
+      if (result.code === "INVALID" || result.code === "STUDENT_DEACTIVATED")
+        setLocked(true);
+      if (result.code === "STUDENT_DEACTIVATED")
+        void queryClient.invalidateQueries({ queryKey: studentKeys.all });
       setError(
         result.code === "NOT_FOUND"
           ? s.errors.notFound
           : result.code === "STUDENT_DEACTIVATED"
             ? dictionary.errors.studentDeactivated
-          : result.code === "FORBIDDEN"
-            ? s.errors.forbidden
-            : s.errors.failed,
+            : result.code === "FORBIDDEN"
+              ? s.errors.forbidden
+              : s.errors.failed,
       );
     },
   });
@@ -105,7 +108,12 @@ export function RecordContactDialog({
             </p>
           )}
           <div className="flex flex-wrap gap-3 sm:gap-4">
-            <Button type="submit" form={formId} className="h-11 px-5 sm:px-10" disabled={save.isPending}>
+            <Button
+              type="submit"
+              form={formId}
+              className="h-11 px-5 sm:px-10"
+              disabled={save.isPending}
+            >
               {save.isPending ? s.saving : s.save}
             </Button>
             <Button
@@ -134,27 +142,28 @@ export function RecordContactDialog({
           save.mutate();
         }}
       >
-        <fieldset disabled={save.isPending || locked} aria-busy={save.isPending} className="min-w-0 space-y-4">
+        <fieldset
+          disabled={save.isPending || locked}
+          aria-busy={save.isPending}
+          className="min-w-0 space-y-4"
+        >
           <div className="min-w-0 space-y-1.5">
             <label htmlFor={prefix + "channel"} className={fieldLabel}>
               {s.channel}
             </label>
-            <NativeSelect
+            <SelectDropdown
               id={prefix + "channel"}
-              className="h-11"
               value={channel}
-              aria-invalid={channelMissing}
-              onChange={(event) =>
-                setChannel(cameInByChannels.find((c) => c === event.target.value) ?? "")
+              invalid={channelMissing}
+              onValueChange={(value) =>
+                setChannel(cameInByChannels.find((c) => c === value) ?? "")
               }
-            >
-              <option value="">{dictionary.addStudent.contactChannelNone}</option>
-              {cameInByChannels.map((option) => (
-                <option key={option} value={option}>
-                  {options[option]}
-                </option>
-              ))}
-            </NativeSelect>
+              emptyLabel={dictionary.addStudent.contactChannelNone}
+              options={cameInByChannels.map((option) => ({
+                value: option,
+                label: options[option],
+              }))}
+            />
             {channelMissing && (
               <span className="block text-sm text-destructive">
                 {dictionary.addStudent.errors.required}
@@ -180,14 +189,19 @@ export function RecordContactDialog({
                   type="checkbox"
                   checked={confirmed}
                   aria-invalid={confirmMissing}
-                  aria-describedby={confirmMissing ? prefix + "confirm-error" : undefined}
+                  aria-describedby={
+                    confirmMissing ? prefix + "confirm-error" : undefined
+                  }
                   onChange={(event) => setConfirmed(event.target.checked)}
                   className="mt-0.5 size-5 shrink-0 accent-primary"
                 />
                 <span>{s.confirm.replace("{name}", studentName)}</span>
               </label>
               {confirmMissing && (
-                <span id={prefix + "confirm-error"} className="block text-sm text-destructive">
+                <span
+                  id={prefix + "confirm-error"}
+                  className="block text-sm text-destructive"
+                >
                   {s.confirmRequired}
                 </span>
               )}

@@ -18,9 +18,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocale } from "@/providers/locale-provider";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { saveUniversity } from "../actions";
 import {
   pageFieldMap,
@@ -314,19 +314,39 @@ function UniversityForm({
               {input("city", t.facts.city)}
               <label className="block space-y-1.5 text-sm font-semibold">
                 <span>{t.facts.region}</span>
-                <NativeSelect {...register("region")}>
-                  <option value="">{u.notSet}</option>
-                  <option value="capital">{t.region.capital}</option>
-                  <option value="regional">{t.region.regional}</option>
-                </NativeSelect>
+                <Controller
+                  control={control}
+                  name="region"
+                  render={({ field }) => (
+                    <SelectDropdown
+                      value={field.value ?? ""}
+                      onValueChange={field.onChange}
+                      emptyLabel={u.notSet}
+                      options={[
+                        { value: "capital", label: t.region.capital },
+                        { value: "regional", label: t.region.regional },
+                      ]}
+                    />
+                  )}
+                />
               </label>
               <label className="block space-y-1.5 text-sm font-semibold">
                 <span>{t.facts.ownership}</span>
-                <NativeSelect {...register("ownership")}>
-                  <option value="">{u.notSet}</option>
-                  <option value="public">{t.ownership.public}</option>
-                  <option value="private">{t.ownership.private}</option>
-                </NativeSelect>
+                <Controller
+                  control={control}
+                  name="ownership"
+                  render={({ field }) => (
+                    <SelectDropdown
+                      value={field.value ?? ""}
+                      onValueChange={field.onChange}
+                      emptyLabel={u.notSet}
+                      options={[
+                        { value: "public", label: t.ownership.public },
+                        { value: "private", label: t.ownership.private },
+                      ]}
+                    />
+                  )}
+                />
               </label>
               <label className="flex items-center gap-2.5 self-end pb-2.5 text-sm font-semibold">
                 <input
@@ -346,7 +366,10 @@ function UniversityForm({
               {dateOrNote("interviewNote", u.interviewNote)}
               {dateOrNote("resultNote", u.resultNote)}
               {dateOrNote("tuitionDeadlineNote", u.tuitionDeadlineNote)}
-              {dateOrNote("admissionCertificateNote", u.admissionCertificateNote)}
+              {dateOrNote(
+                "admissionCertificateNote",
+                u.admissionCertificateNote,
+              )}
               {dateOrNote("orientationNote", u.orientationNote)}
             </div>
           </Section>

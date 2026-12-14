@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { fill } from "../history";
@@ -81,37 +81,30 @@ export function UploadMapStage({
               >
                 {column.sample || imp.map.noSample}
               </p>
-              <NativeSelect
+              <SelectDropdown
                 id={selectId}
-                aria-label={fill(imp.map.fieldFor, { header })}
+                ariaLabel={fill(imp.map.fieldFor, { header })}
                 disabled={disabled}
                 value={mapping[index] ?? ""}
-                onChange={(event) =>
+                emptyLabel={imp.map.ignore}
+                onValueChange={(value) =>
                   onChange(
                     index,
-                    IMPORT_COLUMNS.find(
-                      (item) => item.key === event.target.value,
-                    )?.key ?? null,
+                    IMPORT_COLUMNS.find((item) => item.key === value)?.key ??
+                      null,
                   )
                 }
-              >
-                <option value="">{imp.map.ignore}</option>
-                {IMPORT_COLUMNS.map((item) => (
-                  <option
-                    key={item.key}
-                    value={item.key}
-                    disabled={
-                      !LIST_COLUMN_KEYS.includes(item.key) &&
-                      mapping.some(
-                        (key, other) => key === item.key && other !== index,
-                      )
-                    }
-                  >
-                    {names[item.key]}
-                    {"required" in item ? " *" : ""}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={IMPORT_COLUMNS.filter(
+                  (item) =>
+                    LIST_COLUMN_KEYS.includes(item.key) ||
+                    !mapping.some(
+                      (key, other) => key === item.key && other !== index,
+                    ),
+                ).map((item) => ({
+                  value: item.key,
+                  label: `${names[item.key]}${"required" in item ? " *" : ""}`,
+                }))}
+              />
             </li>
           );
         })}

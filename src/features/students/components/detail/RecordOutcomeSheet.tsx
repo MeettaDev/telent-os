@@ -10,7 +10,7 @@ import {
 import { useStaffSession } from "@/common/auth/staff-session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import {
   Sheet,
   SheetContent,
@@ -72,10 +72,16 @@ function findTarget(
   mode: "record" | "change",
   source: "header" | "banner",
 ): OutcomeTarget | null {
-  if (mode === "record") return recordOutcomeTarget(student, Date.now(), source);
+  if (mode === "record")
+    return recordOutcomeTarget(student, Date.now(), source);
   const done = student.lastCompleted;
   return done
-    ? { kind: "booking", bookingId: done.bookingId, startsAt: done.startsAt, open: false }
+    ? {
+        kind: "booking",
+        bookingId: done.bookingId,
+        startsAt: done.startsAt,
+        open: false,
+      }
     : null;
 }
 
@@ -200,7 +206,12 @@ function OutcomeForm({
   };
 
   // The Next card, from the shared table (lib/consultation-outcome.ts).
-  const next = nextPreview(effective, outcome || null, !!student.plan, yangonToday());
+  const next = nextPreview(
+    effective,
+    outcome || null,
+    !!student.plan,
+    yangonToday(),
+  );
   const preview = !next
     ? null
     : next.kind === "pick"
@@ -259,7 +270,11 @@ function OutcomeForm({
   }
 
   // Only a booked call's completed or no-show result can notify (never Change outcome); a move always does, a walk-in has no call to tell about.
-  const showNotify = target?.kind === "booking" && target.open && mode === "record" && effective !== "moved";
+  const showNotify =
+    target?.kind === "booking" &&
+    target.open &&
+    mode === "record" &&
+    effective !== "moved";
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -306,7 +321,11 @@ function OutcomeForm({
       onClose();
       return;
     }
-    const message = errorMessage(t.errors, response.code, dictionary.errors.studentDeactivated);
+    const message = errorMessage(
+      t.errors,
+      response.code,
+      dictionary.errors.studentDeactivated,
+    );
     if (staleCodes.includes(response.code)) {
       toast.error(message);
       onClose();
@@ -331,9 +350,7 @@ function OutcomeForm({
   const formId = prefix + "form";
   const bookedWhen =
     target.kind === "booking"
-      ? yangonDay(target.startsAt) +
-        " · " +
-        yangonTime(target.startsAt)
+      ? yangonDay(target.startsAt) + " · " + yangonTime(target.startsAt)
       : "";
 
   return (
@@ -411,12 +428,19 @@ function OutcomeForm({
                       id={prefix + "date"}
                       label={t.date}
                       value={callAt.date}
-                      onChange={(date) => setCallAt((current) => ({ ...current, date }))}
+                      onChange={(date) =>
+                        setCallAt((current) => ({ ...current, date }))
+                      }
                       error={errors.date}
                     />
                   ) : (
                     <Field id={prefix + "date"} label={t.date}>
-                      <Input id={prefix + "date"} readOnly className="h-11 px-3" value={bookedWhen} />
+                      <Input
+                        id={prefix + "date"}
+                        readOnly
+                        className="h-11 px-3"
+                        value={bookedWhen}
+                      />
                     </Field>
                   )
                 ) : (
@@ -438,29 +462,26 @@ function OutcomeForm({
                   hint={outcome === ROUTE_REQUIRED ? undefined : t.optional}
                   error={errors.route}
                 >
-                  <NativeSelect
+                  <SelectDropdown
                     id={prefix + "route"}
-                    className="h-11"
-                    aria-invalid={!!errors.route}
-                    aria-describedby={
+                    invalid={!!errors.route}
+                    describedBy={
                       errors.route ? prefix + "route-error" : undefined
                     }
                     disabled={plan.isPending || plan.isError}
                     value={routeValue}
-                    onChange={(event) => {
-                      setRouteId(event.target.value);
+                    onValueChange={(next) => {
+                      setRouteId(next);
                       clearError("route");
                     }}
-                  >
-                    <option value="">
-                      {plan.isPending ? t.programLoading : t.programPlaceholder}
-                    </option>
-                    {routes.map((route) => (
-                      <option key={route.id} value={route.id}>
-                        {routeNames[route.id] ?? route.code}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                    emptyLabel={
+                      plan.isPending ? t.programLoading : t.programPlaceholder
+                    }
+                    options={routes.map((route) => ({
+                      value: route.id,
+                      label: routeNames[route.id] ?? route.code,
+                    }))}
+                  />
                   {plan.isError && (
                     <p className="text-sm text-destructive">
                       {t.programError}{" "}
@@ -483,7 +504,9 @@ function OutcomeForm({
                   value={callAt.hour}
                   date={callAt.date}
                   error={errors.hour}
-                  onChange={(hour) => setCallAt((current) => ({ ...current, hour }))}
+                  onChange={(hour) =>
+                    setCallAt((current) => ({ ...current, hour }))
+                  }
                 />
               )}
 
@@ -503,18 +526,16 @@ function OutcomeForm({
                   />
                   <label className={`${fieldLabel} min-w-0 space-y-1.5`}>
                     <span className="block">{t.mode}</span>
-                    <NativeSelect
-                      className="h-11"
+                    <SelectDropdown
                       value={walkMode}
-                      onChange={(event) =>
-                        setWalkMode(
-                          event.target.value === "online" ? "online" : "office",
-                        )
+                      onValueChange={(next) =>
+                        setWalkMode(next === "online" ? "online" : "office")
                       }
-                    >
-                      <option value="office">{t.modeOffice}</option>
-                      <option value="online">{t.modeOnline}</option>
-                    </NativeSelect>
+                      options={[
+                        { value: "office", label: t.modeOffice },
+                        { value: "online", label: t.modeOnline },
+                      ]}
+                    />
                   </label>
                 </div>
               )}
@@ -538,7 +559,11 @@ function OutcomeForm({
                   }}
                 />
                 {/* Focus target for the missing-outcome error. */}
-                <span id={prefix + "outcome"} tabIndex={-1} className="sr-only" />
+                <span
+                  id={prefix + "outcome"}
+                  tabIndex={-1}
+                  className="sr-only"
+                />
                 {errors.outcome && (
                   <p role="alert" className="text-sm text-destructive">
                     {errors.outcome}

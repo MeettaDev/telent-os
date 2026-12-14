@@ -2,6 +2,7 @@
   "appName": "meetta",
   "appTagline": "Journey OS",
   "loadingPage": "Loading page…",
+  "select": { "listLabel": "Options", "noMatches": "Nothing matches." },
   "addStudent": {
     "title": "Add student",
     "intro": "Add a student before they sign in. When they sign in with this Gmail, they continue on this record.",

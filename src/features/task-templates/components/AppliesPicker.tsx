@@ -1,10 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, type ComponentProps } from "react";
 import { Plus, X } from "lucide-react";
+import { ComboboxDropdown } from "@/common/components/ComboboxDropdown";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 import { label as labelOf } from "@/features/universities/format";
 import { useLocale } from "@/providers/locale-provider";
 import { useCatalogOptions } from "../queries";
@@ -46,138 +45,20 @@ export const toAppliesInput = (applies: Applies): AppliesInput =>
     ...(f.program && { universityProgramId: f.program.id }),
   }));
 
-type Option = { id: string; label: string };
-
-/**
- * A text input with catalog suggestions (WAI-ARIA combobox, list popup), like DepartmentCombobox.
- * It only picks existing entries: typing narrows the list, clearing the text clears the pick.
- */
-export function CatalogCombobox({
-  id,
-  value,
-  options,
-  fallbackLabel,
-  onChange,
-  disabled,
-  placeholder,
-  invalid,
-  describedBy,
-}: {
-  id: string;
-  value: string | undefined;
-  options: Option[];
-  /** What a picked id shows when the catalog does not list it. */
-  fallbackLabel: string;
-  onChange: (id: string | undefined) => void;
-  disabled?: boolean;
-  placeholder: string;
-  invalid?: boolean;
-  describedBy?: string;
-}) {
+/** Catalog suggestions (like DepartmentCombobox): the shared ComboboxDropdown with the applies wording. */
+export function CatalogCombobox(
+  props: Omit<
+    ComponentProps<typeof ComboboxDropdown>,
+    "listLabel" | "noMatchesLabel"
+  >,
+) {
   const t = useLocale().dictionary.taskTemplates.applies;
-  // null = not typing: the input shows the picked entry.
-  const [query, setQuery] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(-1);
-  const picked = value ? options.find((o) => o.id === value) : undefined;
-  const shown = query ?? (value ? (picked?.label ?? fallbackLabel) : "");
-  const needle = (query ?? "").trim().toLowerCase();
-  const matches = options.filter((o) => o.label.toLowerCase().includes(needle));
-  const showList = open && !disabled;
-  const listId = `${id}-list`;
-
-  function pick(index: number) {
-    onChange(matches[index].id);
-    setQuery(null);
-    setOpen(false);
-    setActive(-1);
-  }
-
   return (
-    <div className="relative min-w-0">
-      <Input
-        id={id}
-        role="combobox"
-        aria-expanded={showList}
-        aria-controls={showList ? listId : undefined}
-        aria-autocomplete="list"
-        aria-activedescendant={
-          showList && active >= 0 ? `${id}-option-${active}` : undefined
-        }
-        aria-invalid={invalid}
-        aria-describedby={describedBy}
-        autoComplete="off"
-        maxLength={120}
-        disabled={disabled}
-        placeholder={placeholder}
-        value={shown}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setOpen(true);
-          setActive(-1);
-          if (event.target.value === "") onChange(undefined);
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => {
-          setQuery(null);
-          setOpen(false);
-          setActive(-1);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            if (matches.length === 0) return;
-            event.preventDefault();
-            setOpen(true);
-            const step = event.key === "ArrowDown" ? 1 : -1;
-            setActive((active + step + matches.length) % matches.length);
-          } else if (
-            event.key === "Enter" &&
-            (query !== null || (showList && active >= 0))
-          ) {
-            // While typing, Enter picks the highlighted (or only) match and never submits the form.
-            event.preventDefault();
-            if (showList && active >= 0) pick(active);
-            else if (matches.length === 1) pick(0);
-          } else if (event.key === "Escape" && showList) {
-            event.stopPropagation(); // close the list, not the dialog
-            setOpen(false);
-            setActive(-1);
-          }
-        }}
-      />
-      {showList && (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label={t.listLabel}
-          className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-xl border bg-card p-1 text-sm shadow-lg"
-        >
-          {matches.length === 0 ? (
-            <li className="px-3 py-2 text-muted-foreground">{t.noMatches}</li>
-          ) : (
-            matches.map((option, index) => (
-              <li
-                key={option.id}
-                id={`${id}-option-${index}`}
-                role="option"
-                aria-selected={option.id === value}
-                className={cn(
-                  "cursor-pointer rounded-lg px-3 py-2 wrap-anywhere",
-                  active === index && "bg-muted",
-                  option.id === value && "font-semibold",
-                )}
-                // mousedown keeps focus in the input, so blur does not close the list first.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pick(index)}
-                onMouseEnter={() => setActive(index)}
-              >
-                {option.label}
-              </li>
-            ))
-          )}
-        </ul>
-      )}
-    </div>
+    <ComboboxDropdown
+      {...props}
+      listLabel={t.listLabel}
+      noMatchesLabel={t.noMatches}
+    />
   );
 }
 

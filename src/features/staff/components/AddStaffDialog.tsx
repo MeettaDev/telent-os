@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Plus } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
 import { FormField } from "@/common/components/FormField";
@@ -23,7 +23,7 @@ import {
   createStaffSchema,
   type CreateStaffInput,
 } from "@/features/staff/schemas";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { useLocale } from "@/providers/locale-provider";
 
 const defaults: CreateStaffInput = {
@@ -52,6 +52,7 @@ export function AddStaffDialog() {
   const [formError, setFormError] = useState("");
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setError,
@@ -82,7 +83,10 @@ export function AddStaffDialog() {
         setIsPending(false);
         setOpen(false);
         reset(defaults);
-        void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "all" });
+        void queryClient.invalidateQueries({
+          queryKey: staffKeys.all,
+          refetchType: "all",
+        });
         toast.success(t.success);
         return;
       }
@@ -167,15 +171,26 @@ export function AddStaffDialog() {
                 </FormField>
               );
             })}
-            <label className="block space-y-1.5 text-sm font-semibold">
-              <span>{t.role}</span>
-              <NativeSelect {...register("role")}>
-                <option value="admin">{dictionary.sidebar.adminRole}</option>
-                <option value="super_admin">
-                  {dictionary.sidebar.superAdminRole}
-                </option>
-              </NativeSelect>
-            </label>
+            <FormField id={`${prefix}role`} label={t.role}>
+              <Controller
+                control={control}
+                name="role"
+                render={({ field }) => (
+                  <SelectDropdown
+                    id={`${prefix}role`}
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    options={[
+                      { value: "admin", label: dictionary.sidebar.adminRole },
+                      {
+                        value: "super_admin",
+                        label: dictionary.sidebar.superAdminRole,
+                      },
+                    ]}
+                  />
+                )}
+              />
+            </FormField>
           </fieldset>
           {formError && (
             <p role="alert" className="text-sm text-destructive">

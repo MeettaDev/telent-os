@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { useLocale } from "@/providers/locale-provider";
 import {
   AppliesPicker,
@@ -122,17 +122,16 @@ export function AddNodeDialog({
               >
                 {t.kind}
               </label>
-              <NativeSelect
+              <SelectDropdown
                 id={`${prefix}kind`}
                 value={kind}
-                onChange={(e) => setKind(e.target.value as NewKind)}
-              >
-                {NEW_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {k === "external_milestone" ? t.milestone : label.kind(k)}
-                  </option>
-                ))}
-              </NativeSelect>
+                onValueChange={(v) => setKind(v as NewKind)}
+                options={NEW_KINDS.map((k) => ({
+                  value: k,
+                  label:
+                    k === "external_milestone" ? t.milestone : label.kind(k),
+                }))}
+              />
             </div>
             {kind === "external_milestone" && (
               <div className="space-y-1.5">
@@ -142,17 +141,15 @@ export function AddNodeDialog({
                 >
                   {t.actor}
                 </label>
-                <NativeSelect
+                <SelectDropdown
                   id={`${prefix}actor`}
                   value={actor}
-                  onChange={(e) => setActor(e.target.value as NewNode["actor"])}
-                >
-                  {newActorSchema.options.map((a) => (
-                    <option key={a} value={a}>
-                      {label.actor(a)}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(v) => setActor(v as NewNode["actor"])}
+                  options={newActorSchema.options.map((a) => ({
+                    value: a,
+                    label: label.actor(a),
+                  }))}
+                />
               </div>
             )}
           </div>

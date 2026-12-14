@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-14 — Small fix: shared dropdown components replace native selects
+
+- User's ask: make the task-templates Applies dropdown look like the Export universities button, then use it everywhere. New in `src/common/components/`: `ButtonDropdown` (outline button + menu; Export universities uses it), `ComboboxDropdown` (typeable pick list, list drawn in a Radix popover so a card or dialog cannot clip it; this also fixes the cut-off Route list in "Show for a sample plan" on `/task-templates/master`) and `SelectDropdown` (the form-field replacement). Every form `NativeSelect` (students, universities, staff, employers, TOPIK calendar, task templates) now uses `SelectDropdown`; react-hook-form fields go through `Controller`. New dictionary keys `select.listLabel` and `select.noMatches`.
+- Behaviour changes: options can no longer be greyed out, so disabled hours (reschedule, walk-in) and already-mapped import columns are left out of the list; the route field in `PlanFields` lost its hover title; `h-11` fields are now `h-10`.
+- Checks: typecheck, lint (only the old `chat-actions.test.ts` warning), 1605 tests passed, 0 failed. Not checked in the browser or the simulator.
+
 ## 2026-12-11 — Small fix: dates and times read in English in both languages
 
 - User's ask: "make time and date as english only across all pages". Every date and time the admin formats (Inbox rows and threads, Ask for a file, Book a call, Today, Students list and detail, reviews, TOPIK calendar, Staffs, Guides, notifications, every date picker) now uses an English locale in Myanmar too ("9 Dec 2026", "Wed 9 Dec", "16:00", "Dec 11, 1:00 PM"). Words such as "Yesterday" stay translated, and amounts keep the language's number format. The date helpers lost their unused `locale` parameter and their callers changed with them; no new strings.

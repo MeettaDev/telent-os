@@ -3,9 +3,9 @@
 import { useId } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   PlanProgramPicker,
@@ -67,19 +67,16 @@ export function PlanFields({
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <label className={label}>
             <span>{t.route}</span>
-            <NativeSelect
+            <SelectDropdown
               disabled={locked}
               value={values.routeId}
-              title={choices.routes.find((o) => o.id === values.routeId)?.label}
-              onChange={(event) => onChange({ routeId: event.target.value })}
-            >
-              <option value="">{t.routePlaceholder}</option>
-              {choices.routes.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </NativeSelect>
+              onValueChange={(routeId) => onChange({ routeId })}
+              emptyLabel={t.routePlaceholder}
+              options={choices.routes.map((o) => ({
+                value: o.id,
+                label: o.label,
+              }))}
+            />
             {gone.route && (
               <span className="font-normal text-destructive">{t.goneHint}</span>
             )}
@@ -106,18 +103,16 @@ export function PlanFields({
           </div>
           <label className={label}>
             <span>{t.visa}</span>
-            <NativeSelect
+            <SelectDropdown
               disabled={locked}
               value={values.visaId}
-              onChange={(event) => onChange({ visaId: event.target.value })}
-            >
-              <option value="">{t.visaPlaceholder}</option>
-              {choices.visas.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </NativeSelect>
+              onValueChange={(visaId) => onChange({ visaId })}
+              emptyLabel={t.visaPlaceholder}
+              options={choices.visas.map((o) => ({
+                value: o.id,
+                label: o.label,
+              }))}
+            />
           </label>
           <label className={label}>
             <span>{t.schedule}</span>

@@ -6,9 +6,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { createStudent } from "@/app/(workspace)/students/actions";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import {
   OwnerField,
   fieldLabel,
@@ -35,7 +35,8 @@ const primary = "h-11 px-5 sm:px-10";
 const pill =
   "inline-flex min-h-9 cursor-pointer items-center justify-center rounded-full border px-4 text-sm font-semibold transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-50";
 const pillOn = "border-primary bg-primary/10 text-primary-hover";
-const pillOff = "border-input bg-card text-muted-foreground hover:text-foreground";
+const pillOff =
+  "border-input bg-card text-muted-foreground hover:text-foreground";
 
 /** A radio group drawn as pills (or, `segmented`, as one two-part switch). Native radios keep the arrow keys. */
 function Choice<T extends string>({
@@ -62,7 +63,9 @@ function Choice<T extends string>({
       <legend className={fieldLabel}>{legend}</legend>
       <div
         className={cn(
-          segmented ? "grid h-11 grid-cols-2 gap-1 rounded-full border bg-muted p-1" : "flex flex-wrap gap-2",
+          segmented
+            ? "grid h-11 grid-cols-2 gap-1 rounded-full border bg-muted p-1"
+            : "flex flex-wrap gap-2",
         )}
       >
         {options.map((option) => (
@@ -119,7 +122,13 @@ export function AddStudentDialog({
     formState: { errors },
   } = useForm({
     resolver: zodResolver(createStudentInputSchema),
-    defaultValues: { name: "", phone: "", email: "", emailConfirm: "", heardFrom: null },
+    defaultValues: {
+      name: "",
+      phone: "",
+      email: "",
+      emailConfirm: "",
+      heardFrom: null,
+    },
   });
 
   const ownerField = useOwnerField(prefix + "owner", null, (next) =>
@@ -127,7 +136,9 @@ export function AddStudentDialog({
   );
 
   const save = useMutation({
-    mutationFn: async (values: CreateStudentInput): Promise<CreateStudentResult> => {
+    mutationFn: async (
+      values: CreateStudentInput,
+    ): Promise<CreateStudentResult> => {
       try {
         return await createStudent(values);
       } catch {
@@ -172,7 +183,11 @@ export function AddStudentDialog({
   const fieldError = (name: "contactChannel" | "contactPerson" | "cameInBy") =>
     errors[name] ? e.required : undefined;
 
-  if (failure && !failure.ok && (failure.code === "NAME_MATCH" || failure.code === "STUDENT_EXISTS"))
+  if (
+    failure &&
+    !failure.ok &&
+    (failure.code === "NAME_MATCH" || failure.code === "STUDENT_EXISTS")
+  )
     return (
       <PossibleExistingRecordDialog
         kind={failure.code === "NAME_MATCH" ? "name" : "gmail"}
@@ -205,7 +220,12 @@ export function AddStudentDialog({
             </p>
           )}
           <div className="flex flex-wrap gap-3 sm:gap-4">
-            <Button type="submit" form={formId} className={primary} disabled={save.isPending}>
+            <Button
+              type="submit"
+              form={formId}
+              className={primary}
+              disabled={save.isPending}
+            >
               {save.isPending ? s.saving : s.save}
             </Button>
             <Button
@@ -238,7 +258,11 @@ export function AddStudentDialog({
           )(event);
         }}
       >
-        <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0 space-y-4">
+        <fieldset
+          disabled={save.isPending}
+          aria-busy={save.isPending}
+          className="min-w-0 space-y-4"
+        >
           <StudentIdentityFields
             prefix={prefix}
             fields={{
@@ -247,7 +271,11 @@ export function AddStudentDialog({
               emailConfirm: register("emailConfirm"),
             }}
             errors={errors}
-            labels={{ name: s.name, email: s.email, emailConfirm: s.emailConfirm }}
+            labels={{
+              name: s.name,
+              email: s.email,
+              emailConfirm: s.emailConfirm,
+            }}
             messages={e}
           />
           <div className="grid gap-4 sm:grid-cols-2 sm:gap-x-6">
@@ -265,28 +293,39 @@ export function AddStudentDialog({
                 {...register("phone")}
               />
               {errors.phone && (
-                <span className="block text-sm text-destructive">{e.tooLong}</span>
+                <span className="block text-sm text-destructive">
+                  {e.tooLong}
+                </span>
               )}
             </div>
             <div className="min-w-0 space-y-1.5">
               <label htmlFor={prefix + "channel"} className={fieldLabel}>
                 {s.contactChannel}
               </label>
-              <NativeSelect
-                id={prefix + "channel"}
-                className="h-11"
-                aria-invalid={!!errors.contactChannel}
-                {...register("contactChannel", { setValueAs: (value) => value || undefined })}
-              >
-                <option value="">{s.contactChannelNone}</option>
-                {newContactChannels.map((channel) => (
-                  <option key={channel} value={channel}>
-                    {dictionary.contactHistory.options.channels[channel]}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Controller
+                control={control}
+                name="contactChannel"
+                render={({ field }) => (
+                  <SelectDropdown
+                    id={prefix + "channel"}
+                    value={field.value ?? ""}
+                    onValueChange={(value) =>
+                      field.onChange(value || undefined)
+                    }
+                    invalid={!!errors.contactChannel}
+                    emptyLabel={s.contactChannelNone}
+                    options={newContactChannels.map((channel) => ({
+                      value: channel,
+                      label:
+                        dictionary.contactHistory.options.channels[channel],
+                    }))}
+                  />
+                )}
+              />
               {errors.contactChannel && (
-                <span className="block text-sm text-destructive">{e.required}</span>
+                <span className="block text-sm text-destructive">
+                  {e.required}
+                </span>
               )}
             </div>
             <Controller
@@ -309,18 +348,23 @@ export function AddStudentDialog({
               <label htmlFor={prefix + "heard"} className={fieldLabel}>
                 {s.heardFrom}
               </label>
-              <NativeSelect
-                id={prefix + "heard"}
-                className="h-11"
-                {...register("heardFrom", { setValueAs: (value) => value || null })}
-              >
-                <option value="">{s.heardFromNone}</option>
-                {heardFromOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {dictionary.contactHistory.options.heardFrom[option]}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Controller
+                control={control}
+                name="heardFrom"
+                render={({ field }) => (
+                  <SelectDropdown
+                    id={prefix + "heard"}
+                    value={field.value ?? ""}
+                    onValueChange={(value) => field.onChange(value || null)}
+                    emptyLabel={s.heardFromNone}
+                    options={heardFromOptions.map((option) => ({
+                      value: option,
+                      label:
+                        dictionary.contactHistory.options.heardFrom[option],
+                    }))}
+                  />
+                )}
+              />
             </div>
           </div>
           <Controller

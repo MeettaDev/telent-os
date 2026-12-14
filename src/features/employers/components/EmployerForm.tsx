@@ -13,7 +13,7 @@ import { DialogFooter } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { OwnerPicker } from "@/features/students/components/OwnerPicker";
 import type { StaffOption } from "@/features/students/types/create";
 import { yangonToday } from "@/shared/checklist/status";
@@ -193,18 +193,27 @@ export function EmployerForm({
           />
         </Field>
         <Field {...aria("region")} label={f.region} error={message("region")}>
-          <NativeSelect
-            {...aria("region")}
-            className={`${compact} pe-8 text-sm`}
-            {...register("region")}
-          >
-            <option value="">{f.regionPlaceholder}</option>
-            {EMPLOYER_REGIONS.map((region) => (
-              <option key={region} value={region}>
-                {t.regions[region]}
-              </option>
-            ))}
-          </NativeSelect>
+          <Controller
+            control={control}
+            name="region"
+            render={({ field }) => (
+              <SelectDropdown
+                id={prefix + "region"}
+                value={field.value ?? ""}
+                onValueChange={field.onChange}
+                emptyLabel={f.regionPlaceholder}
+                options={EMPLOYER_REGIONS.map((region) => ({
+                  value: region,
+                  label: t.regions[region],
+                }))}
+                invalid={!!message("region")}
+                describedBy={
+                  message("region") ? `${prefix}region-error` : undefined
+                }
+                className="h-8 rounded-lg text-sm"
+              />
+            )}
+          />
         </Field>
         <Field {...aria("jobs")} label={f.jobs} error={message("jobs")}>
           <Controller
@@ -269,14 +278,28 @@ export function EmployerForm({
           label={f.partner}
           error={message("partnerStatus")}
         >
-          <NativeSelect
-            {...aria("partnerStatus")}
-            className={`${compact} pe-8 text-sm`}
-            {...register("partnerStatus")}
-          >
-            <option value="agreement">{t.partner.agreement}</option>
-            <option value="introduction">{t.partner.introduction}</option>
-          </NativeSelect>
+          <Controller
+            control={control}
+            name="partnerStatus"
+            render={({ field }) => (
+              <SelectDropdown
+                id={prefix + "partnerStatus"}
+                value={field.value ?? ""}
+                onValueChange={field.onChange}
+                options={[
+                  { value: "agreement", label: t.partner.agreement },
+                  { value: "introduction", label: t.partner.introduction },
+                ]}
+                invalid={!!message("partnerStatus")}
+                describedBy={
+                  message("partnerStatus")
+                    ? `${prefix}partnerStatus-error`
+                    : undefined
+                }
+                className="h-8 rounded-lg text-sm"
+              />
+            )}
+          />
         </Field>
         <Field {...aria("checkedBy")} label={f.checkedBy}>
           <Controller

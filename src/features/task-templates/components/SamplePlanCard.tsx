@@ -4,7 +4,6 @@ import { useId, useState } from "react";
 import { X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
 import {
   Sheet,
   SheetClose,
@@ -210,39 +209,31 @@ export function SamplePlanCard() {
         <label htmlFor={`${prefix}route`} className={fieldLabel}>
           {t.route}
         </label>
-        <NativeSelect
+        <CatalogCombobox
           id={`${prefix}route`}
-          value={plan.routeId ?? ""}
-          onChange={(e) => set({ routeId: e.target.value || undefined })}
-        >
-          <option value="">{t.pick}</option>
-          {o.routes
+          value={plan.routeId}
+          options={o.routes
             .filter((r) => r.active)
-            .map((r) => (
-              <option key={r.id} value={r.id}>
-                {o.routeName(r.id)}
-              </option>
-            ))}
-        </NativeSelect>
+            .map((r) => ({ id: r.id, label: o.routeName(r.id) }))}
+          fallbackLabel={plan.routeId ?? ""}
+          placeholder={t.pick}
+          onChange={(routeId) => set({ routeId })}
+        />
       </div>
       <div className="space-y-1.5">
         <label htmlFor={`${prefix}visa`} className={fieldLabel}>
           {t.visa}
         </label>
-        <NativeSelect
+        <CatalogCombobox
           id={`${prefix}visa`}
-          value={plan.visaId ?? ""}
-          onChange={(e) => set({ visaId: e.target.value || undefined })}
-        >
-          <option value="">{t.pick}</option>
-          {o.visas
+          value={plan.visaId}
+          options={o.visas
             .filter((v) => v.active)
-            .map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.code}
-              </option>
-            ))}
-        </NativeSelect>
+            .map((v) => ({ id: v.id, label: v.code }))}
+          fallbackLabel={plan.visaId ?? ""}
+          placeholder={t.pick}
+          onChange={(visaId) => set({ visaId })}
+        />
       </div>
       <div className="space-y-1.5">
         <label htmlFor={`${prefix}program`} className={fieldLabel}>

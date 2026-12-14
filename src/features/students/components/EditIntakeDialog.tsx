@@ -4,9 +4,9 @@ import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { updateIntake } from "@/app/(workspace)/students/actions";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { fieldLabel } from "@/features/students/components/NextActionFields";
 import { StudentDialogFrame } from "@/features/students/components/StudentDialogFrame";
 import { studentKeys } from "@/features/students/queries";
@@ -16,7 +16,10 @@ import {
   type UpdateIntakeResult,
 } from "@/features/students/types/create";
 import type { StudentJourney } from "@/features/students/types/detail";
-import { contactChannels, contactPeople } from "@/features/students/types/student";
+import {
+  contactChannels,
+  contactPeople,
+} from "@/features/students/types/student";
 import { useLocale } from "@/providers/locale-provider";
 
 type Fields = {
@@ -28,8 +31,10 @@ type Fields = {
 };
 
 /** The option the select value names, or null for "Not set". */
-const pick = <T extends string>(options: readonly T[], value: string): T | null =>
-  options.find((option) => option === value) ?? null;
+const pick = <T extends string>(
+  options: readonly T[],
+  value: string,
+): T | null => options.find((option) => option === value) ?? null;
 
 /**
  * Edit phone, contact channel, contact person, came in by and heard from on the active journey.
@@ -90,7 +95,11 @@ export function EditIntakeDialog({
         onClose();
         return;
       }
-      if (result.code === "STALE" || result.code === "NOT_FOUND" || result.code === "STUDENT_DEACTIVATED") {
+      if (
+        result.code === "STALE" ||
+        result.code === "NOT_FOUND" ||
+        result.code === "STUDENT_DEACTIVATED"
+      ) {
         // Show what the other person saved, and make this form read-only.
         void queryClient.invalidateQueries({ queryKey: studentKeys.all });
         setDone(true);
@@ -102,20 +111,27 @@ export function EditIntakeDialog({
             ? s.errors.notFound
             : result.code === "STUDENT_DEACTIVATED"
               ? dictionary.errors.studentDeactivated
-            : result.code === "FORBIDDEN"
-              ? s.errors.forbidden
-              : s.errors.failed,
+              : result.code === "FORBIDDEN"
+                ? s.errors.forbidden
+                : s.errors.failed,
       );
     },
   });
 
   const formId = prefix + "form";
-  const people: Record<string, string> = dictionary.contactHistory.options.people;
-  const channels: Record<string, string> = dictionary.contactHistory.options.channels;
+  const people: Record<string, string> =
+    dictionary.contactHistory.options.people;
+  const channels: Record<string, string> =
+    dictionary.contactHistory.options.channels;
   // "Other" is offered only to a journey that already holds it (older rows).
-  const channelOptions = start.contactChannel === "other" ? contactChannels : contactChannels.filter((c) => c !== "other");
-  const came: Record<string, string> = dictionary.contactHistory.options.channels;
-  const heard: Record<string, string> = dictionary.contactHistory.options.heardFrom;
+  const channelOptions =
+    start.contactChannel === "other"
+      ? contactChannels
+      : contactChannels.filter((c) => c !== "other");
+  const came: Record<string, string> =
+    dictionary.contactHistory.options.channels;
+  const heard: Record<string, string> =
+    dictionary.contactHistory.options.heardFrom;
 
   function select(
     key: Exclude<keyof Fields, "phone">,
@@ -128,19 +144,16 @@ export function EditIntakeDialog({
         <label htmlFor={prefix + key} className={fieldLabel}>
           {label}
         </label>
-        <NativeSelect
+        <SelectDropdown
           id={prefix + key}
-          className="h-11"
           value={values[key]}
-          onChange={(event) => set(key)(event.target.value)}
-        >
-          <option value="">{s.none}</option>
-          {options.map((option) => (
-            <option key={option} value={option}>
-              {names[option] ?? option}
-            </option>
-          ))}
-        </NativeSelect>
+          onValueChange={set(key)}
+          emptyLabel={s.none}
+          options={options.map((option) => ({
+            value: option,
+            label: names[option] ?? option,
+          }))}
+        />
       </div>
     );
   }
@@ -161,7 +174,12 @@ export function EditIntakeDialog({
           )}
           <div className="flex flex-wrap gap-3 sm:gap-4">
             {!done && (
-              <Button type="submit" form={formId} className="h-11 px-5 sm:px-10" disabled={save.isPending}>
+              <Button
+                type="submit"
+                form={formId}
+                className="h-11 px-5 sm:px-10"
+                disabled={save.isPending}
+              >
                 {save.isPending ? s.saving : s.save}
               </Button>
             )}
@@ -172,7 +190,9 @@ export function EditIntakeDialog({
               disabled={save.isPending}
               onClick={onClose}
             >
-              {done ? dictionary.studentWorkspace.close : dictionary.studentWorkspace.cancel}
+              {done
+                ? dictionary.studentWorkspace.close
+                : dictionary.studentWorkspace.cancel}
             </Button>
             {onEditIdentity && !done && (
               <Button
@@ -200,7 +220,11 @@ export function EditIntakeDialog({
           save.mutate();
         }}
       >
-        <fieldset disabled={save.isPending || done} aria-busy={save.isPending} className="min-w-0 space-y-4">
+        <fieldset
+          disabled={save.isPending || done}
+          aria-busy={save.isPending}
+          className="min-w-0 space-y-4"
+        >
           <div className="min-w-0 space-y-1.5">
             <label htmlFor={prefix + "phone"} className={fieldLabel}>
               {s.phone}
@@ -216,7 +240,12 @@ export function EditIntakeDialog({
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2 sm:gap-x-6">
-            {select("contactChannel", s.contactChannel, channelOptions, channels)}
+            {select(
+              "contactChannel",
+              s.contactChannel,
+              channelOptions,
+              channels,
+            )}
             {select("contactPerson", s.contactPerson, contactPeople, people)}
             {select("cameInBy", s.cameInBy, cameInByChannels, came)}
             {select("heardFrom", s.heardFrom, heardFromOptions, heard)}
