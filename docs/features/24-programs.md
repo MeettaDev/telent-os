@@ -20,6 +20,20 @@ Staff see and manage every program in the catalog from one page, without opening
 |---|---|---|
 | 24.1 | Admin | Sidebar item **Programs** (`/programs`): all programs table with search, filters (route, university, Needs check, No fields, Retired), server paging; Add program (pick the university in the dialog); Edit, Retire, Restore from each row |
 
+### 24.2 Programs list, program first
+
+User's ask 2026-12-14: the Programs list shows program data first (program, program type, departments) and university data later, compact and easy to scan. Existing table styles are the design. Nothing new in the database; terms are defined in [catalog-structure.md](../../../meetta-v3/docs/reference/catalog-structure.md).
+
+**Columns, left to right (decided by the lead, low stakes):** **Program** (program name, degree under it in muted text), **Type** (program type badge, route name under it), **Departments** (first two, "+N"), **Visa**, **TOPIK**, **Deadline**, **Status** (Confirmed / Needs check / Retired, "All fields" badge when no fields), **University** (name, then city or Korean name under it; link to the university page), **Last checked**, row menu. Route stays a filter dropdown and shows as the muted line under Type; Route and Visa dropdowns and the chips are unchanged. Default sort: route sort order, then program name A to Z, then university name (it was university first).
+
+**Search** also matches the program name, so a program is found by its own name (the 24.1 UAT noted it did not).
+
+**Files:** backend: `src/lib/server/catalog.ts` + test (`listPrograms` sort, search by program name), `catalog-schemas.ts` + test (`programType` on the list row from `routes.program_type`). ux: `ProgramsView.tsx` (column order, Type badge, search placeholder), `en.json` + `my.json` under `universityWorkspace.programsPage` (column labels, program type labels). ui: look only. No schema change; mobile untouched.
+
+**Build gate:** starts after the area 25 UAT ends, because that UAT still tests `/programs` and `ProgramsView.tsx` (AGENTS: pause edits to screens under UAT).
+
+**Acceptance checks:** the first column is the program name and the university is not before Type or Departments; each row shows the route's program type; search by a program name finds it; default order is route, then program name; chips, counts, filters, add, edit and retire behave as in 24.1; fits its card at 1280 px with fewer sideways scrolls than before, and at 375 px; English and Myanmar, light and dark.
+
 ### 24.1 Programs page
 
 Grilled 2026-12-14. Existing screens are the design: the Universities list and the Programs table on the university page are the siblings. The user gave no screenshot; ask for one of the new page before building.

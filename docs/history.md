@@ -10,6 +10,11 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Checks: typecheck, lint (0 errors), 1778 tests, `npm run build`. Review: security no blocking (N1, N2, N4 fixed, N3 audit-table follow-up for feature 15); edge-cases 1 blocking (Korean names on mobile, fixed) and 8 non-blocking (fixed or accepted); ui no blocking. Test row `uat_route_1`.
 - Follow-ups: move `catalog.route_create` to the staff audit table with feature 15; Students route groups and Employers for new routes if staff want them; wider popup for route dropdowns needs a `popupClassName` prop on the shared dropdowns.
 
+## 2026-12-14 — Docs: catalog structure and 24.2 planned
+
+- User's ask: describe the flow and database structure of programs and routes, and show programs first in the Programs list. Checked the live database and the Data Sheet (tabs 12 and 13): the catalog already matches the sheet (144 programs, nine routes); the 137 empty program bank-proof amounts are by design (route amount is the fallback) and the database has 7 extra programs.
+- New `meetta-v3/docs/reference/catalog-structure.md`; new step 24.2 in `docs/features/24-programs.md`. No code changed. Next: build 24.2 after the area 25 UAT ends.
+
 ## 2026-12-14 — Retro: area 24 Programs
 
 - Kept: the grill answers (compact columns, university picker in the dialog), edge-cases catching the stale-reload and query-layer blockers, reusing the 17.3 actions with no schema change, two sessions for areas 24 and 25 with file claims.
