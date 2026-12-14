@@ -7,10 +7,10 @@ Add one short entry after each completed feature: where it changed, what works, 
 - New admin page `/programs` (sidebar item after Universities): every program across all universities, search (university name in English or Korean, or department), Route and Visa dropdowns, chips All / Needs check / No fields / Retired with counts (counts follow the dropdowns, ignore the search; All hides retired), server paging 5 / 10 / 25 / 100, row menu with Edit and Retire or Restore, and Add program with a University picker first. New read `listPrograms` and `GET /api/universities/programs` (staff only, no schema change). Add and Edit reuse `saveProgram`, retire and restore reuse the 17.3 actions and stale-version handling.
 - `ProgramDialog` now takes `universityId`, `universityName` and `visas` (the university page passes its own). The programs query hook and keys live in `queries.ts`; `invalidateUniversity` also refreshes the programs list; `reloadUniversity` now fetches even when the detail was never cached (found by edge-cases: a stale Edit opened from `/programs` could never reload). Visas for the dropdown and dialog come from `useCatalogOptions`.
 - Reviews: security nothing blocking; ui no blocking (table widths fixed); edge-cases 2 blocking (stale reload, query layer) fixed and re-verified. Not exercised in a browser: Add save showing in mobile Results and route counts (UAT).
-- Test rows: one test program added and deleted again (with its 3 history rows); `ajou-motor-college` was retired and restored for tests and is live (version 9; its history rows stay).
+- Test rows: two test programs added and deleted again ("ZZ test 24.1" with 3 history rows, "ZZ uat 24" with 4; 151 live, 0 retired afterwards); `ajou-motor-college` was retired and restored for tests and is live (version 9; its history rows stay).
 - Checks: typecheck, lint (only the old `_omit` warning), 1617 tests passed, `npm run build` passed.
 - Open (non-blocking): the Programs list shows other staff's changes only after a refetch (same as the Universities list); the query reads every program per request (fine at 151 rows).
-- Next: area 24 UAT; 25.1 admin build can start.
+- Area 24 UAT passed 7/7 (2026-12-14). Next: user acceptance, then the area 24 retro.
 
 ## 2026-12-14 — Docs: areas 24 Programs and 25 Route management drafted
 
