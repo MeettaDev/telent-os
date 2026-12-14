@@ -25,8 +25,13 @@ import { useLocale } from "@/providers/locale-provider";
 import { fieldCodes } from "@/shared/matching/answer-codes";
 import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { saveProgram } from "../actions";
+import { useCatalogOptions } from "@/features/task-templates/queries";
 import type { CatalogProgram, CatalogUniversity } from "../catalog-schemas";
-import { invalidateUniversity, reloadUniversity } from "../queries";
+import {
+  invalidateUniversity,
+  reloadUniversity,
+  universityKeys,
+} from "../queries";
 import { CheckboxGroup } from "./CheckboxGroup";
 import { DepartmentCombobox } from "./DepartmentCombobox";
 import { EditorActions } from "./EditorActions";
@@ -131,20 +136,29 @@ const toForm = (p?: CatalogProgram | null): FormIn => ({
   checkedAt: p?.checkedAt ?? "",
 });
 
-/** Add (`program` null) or edit one program of `university`. */
+/**
+ * Add (`program` null) or edit one program of the university `universityId`. With no
+ * `universityId` (the Programs page) the form starts with a University picker. `visas` lists
+ * the visas a program can carry.
+ */
 export function ProgramDialog({
   open,
   onOpenChange,
-  university,
+  universityId = null,
+  universityName = null,
+  visas,
   program,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  university: CatalogUniversity;
+  universityId?: string | null;
+  universityName?: string | null;
+  visas: CatalogUniversity["visas"];
   program: CatalogProgram | null;
 }) {
   const t = useLocale().dictionary.universityWorkspace;
   const pendingRef = useRef(false); // sync guard; state is stale inside handlers
+  const pickerRef = useRef<HTMLDivElement>(null);
   return (
     <Dialog
       open={open}
@@ -155,14 +169,24 @@ export function ProgramDialog({
       <DialogContent
         closeLabel={t.editor.close}
         className="flex max-h-[calc(100dvh-2rem)] max-w-4xl flex-col overflow-hidden"
+        // Add from the Programs page starts at the University field.
+        onOpenAutoFocus={(event) => {
+          if (universityId) return;
+          event.preventDefault();
+          pickerRef.current?.querySelector("input")?.focus();
+        }}
       >
         <DialogTitle>
           {program ? t.program.editTitle : t.program.addTitle}
         </DialogTitle>
-        <DialogDescription>{university.name}</DialogDescription>
+        <DialogDescription>
+          {universityId ? universityName : t.programsPage.dialog.description}
+        </DialogDescription>
         <ProgramForm
-          university={university}
+          universityId={universityId}
+          visas={visas}
           program={program}
+          pickerRef={pickerRef}
           pendingRef={pendingRef}
           onClose={() => onOpenChange(false)}
         />
@@ -172,13 +196,17 @@ export function ProgramDialog({
 }
 
 function ProgramForm({
-  university,
+  universityId: givenId,
+  visas,
   program,
+  pickerRef,
   pendingRef,
   onClose,
 }: {
-  university: CatalogUniversity;
+  universityId: string | null;
+  visas: CatalogUniversity["visas"];
   program: CatalogProgram | null;
+  pickerRef: { current: HTMLDivElement | null };
   pendingRef: { current: boolean };
   onClose: () => void;
 }) {
@@ -192,6 +220,11 @@ function ProgramForm({
   const [isPending, setIsPending] = useState(false);
   const [stale, setStale] = useState(false);
   const [formError, setFormError] = useState("");
+  // The picked university when none was given; the picker shows only then.
+  const [pickedId, setPickedId] = useState("");
+  const [pickError, setPickError] = useState(false);
+  const universityId = givenId ?? pickedId;
+  const options = useCatalogOptions();
   const {
     register,
     control,
@@ -306,25 +339,34 @@ function ProgramForm({
 
   async function onSubmit(values: z.output<typeof schema>) {
     if (pendingRef.current) return;
+    if (!universityId) {
+      setPickError(true);
+      return;
+    }
     pendingRef.current = true;
     setIsPending(true);
     setFormError("");
     try {
       const result = await saveProgram({
         id: program?.id,
-        universityId: university.id,
+        universityId,
         expectedVersion: version,
         program: values,
       });
       if (result.ok) {
-        await invalidateUniversity(queryClient, university.id);
+        await invalidateUniversity(queryClient, universityId);
         pendingRef.current = false;
         toast.success(program ? p.saved : p.added);
         onClose();
         return;
       }
-      if (result.error === "STALE_VERSION") setStale(true);
-      else
+      if (result.error === "STALE_VERSION") {
+        setStale(true);
+        // The list behind the dialog is out of date too.
+        void queryClient.invalidateQueries({
+          queryKey: universityKeys.programsAll(),
+        });
+      } else
         setFormError(
           result.error === "INVALID" ? t.editor.invalid : t.editor.failed,
         );
@@ -336,7 +378,7 @@ function ProgramForm({
   }
 
   async function reload() {
-    const latest = await reloadUniversity(queryClient, university.id);
+    const latest = await reloadUniversity(queryClient, universityId);
     if (!latest) return false;
     const next = latest.programs.find((item) => item.id === program?.id);
     if (!next) return false; // gone from the page; the user closes the dialog
@@ -355,6 +397,45 @@ function ProgramForm({
       {/* A div scrolls: a fieldset ignores min-height and overflow in flex layouts. */}
       <div className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6 pb-4">
         <fieldset disabled={isPending} className="min-w-0 space-y-4">
+          {!givenId && (
+            <Section>
+              <div ref={pickerRef}>
+              <FormField
+                id={prefix + "university"}
+                label={t.programsPage.dialog.university}
+                error={pickError ? e.required : undefined}
+              >
+                <SelectDropdown
+                  id={prefix + "university"}
+                  value={pickedId}
+                  onValueChange={(next) => {
+                    setPickedId(next);
+                    setPickError(false);
+                  }}
+                  emptyLabel={
+                    options.isPending
+                      ? t.programsPage.dialog.loading
+                      : t.programsPage.dialog.choose
+                  }
+                  disabled={options.isError}
+                  invalid={pickError}
+                  describedBy={
+                    pickError ? `${prefix}university-error` : undefined
+                  }
+                  options={(options.data?.universities ?? []).map((u) => ({
+                    value: u.id,
+                    label: u.name,
+                  }))}
+                />
+              </FormField>
+              </div>
+              {options.isError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {t.programsPage.dialog.loadFailed}
+                </p>
+              )}
+            </Section>
+          )}
           <Section title={p.sectionProgram}>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_1fr]">
               {input("name", p.name, { maxLength: 120 })}
@@ -368,7 +449,7 @@ function ProgramForm({
               {select(
                 "visaId",
                 p.visa,
-                university.visas.map((v) => [v.id, v.code]),
+                visas.map((v) => [v.id, v.code]),
                 p.noVisa,
               )}
             </div>

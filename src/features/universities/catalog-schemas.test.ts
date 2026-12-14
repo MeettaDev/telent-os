@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   catalogUniversityHistoryPageSchema,
   historyQuerySchema,
+  programListQuerySchema,
   saveUniversityInputSchema,
   universityFieldsSchema,
 } from "./catalog-schemas";
@@ -189,5 +190,62 @@ test("history page: before may be null, after is an object", () => {
       pageSize: 10,
     }).success,
     false,
+  );
+});
+
+// 24.1 Programs page query.
+
+test("programListQuerySchema: missing values are the defaults", () => {
+  assert.deepEqual(programListQuerySchema.parse({}), {
+    page: 1,
+    pageSize: 5,
+    q: "",
+    routeId: null,
+    visa: null,
+    filter: "all",
+  });
+});
+
+test("programListQuerySchema: valid values pass; route and visa are trimmed", () => {
+  assert.deepEqual(
+    programListQuerySchema.parse({
+      page: "3",
+      pageSize: "100",
+      q: " busan ",
+      routeId: " d4 ",
+      visa: "D-2-2",
+      filter: "noFields",
+    }),
+    {
+      page: 3,
+      pageSize: 100,
+      q: " busan ",
+      routeId: "d4",
+      visa: "D-2-2",
+      filter: "noFields",
+    },
+  );
+  for (const filter of ["all", "needsCheck", "noFields", "retired"])
+    assert.equal(programListQuerySchema.parse({ filter }).filter, filter);
+});
+
+test("programListQuerySchema: bad values fall back instead of failing", () => {
+  assert.deepEqual(
+    programListQuerySchema.parse({
+      page: "-2",
+      pageSize: "50",
+      q: "x".repeat(101),
+      routeId: "r".repeat(101),
+      visa: "   ",
+      filter: "Retired",
+    }),
+    {
+      page: 1,
+      pageSize: 5,
+      q: "",
+      routeId: null,
+      visa: null,
+      filter: "all",
+    },
   );
 });

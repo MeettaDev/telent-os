@@ -1118,3 +1118,191 @@ test("a program save keeps a department link that a plan or an employer uses (21
     /NOT EXISTS \(SELECT 1 FROM employer_departments ed\s+WHERE ed\.university_program_department_id = university_program_departments\.id\)/,
   );
 });
+
+// 24.1 Programs page: every program across universities.
+
+const programQuery = {
+  page: 1,
+  pageSize: 10,
+  q: "",
+  routeId: null,
+  visa: null,
+  filter: "all",
+} as const;
+const withRetired = (): CatalogReader => ({
+  ...fakeReader(),
+  programs: async () => [...programs, retired],
+});
+const ids = (page: { rows: { id: string }[] }) => page.rows.map((r) => r.id);
+
+test("listPrograms: live programs by university name, then route order and degree, with university names", async () => {
+  const page = await catalog.listPrograms(programQuery, withRetired());
+  assert.deepEqual(ids(page), [
+    "p-ajou-none",
+    "p-busan-ba",
+    "p-busan-ma",
+    "p-busan-gks",
+  ]);
+  assert.deepEqual(
+    page.rows.map((row) => [
+      row.universityId,
+      row.universityName,
+      row.universityNameKo,
+    ]),
+    [
+      ["1", "Ajou University", null],
+      ["2", "busan University", "부산대학교"],
+      ["2", "busan University", "부산대학교"],
+      ["2", "busan University", "부산대학교"],
+    ],
+  );
+  assert.deepEqual(
+    [page.total, page.page, page.pageSize, page.counts],
+    [4, 1, 10, { all: 4, needsCheck: 2, noFields: 1, retired: 1 }],
+  );
+  const ba = page.rows[1];
+  assert.deepEqual(
+    [
+      ba?.minTopik,
+      ba?.bankProofKrw,
+      ba?.routeBankProofKrw,
+      ba?.applicationFeeKrw,
+      ba?.confirmed,
+      ba?.updatedAt,
+      ba?.studentCount,
+    ],
+    [3, 18000000, 16000000, 0, true, "2026-11-30T06:38:12.788Z", 4],
+  );
+  // An unset confirmed flag is false (needs check).
+  assert.equal(page.rows[2]?.confirmed, false);
+});
+
+test("listPrograms: each chip filters the rows; counts stay the same", async () => {
+  const cases = {
+    needsCheck: ["p-busan-ma", "p-busan-gks"],
+    noFields: ["p-busan-gks"],
+    retired: ["p-busan-retired"],
+  } as const;
+  for (const [filter, expected] of Object.entries(cases)) {
+    const page = await catalog.listPrograms(
+      { ...programQuery, filter: filter as keyof typeof cases },
+      withRetired(),
+    );
+    assert.deepEqual(ids(page), expected, filter);
+    assert.equal(page.total, expected.length, filter);
+    assert.deepEqual(
+      page.counts,
+      { all: 4, needsCheck: 2, noFields: 1, retired: 1 },
+      filter,
+    );
+  }
+});
+
+test("listPrograms: route and visa narrow the rows and the chip counts", async () => {
+  const route = await catalog.listPrograms(
+    { ...programQuery, routeId: "bachelor" },
+    withRetired(),
+  );
+  assert.deepEqual(ids(route), ["p-busan-ba", "p-busan-ma"]);
+  assert.deepEqual(route.counts, {
+    all: 2,
+    needsCheck: 1,
+    noFields: 0,
+    retired: 1,
+  });
+  const visa = await catalog.listPrograms(
+    { ...programQuery, visa: "D-2-2" },
+    withRetired(),
+  );
+  assert.deepEqual(ids(visa), ["p-busan-ba"]);
+  assert.deepEqual(visa.counts, {
+    all: 1,
+    needsCheck: 0,
+    noFields: 0,
+    retired: 1,
+  });
+  const both = await catalog.listPrograms(
+    { ...programQuery, routeId: "gks", visa: "D-2-2" },
+    withRetired(),
+  );
+  assert.deepEqual([ids(both), both.total], [[], 0]);
+  const unknown = await catalog.listPrograms(
+    { ...programQuery, routeId: "nope" },
+    withRetired(),
+  );
+  assert.deepEqual(unknown.counts, {
+    all: 0,
+    needsCheck: 0,
+    noFields: 0,
+    retired: 0,
+  });
+});
+
+test("listPrograms: search matches university English or Korean name or a department, any case; counts ignore it", async () => {
+  const search = async (q: string, filter: "all" | "retired" = "all") =>
+    catalog.listPrograms({ ...programQuery, q, filter }, withRetired());
+  assert.deepEqual(ids(await search("  AJOU ")), ["p-ajou-none"]);
+  assert.deepEqual(ids(await search("부산")), [
+    "p-busan-ba",
+    "p-busan-ma",
+    "p-busan-gks",
+  ]);
+  assert.deepEqual(ids(await search("korean")), ["p-busan-ba"]);
+  assert.deepEqual(ids(await search("law")), ["p-busan-ma"]);
+  assert.deepEqual(ids(await search("korean", "retired")), ["p-busan-retired"]);
+  // Decomposed Hangul matches the stored composed form.
+  assert.deepEqual(ids(await search("부산".normalize("NFD"))).length, 3);
+  // Not the city, program name or note.
+  assert.deepEqual(ids(await search("Fall only")), []);
+  const none = await search("%");
+  assert.deepEqual([ids(none), none.total], [[], 0]);
+  assert.deepEqual(none.counts, {
+    all: 4,
+    needsCheck: 2,
+    noFields: 1,
+    retired: 1,
+  });
+});
+
+test("listPrograms: pages the sorted rows; a page past the end is empty with the real total", async () => {
+  const second = await catalog.listPrograms(
+    { ...programQuery, page: 2, pageSize: 5 },
+    withRetired(),
+  );
+  assert.deepEqual([ids(second), second.total], [[], 4]);
+  const reader: CatalogReader = {
+    ...fakeReader(),
+    programs: async () =>
+      Array.from({ length: 7 }, (_, i) => ({
+        ...programs[3],
+        id: `p-ajou-${i}`,
+        degree: null,
+      })),
+  };
+  const page2 = await catalog.listPrograms(
+    { ...programQuery, page: 2, pageSize: 5 },
+    reader,
+  );
+  assert.deepEqual(ids(page2), ["p-ajou-5", "p-ajou-6"]);
+  assert.deepEqual([page2.total, page2.page, page2.pageSize], [7, 2, 5]);
+});
+
+test("listPrograms: results are plain JSON matching the client schema", async () => {
+  const { catalogProgramPageSchema } =
+    await import("@/features/universities/catalog-schemas");
+  const page = await catalog.listPrograms(programQuery, withRetired());
+  assert.deepEqual(JSON.parse(JSON.stringify(page)), page);
+  assert.deepEqual(catalogProgramPageSchema.parse(page), page);
+  const retiredPage = await catalog.listPrograms(
+    { ...programQuery, filter: "retired" },
+    withRetired(),
+  );
+  assert.equal(retiredPage.rows[0]?.retiredAt, "2026-11-30T07:00:00.000Z");
+});
+
+test("listPrograms reads no visas and returns none (ux reads them from the catalog options)", async () => {
+  const calls: string[] = [];
+  const page = await catalog.listPrograms(programQuery, fakeReader(calls));
+  assert.equal(calls.includes("visas"), false);
+  assert.equal("visas" in page, false);
+});

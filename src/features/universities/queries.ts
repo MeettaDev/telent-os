@@ -12,8 +12,9 @@ import {
   catalogUniversityPageSchema,
   catalogUniversitySchema,
   catalogUniversityHistoryPageSchema,
+  catalogProgramPageSchema,
   departmentListSchema,
-  type CatalogUniversity,
+  type ProgramListQuery,
   type UniversityFilter,
 } from "./catalog-schemas";
 import type { PageSize } from "@/common/components/Pagination";
@@ -46,6 +47,10 @@ export const universityKeys = {
   route: (id: string) => [...universityKeys.all, "route", id] as const,
   rate: () => [...universityKeys.all, "rate"] as const,
   departments: () => [...universityKeys.all, "departments"] as const,
+  programs: (params: ProgramListQuery) =>
+    [...universityKeys.programsAll(), params] as const,
+  /** Every page of the Programs list. */
+  programsAll: () => [...universityKeys.all, "programs"] as const,
 };
 
 /** After a route save: the route and the routes list (active, education, counts). */
@@ -61,6 +66,9 @@ export function invalidateRoute(queryClient: QueryClient, id: string) {
 /** After a university or program save: the page (awaitable), every list page and the route counts. */
 export function invalidateUniversity(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({ queryKey: universityKeys.lists() });
+  void queryClient.invalidateQueries({
+    queryKey: universityKeys.programsAll(),
+  });
   void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
   // The task-template picker suggests the catalog's universities and programs.
   void queryClient.invalidateQueries({
@@ -77,16 +85,20 @@ export function invalidateUniversity(queryClient: QueryClient, id: string) {
   return queryClient.invalidateQueries({ queryKey: universityKeys.detail(id) });
 }
 
-/** A stale save: refetch the page and return the latest, or null when the fetch failed. */
+/** A stale save: fetch the page again (even if it was never cached) and return the latest, or null when the fetch failed. */
 export async function reloadUniversity(queryClient: QueryClient, id: string) {
-  const key = universityKeys.detail(id);
   void queryClient.invalidateQueries({
     queryKey: universityKeys.historyAll(id),
   });
-  await queryClient.refetchQueries({ queryKey: key, exact: true });
-  return queryClient.getQueryState(key)?.status === "error"
-    ? null
-    : (queryClient.getQueryData<CatalogUniversity>(key) ?? null);
+  try {
+    return await queryClient.fetchQuery({
+      queryKey: universityKeys.detail(id),
+      queryFn: () => fetchUniversity(queryClient, id),
+      staleTime: 0,
+    });
+  } catch {
+    return null;
+  }
 }
 
 export class CatalogNotFoundError extends Error {}
@@ -148,17 +160,42 @@ export function useUniversities(params: UniversityListParams) {
   });
 }
 
+const fetchUniversity = (queryClient: QueryClient, id: string) =>
+  getJson(
+    queryClient,
+    `/api/universities/${encodeURIComponent(id)}`,
+    catalogUniversitySchema,
+  );
+
 /** GET /api/universities/[id]; a 404 surfaces as CatalogNotFoundError. */
 export function useUniversity(id: string) {
   const queryClient = useQueryClient();
   return useQuery({
     ...cached,
     queryKey: universityKeys.detail(id),
+    queryFn: () => fetchUniversity(queryClient, id),
+  });
+}
+
+/** GET /api/universities/programs, one page; a page not cached yet shows the skeleton. */
+export function usePrograms(params: ProgramListQuery) {
+  const queryClient = useQueryClient();
+  const search = new URLSearchParams({
+    page: String(params.page),
+    pageSize: String(params.pageSize),
+    q: params.q,
+    filter: params.filter,
+  });
+  if (params.routeId) search.set("routeId", params.routeId);
+  if (params.visa) search.set("visa", params.visa);
+  return useQuery({
+    ...cached,
+    queryKey: universityKeys.programs(params),
     queryFn: () =>
       getJson(
         queryClient,
-        `/api/universities/${encodeURIComponent(id)}`,
-        catalogUniversitySchema,
+        `/api/universities/programs?${search}`,
+        catalogProgramPageSchema,
       ),
   });
 }

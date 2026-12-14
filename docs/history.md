@@ -2,6 +2,22 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-14 — 24.1 Programs page
+
+- New admin page `/programs` (sidebar item after Universities): every program across all universities, search (university name in English or Korean, or department), Route and Visa dropdowns, chips All / Needs check / No fields / Retired with counts (counts follow the dropdowns, ignore the search; All hides retired), server paging 5 / 10 / 25 / 100, row menu with Edit and Retire or Restore, and Add program with a University picker first. New read `listPrograms` and `GET /api/universities/programs` (staff only, no schema change). Add and Edit reuse `saveProgram`, retire and restore reuse the 17.3 actions and stale-version handling.
+- `ProgramDialog` now takes `universityId`, `universityName` and `visas` (the university page passes its own). The programs query hook and keys live in `queries.ts`; `invalidateUniversity` also refreshes the programs list; `reloadUniversity` now fetches even when the detail was never cached (found by edge-cases: a stale Edit opened from `/programs` could never reload). Visas for the dropdown and dialog come from `useCatalogOptions`.
+- Reviews: security nothing blocking; ui no blocking (table widths fixed); edge-cases 2 blocking (stale reload, query layer) fixed and re-verified. Not exercised in a browser: Add save showing in mobile Results and route counts (UAT).
+- Test rows: one test program added and deleted again (with its 3 history rows); `ajou-motor-college` was retired and restored for tests and is live (version 9; its history rows stay).
+- Checks: typecheck, lint (only the old `_omit` warning), 1617 tests passed, `npm run build` passed.
+- Open (non-blocking): the Programs list shows other staff's changes only after a refetch (same as the Universities list); the query reads every program per request (fine at 151 rows).
+- Next: area 24 UAT; 25.1 admin build can start.
+
+## 2026-12-14 — Docs: areas 24 Programs and 25 Route management drafted
+
+- User's ask: admin has no route create and no all-programs page. Two separate features, each with its own sidebar page: Programs (`/programs`) and route add/edit on `/routes`. Program add, edit and retire already exist per university (17.3); 24 only adds the all-programs page.
+- New docs `docs/features/24-programs.md` and `25-route-management.md` (grilled the same day). 25 adds `routes.name_en` and `name_mm` (user approved 2026-12-14; SQL not applied). No code changed.
+- Next: your approval of the docs, then `/build-feature 24.1` and `25.1` on the user's yes.
+
 ## 2026-12-14 — Small fix: shared dropdown components replace native selects
 
 - User's ask: make the task-templates Applies dropdown look like the Export universities button, then use it everywhere. New in `src/common/components/`: `ButtonDropdown` (outline button + menu; Export universities uses it), `ComboboxDropdown` (typeable pick list, list drawn in a Radix popover so a card or dialog cannot clip it; this also fixes the cut-off Route list in "Show for a sample plan" on `/task-templates/master`) and `SelectDropdown` (the form-field replacement). Every form `NativeSelect` (students, universities, staff, employers, TOPIK calendar, task templates) now uses `SelectDropdown`; react-hook-form fields go through `Controller`. New dictionary keys `select.listLabel` and `select.noMatches`.

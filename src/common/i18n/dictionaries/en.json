@@ -107,6 +107,7 @@
     "inbox": "Inbox",
     "announcements": "Announcements",
     "universities": "Universities",
+    "programs": "Programs",
     "employers": "Employers",
     "routes": "Routes",
     "taskTemplates": "Task templates",
@@ -1964,6 +1965,43 @@
     }
   },
   "universityWorkspace": {
+    "programsPage": {
+      "description": "Every program across all universities. Search, filter, add, edit and retire programs here.",
+      "search": "Search by university or department",
+      "clearSearch": "Clear search",
+      "searching": "Updating search",
+      "filterLabel": "Filter programs",
+      "routeFilter": "Route",
+      "allRoutes": "All routes",
+      "visaFilter": "Visa",
+      "allVisas": "All visas",
+      "filters": { "all": "All", "needsCheck": "Needs check", "noFields": "No fields", "retired": "Retired" },
+      "columns": {
+        "university": "University",
+        "route": "Route",
+        "visa": "Visa",
+        "degree": "Degree",
+        "departments": "Departments",
+        "topik": "TOPIK",
+        "deadline": "Deadline",
+        "status": "Status",
+        "checked": "Last checked",
+        "actions": "Actions"
+      },
+      "status": { "confirmed": "Confirmed", "needsCheck": "Needs check", "retired": "Retired" },
+      "add": "Add program",
+      "rowActions": "Actions for {name}",
+      "empty": "No programs match.",
+      "error": "Could not load programs.",
+      "retry": "Try again",
+      "dialog": {
+        "description": "Choose the university first, then fill in the program.",
+        "university": "University",
+        "choose": "Choose a university",
+        "loading": "Loading universities…",
+        "loadFailed": "Could not load universities. Close this dialog and try again."
+      }
+    },
     "description": "The university catalog students see in the app. Staff can add and edit universities and programs.",
     "clearSearch": "Clear search",
     "searching": "Updating search",

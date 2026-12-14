@@ -217,6 +217,52 @@ export const catalogRoutePageSchema = z.object({
   ...pageEnvelope,
 });
 
+// 24.1 Programs page: every program across universities.
+/** all = live programs; needsCheck and noFields count live ones only; retired = retired only. */
+export const programFilterSchema = z.enum([
+  "all",
+  "needsCheck",
+  "noFields",
+  "retired",
+]);
+// Blank or too long means no filter.
+const optionalId = z
+  .string()
+  .max(100)
+  .transform((id) => id.trim() || null)
+  .catch(null)
+  .default(null);
+export const programListQuerySchema = z.object({
+  ...pageQuery,
+  /** University English or Korean name, or a department name. */
+  q: z.string().max(100).catch(""),
+  routeId: optionalId,
+  /** visas.id. */
+  visa: optionalId,
+  filter: programFilterSchema.catch("all"),
+});
+export const catalogProgramListRowSchema = catalogProgramSchema.extend({
+  universityId: z.string(),
+  universityName: z.string(),
+  universityNameKo: z.string().nullable(),
+});
+export const catalogProgramPageSchema = z.object({
+  /** By university name, then route sort_order, degree and id. */
+  rows: z.array(catalogProgramListRowSchema),
+  ...pageEnvelope,
+  /** Chip counts under the route and visa dropdowns; they ignore the search. */
+  counts: z.object({
+    all: z.number().int(),
+    needsCheck: z.number().int(),
+    noFields: z.number().int(),
+    retired: z.number().int(),
+  }),
+});
+export type ProgramFilter = z.infer<typeof programFilterSchema>;
+export type ProgramListQuery = z.infer<typeof programListQuerySchema>;
+export type CatalogProgramListRow = z.infer<typeof catalogProgramListRowSchema>;
+export type CatalogProgramPage = z.infer<typeof catalogProgramPageSchema>;
+
 export type Region = z.infer<typeof regionSchema>;
 export type CatalogUniversityRow = z.infer<typeof catalogUniversityRowSchema>;
 export type CatalogProgram = z.infer<typeof catalogProgramSchema>;

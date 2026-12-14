@@ -2,14 +2,17 @@ import "server-only";
 import { staffJson } from "@/lib/server/staff-json";
 import {
   historyQuerySchema,
+  programListQuerySchema,
   routeListQuerySchema,
   universityListQuerySchema,
+  type CatalogProgramPage,
   type CatalogRoutePage,
   type CatalogUniversity,
   type CatalogUniversityHistoryPage,
   type CatalogUniversityPage,
   type HistoryQuery,
   type CurrencyRate,
+  type ProgramListQuery,
   type RouteListQuery,
   type RouteSettings,
   type UniversityListQuery,
@@ -59,6 +62,19 @@ export function routesResponse(
 ): Promise<Response> {
   return staffJson(deps.getStaff, () =>
     deps.listRoutes(routeListQuerySchema.parse(Object.fromEntries(params))),
+  );
+}
+
+/** GET /api/universities/programs?q&routeId&visa&filter&page&pageSize: bad values fall back to the defaults. */
+export function programsResponse(
+  params: URLSearchParams,
+  deps: {
+    getStaff: GetStaff;
+    listPrograms: (query: ProgramListQuery) => Promise<CatalogProgramPage>;
+  },
+): Promise<Response> {
+  return staffJson(deps.getStaff, () =>
+    deps.listPrograms(programListQuerySchema.parse(Object.fromEntries(params))),
   );
 }
 

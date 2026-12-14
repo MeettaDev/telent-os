@@ -8,6 +8,7 @@ import {
 import type { CatalogReader, SettingsReader } from "@/lib/server/catalog";
 import type { HistoryReader } from "@/lib/server/catalog-history";
 import {
+  catalogProgramPageSchema,
   catalogRoutePageSchema,
   catalogUniversityPageSchema,
   catalogUniversityHistoryPageSchema,
@@ -15,6 +16,7 @@ import {
   currencyRateSchema,
   departmentListSchema,
   routeSettingsSchema,
+  type ProgramListQuery,
   type RouteListQuery,
   type UniversityListQuery,
 } from "./catalog-schemas";
@@ -145,6 +147,7 @@ beforeEach(async () => {
   requestHeaders = new Headers();
   universityQueries = [];
   routeQueries = [];
+  programQueries = [];
   const { createStaffGuards } = await import("@/lib/server/staff");
   catalog = await import("@/lib/server/catalog");
   history = await import("@/lib/server/catalog-history");
@@ -167,6 +170,7 @@ beforeEach(async () => {
 // The parsed query each list handler passed to the catalog, for the validation tests.
 let universityQueries: UniversityListQuery[] = [];
 let routeQueries: RouteListQuery[] = [];
+let programQueries: ProgramListQuery[] = [];
 
 const listUniversities = (search = "") =>
   routes.universitiesResponse(new URLSearchParams(search), {
@@ -189,11 +193,20 @@ const listRoutes = (search = "") =>
       return catalog.listRoutes(query, reader);
     },
   });
+const listPrograms = (search = "") =>
+  routes.programsResponse(new URLSearchParams(search), {
+    getStaff,
+    listPrograms: (query) => {
+      programQueries.push(query);
+      return catalog.listPrograms(query, reader);
+    },
+  });
 const all = () => [
   listUniversities(),
   getUniversity("7"),
   getUniversity("abc"),
   listRoutes(),
+  listPrograms(),
 ];
 
 async function signInAs(email: string) {
@@ -207,7 +220,10 @@ test("signed out: every catalog route answers 401 JSON, never cached", async () 
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
   // 401 comes first: nothing was read or parsed.
-  assert.deepEqual([universityQueries, routeQueries], [[], []]);
+  assert.deepEqual(
+    [universityQueries, routeQueries, programQueries],
+    [[], [], []],
+  );
 });
 
 // Students cannot sign in to the admin at all; a session whose user is now a student is the case left.
@@ -606,4 +622,53 @@ test("history: 404 for a bad or unknown university id", async () => {
     assert.deepEqual(await response.json(), { error: "not_found" });
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
+});
+
+// 24.1 Programs page.
+
+test("staff get 200 with the programs page shape, no-store", async () => {
+  for (const email of ["admin@meetta.test", "boss@meetta.test"]) {
+    await signInAs(email);
+    const response = await listPrograms();
+    assert.equal(response.status, 200, email);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const page = catalogProgramPageSchema.parse(await response.json());
+    assert.deepEqual(
+      page.rows.map((row) => [
+        row.id,
+        row.universityId,
+        row.universityName,
+        row.universityNameKo,
+        row.routeBankProofKrw,
+      ]),
+      [["p1", "7", "Busan University", null, 16000000]],
+    );
+    assert.deepEqual(
+      [page.total, page.page, page.pageSize, page.counts],
+      [1, 1, 5, { all: 1, needsCheck: 1, noFields: 1, retired: 0 }],
+    );
+  }
+});
+
+test("programs: the query is parsed from the URL; bad values fall back to the defaults", async () => {
+  await signInAs("admin@meetta.test");
+  await listPrograms(
+    "page=2&pageSize=25&q=kim&routeId=root&visa=D-2-2&filter=retired",
+  );
+  await listPrograms(
+    `page=0&pageSize=7&q=${"x".repeat(101)}&routeId=&visa=%20&filter=bogus`,
+  );
+  await listPrograms("page=abc&pageSize=&filter=");
+  assert.deepEqual(programQueries, [
+    {
+      page: 2,
+      pageSize: 25,
+      q: "kim",
+      routeId: "root",
+      visa: "D-2-2",
+      filter: "retired",
+    },
+    { page: 1, pageSize: 5, q: "", routeId: null, visa: null, filter: "all" },
+    { page: 1, pageSize: 5, q: "", routeId: null, visa: null, filter: "all" },
+  ]);
 });

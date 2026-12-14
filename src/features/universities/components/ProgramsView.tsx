@@ -1,0 +1,487 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { LoaderCircle, MoreHorizontal, Plus, Search, X } from "lucide-react";
+import { toast } from "sonner";
+import { ConfirmDialog } from "@/common/components/ConfirmDialog";
+import { Pagination } from "@/common/components/Pagination";
+import { SelectDropdown } from "@/common/components/SelectDropdown";
+import { TableSkeleton } from "@/common/components/TableSkeleton";
+import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { useLocale } from "@/providers/locale-provider";
+import { restoreProgram, retireProgram } from "../actions";
+import { useCatalogOptions } from "@/features/task-templates/queries";
+import {
+  programListQuerySchema,
+  type CatalogProgramListRow,
+  type ProgramFilter,
+  type ProgramListQuery,
+} from "../catalog-schemas";
+import { formatDate, label } from "../format";
+import { invalidateUniversity, usePrograms } from "../queries";
+import { ProgramDialog } from "./ProgramDialog";
+
+const filters: ProgramFilter[] = ["all", "needsCheck", "noFields", "retired"];
+const columns = [
+  "university",
+  "route",
+  "visa",
+  "degree",
+  "departments",
+  "topik",
+  "deadline",
+  "status",
+  "checked",
+] as const;
+
+// Query state in the URL: the same parsing as the list API, so a bad value falls back to its default.
+const parseParams = (source: Iterable<[string, string]>): ProgramListQuery =>
+  programListQuerySchema.parse(Object.fromEntries(source));
+
+/** The page URL for a query; default values (page 1, size 5, no search or dropdown, filter "all") are left out. */
+function programsHref(pathname: string, state: ProgramListQuery) {
+  const search = new URLSearchParams();
+  if (state.page !== 1) search.set("page", String(state.page));
+  if (state.pageSize !== 5) search.set("pageSize", String(state.pageSize));
+  if (state.q) search.set("q", state.q);
+  if (state.routeId) search.set("routeId", state.routeId);
+  if (state.visa) search.set("visa", state.visa);
+  if (state.filter !== "all") search.set("filter", state.filter);
+  const query = search.toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
+
+export function ProgramsView() {
+  const { dictionary } = useLocale();
+  const t = dictionary.universityWorkspace;
+  const p = t.programsPage;
+  const title = dictionary.sidebar.programs;
+  const router = useRouter();
+  const pathname = usePathname();
+  const queryClient = useQueryClient();
+  const params = parseParams(useSearchParams());
+  const { page, pageSize, q, routeId, visa, filter } = params;
+  const go = (patch: Partial<ProgramListQuery>) =>
+    router.replace(programsHref(pathname, { ...params, ...patch }), {
+      scroll: false,
+    });
+  const [input, setInput] = useState(q);
+  const [lastTotal, setLastTotal] = useState<number | null>(null);
+  // The Visa dropdown, the table and the dialog all read the visa list from the catalog options.
+  const visas = useCatalogOptions().data?.visas ?? [];
+  // A search that changed from outside (a sidebar link, Back) replaces the typed text.
+  const [seenQ, setSeenQ] = useState(q);
+  if (q !== seenQ) {
+    setSeenQ(q);
+    setInput(q);
+    setLastTotal(null); // the total of the old search no longer applies
+  }
+  // The search reaches the URL after 1.8 s of no typing, once; a new search starts at page 1.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = input.trim().normalize("NFC");
+      if (next !== q) go({ q: next, page: 1 });
+    }, 1800);
+    return () => clearTimeout(timer);
+    // `go` changes with every URL read; the timer restarts only on the typed text or the URL search.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [input, q]);
+
+  const { data, error, isFetching, refetch } = usePrograms(params);
+  if (data && data.total !== lastTotal) setLastTotal(data.total);
+  // A page past the end shows the last page: send the URL there.
+  const lastPage = data ? Math.max(1, Math.ceil(data.total / pageSize)) : 1;
+  useEffect(() => {
+    if (data && page > lastPage) go({ page: lastPage });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, page, lastPage]);
+  const searchId = useId();
+  const searching =
+    input.trim().normalize("NFC") !== q || (isFetching && !data && !error);
+
+  // Add, or edit one row; open apart from `editing` so the title keeps its text while the dialog fades.
+  const [editing, setEditing] = useState<CatalogProgramListRow | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [retiring, setRetiring] = useState<CatalogProgramListRow | null>(null);
+  const [retireOpen, setRetireOpen] = useState(false);
+  const busy = useRef(false); // sync guard for retire / restore
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Retire (after the confirm dialog) or restore; a stale version reloads the list and says so.
+  async function setRetired(row: CatalogProgramListRow, retire: boolean) {
+    if (busy.current) return;
+    busy.current = true;
+    setBusyId(row.id);
+    try {
+      const result = await (retire ? retireProgram : restoreProgram)({
+        id: row.id,
+        expectedVersion: row.version,
+      });
+      // Whatever the outcome, the list and the university page reload.
+      await invalidateUniversity(queryClient, row.universityId);
+      if (result.ok) toast.success(retire ? t.retire.done : t.retire.restored);
+      else if (result.error === "STALE_VERSION") toast.error(t.editor.stale);
+      else toast.error(t.editor.failed);
+    } catch {
+      toast.error(t.editor.failed);
+    }
+    busy.current = false;
+    setBusyId(null);
+    setRetireOpen(false);
+  }
+
+  const routeOptions = Object.entries(t.routes).map(([value, text]) => ({
+    value,
+    label: text,
+  }));
+  const visaOptions = visas.map((v) => ({ value: v.id, label: v.code }));
+  const visaCode = (id: string | null) =>
+    id ? (visas.find((v) => v.id === id)?.code ?? id) : "—";
+  const topik = (row: CatalogProgramListRow) =>
+    row.topikRequirement ??
+    (row.minTopik === null
+      ? "—"
+      : t.detail.topikLevel.replace("{n}", String(row.minTopik)));
+
+  const head = (
+    <WorkspacePageHeader
+      title={title}
+      description={p.description}
+      actions={
+        <Button
+          type="button"
+          className="grow sm:grow-0"
+          onClick={() => {
+            setEditing(null);
+            setDialogOpen(true);
+          }}
+        >
+          <Plus aria-hidden="true" />
+          {p.add}
+        </Button>
+      }
+      toolbar={
+        <div className="flex flex-wrap items-center gap-3">
+          <nav aria-label={p.filterLabel} className="flex flex-wrap gap-2">
+            {filters.map((item) => (
+              <Button
+                key={item}
+                type="button"
+                variant="outline"
+                aria-pressed={filter === item}
+                className={cn(
+                  "h-auto min-h-9 whitespace-normal rounded-full px-4 py-1 text-sm",
+                  item === filter &&
+                    "border-foreground bg-foreground text-background hover:bg-foreground/90",
+                )}
+                onClick={() => {
+                  if (item === filter) return;
+                  go({ filter: item, page: 1 });
+                  setLastTotal(null);
+                }}
+              >
+                {p.filters[item]} {data?.counts[item]}
+              </Button>
+            ))}
+          </nav>
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-3 sm:ms-auto sm:w-auto">
+            <div className="w-full sm:w-44">
+              <SelectDropdown
+                ariaLabel={p.routeFilter}
+                value={routeId ?? ""}
+                emptyLabel={p.allRoutes}
+                options={routeOptions}
+                onValueChange={(next) => {
+                  go({ routeId: next || null, page: 1 });
+                  setLastTotal(null);
+                }}
+              />
+            </div>
+            <div className="w-full sm:w-40">
+              <SelectDropdown
+                ariaLabel={p.visaFilter}
+                value={visa ?? ""}
+                emptyLabel={p.allVisas}
+                options={visaOptions}
+                onValueChange={(next) => {
+                  go({ visa: next || null, page: 1 });
+                  setLastTotal(null);
+                }}
+              />
+            </div>
+            <div className="relative w-full min-w-0 sm:w-96">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
+              />
+              <label htmlFor={searchId} className="sr-only">
+                {p.search}
+              </label>
+              <Input
+                id={searchId}
+                type="search"
+                maxLength={100}
+                className="pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
+                placeholder={p.search}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                aria-busy={searching}
+              />
+              {!searching && input && (
+                <button
+                  type="button"
+                  aria-label={p.clearSearch}
+                  className="absolute right-2 top-1.5 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  onClick={() => setInput("")}
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              )}
+              {searching && (
+                <span
+                  role="status"
+                  aria-label={p.searching}
+                  className="absolute right-3 top-3 text-muted-foreground"
+                >
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className="size-4 animate-spin motion-reduce:animate-none"
+                  />
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      }
+    />
+  );
+
+  return (
+    <main id="main-content">
+      {head}
+      <div className="px-4 pb-10 md:px-6 xl:px-8">
+        <Card className="overflow-hidden">
+          <CardContent className="p-0">
+            {!data && error ? (
+              <div role="alert" className="space-y-3 py-12 text-center">
+                <p className="text-sm text-muted-foreground">{p.error}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void refetch()}
+                >
+                  {p.retry}
+                </Button>
+              </div>
+            ) : !data ? (
+              <TableSkeleton
+                rows={pageSize}
+                label={title}
+                className="min-w-7xl"
+                compact
+                columns={[
+                  ...columns.map((key) => ({
+                    label: p.columns[key],
+                    placeholder: (key === "status" ? "badge" : "text") as
+                      | "badge"
+                      | "text",
+                    width:
+                      key === "university"
+                        ? "w-40"
+                        : key === "departments"
+                          ? "w-32"
+                          : "w-16",
+                  })),
+                  {
+                    label: p.columns.actions,
+                    srOnlyLabel: true,
+                    placeholder: "button" as const,
+                    width: "w-8",
+                  },
+                ]}
+              />
+            ) : (
+              <>
+                <Table className="min-w-7xl" aria-label={title} compact>
+                  <TableHeader>
+                    <TableRow>
+                      {columns.map((key) => (
+                        <TableHead key={key}>{p.columns[key]}</TableHead>
+                      ))}
+                      <TableHead>
+                        <span className="sr-only">{p.columns.actions}</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.rows.map((row) => {
+                      const retired = row.retiredAt !== null;
+                      return (
+                        <TableRow
+                          key={row.id}
+                          className={cn(retired && "text-muted-foreground")}
+                        >
+                          <TableCell className="min-w-48">
+                            <Link
+                              href={
+                                "/universities/" +
+                                encodeURIComponent(row.universityId)
+                              }
+                              className="font-semibold wrap-anywhere text-foreground hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {row.universityName}
+                            </Link>
+                            <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
+                              {row.universityNameKo || "—"}
+                            </p>
+                          </TableCell>
+                          <TableCell className="min-w-44">{label(t.routes, row.routeId)}</TableCell>
+                          <TableCell>{visaCode(row.visaId)}</TableCell>
+                          <TableCell>{label(t.degrees, row.degree)}</TableCell>
+                          <TableCell className="min-w-44 max-w-56 wrap-anywhere">
+                            {row.departments.length
+                              ? row.departments.length > 2
+                                ? `${row.departments.slice(0, 2).join(", ")} +${row.departments.length - 2}`
+                                : row.departments.join(", ")
+                              : "—"}
+                          </TableCell>
+                          <TableCell>{topik(row)}</TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {formatDate(row.deadline)}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1.5">
+                              {retired ? (
+                                <Badge variant="secondary" className="text-xs">
+                                  {p.status.retired}
+                                </Badge>
+                              ) : row.confirmed ? (
+                                <Badge variant="success" className="text-xs">
+                                  {p.status.confirmed}
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="destructive"
+                                  className="text-xs"
+                                >
+                                  {p.status.needsCheck}
+                                </Badge>
+                              )}
+                              {row.fields.length === 0 && (
+                                <Badge variant="warning" className="text-xs">
+                                  {t.allFields}
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {formatDate(row.checkedAt)}
+                          </TableCell>
+                          <TableCell className="w-12 text-right">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={p.rowActions.replace(
+                                    "{name}",
+                                    row.name || row.universityName,
+                                  )}
+                                >
+                                  <MoreHorizontal aria-hidden="true" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onSelect={() => {
+                                    setEditing(row);
+                                    setDialogOpen(true);
+                                  }}
+                                >
+                                  {t.edit}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  disabled={busyId !== null}
+                                  onSelect={() =>
+                                    retired
+                                      ? void setRetired(row, false)
+                                      : (setRetiring(row), setRetireOpen(true))
+                                  }
+                                >
+                                  {retired ? t.retire.restore : t.retire.action}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+                {data.total === 0 && (
+                  <p className="py-12 text-center text-sm text-muted-foreground">
+                    {p.empty}
+                  </p>
+                )}
+              </>
+            )}
+            {lastTotal !== null && (
+              <Pagination
+                currentPage={page}
+                totalPages={Math.max(1, Math.ceil(lastTotal / pageSize))}
+                totalRows={lastTotal}
+                pageSize={pageSize}
+                onPageChange={(next) => go({ page: next })}
+                onPageSizeChange={(size) => go({ pageSize: size, page: 1 })}
+                tableLabel={title}
+              />
+            )}
+          </CardContent>
+        </Card>
+      </div>
+      <ProgramDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        universityId={editing?.universityId}
+        universityName={editing?.universityName}
+        visas={visas}
+        program={editing}
+      />
+      <ConfirmDialog
+        open={retireOpen}
+        onOpenChange={setRetireOpen}
+        title={t.retire.title}
+        description={t.retire.description}
+        cancelLabel={t.editor.cancel}
+        confirmLabel={t.retire.action}
+        pendingLabel={t.retire.pending}
+        isPending={busyId !== null}
+        onConfirm={() => retiring && void setRetired(retiring, true)}
+      />
+    </main>
+  );
+}

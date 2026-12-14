@@ -26,6 +26,8 @@ import {
   type SaveRouteSettingsInput,
   type SaveRouteSettingsResult,
   type routeDraftSchema,
+  type CatalogProgram,
+  type CatalogProgramPage,
   type CatalogRoutePage,
   type CatalogUniversity,
   type CatalogUniversityPage,
@@ -34,6 +36,8 @@ import {
   pageFieldMap,
   pageValueSchema,
   type CurrencyRate,
+  type ProgramFilter,
+  type ProgramListQuery,
   type RouteListQuery,
   type RouteSettings,
   type UniversityFilter,
@@ -342,6 +346,41 @@ export async function listUniversities(
   };
 }
 
+/** A program row as the university page and the Programs page return it. */
+function catalogProgram(program: Program, routes: Route[]): CatalogProgram {
+  return {
+    id: program.id,
+    name: program.name,
+    routeId: program.routeId,
+    visaId: program.visaId,
+    degree: program.degree,
+    departments: program.departments,
+    fields: program.fields,
+    topikRequirement: program.topikRequirement,
+    minTopik: program.minTopik,
+    bankProofKrw: program.bankProofKrw,
+    routeBankProofKrw:
+      routes.find((route) => route.id === program.routeId)
+        ?.bankProofRegionalKrw ?? null,
+    tuitionKrw: program.tuitionKrw,
+    applicationFeeKrw: program.applicationFeeKrw,
+    deadline: program.deadline,
+    rounds: program.rounds,
+    selection: program.selection,
+    confirmed: program.confirmed === true,
+    checkedAt: program.checkedAt,
+    source: program.source,
+    note: program.note,
+    retiredAt: program.retiredAt,
+    version: program.version,
+    updatedAt: program.updatedAt,
+    updatedByName: program.updatedByName,
+    length: program.length,
+    seats: program.seats,
+    studentCount: program.studentCount,
+  };
+}
+
 /** One university with all its programs, retired ones included (retiredAt set); null for a bad or unknown id. */
 export async function getUniversity(
   id: string,
@@ -376,37 +415,7 @@ export async function getUniversity(
     updatedAt: university.updatedAt,
     updatedByName: university.updatedByName,
     ...pageFieldMap(({ key }) => university[key]),
-    programs: ordered.map((program) => ({
-      id: program.id,
-      name: program.name,
-      routeId: program.routeId,
-      visaId: program.visaId,
-      degree: program.degree,
-      departments: program.departments,
-      fields: program.fields,
-      topikRequirement: program.topikRequirement,
-      minTopik: program.minTopik,
-      bankProofKrw: program.bankProofKrw,
-      routeBankProofKrw:
-        routes.find((route) => route.id === program.routeId)
-          ?.bankProofRegionalKrw ?? null,
-      tuitionKrw: program.tuitionKrw,
-      applicationFeeKrw: program.applicationFeeKrw,
-      deadline: program.deadline,
-      rounds: program.rounds,
-      selection: program.selection,
-      confirmed: program.confirmed === true,
-      checkedAt: program.checkedAt,
-      source: program.source,
-      note: program.note,
-      retiredAt: program.retiredAt,
-      version: program.version,
-      updatedAt: program.updatedAt,
-      updatedByName: program.updatedByName,
-      length: program.length,
-      seats: program.seats,
-      studentCount: program.studentCount,
-    })),
+    programs: ordered.map((program) => catalogProgram(program, routes)),
     visas: z.array(visaSchema).parse(visas),
     verified: verifiedOf(ordered),
     students: z
@@ -459,6 +468,82 @@ export async function listRoutes(
     total: all.length,
     page: query.page,
     pageSize: query.pageSize,
+  };
+}
+
+const programFilters: Record<ProgramFilter, (program: Program) => boolean> = {
+  all: live,
+  needsCheck: (program) => live(program) && needsCheck(program),
+  noFields: (program) => live(program) && program.fields.length === 0,
+  retired: (program) => !live(program),
+};
+
+/**
+ * 24.1: one page of programs across every university, by university name, then route order,
+ * degree and id. Route and visa narrow rows and chip counts; the search (university English or
+ * Korean name, or a department, any case) narrows rows only.
+ */
+export async function listPrograms(
+  query: ProgramListQuery,
+  reader: CatalogReader = dbReader,
+): Promise<CatalogProgramPage> {
+  const { universities, programs, routes } = await readAll(reader);
+  // shortcut: a few hundred programs, so all are read and filtered here, not in SQL.
+  const byId = new Map(universities.map((u) => [u.id, u]));
+  const routeIndex = new Map(routes.map((route, i) => [route.id, i]));
+  const index = (routeId: string | null) =>
+    routeIndex.get(routeId ?? "") ?? Infinity;
+  // Each program with its university, under the route and visa dropdowns.
+  const inDropdowns = programs.flatMap((program) => {
+    const university = byId.get(program.universityId);
+    return university &&
+      (query.routeId === null || program.routeId === query.routeId) &&
+      (query.visa === null || program.visaId === query.visa)
+      ? [{ program, university }]
+      : [];
+  });
+  const count = (filter: ProgramFilter) =>
+    inDropdowns.filter(({ program }) => programFilters[filter](program)).length;
+
+  const search = query.q.normalize("NFC").trim().toLowerCase();
+  const rows = inDropdowns
+    .filter(({ program }) => programFilters[query.filter](program))
+    .filter(
+      ({ program, university }) =>
+        !search ||
+        [university.name, university.nameKo, ...program.departments].some(
+          (text) => text?.normalize("NFC").toLowerCase().includes(search),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        a.university.name
+          .toLowerCase()
+          .localeCompare(b.university.name.toLowerCase()) ||
+        Number(a.university.id) - Number(b.university.id) ||
+        index(a.program.routeId) - index(b.program.routeId) ||
+        byDegree(a.program.degree, b.program.degree) ||
+        a.program.id.localeCompare(b.program.id),
+    );
+  const start = (query.page - 1) * query.pageSize;
+  return {
+    rows: rows
+      .slice(start, start + query.pageSize)
+      .map(({ program, university }) => ({
+        ...catalogProgram(program, routes),
+        universityId: university.id,
+        universityName: university.name,
+        universityNameKo: university.nameKo,
+      })),
+    total: rows.length,
+    page: query.page,
+    pageSize: query.pageSize,
+    counts: {
+      all: count("all"),
+      needsCheck: count("needsCheck"),
+      noFields: count("noFields"),
+      retired: count("retired"),
+    },
   };
 }
 

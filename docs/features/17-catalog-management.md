@@ -8,6 +8,8 @@ Platform: Admin (`telent-os`), plus the catalog import script in `meetta-v3` · 
 
 Staff maintain the university catalog (universities, programs, departments, fields, visa mapping) and the route matching settings in the shared database, so recommendations (14) and plans (04) use staff-maintained data. The one-time sheet import (mobile 14.1) seeds it; after that the admin owns it.
 
+> 2026-12-14: an all-programs page is planned as area [24](24-programs.md), and add/edit of routes as area [25](25-route-management.md). Program add, edit and retire already exist per university (17.3).
+
 ## Current state (from code)
 
 - Routes `universities/` and `universities/[universityId]` → `UniversitiesView.tsx`, `UniversityDetail.tsx`, `UniversityDialogs.tsx` (create/edit university, add program; no delete).

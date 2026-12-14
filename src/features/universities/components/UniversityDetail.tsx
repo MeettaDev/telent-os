@@ -480,6 +480,9 @@ export function UniversityDetail({ id }: { id: string }) {
         toast.success(retire ? t.retire.done : t.retire.restored);
       } else if (result.error === "STALE_VERSION") {
         await reloadUniversity(queryClient, id);
+        void queryClient.invalidateQueries({
+          queryKey: universityKeys.programsAll(),
+        });
         toast.error(t.editor.stale);
       } else toast.error(t.editor.failed);
     } catch {
@@ -800,7 +803,9 @@ export function UniversityDetail({ id }: { id: string }) {
       <ProgramDialog
         open={programOpen}
         onOpenChange={setProgramOpen}
-        university={university}
+        universityId={university.id}
+        universityName={university.name}
+        visas={university.visas}
         program={editing === "new" ? null : editing}
       />
       <ConfirmDialog
