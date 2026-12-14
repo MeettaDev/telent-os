@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-14 — Retro: area 24 Programs
+
+- Kept: the grill answers (compact columns, university picker in the dialog), edge-cases catching the stale-reload and query-layer blockers, reusing the 17.3 actions with no schema change, two sessions for areas 24 and 25 with file claims.
+- Slowed us: no dev server (port 3000 belongs to an unrelated app); test rows that the app cannot delete (two retired rows removed by hand); UAT running on a tree holding area 25's half-edited files.
+- Changes made (user-approved 2026-12-14): `/build-feature` phase 3 has the lead start the dev server first; ux checks a cold-load stale save and keeps query keys and hooks in `queries.ts`; the grill checklist records how undeletable test rows are removed; `AGENTS.md` adds the commit-before-UAT rule for parallel areas.
+
 ## 2026-12-14 — 24.1 Programs page
 
 - New admin page `/programs` (sidebar item after Universities): every program across all universities, search (university name in English or Korean, or department), Route and Visa dropdowns, chips All / Needs check / No fields / Retired with counts (counts follow the dropdowns, ignore the search; All hides retired), server paging 5 / 10 / 25 / 100, row menu with Edit and Retire or Restore, and Add program with a University picker first. New read `listPrograms` and `GET /api/universities/programs` (staff only, no schema change). Add and Edit reuse `saveProgram`, retire and restore reuse the 17.3 actions and stale-version handling.
