@@ -1965,6 +1965,17 @@
     }
   },
   "universityWorkspace": {
+    "routeUniversities": {
+      "dialogTitle": "Add university",
+      "title": "Universities",
+      "add": "Add university",
+      "filterLabel": "Filter universities",
+      "searching": "Updating search",
+      "empty": "No universities on this route match.",
+      "emptyRoute": "No universities on this route yet.",
+      "error": "Could not load the universities of this route.",
+      "retry": "Try again"
+    },
     "programsPage": {
       "description": "Every program across all universities. Search, filter, add, edit and retire programs here.",
       "search": "Search by program, university or department",

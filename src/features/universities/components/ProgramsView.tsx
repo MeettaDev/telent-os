@@ -10,7 +10,6 @@ import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { Pagination } from "@/common/components/Pagination";
 import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
-import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -41,13 +40,11 @@ import {
 } from "../catalog-schemas";
 import { formatDate, label } from "../format";
 import { invalidateUniversity, usePrograms } from "../queries";
-import { useRouteNames, useRouteOptions } from "../route-names";
 import { ProgramDialog } from "./ProgramDialog";
 
 const filters: ProgramFilter[] = ["all", "needsCheck", "noFields", "retired"];
 const columns = [
   "program",
-  "type",
   "departments",
   "visa",
   "topik",
@@ -67,23 +64,26 @@ function programsHref(pathname: string, state: ProgramListQuery) {
   if (state.page !== 1) search.set("page", String(state.page));
   if (state.pageSize !== 5) search.set("pageSize", String(state.pageSize));
   if (state.q) search.set("q", state.q);
-  if (state.routeId) search.set("routeId", state.routeId);
   if (state.visa) search.set("visa", state.visa);
   if (state.filter !== "all") search.set("filter", state.filter);
   const query = search.toString();
   return query ? `${pathname}?${query}` : pathname;
 }
 
-export function ProgramsView() {
+/** The offerings of one route: the Universities section of the route page. */
+export function ProgramsView({ routeId }: { routeId: string }) {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
   const p = t.programsPage;
-  const title = dictionary.sidebar.programs;
+  const ru = t.routeUniversities;
+  const title = ru.title;
+  const headingId = useId();
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
-  const params = parseParams(useSearchParams());
-  const { page, pageSize, q, routeId, visa, filter } = params;
+  // The route comes from the page, never from the URL.
+  const params = { ...parseParams(useSearchParams()), routeId };
+  const { page, pageSize, q, visa, filter } = params;
   const go = (patch: Partial<ProgramListQuery>) =>
     router.replace(programsHref(pathname, { ...params, ...patch }), {
       scroll: false,
@@ -153,8 +153,6 @@ export function ProgramsView() {
     setRetireOpen(false);
   }
 
-  const { options: routeOptions } = useRouteOptions(null, true);
-  const { routeName } = useRouteNames();
   const visaOptions = visas.map((v) => ({ value: v.id, label: v.code }));
   const visaCode = (id: string | null) =>
     id ? (visas.find((v) => v.id === id)?.code ?? id) : "—";
@@ -165,10 +163,11 @@ export function ProgramsView() {
       : t.detail.topikLevel.replace("{n}", String(row.minTopik)));
 
   const head = (
-    <WorkspacePageHeader
-      title={title}
-      description={p.description}
-      actions={
+    <div className="space-y-4 px-4 pb-4 md:px-6 xl:px-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id={headingId} className="text-lg font-semibold leading-relaxed">
+          {title}
+        </h2>
         <Button
           type="button"
           className="grow sm:grow-0"
@@ -178,128 +177,114 @@ export function ProgramsView() {
           }}
         >
           <Plus aria-hidden="true" />
-          {p.add}
+          {ru.add}
         </Button>
-      }
-      toolbar={
-        <div className="flex flex-wrap items-center gap-3">
-          <nav aria-label={p.filterLabel} className="flex flex-wrap gap-2">
-            {filters.map((item) => (
-              <Button
-                key={item}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <nav aria-label={ru.filterLabel} className="flex flex-wrap gap-2">
+          {filters.map((item) => (
+            <Button
+              key={item}
+              type="button"
+              variant="outline"
+              aria-pressed={filter === item}
+              className={cn(
+                "h-auto min-h-9 whitespace-normal rounded-full px-4 py-1 text-sm",
+                item === filter &&
+                  "border-foreground bg-foreground text-background hover:bg-foreground/90",
+              )}
+              onClick={() => {
+                if (item === filter) return;
+                go({ filter: item, page: 1 });
+                setLastTotal(null);
+              }}
+            >
+              {p.filters[item]} {data?.counts[item]}
+            </Button>
+          ))}
+        </nav>
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-3 sm:ms-auto sm:w-auto">
+          <div className="w-full sm:w-40">
+            <SelectDropdown
+              ariaLabel={p.visaFilter}
+              value={visa ?? ""}
+              emptyLabel={p.allVisas}
+              options={visaOptions}
+              onValueChange={(next) => {
+                go({ visa: next || null, page: 1 });
+                setLastTotal(null);
+              }}
+            />
+          </div>
+          <div className="relative w-full min-w-0 sm:w-[26rem]">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
+            />
+            <label htmlFor={searchId} className="sr-only">
+              {p.search}
+            </label>
+            <Input
+              id={searchId}
+              type="search"
+              maxLength={100}
+              className="pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
+              placeholder={p.search}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              aria-busy={searching}
+            />
+            {!searching && input && (
+              <button
                 type="button"
-                variant="outline"
-                aria-pressed={filter === item}
-                className={cn(
-                  "h-auto min-h-9 whitespace-normal rounded-full px-4 py-1 text-sm",
-                  item === filter &&
-                    "border-foreground bg-foreground text-background hover:bg-foreground/90",
-                )}
-                onClick={() => {
-                  if (item === filter) return;
-                  go({ filter: item, page: 1 });
-                  setLastTotal(null);
-                }}
+                aria-label={p.clearSearch}
+                className="absolute right-2 top-1.5 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() => setInput("")}
               >
-                {p.filters[item]} {data?.counts[item]}
-              </Button>
-            ))}
-          </nav>
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-3 sm:ms-auto sm:w-auto">
-            <div className="w-full sm:w-44">
-              <SelectDropdown
-                ariaLabel={p.routeFilter}
-                value={routeId ?? ""}
-                emptyLabel={p.allRoutes}
-                options={routeOptions}
-                onValueChange={(next) => {
-                  go({ routeId: next || null, page: 1 });
-                  setLastTotal(null);
-                }}
-              />
-            </div>
-            <div className="w-full sm:w-40">
-              <SelectDropdown
-                ariaLabel={p.visaFilter}
-                value={visa ?? ""}
-                emptyLabel={p.allVisas}
-                options={visaOptions}
-                onValueChange={(next) => {
-                  go({ visa: next || null, page: 1 });
-                  setLastTotal(null);
-                }}
-              />
-            </div>
-            <div className="relative w-full min-w-0 sm:w-[26rem]">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-4 top-3 size-4 text-muted-foreground"
-              />
-              <label htmlFor={searchId} className="sr-only">
-                {p.search}
-              </label>
-              <Input
-                id={searchId}
-                type="search"
-                maxLength={100}
-                className="pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
-                placeholder={p.search}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                aria-busy={searching}
-              />
-              {!searching && input && (
-                <button
-                  type="button"
-                  aria-label={p.clearSearch}
-                  className="absolute right-2 top-1.5 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-                  onClick={() => setInput("")}
-                >
-                  <X aria-hidden="true" className="size-4" />
-                </button>
-              )}
-              {searching && (
-                <span
-                  role="status"
-                  aria-label={p.searching}
-                  className="absolute right-3 top-3 text-muted-foreground"
-                >
-                  <LoaderCircle
-                    aria-hidden="true"
-                    className="size-4 animate-spin motion-reduce:animate-none"
-                  />
-                </span>
-              )}
-            </div>
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            )}
+            {searching && (
+              <span
+                role="status"
+                aria-label={ru.searching}
+                className="absolute right-3 top-3 text-muted-foreground"
+              >
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="size-4 animate-spin motion-reduce:animate-none"
+                />
+              </span>
+            )}
           </div>
         </div>
-      }
-    />
+      </div>
+    </div>
   );
 
   return (
-    <main id="main-content">
+    <section aria-labelledby={headingId} className="pb-10">
       {head}
-      <div className="px-4 pb-10 md:px-6 xl:px-8">
+      <div className="px-4 md:px-6 xl:px-8">
         <Card className="overflow-hidden">
           <CardContent className="p-0">
             {!data && error ? (
               <div role="alert" className="space-y-3 py-12 text-center">
-                <p className="text-sm text-muted-foreground">{p.error}</p>
+                <p className="text-sm text-muted-foreground">{ru.error}</p>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => void refetch()}
                 >
-                  {p.retry}
+                  {ru.retry}
                 </Button>
               </div>
             ) : !data ? (
               <TableSkeleton
                 rows={pageSize}
                 label={title}
-                className="min-w-5xl"
+                className="min-w-3xl"
                 compact
                 columns={[
                   ...columns.map((key) => ({
@@ -324,7 +309,7 @@ export function ProgramsView() {
             ) : (
               <>
                 <Table
-                  className="min-w-5xl text-sm [&>thead>tr>th]:px-3 [&>tbody>tr>td]:px-3"
+                  className="min-w-3xl text-sm [&>thead>tr>th]:px-3 [&>tbody>tr>td]:px-3"
                   aria-label={title}
                   compact
                 >
@@ -346,7 +331,7 @@ export function ProgramsView() {
                           key={row.id}
                           className={cn(retired && "text-muted-foreground")}
                         >
-                          <TableCell className="min-w-44">
+                          <TableCell className="min-w-40">
                             <button
                               type="button"
                               onClick={() => {
@@ -363,18 +348,6 @@ export function ProgramsView() {
                               </span>
                             </button>
                           </TableCell>
-                          <TableCell className="min-w-28">
-                            {row.programType ? (
-                              <Badge variant="secondary" className="text-xs">
-                                {label(p.types, row.programType)}
-                              </Badge>
-                            ) : (
-                              "—"
-                            )}
-                            <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
-                              {routeName(row.routeId)}
-                            </p>
-                          </TableCell>
                           <TableCell className="min-w-24 max-w-48 wrap-anywhere">
                             {row.departments.length
                               ? row.departments.length > 2
@@ -382,7 +355,9 @@ export function ProgramsView() {
                                 : row.departments.join(", ")
                               : "—"}
                           </TableCell>
-                          <TableCell>{visaCode(row.visaId)}</TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {visaCode(row.visaId)}
+                          </TableCell>
                           <TableCell>{topik(row)}</TableCell>
                           <TableCell className="whitespace-nowrap">
                             {formatDate(row.deadline)}
@@ -412,7 +387,7 @@ export function ProgramsView() {
                               )}
                             </div>
                           </TableCell>
-                          <TableCell className="min-w-36">
+                          <TableCell className="min-w-32">
                             <Link
                               href={
                                 "/universities/" +
@@ -473,7 +448,7 @@ export function ProgramsView() {
                 </Table>
                 {data.total === 0 && (
                   <p className="py-12 text-center text-sm text-muted-foreground">
-                    {p.empty}
+                    {filter === "all" && !visa && !q ? ru.emptyRoute : ru.empty}
                   </p>
                 )}
               </>
@@ -499,6 +474,7 @@ export function ProgramsView() {
         universityName={editing?.universityName}
         visas={visas}
         program={editing}
+        routeId={editing ? null : routeId}
       />
       <ConfirmDialog
         open={retireOpen}
@@ -511,6 +487,6 @@ export function ProgramsView() {
         isPending={busyId !== null}
         onConfirm={() => retiring && void setRetired(retiring, true)}
       />
-    </main>
+    </section>
   );
 }

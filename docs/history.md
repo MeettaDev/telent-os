@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-14 — 26.2 Universities under the route
+
+- Where: route detail (`/routes/[routeId]`) gets a **Universities** section below the settings: `ProgramsView` with a required `routeId` (no Route dropdown, no Type column; search, Visa, chips, paging and URL params kept). **Add university** opens `ProgramDialog` with the route locked (read-only box); Edit can still move an offering to another route. `RoutePreview` reruns after a section write. Screens only: no server, API or schema change (`/api/universities/programs?routeId=` already filtered).
+- Lead's calls: the route lock is on Add only; adding to an inactive route stays allowed (staff set up universities before activating). The server accepts any existing route on save (the lock is a convenience; every staff member may add to any route). A second offering for the same university and route gets a `-2` id, as in 24.1.
+- Checks: typecheck, lint (0 errors), 1679 tests pass, `npm run build`. Reviews: edge-cases and ui no blocking; their 8 non-blocking items fixed. ux tested signed in: per-route counts sum to 151, add, edit, retire, restore, search, the university page, English and Myanmar, light and dark, 1280 and 375 px. Not run in a browser: a stale reload onto an inactive route (code-checked).
+- Test data: offering `ajou-motor-college-d4-uat-26-2` and its 6 history rows deleted; `gks_g` settings saved once with no change (version bumped). The UAT admin's dev session token was printed in a review tool output, so all its sessions were deleted (user's go).
+- Next: 26.3 (department picker).
+
 ## 2026-12-14 — 26.1 Program types: Programs page and route connections
 
 - Where: `/programs` now renders `ProgramTypesView` (table, Add program, detail modal with fields, Routes section: connect, remove, move; Delete only with no routes). New `GET /api/universities/program-types` and `/[programTypeId]`; actions `createProgramType`, `saveProgramType`, `deleteProgramType`, `setRouteProgram` (`actions.ts`, writers in `catalog.ts`). Route form loses Program type (read-only program on the route page, "No program" when none); `/routes` gains a Program column; sidebar order Programs, Routes, Universities. `ProgramsView.tsx`, `ProgramDialog.tsx` and `/api/universities/programs` are unmounted, kept for 26.2. Schema: `prisma/schema.prisma` pulled after the SQL.

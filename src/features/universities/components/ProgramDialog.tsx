@@ -149,6 +149,7 @@ export function ProgramDialog({
   universityName = null,
   visas,
   program,
+  routeId = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -156,6 +157,8 @@ export function ProgramDialog({
   universityName?: string | null;
   visas: CatalogUniversity["visas"];
   program: CatalogProgram | null;
+  /** Opened from a route: the offering's route is preset and not editable. */
+  routeId?: string | null;
 }) {
   const t = useLocale().dictionary.universityWorkspace;
   const pendingRef = useRef(false); // sync guard; state is stale inside handlers
@@ -178,7 +181,11 @@ export function ProgramDialog({
         }}
       >
         <DialogTitle>
-          {program ? t.program.editTitle : t.program.addTitle}
+          {program
+            ? t.program.editTitle
+            : routeId
+              ? t.routeUniversities.dialogTitle
+              : t.program.addTitle}
         </DialogTitle>
         <DialogDescription>
           {universityId ? universityName : t.programsPage.dialog.description}
@@ -187,6 +194,7 @@ export function ProgramDialog({
           universityId={universityId}
           visas={visas}
           program={program}
+          lockedRouteId={routeId}
           pickerRef={pickerRef}
           pendingRef={pendingRef}
           onClose={() => onOpenChange(false)}
@@ -200,6 +208,7 @@ function ProgramForm({
   universityId: givenId,
   visas,
   program,
+  lockedRouteId,
   pickerRef,
   pendingRef,
   onClose,
@@ -207,13 +216,18 @@ function ProgramForm({
   universityId: string | null;
   visas: CatalogUniversity["visas"];
   program: CatalogProgram | null;
+  lockedRouteId: string | null;
   pickerRef: { current: HTMLDivElement | null };
   pendingRef: { current: boolean };
   onClose: () => void;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
-  const { options: routeOptions } = useRouteOptions(program?.routeId ?? null);
+  // A stale reload may carry a route the options would otherwise hide (an inactive one).
+  const [reloadedRouteId, setReloadedRouteId] = useState<string | null>(null);
+  const { options: routeOptions } = useRouteOptions(
+    lockedRouteId ?? reloadedRouteId ?? program?.routeId ?? null,
+  );
   const p = t.program;
   const e = t.editor.errors;
   const queryClient = useQueryClient();
@@ -237,7 +251,10 @@ function ProgramForm({
     formState: { errors, isDirty },
   } = useForm<FormIn, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
-    defaultValues: toForm(program),
+    defaultValues: {
+      ...toForm(program),
+      routeId: lockedRouteId ?? program?.routeId ?? "",
+    },
   });
   const departments = useFieldArray({ control, name: "departments" });
   const watched = useWatch({ control, name: "departments" });
@@ -384,6 +401,7 @@ function ProgramForm({
     if (!latest) return false;
     const next = latest.programs.find((item) => item.id === program?.id);
     if (!next) return false; // gone from the page; the user closes the dialog
+    setReloadedRouteId(next.routeId);
     reset(toForm(next));
     setVersion(next.version);
     setStale(false);
@@ -402,34 +420,34 @@ function ProgramForm({
           {!givenId && (
             <Section>
               <div ref={pickerRef}>
-              <FormField
-                id={prefix + "university"}
-                label={t.programsPage.dialog.university}
-                error={pickError ? e.required : undefined}
-              >
-                <SelectDropdown
+                <FormField
                   id={prefix + "university"}
-                  value={pickedId}
-                  onValueChange={(next) => {
-                    setPickedId(next);
-                    setPickError(false);
-                  }}
-                  emptyLabel={
-                    options.isPending
-                      ? t.programsPage.dialog.loading
-                      : t.programsPage.dialog.choose
-                  }
-                  disabled={options.isError}
-                  invalid={pickError}
-                  describedBy={
-                    pickError ? `${prefix}university-error` : undefined
-                  }
-                  options={(options.data?.universities ?? []).map((u) => ({
-                    value: u.id,
-                    label: u.name,
-                  }))}
-                />
-              </FormField>
+                  label={t.programsPage.dialog.university}
+                  error={pickError ? e.required : undefined}
+                >
+                  <SelectDropdown
+                    id={prefix + "university"}
+                    value={pickedId}
+                    onValueChange={(next) => {
+                      setPickedId(next);
+                      setPickError(false);
+                    }}
+                    emptyLabel={
+                      options.isPending
+                        ? t.programsPage.dialog.loading
+                        : t.programsPage.dialog.choose
+                    }
+                    disabled={options.isError}
+                    invalid={pickError}
+                    describedBy={
+                      pickError ? `${prefix}university-error` : undefined
+                    }
+                    options={(options.data?.universities ?? []).map((u) => ({
+                      value: u.id,
+                      label: u.name,
+                    }))}
+                  />
+                </FormField>
               </div>
               {options.isError && (
                 <p role="alert" className="text-sm text-destructive">
@@ -441,11 +459,23 @@ function ProgramForm({
           <Section title={p.sectionProgram}>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_1fr]">
               {input("name", p.name, { maxLength: 120 })}
-              {select(
-                "routeId",
-                p.route,
-                routeOptions.map((o): [string, string] => [o.value, o.label]),
-                p.choose,
+              {lockedRouteId ? (
+                <FormField id={prefix + "routeId"} label={p.route}>
+                  <div
+                    id={prefix + "routeId"}
+                    className="flex min-h-10 items-center rounded-xl bg-muted px-4 text-base text-foreground wrap-anywhere"
+                  >
+                    {routeOptions.find((o) => o.value === lockedRouteId)
+                      ?.label ?? lockedRouteId}
+                  </div>
+                </FormField>
+              ) : (
+                select(
+                  "routeId",
+                  p.route,
+                  routeOptions.map((o): [string, string] => [o.value, o.label]),
+                  p.choose,
+                )
               )}
               {select(
                 "degree",

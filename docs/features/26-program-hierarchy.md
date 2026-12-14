@@ -99,6 +99,22 @@ Built one at a time, only after you say yes; one UAT at the end of the area.
 
 **Added acceptance checks:** two tabs connect the same unconnected route to A and B: one wins, the other shows "In <A>", `routes.program_type` = A's code. Delete from a stale modal after another tab connected a route is refused with the reason. Move a route in one tab while its settings are open in another, then save the settings: saved, no stale error, program unchanged. Remove a route from its program, then `/routes` and its detail show "No program". Connect to an inactive program from a stale modal is refused. Remove from a stale modal after another tab moved the route leaves it in the new program. Rename in two tabs: the second is refused as stale.
 
+### 26.2 Universities under the route (decided by the lead 2026-12-14, no user decision needed)
+
+**Base commits:** telent-os `cde2409`, meetta-v3 `1556778` (untouched). Screens only: `GET /api/universities/programs?routeId=` already filters by route (24.1), so no server or schema change. Team: ux, ui, edge-cases, short security check.
+
+**Scope.**
+- Route detail (`/routes/[routeId]`) gets a **Universities** section below the settings: the 24.1/24.2 offerings table (`ProgramsView`) fixed to that route. Search, Visa dropdown, status chips (All, Needs check, No fields, Retired), paging and their URL params stay; the Route dropdown and the Type column go (one route, one program). Columns: Program (name, degree), Departments, Visa, TOPIK, Deadline, Status, University (name, link to its page), Last checked, row menu (Edit, Retire or Restore). Counts follow the route.
+- **Add** in the section opens `ProgramDialog` with the route preset and locked; staff pick the university, then the 17.3 fields. Edit, retire and restore unchanged.
+- Labels in the section say **Universities** / **Add university** (new keys under `universityWorkspace.routeUniversities.*`); the university page's own table keeps its labels.
+- `/programs` stays the program table (26.1). No cross-route offerings list (Q9).
+
+**Files (ux only):** `ProgramsView.tsx` (a required `routeId` prop; drop the route filter and Type column), `ProgramDialog.tsx` (optional locked route), `RouteSettingsView.tsx` (mount the section), `queries.ts` if keys need the route, `en.json` + `my.json`. Retire/restore and save invalidate the section's list.
+
+**Acceptance checks:** a route's section lists only its offerings and its counts match the database; a university on two routes shows on both; add from the section creates an offering on that route (route not editable) and it shows on the university page; edit, retire, restore as in 24.1; search by program or university name, Visa dropdown and chips work; the route settings above still save; 1280 px fits its card, 375 px scrolls like Routes; both languages and themes.
+
+**Test data:** add one offering `UAT 26.2` on route `d4` (5 live offerings; the sheet said 0) at an existing university, retire and restore it, then the lead deletes it with its department and field links. Login `UAT_ADMIN_*`.
+
 ### SQL (draft, applied by hand after security reviews it; dry run rolled back first)
 
 ```sql

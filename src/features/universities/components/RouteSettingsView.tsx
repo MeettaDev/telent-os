@@ -20,6 +20,7 @@ import {
   useRouteSettings,
 } from "../queries";
 import { useRouteNames } from "../route-names";
+import { ProgramsView } from "./ProgramsView";
 import { RouteIdentityFields } from "./RouteIdentityFields";
 import { RoutePreview } from "./RoutePreview";
 import { RouteSkeleton } from "./RouteSkeleton";
@@ -115,7 +116,7 @@ function RouteForm({
   }
 
   return (
-    <div className="grid items-start gap-5 px-4 pb-10 md:px-6 xl:grid-cols-2 xl:px-8">
+    <div className="grid items-start gap-5 px-4 pb-8 md:px-6 xl:grid-cols-2 xl:px-8">
       <Card className="min-w-0">
         <CardHeader className="pb-4">
           <CardTitle>{t.routeEditor.cardTitle}</CardTitle>
@@ -128,7 +129,12 @@ function RouteForm({
           </p>
         </CardHeader>
         <CardContent>
-          <form ref={formRef} noValidate className="space-y-6" onSubmit={submit}>
+          <form
+            ref={formRef}
+            noValidate
+            className="space-y-6"
+            onSubmit={submit}
+          >
             <fieldset disabled={isPending} className="min-w-0 space-y-6">
               <RouteIdentityFields
                 draft={draft}
@@ -234,23 +240,26 @@ export function RouteSettingsView({ id }: { id: string }) {
       {!route ? (
         <RouteSkeleton />
       ) : (
-        <RouteForm
-          key={resetKey}
-          route={route}
-          onReload={async () => {
-            invalidateRoute(queryClient, id);
-            await queryClient.invalidateQueries({
-              queryKey: universityKeys.route(id),
-            });
-            if (
-              queryClient.getQueryState(universityKeys.route(id))?.status ===
-              "error"
-            )
-              return false;
-            setResetKey((key) => key + 1);
-            return true;
-          }}
-        />
+        <>
+          <RouteForm
+            key={resetKey}
+            route={route}
+            onReload={async () => {
+              invalidateRoute(queryClient, id);
+              await queryClient.invalidateQueries({
+                queryKey: universityKeys.route(id),
+              });
+              if (
+                queryClient.getQueryState(universityKeys.route(id))?.status ===
+                "error"
+              )
+                return false;
+              setResetKey((key) => key + 1);
+              return true;
+            }}
+          />
+          <ProgramsView routeId={route.id} />
+        </>
       )}
     </main>
   );

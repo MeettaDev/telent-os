@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
@@ -72,8 +73,23 @@ export function RoutePreview({
   const [result, setResult] = useState<PreviewResult | null>(null);
   const [failed, setFailed] = useState(false);
   // The inputs of the last finished request; loading while they differ from the current ones.
+  // A write in the route's Universities section changes the recommendations: rerun the preview.
+  const queryClient = useQueryClient();
+  const [offeringsTick, setOfferingsTick] = useState(0);
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (
+          event.type === "updated" &&
+          event.action.type === "success" &&
+          event.query.queryKey[1] === "programs"
+        )
+          setOfferingsTick((n) => n + 1);
+      }),
+    [queryClient],
+  );
   const [settled, setSettled] = useState<string | null>(null);
-  const inputs = JSON.stringify({ answers, draft });
+  const inputs = JSON.stringify({ answers, draft, offeringsTick });
   const loading = draft !== null && settled !== inputs;
 
   // Debounced; a response that arrives after a newer request started is dropped.
