@@ -27,7 +27,7 @@ import {
   type SettingsDraft,
 } from "./route-form";
 
-/** Add route: code, names, program type, degrees and every 17.2 setting. A save opens the new (inactive) route. */
+/** Add route: code, names, degrees and every 17.2 setting. A save opens the new (inactive) route. */
 export function RouteAddDialog({
   open,
   onOpenChange,
@@ -72,7 +72,6 @@ function AddForm({
   const [identity, setIdentity] = useState<IdentityDraft>({
     nameEn: "",
     nameMm: "",
-    programType: "",
     degrees: [],
   });
   const [settings, setSettings] = useState<SettingsDraft>(emptySettings);
@@ -103,7 +102,6 @@ function AddForm({
         code,
         nameEn: identity.nameEn,
         nameMm: identity.nameMm,
-        programType: identity.programType,
         degrees: identity.degrees,
         settings: value.settings, // `active` is dropped: a new route is always inactive
         tags: value.tags,

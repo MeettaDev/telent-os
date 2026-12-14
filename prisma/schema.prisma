@@ -129,11 +129,27 @@ model route_change_requests {
   @@index([journey_id, requested_at, id])
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model program_types {
+  id         String    @id
+  code       String    @unique
+  name_en    String
+  name_mm    String?
+  active     Boolean   @default(true)
+  sort_order Int?
+  version    Int       @default(1)
+  updated_by Int?
+  updated_at DateTime? @db.Timestamptz(6)
+  users      users?    @relation(fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  routes     routes[]
+}
+
 model routes {
   id                      String                   @id(map: "route_pkey")
   code                    String                   @unique(map: "route_code_key") @db.VarChar(30)
   label_key               String
-  program_type            String
+  program_type            String?
   degrees                 Json
   min_topik               Decimal?                 @db.Decimal(3, 1)
   bank_proof_regional_krw BigInt?
@@ -151,9 +167,11 @@ model routes {
   updated_at              DateTime?                @db.Timestamptz(6)
   name_en                 String?
   name_mm                 String?
+  program_type_id         String?
   consultation_outcomes   consultation_outcomes[]
   employer_routes         employer_routes[]
   route_tags              route_tags[]
+  program_types           program_types?           @relation(fields: [program_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users                   users?                   @relation(fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   student_checklists      student_checklists[]
   student_plans           student_plans[]
@@ -577,6 +595,7 @@ model users {
   notifications_notifications_student_idTousers                       notifications[]           @relation("notifications_student_idTousers")
   onboarding_submissions                                              onboarding_submissions[]
   plan_withdrawals                                                    plan_withdrawals[]
+  program_types                                                       program_types[]
   route_change_requests_route_change_requests_requested_byTousers     route_change_requests[]   @relation("route_change_requests_requested_byTousers")
   route_change_requests_route_change_requests_resolved_byTousers      route_change_requests[]   @relation("route_change_requests_resolved_byTousers")
   routes                                                              routes[]

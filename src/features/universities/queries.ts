@@ -19,6 +19,10 @@ import {
   type UniversityFilter,
 } from "./catalog-schemas";
 import type { PageSize } from "@/common/components/Pagination";
+import {
+  programTypeDetailSchema,
+  programTypeListSchema,
+} from "./program-types";
 
 export type UniversityListParams = {
   page: number;
@@ -46,6 +50,14 @@ export const universityKeys = {
   /** Every page of the routes list. */
   routesAll: () => [...universityKeys.all, "routes"] as const,
   route: (id: string) => [...universityKeys.all, "route", id] as const,
+  /** Every route's detail. */
+  routeDetails: () => [...universityKeys.all, "route"] as const,
+  /** The program types list (26.1). */
+  programTypes: () => [...universityKeys.all, "program-types"] as const,
+  /** Every program's detail (a deactivation changes the other programs' pickers). */
+  programTypeAll: () => [...universityKeys.all, "program-type"] as const,
+  programType: (id: string) =>
+    [...universityKeys.programTypeAll(), id] as const,
   /** Every route's stored names (all routes, active or not). */
   routeNames: () => [...universityKeys.all, "route-names"] as const,
   rate: () => [...universityKeys.all, "rate"] as const,
@@ -65,6 +77,25 @@ export function invalidateRoute(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({
     queryKey: taskTemplateKeys.catalogOptions(),
   });
+}
+
+/**
+ * After any program type write (save, create, delete, connect, move, remove): the list, the program's detail,
+ * every route list and route detail (their program changed) and the route names. Resolves once the list and
+ * the detail are refetched, so an immediate re-edit carries the new version.
+ */
+export function invalidateProgramTypes(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
+  void queryClient.invalidateQueries({
+    queryKey: universityKeys.routeDetails(),
+  });
+  void queryClient.invalidateQueries({ queryKey: universityKeys.routeNames() });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: universityKeys.programTypes() }),
+    queryClient.invalidateQueries({
+      queryKey: universityKeys.programTypeAll(),
+    }),
+  ]);
 }
 
 /** After a university or program save: the page (awaitable), every list page and the route counts. */
@@ -293,6 +324,36 @@ export function useDepartments() {
         queryClient,
         "/api/universities/departments",
         departmentListSchema,
+      ),
+  });
+}
+
+/** GET /api/universities/program-types: every program type with its route count. */
+export function useProgramTypes() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: universityKeys.programTypes(),
+    queryFn: () =>
+      getJson(
+        queryClient,
+        "/api/universities/program-types",
+        programTypeListSchema,
+      ),
+  });
+}
+
+/** GET /api/universities/program-types/[id]: one program, its routes and the routes it could take; a 404 surfaces as CatalogNotFoundError. */
+export function useProgramType(id: string) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    queryKey: universityKeys.programType(id),
+    queryFn: () =>
+      getJson(
+        queryClient,
+        `/api/universities/program-types/${encodeURIComponent(id)}`,
+        programTypeDetailSchema,
       ),
   });
 }

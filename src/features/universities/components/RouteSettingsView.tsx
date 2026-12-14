@@ -91,7 +91,6 @@ function RouteForm({
         expectedVersion: version,
         nameEn: draft.nameEn,
         nameMm: draft.nameMm,
-        programType: draft.programType,
         degrees: draft.degrees,
         settings: value.settings,
         tags: value.tags,
@@ -138,6 +137,7 @@ function RouteForm({
                 showErrors={showErrors}
                 idPrefix={prefix}
                 code={route.id}
+                program={route.program}
                 stacked
               />
               <h3 className="border-t pt-5 text-base font-semibold">

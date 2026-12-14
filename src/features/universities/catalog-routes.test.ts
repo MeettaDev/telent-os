@@ -118,6 +118,7 @@ const reader: CatalogReader = {
       {
         id: "root",
         programType: "root",
+        program: { id: "root", nameEn: "Root industry", nameMm: null },
         active: true,
         educationLevels: ["highSchool"],
         minTopik: "3.0",
@@ -384,6 +385,7 @@ const settingsReader: SettingsReader = {
         nameEn: "Caregiver training college",
         nameMm: null,
         programType: "caregiver",
+        program: { id: "caregiver", nameEn: "Caregiver", nameMm: null },
         degrees: ["associate"],
         active: true,
         educationLevels: ["hs_grad"],
@@ -477,6 +479,11 @@ test("staff get the route settings and the rate in their response shapes", async
       [body.nameEn, body.nameMm, body.programType, body.degrees],
       ["Caregiver training college", null, "caregiver", ["associate"]],
     );
+    assert.deepEqual(body.program, {
+      id: "caregiver",
+      nameEn: "Caregiver",
+      nameMm: null,
+    });
     const rate = await getRate();
     assert.equal(rate.headers.get("cache-control"), "no-store");
     assert.deepEqual(currencyRateSchema.parse(await rate.json()), {
@@ -739,5 +746,132 @@ test("route names: staff get every route's names, no-store", async () => {
         { id: "new_route", nameEn: "New route", nameMm: null, active: false },
       ],
     });
+  }
+});
+
+// 26.1: GET /api/universities/program-types and /[programTypeId].
+let typeReads: string[] = [];
+const typeRow = {
+  id: "caregiver",
+  code: "caregiver",
+  nameEn: "Caregiver",
+  nameMm: null,
+  active: true,
+  sortOrder: 1,
+  version: 2,
+  routeCount: 1,
+  updatedAt: new Date("2026-12-14T03:00:00.000Z"),
+  updatedByName: "Aye Chan",
+};
+// Answers the reads in the order getProgramType sends them; "nope" is unknown.
+const typeRun = (id: string) => {
+  const answers: unknown[][] =
+    id === "caregiver"
+      ? [
+          [typeRow],
+          [
+            {
+              id: "care",
+              code: "care",
+              nameEn: "Care",
+              nameMm: null,
+              active: true,
+            },
+          ],
+          [
+            {
+              id: "uat_route_26",
+              code: "uat_route_26",
+              nameEn: null,
+              nameMm: null,
+              active: false,
+              programTypeId: null,
+              programName: null,
+            },
+          ],
+        ]
+      : [[], [], []];
+  let i = 0;
+  return async () => answers[i++] ?? [];
+};
+const listTypes = () =>
+  routes.programTypesResponse({
+    getStaff,
+    listProgramTypes: () => {
+      typeReads.push("list");
+      return catalog.listProgramTypes(async () => [typeRow]);
+    },
+  });
+const getType = (id: string) =>
+  routes.programTypeResponse(id, {
+    getStaff,
+    getProgramType: (value) => {
+      typeReads.push(value);
+      return catalog.getProgramType(value, typeRun(value));
+    },
+  });
+
+test("program types: 401 JSON for signed-out, student and deactivated staff sessions before any read, no-store", async () => {
+  typeReads = [];
+  for (const response of await Promise.all([
+    listTypes(),
+    getType("caregiver"),
+  ])) {
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "unauthorized" });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  await signInAs("admin@meetta.test");
+  const row = t.store.user.find(
+    (candidate) => candidate.email === "admin@meetta.test",
+  );
+  assert.ok(row);
+  row.role = "student";
+  for (const response of await Promise.all([listTypes(), getType("caregiver")]))
+    assert.equal(response.status, 401);
+  row.role = "admin";
+  row.deactivatedAt = new Date();
+  for (const response of await Promise.all([listTypes(), getType("caregiver")]))
+    assert.equal(response.status, 401);
+  assert.deepEqual(typeReads, []);
+});
+
+test("program types: staff get the list and the detail in the doc's shapes with the editor's name only, no-store", async () => {
+  const { programTypeListSchema, programTypeDetailSchema } =
+    await import("./program-types");
+  for (const email of ["admin@meetta.test", "boss@meetta.test"]) {
+    await signInAs(email);
+    const list = await listTypes();
+    assert.equal(list.status, 200);
+    assert.equal(list.headers.get("cache-control"), "no-store");
+    const listBody = await list.json();
+    assert.deepEqual(programTypeListSchema.parse(listBody), listBody);
+    assert.deepEqual(listBody.rows[0], {
+      ...typeRow,
+      updatedAt: "2026-12-14T03:00:00.000Z",
+    });
+    const detail = await getType("caregiver");
+    assert.equal(detail.status, 200);
+    assert.equal(detail.headers.get("cache-control"), "no-store");
+    const body = await detail.json();
+    assert.deepEqual(programTypeDetailSchema.parse(body), body);
+    assert.deepEqual(Object.keys(body).sort(), [
+      "candidates",
+      "program",
+      "routes",
+    ]);
+    assert.doesNotMatch(
+      JSON.stringify([listBody, body]),
+      /updatedBy"|email|userId/,
+    );
+  }
+});
+
+test("program types: 404 for an unknown or impossible id", async () => {
+  await signInAs("admin@meetta.test");
+  for (const id of ["nope", "a b", ""]) {
+    const response = await getType(id);
+    assert.equal(response.status, 404, id);
+    assert.deepEqual(await response.json(), { error: "not_found" });
   }
 });

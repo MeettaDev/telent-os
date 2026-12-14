@@ -4,11 +4,15 @@ import {
   catalogProgramListRowSchema,
   catalogProgramSchema,
   catalogUniversityHistoryPageSchema,
+  createProgramTypeInputSchema,
   createRouteInputSchema,
+  deleteProgramTypeInputSchema,
   historyQuerySchema,
   programListQuerySchema,
-  routeProgramTypes,
+  routeSettingsSchema,
+  saveProgramTypeInputSchema,
   saveRouteSettingsInputSchema,
+  setRouteProgramInputSchema,
   saveUniversityInputSchema,
   universityFieldsSchema,
 } from "./catalog-schemas";
@@ -280,7 +284,6 @@ const routeSettings = {
 const identity = {
   nameEn: "Caregiver training college",
   nameMm: "စောင့်ရှောက်သူ သင်တန်းကောလိပ်",
-  programType: "caregiver",
   degrees: ["associate"],
 };
 const newRoute = (patch: Record<string, unknown> = {}) =>
@@ -347,11 +350,17 @@ test("route names: empty, too long, a line break, or Myanmar only without Englis
   }
 });
 
-test("program type is one of the six in use; degrees are 1 to 5 known codes, deduplicated", () => {
-  for (const programType of routeProgramTypes)
-    assert.ok(newRoute({ programType }).success, programType);
-  for (const programType of ["", "Caregiver", "e7m", null])
-    assert.equal(newRoute({ programType }).success, false, String(programType));
+test("26.1: a route save or add carries no program type; one an old client sends is dropped", () => {
+  for (const parse of [newRoute, savedRoute]) {
+    for (const programType of ["caregiver", "anything", null]) {
+      const parsed = parse({ programType });
+      assert.ok(parsed.success, String(programType));
+      assert.equal("programType" in parsed.data, false);
+    }
+  }
+});
+
+test("degrees are 1 to 5 known codes, deduplicated", () => {
   const deduped = newRoute({ degrees: ["master", "phd", "master"] });
   assert.ok(deduped.success);
   assert.deepEqual(deduped.data.degrees, ["master", "phd"]);
@@ -403,4 +412,182 @@ test("route names refuse tabs and other control, bidi and zero-width characters"
       JSON.stringify(value),
     );
   }
+});
+
+// 26.1 program types: the rules of meetta-v3/docs/sql/26.1-program-types.sql.
+
+const newProgram = (patch: Record<string, unknown> = {}) =>
+  createProgramTypeInputSchema.safeParse({
+    code: "uat_prog_1",
+    nameEn: "Caregiver",
+    nameMm: null,
+    sortOrder: null,
+    ...patch,
+  });
+const savedProgram = (patch: Record<string, unknown> = {}) =>
+  saveProgramTypeInputSchema.safeParse({
+    id: "caregiver",
+    version: 1,
+    nameEn: "Caregiver",
+    nameMm: null,
+    sortOrder: 1,
+    active: true,
+    ...patch,
+  });
+
+test("program code: letters, digits, - or _, 1 to 30 (program_types_code_format)", () => {
+  for (const code of [
+    "a",
+    "E-7-M",
+    "GKS",
+    "uat_prog_1",
+    "9",
+    "A-b_9" + "z".repeat(25),
+  ])
+    assert.ok(newProgram({ code }).success, code);
+  for (const code of [
+    "",
+    "a b",
+    "a.b",
+    "ab\n",
+    " ab",
+    "x".repeat(31),
+    "မြန်",
+    null,
+    undefined,
+  ])
+    assert.equal(newProgram({ code }).success, false, JSON.stringify(code));
+});
+
+test("program names: trimmed, 1 to 120, no line break or control characters; blank Myanmar is null", () => {
+  for (const parse of [newProgram, savedProgram]) {
+    const padded = parse({ nameEn: "  Care  ", nameMm: "\tမြန်မာ " });
+    assert.ok(padded.success);
+    assert.deepEqual(
+      [padded.data.nameEn, padded.data.nameMm],
+      ["Care", "မြန်မာ"],
+    );
+    for (const nameMm of ["", "  ", null, undefined]) {
+      const blank = parse({ nameMm });
+      assert.ok(blank.success, JSON.stringify(nameMm));
+      assert.equal(blank.data.nameMm, null);
+    }
+    assert.ok(
+      parse({ nameEn: "x".repeat(120), nameMm: "မ".repeat(120) }).success,
+    );
+    for (const patch of [
+      { nameEn: "" },
+      { nameEn: "   " },
+      { nameEn: null },
+      { nameEn: "x".repeat(121) },
+      { nameEn: "A\nB" },
+      { nameEn: "A\tB" },
+      { nameEn: "a\u202Eb" },
+      { nameMm: "မ".repeat(121) },
+      { nameMm: "A\rB" },
+    ])
+      assert.equal(parse(patch).success, false, JSON.stringify(patch));
+  }
+});
+
+test("program sort order: null or 0 to 2147483647; a new one defaults to null (server picks max + 1)", () => {
+  const omitted = createProgramTypeInputSchema.safeParse({
+    code: "x",
+    nameEn: "X",
+  });
+  assert.ok(omitted.success);
+  assert.deepEqual([omitted.data.sortOrder, omitted.data.nameMm], [null, null]);
+  for (const sortOrder of [0, 7, 2147483647, null]) {
+    assert.ok(newProgram({ sortOrder }).success, String(sortOrder));
+    assert.ok(savedProgram({ sortOrder }).success, String(sortOrder));
+  }
+  for (const sortOrder of [-1, 1.5, 2147483648, "1"]) {
+    assert.equal(newProgram({ sortOrder }).success, false, String(sortOrder));
+    assert.equal(savedProgram({ sortOrder }).success, false, String(sortOrder));
+  }
+});
+
+test("a new program is always active; a client cannot set its id, version or editor", () => {
+  const parsed = newProgram({
+    active: false,
+    id: "other",
+    version: 9,
+    updatedBy: 1,
+  });
+  assert.ok(parsed.success);
+  assert.deepEqual(Object.keys(parsed.data).sort(), [
+    "code",
+    "nameEn",
+    "nameMm",
+    "sortOrder",
+  ]);
+});
+
+test("save program: id is a code, version a positive int32, active a boolean; the code is not editable", () => {
+  for (const patch of [
+    { id: "" },
+    { id: "a b" },
+    { version: 0 },
+    { version: 1.5 },
+    { version: 2147483648 },
+    { version: "1" },
+    { active: "true" },
+    { active: null },
+  ])
+    assert.equal(savedProgram(patch).success, false, JSON.stringify(patch));
+  const parsed = savedProgram({ code: "renamed" });
+  assert.ok(parsed.success);
+  assert.equal("code" in parsed.data, false);
+});
+
+test("delete program: id and version", () => {
+  assert.ok(
+    deleteProgramTypeInputSchema.safeParse({ id: "GKS", version: 3 }).success,
+  );
+  for (const input of [
+    { id: "GKS" },
+    { id: "", version: 1 },
+    { id: "GKS", version: 0 },
+    null,
+  ])
+    assert.equal(
+      deleteProgramTypeInputSchema.safeParse(input).success,
+      false,
+      JSON.stringify(input),
+    );
+});
+
+test("set route program: route id, expected and target program ids, null = no program", () => {
+  for (const input of [
+    { routeId: "care", expectedFrom: null, to: "caregiver" },
+    { routeId: "care", expectedFrom: "caregiver", to: null },
+    { routeId: "care", expectedFrom: "caregiver", to: "GKS" },
+  ])
+    assert.ok(
+      setRouteProgramInputSchema.safeParse(input).success,
+      JSON.stringify(input),
+    );
+  for (const input of [
+    { routeId: "care", to: "GKS" },
+    { routeId: "care", expectedFrom: null },
+    { routeId: "", expectedFrom: null, to: "GKS" },
+    { routeId: "care", expectedFrom: "a b", to: "GKS" },
+    { routeId: "care", expectedFrom: null, to: "x".repeat(31) },
+  ])
+    assert.equal(
+      setRouteProgramInputSchema.safeParse(input).success,
+      false,
+      JSON.stringify(input),
+    );
+});
+
+test("route detail: programType text may be null and program is an object or null", () => {
+  const shape = routeSettingsSchema.shape;
+  assert.equal(shape.programType.parse(null), null);
+  assert.deepEqual(
+    shape.program.parse({ id: "GKS", nameEn: "GKS scholarship", nameMm: null }),
+    { id: "GKS", nameEn: "GKS scholarship", nameMm: null },
+  );
+  assert.equal(shape.program.parse(null), null);
+  assert.equal(shape.program.safeParse(undefined).success, false);
 });

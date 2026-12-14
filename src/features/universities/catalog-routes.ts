@@ -1,4 +1,5 @@
 import "server-only";
+import type { ProgramTypeDetail, ProgramTypeList } from "@/lib/server/catalog";
 import { staffJson } from "@/lib/server/staff-json";
 import {
   historyQuerySchema,
@@ -134,4 +135,23 @@ export function universityHistoryResponse(
       historyQuerySchema.parse(Object.fromEntries(params)),
     ),
   );
+}
+
+/** GET /api/universities/program-types: every program type (26.1), no paging. */
+export function programTypesResponse(deps: {
+  getStaff: GetStaff;
+  listProgramTypes: () => Promise<ProgramTypeList>;
+}): Promise<Response> {
+  return staffJson(deps.getStaff, deps.listProgramTypes);
+}
+
+/** GET /api/universities/program-types/[programTypeId]: the program, its routes and candidates; 404 when unknown. */
+export function programTypeResponse(
+  id: string,
+  deps: {
+    getStaff: GetStaff;
+    getProgramType: (id: string) => Promise<ProgramTypeDetail | null>;
+  },
+): Promise<Response> {
+  return staffJson(deps.getStaff, () => deps.getProgramType(id));
 }

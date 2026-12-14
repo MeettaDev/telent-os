@@ -22,6 +22,7 @@ import { useLocale } from "@/providers/locale-provider";
 import { formatKrw, label } from "../format";
 import { useCatalogRoutes } from "../queries";
 import { useRouteNames } from "../route-names";
+import { programName } from "../program-types";
 import { listHref, parseRouteParams } from "../table-params";
 import { RatePanel } from "./RatePanel";
 import { RouteAddDialog } from "./RouteAddDialog";
@@ -32,6 +33,7 @@ const flagged = (route: { active: boolean; programCount: number }) =>
 
 const columns = [
   "route",
+  "program",
   "active",
   "shownFor",
   "minTopik",
@@ -48,7 +50,7 @@ const numericColumns = new Set<string>([
 ]);
 
 export function RoutesView() {
-  const { dictionary } = useLocale();
+  const { dictionary, locale } = useLocale();
   const t = dictionary.universityWorkspace;
   const { routeName } = useRouteNames();
   const [adding, setAdding] = useState(false);
@@ -88,13 +90,18 @@ export function RoutesView() {
               <TableSkeleton
                 rows={pageSize}
                 label={t.routesLabel}
-                className="min-w-5xl"
+                className="min-w-6xl"
                 compact
                 columns={[
                   {
                     label: t.routeColumns.route,
                     placeholder: "text",
                     width: "w-48",
+                  },
+                  {
+                    label: t.routeColumns.program,
+                    placeholder: "text",
+                    width: "w-28",
                   },
                   {
                     label: t.routeColumns.active,
@@ -139,7 +146,7 @@ export function RoutesView() {
               />
             ) : (
               <>
-                <Table className="min-w-5xl" aria-label={t.routesLabel} compact>
+                <Table className="min-w-6xl" aria-label={t.routesLabel} compact>
                   <TableHeader>
                     <TableRow>
                       {columns.map((key) => (
@@ -174,6 +181,15 @@ export function RoutesView() {
                             )
                           )}
                         </TableCell>
+                        <TableCell className="whitespace-nowrap text-sm">
+                          {route.program ? (
+                            programName(route.program, locale)
+                          ) : (
+                            <span className="text-muted-foreground">
+                              {t.routeEditor.noProgram}
+                            </span>
+                          )}
+                        </TableCell>
                         <TableCell>
                           <Badge
                             variant={route.active ? "success" : "secondary"}
@@ -182,7 +198,7 @@ export function RoutesView() {
                             {route.active ? t.active : t.inactive}
                           </Badge>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="min-w-64">
                           <div className="flex flex-wrap gap-1.5">
                             {route.educationLevels.length
                               ? route.educationLevels.map((level) => (

@@ -165,9 +165,15 @@ export const catalogUniversitySchema = z.object({
   ),
 });
 
+/** 26.1: a route's program (program_types row); null = no program. */
+export const routeProgramSchema = z
+  .object({ id: z.string(), nameEn: z.string(), nameMm: z.string().nullable() })
+  .nullable();
+
 export const catalogRouteSchema = z.object({
   id: z.string(),
   active: z.boolean(),
+  program: routeProgramSchema,
   educationLevels: z.array(z.string()),
   minTopik: z.number().nullable(),
   bankProofRegionalKrw: z.number().nullable(),
@@ -324,16 +330,6 @@ export const degreeCodes = [
 
 // 25.1 route identity. Rules match the routes_name_en_ok / routes_name_mm_ok /
 // routes_name_en_first / routes_code_format CHECKs (zod trims more whitespace than btrim does).
-/** routes.program_type values in use (the nine routes, 2026-12-14). */
-export const routeProgramTypes = [
-  "caregiver",
-  "E-7-M",
-  "root",
-  "metro",
-  "general",
-  "GKS",
-] as const;
-export const routeProgramTypeSchema = z.enum(routeProgramTypes);
 /** routes.code (and id): typed once on add, read-only after. */
 export const ROUTE_CODE_PATTERN = /^[a-z][a-z0-9_]{0,29}$/;
 /** Characters a route name may not hold: control (incl. CR/LF and tab), bidi and zero-width. No g flag, so test() keeps no state. */
@@ -354,7 +350,6 @@ const routeIdentity = {
     .nullable()
     .transform((value) => value?.trim() || null)
     .pipe(routeName.nullable()),
-  programType: routeProgramTypeSchema,
   degrees: z
     .array(z.enum(degreeCodes))
     .min(1)
@@ -435,8 +430,10 @@ export const routeSettingsSchema = z.object({
   id: z.string(),
   nameEn: z.string().nullable(),
   nameMm: z.string().nullable(),
-  /** Stored text; routeProgramTypes for every route saved by staff. */
-  programType: z.string(),
+  /** routes.program_type text, kept equal to the program's code (mobile import); null = no program. */
+  programType: z.string().nullable(),
+  /** 26.1: set from the Programs page only; the route save never changes it. */
+  program: routeProgramSchema,
   /** degreeCodes, in stored order. */
   degrees: z.array(z.string()),
   active: z.boolean(),
@@ -489,7 +486,6 @@ export type CreateRouteResult =
   | { ok: true; id: string; version: number }
   | { ok: false; error: "INVALID" | "DUPLICATE_CODE" };
 export type RouteNames = z.infer<typeof routeNamesSchema>;
-export type RouteProgramType = z.infer<typeof routeProgramTypeSchema>;
 export type SaveCurrencyRateResult =
   { ok: true; updatedAt: string } | { ok: false; error: "INVALID" };
 /** previewRecommendations: the routes a student with these answers gets, plus coverage warnings. */
@@ -500,6 +496,80 @@ export type PreviewResult = {
 export type RouteTag = z.infer<typeof routeTagSchema>;
 export type RouteSettings = z.infer<typeof routeSettingsSchema>;
 export type CurrencyRate = NonNullable<z.infer<typeof currencyRateSchema>>;
+
+// 26.1 program types. Rules match the program_types CHECKs in meetta-v3/docs/sql/26.1-program-types.sql;
+// names follow the 25.1 route name rules (zod trims more whitespace than btrim does).
+/** program_types.code (and id): typed once on add, read-only after. */
+export const PROGRAM_TYPE_CODE_PATTERN = /^[A-Za-z0-9_-]{1,30}$/;
+const programTypeIdSchema = z.string().regex(PROGRAM_TYPE_CODE_PATTERN);
+const programTypeNames = {
+  nameEn: routeName,
+  /** Blank or missing = null; both apps then show the English name. */
+  nameMm: z
+    .string()
+    .nullish()
+    .transform((value) => value?.trim() || null)
+    .pipe(routeName.nullable()),
+  /** program_types.sort_order: null or 0..2147483647. */
+  sortOrder: z.int32().min(0).nullable(),
+};
+
+/** New programs start active at version 1; sortOrder null = after the last program. */
+export const createProgramTypeInputSchema = z.object({
+  code: programTypeIdSchema,
+  ...programTypeNames,
+  sortOrder: programTypeNames.sortOrder.default(null),
+});
+/** Rename, sort, deactivate or reactivate at version; the code never changes. */
+export const saveProgramTypeInputSchema = z.object({
+  id: programTypeIdSchema,
+  version: z.int32().min(1),
+  ...programTypeNames,
+  active: z.boolean(),
+});
+/** Only a program with no routes; checked again in the delete statement. */
+export const deleteProgramTypeInputSchema = z.object({
+  id: programTypeIdSchema,
+  version: z.int32().min(1),
+});
+/** Connect, remove (to null) or move a route; expectedFrom is the program the client saw (null = none). */
+export const setRouteProgramInputSchema = z.object({
+  routeId: routeIdSchema,
+  expectedFrom: programTypeIdSchema.nullable(),
+  to: programTypeIdSchema.nullable(),
+});
+
+export type CreateProgramTypeInput = z.input<
+  typeof createProgramTypeInputSchema
+>;
+export type SaveProgramTypeInput = z.input<typeof saveProgramTypeInputSchema>;
+export type DeleteProgramTypeInput = z.input<
+  typeof deleteProgramTypeInputSchema
+>;
+export type SetRouteProgramInput = z.input<typeof setRouteProgramInputSchema>;
+/** A program as a write result names it. */
+export type ProgramRef = { id: string; nameEn: string };
+// 26.1 results name the refusal `code` (the doc's contract); older actions use `error`.
+export type CreateProgramTypeResult =
+  | { ok: true; id: string; version: number }
+  | { ok: false; code: "DUPLICATE_CODE" | "DUPLICATE_NAME" | "INVALID" };
+export type SaveProgramTypeResult =
+  | { ok: true; version: number }
+  | {
+      ok: false;
+      code: "STALE_VERSION" | "NOT_FOUND" | "DUPLICATE_NAME" | "INVALID";
+    };
+export type DeleteProgramTypeResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: "HAS_ROUTES" | "STALE_VERSION" | "NOT_FOUND" | "INVALID";
+    };
+export type SetRouteProgramResult =
+  | { ok: true; program: ProgramRef | null }
+  /** The route is no longer in expectedFrom: current is where it is now. */
+  | { ok: false; code: "ROUTE_CHANGED"; current: ProgramRef | null }
+  | { ok: false; code: "PROGRAM_INACTIVE" | "NOT_FOUND" | "INVALID" };
 
 // 17.3 university and program editing. Names are trimmed; other text is stored as typed,
 // and text that is only spaces counts as empty (null).

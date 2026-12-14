@@ -2,6 +2,21 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-14 — 26.1 Program types: Programs page and route connections
+
+- Where: `/programs` now renders `ProgramTypesView` (table, Add program, detail modal with fields, Routes section: connect, remove, move; Delete only with no routes). New `GET /api/universities/program-types` and `/[programTypeId]`; actions `createProgramType`, `saveProgramType`, `deleteProgramType`, `setRouteProgram` (`actions.ts`, writers in `catalog.ts`). Route form loses Program type (read-only program on the route page, "No program" when none); `/routes` gains a Program column; sidebar order Programs, Routes, Universities. `ProgramsView.tsx`, `ProgramDialog.tsx` and `/api/universities/programs` are unmounted, kept for 26.2. Schema: `prisma/schema.prisma` pulled after the SQL.
+- What works: stale saves refused (program `version`); route moves are compare-and-set on the route's current program (`ROUTE_CHANGED`), refuse inactive targets, write `program_type_id` and `program_type` together, set the route's last editor, never bump `routes.version`; FK races map to `HAS_ROUTES` / `NOT_FOUND`; duplicate code or name (any case) refused.
+- Checks: typecheck, lint (0 errors), 1817 tests (0 fail), `npm run build`. Reviews: security no blocking (401 for non-staff accepted, as on every staff endpoint); edge-cases B1–B4 fixed, non-blocking fixed (form adopts a newer version, busy no longer waits on refetch, picker disabled in inactive programs); ui no blocking (Routes table width, dialog padding and scroll fixed). ux tested signed in: both languages, both themes, 1280 and 375 px, two-tab cases. Not run in a browser: a ROUTE_CHANGED where another tab made the same change, and a create whose response was lost (code-checked only).
+- Test rows `uat_prog_1`, `uat_prog_2`, `uat_route_26` created through the app and deleted after review (no references). The nine real routes were never moved.
+- Next: 26.2 (offerings under the route).
+
+## 2026-12-14 — 26 Program hierarchy: grilled and docs approved
+
+- Where: docs only. New `docs/features/26-program-hierarchy.md`; `README.md` (Catalog hierarchy section); `AGENTS.md` feature table; `24-programs.md` (24.2 moved into 26.2).
+- What: Program now means program type, a new table `program_types` (six seeded rows); one program per route (`routes.program_type_id`), connected from the program detail modal; offerings stay the route ↔ university ↔ department link; `/programs` becomes the program table and the offerings list moves under each route.
+- Validation against code and the data sheet: nine routes and six types match; mobile does not read `program_type` outside the import. Approved changes: drop NOT NULL on `routes.program_type`; hard-coded `routeProgramTypes` removed in 26.1; program types keep version and last editor only (no history table); a department link used by students or employers cannot be removed.
+- Next step: 26.1 (SQL and Programs page) on the user's yes.
+
 ## 2026-12-14 — 25.1 Route management: add and edit routes
 
 - Where: `/routes` (Add route button and dialog), `/routes/[routeId]` (names, program type, degrees now editable; code read-only), new `GET /api/universities/route-names`, new Server Action `createRoute`, new hook `useRouteNames` / `useRouteOptions` (`src/features/universities/route-names.ts`). Schema: `routes.name_en`, `name_mm` and four CHECKs (SQL `meetta-v3/docs/sql/25.1-route-names.sql`, applied 2026-12-14 with the user's go).

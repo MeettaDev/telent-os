@@ -22,6 +22,8 @@ Staff see and manage every program in the catalog from one page, without opening
 
 ### 24.2 Programs list, program first
 
+> Moved 2026-12-14 (user's call): the `/programs` page becomes the program type table in area 26, so this column work is built in 26.2 inside the route's Universities section, not here. See [26-program-hierarchy](26-program-hierarchy.md). In area 26 "program" means program type; what this doc calls a program is an **offering**.
+
 User's ask 2026-12-14: the Programs list shows program data first (program, program type, departments) and university data later, compact and easy to scan. Existing table styles are the design. Nothing new in the database; terms are defined in [catalog-structure.md](../../../meetta-v3/docs/reference/catalog-structure.md).
 
 **Columns, left to right (decided by the lead, low stakes):** **Program** (program name, degree under it in muted text), **Type** (program type badge, route name under it), **Departments** (first two, "+N"), **Visa**, **TOPIK**, **Deadline**, **Status** (Confirmed / Needs check / Retired, "All fields" badge when no fields), **University** (name, then city or Korean name under it; link to the university page), **Last checked**, row menu. Route stays a filter dropdown and shows as the muted line under Type; Route and Visa dropdowns and the chips are unchanged. Default sort: route sort order, then program name A to Z, then university name (it was university first).

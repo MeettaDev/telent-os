@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { FormField } from "@/common/components/FormField";
-import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { Input } from "@/components/ui/input";
 import { useLocale } from "@/providers/locale-provider";
-import { degreeCodes, routeProgramTypes } from "../catalog-schemas";
+import { degreeCodes } from "../catalog-schemas";
+import { programName } from "../program-types";
 import { label } from "../format";
 import { CheckboxGroup } from "./CheckboxGroup";
 import {
@@ -15,7 +15,7 @@ import {
 } from "./route-form";
 
 /**
- * Code, names, program type and degrees (25.1). The code is typed once on Add (`onCodeChange`)
+ * Code, names, program and degrees (25.1, 26.1). The code is typed once on Add (`onCodeChange`)
  * and shows read-only on the edit form (no `onCodeChange`).
  */
 export function RouteIdentityFields({
@@ -28,6 +28,7 @@ export function RouteIdentityFields({
   onCodeChange,
   codeError,
   codeTakenHref,
+  program,
   stacked = false,
 }: {
   draft: IdentityDraft;
@@ -41,10 +42,13 @@ export function RouteIdentityFields({
   codeError?: string;
   /** The existing route that holds the typed code, shown as a link under the error. */
   codeTakenHref?: string;
+  /** The route's program, shown read-only (null = none). Leave out on Add: a new route has none. */
+  program?: { nameEn: string; nameMm: string | null } | null;
   /** One column (the narrow edit card); two columns in the wide Add dialog. */
   stacked?: boolean;
 }) {
-  const t = useLocale().dictionary.universityWorkspace;
+  const { dictionary, locale } = useLocale();
+  const t = dictionary.universityWorkspace;
   const e = t.routeEditor;
   const field = (name: string) => idPrefix + name;
   const shown = (key: keyof IdentityErrors) => {
@@ -58,7 +62,6 @@ export function RouteIdentityFields({
   const codeMessage = codeError ?? shown("code");
   const nameEnError = shown("nameEn");
   const nameMmError = shown("nameMm");
-  const typeError = shown("programType");
   const degreesError = shown("degrees");
 
   return (
@@ -113,24 +116,27 @@ export function RouteIdentityFields({
       <p className="-mt-3 text-sm text-muted-foreground">
         {e.nameHelp.replace("{max}", String(MAX_NAME))}
       </p>
-      <FormField
-        id={field("programType")}
-        label={e.programType}
-        error={typeError}
-      >
-        <SelectDropdown
-          id={field("programType")}
-          value={draft.programType}
-          onValueChange={(programType) => edit({ programType })}
-          emptyLabel={e.choose}
-          invalid={!!typeError}
-          describedBy={typeError ? `${field("programType")}-error` : undefined}
-          options={routeProgramTypes.map((type) => ({
-            value: type,
-            label: label(e.programTypes, type),
-          }))}
-        />
-      </FormField>
+      {program !== undefined && (
+        <div className="space-y-1.5">
+          <p className="text-sm font-semibold">{e.program}</p>
+          <p className="rounded-xl bg-muted px-3 py-2 text-sm">
+            {program ? (
+              programName(program, locale)
+            ) : (
+              <span className="text-muted-foreground">{e.noProgram}</span>
+            )}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {e.programHelp}{" "}
+            <Link
+              href="/programs"
+              className="font-semibold text-primary-hover hover:underline"
+            >
+              {dictionary.sidebar.programs}
+            </Link>
+          </p>
+        </div>
+      )}
       <div className="space-y-1.5">
         <CheckboxGroup
           legend={e.degrees}

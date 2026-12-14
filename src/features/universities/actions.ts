@@ -2,8 +2,10 @@
 
 import {
   createCatalogEditActions,
+  createProgramTypeActions,
   createRouteSettingsActions,
   dbEditWriter,
+  dbProgramTypeWriter,
   dbWriter,
   loadMatchingCatalog,
 } from "@/lib/server/catalog";
@@ -13,6 +15,14 @@ import {
 } from "@/lib/server/catalog-import";
 import { requireStaff } from "@/lib/server/staff";
 import type {
+  CreateProgramTypeInput,
+  CreateProgramTypeResult,
+  DeleteProgramTypeInput,
+  DeleteProgramTypeResult,
+  SaveProgramTypeInput,
+  SaveProgramTypeResult,
+  SetRouteProgramInput,
+  SetRouteProgramResult,
   CreateRouteInput,
   CreateRouteResult,
   PreviewInput,
@@ -45,13 +55,18 @@ const bulk = createImportActions({
   store: dbImportStore,
   log: (line) => console.info(line),
 });
+const types = createProgramTypeActions({
+  requireStaff,
+  writer: dbProgramTypeWriter,
+  log: (line) => console.info(line),
+});
 const edit = createCatalogEditActions({
   requireStaff,
   writer: dbEditWriter,
   log: (line) => console.info(line),
 });
 
-/** Any staff member. Names, program type, degrees, settings and tags in one versioned write; code never changes. STALE_VERSION when the route changed since expectedVersion; nothing is written then. */
+/** Any staff member. Names, degrees, settings and tags in one versioned write; code and program never change here. STALE_VERSION when the route changed since expectedVersion; nothing is written then. */
 export async function saveRouteSettings(
   input: SaveRouteSettingsInput,
 ): Promise<SaveRouteSettingsResult> {
@@ -59,8 +74,8 @@ export async function saveRouteSettings(
 }
 
 /**
- * Any staff member. Adds a route with id = code, always inactive at version 1 (any active value
- * is dropped). DUPLICATE_CODE when the code is taken.
+ * Any staff member. Adds a route with id = code, always inactive at version 1 with no program (any
+ * active or programType value is dropped). DUPLICATE_CODE when the code is taken.
  */
 export async function createRoute(
   input: CreateRouteInput,
@@ -129,4 +144,35 @@ export async function importUniversities(
   formData: FormData,
 ): Promise<ImportUniversitiesResult> {
   return bulk.importUniversities(formData);
+}
+
+/** Any staff member. 26.1: a new program, active, id = code. DUPLICATE_CODE / DUPLICATE_NAME (any case). */
+export async function createProgramType(
+  input: CreateProgramTypeInput,
+): Promise<CreateProgramTypeResult> {
+  return types.createProgramType(input);
+}
+
+/** Any staff member. Names, sort order and active at version; the code never changes. */
+export async function saveProgramType(
+  input: SaveProgramTypeInput,
+): Promise<SaveProgramTypeResult> {
+  return types.saveProgramType(input);
+}
+
+/** Any staff member. Only a program with no routes (HAS_ROUTES otherwise), at version. */
+export async function deleteProgramType(
+  input: DeleteProgramTypeInput,
+): Promise<DeleteProgramTypeResult> {
+  return types.deleteProgramType(input);
+}
+
+/**
+ * Any staff member. Connects, moves or removes (to: null) a route's program, only while it is still
+ * in expectedFrom; ROUTE_CHANGED carries where it is now. The route's version is not bumped.
+ */
+export async function setRouteProgram(
+  input: SetRouteProgramInput,
+): Promise<SetRouteProgramResult> {
+  return types.setRouteProgram(input);
 }

@@ -3,7 +3,6 @@ import {
   ROUTE_NAME_FORBIDDEN,
   degreeCodes,
   routeDraftSchema,
-  routeProgramTypes,
   type RouteSettings,
   type RouteTagInput,
 } from "../catalog-schemas";
@@ -32,11 +31,10 @@ export type SettingsErrors = {
   tags: { en?: boolean; mm?: boolean }[];
 };
 
-/** Who the route is: names, program type and degrees (25.1). */
+/** Who the route is: names and degrees (25.1). The program is set from the Programs page (26.1). */
 export type IdentityDraft = {
   nameEn: string;
   nameMm: string;
-  programType: string;
   degrees: string[];
 };
 
@@ -44,7 +42,6 @@ export type IdentityErrors = {
   code?: "codeRequired" | "codeFormat";
   nameEn?: "nameRequired" | "nameTooLong" | "nameLineBreak" | "nameCharacters";
   nameMm?: "nameTooLong" | "nameLineBreak" | "nameCharacters";
-  programType?: "programType";
   degrees?: "degrees";
 };
 
@@ -83,7 +80,6 @@ export function identityDraftOf(route: RouteSettings): IdentityDraft {
   return {
     nameEn: route.nameEn ?? "",
     nameMm: route.nameMm ?? "",
-    programType: route.programType,
     degrees: route.degrees,
   };
 }
@@ -139,7 +135,7 @@ export function toDraft(routeId: string, draft: SettingsDraft) {
   return { value, errors };
 }
 
-const nameError = (text: string) =>
+export const nameError = (text: string) =>
   /[\r\n]/.test(text)
     ? "nameLineBreak"
     : ROUTE_NAME_FORBIDDEN.test(text)
@@ -159,8 +155,6 @@ export function checkIdentity(identity: IdentityDraft, code?: string) {
     ? nameError(identity.nameEn)
     : "nameRequired";
   errors.nameMm = nameError(identity.nameMm);
-  if (!(routeProgramTypes as readonly string[]).includes(identity.programType))
-    errors.programType = "programType";
   const known = identity.degrees.filter((d) =>
     (degreeCodes as readonly string[]).includes(d),
   );

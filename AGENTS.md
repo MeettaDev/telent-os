@@ -36,6 +36,7 @@ Read the doc that matches the feature you touch. Each doc lists its area's order
 | Task templates: master list, detail, draft editing, publishing revisions | [18-task-templates](docs/features/18-task-templates.md) |
 | Employers: partner companies, jobs, linked departments and routes | [21-employers](docs/features/21-employers.md) |
 | Announcements: send news to every student | [22-announcements](docs/features/22-announcements.md) |
+| Program hierarchy: programs (types), routes, universities, departments | [26-program-hierarchy](docs/features/26-program-hierarchy.md) |
 
 Other docs:
 

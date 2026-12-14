@@ -50,14 +50,14 @@ const items = [
     href: "/consultations",
     icon: CalendarCheck,
   },
+  { key: "programs", href: "/programs", icon: GraduationCap },
+  { key: "routes", href: "/routes", icon: Route },
   {
     key: "universities",
     href: "/universities",
     icon: Landmark,
   },
-  { key: "programs", href: "/programs", icon: GraduationCap },
   { key: "employers", href: "/employers", icon: Building2 },
-  { key: "routes", href: "/routes", icon: Route },
   { key: "topikCalendar", href: "/topik-calendar", icon: CalendarRange },
   {
     key: "taskTemplates",

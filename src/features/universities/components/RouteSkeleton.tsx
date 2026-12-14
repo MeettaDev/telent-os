@@ -52,7 +52,7 @@ export function RouteSkeleton() {
             <FieldSkeleton text={e.nameEn} />
             <FieldSkeleton text={e.nameMm} />
           </div>
-          <FieldSkeleton text={e.programType} />
+          <FieldSkeleton text={e.program} />
           <GroupSkeleton legend={e.degrees} count={5} />
           <p className="border-t pt-5 text-base font-semibold">{s.settingsTitle}</p>
           <SkeletonBlock className="h-10 w-72 max-w-full" />

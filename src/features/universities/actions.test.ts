@@ -21,7 +21,8 @@ type StoredRoute = CatalogRoute & {
   updatedBy: number | null;
   nameEn: string | null;
   nameMm: string | null;
-  programType: string;
+  /** 26.1: set only by setRouteProgram; a route save never writes it, a new route has none. */
+  programType: string | null;
   degrees: string[];
   /** Set by the server on add only. */
   matchingRule: Record<string, never>;
@@ -87,7 +88,6 @@ function route(
 const identity = {
   nameEn: "Caregiver training college",
   nameMm: "စောင့်ရှောက်သူ သင်တန်းကောလိပ်",
-  programType: "caregiver",
   degrees: ["associate"],
 };
 let createCalls: number;
@@ -99,7 +99,6 @@ const writer: CatalogWriter = {
     expectedVersion,
     nameEn,
     nameMm,
-    programType,
     degrees,
     settings,
     tags,
@@ -113,7 +112,6 @@ const writer: CatalogWriter = {
       ...current,
       nameEn,
       nameMm,
-      programType,
       degrees,
       ...settings,
       tags: tags.map((tag, position) => ({ ...tag, position })),
@@ -135,6 +133,7 @@ const writer: CatalogWriter = {
       ...settings,
       ...rest,
       sortOrder: settings.sortOrder ?? routes.size + 1,
+      programType: null,
       active: false,
       matchingRule: {},
       tags: tags.map((tag, position) => ({ ...tag, position })),
@@ -568,8 +567,9 @@ test("createRoute adds an inactive route at version 1 with both names, its tags,
     // The server drops active.
     settings: { ...settings, sortOrder: null, ...({ active: true } as object) },
     tags: [tag, { labelEn: "Popular", labelMm: "လူကြိုက်", tone: "amber" }],
-    // Never trusted.
+    // Never trusted. programType: an old client's field, dropped (26.1: a new route has no program).
     ...({
+      programType: "caregiver",
       id: "evil",
       version: 9,
       labelKey: "x",
@@ -585,7 +585,6 @@ test("createRoute adds an inactive route at version 1 with both names, its tags,
     "degrees",
     "nameEn",
     "nameMm",
-    "programType",
     "settings",
     "tags",
     "userId",
@@ -604,7 +603,7 @@ test("createRoute adds an inactive route at version 1 with both names, its tags,
   assert.equal(saved.updatedBy, userId);
   assert.deepEqual(
     [saved.nameEn, saved.nameMm, saved.programType, saved.degrees],
-    ["New care route", null, "caregiver", ["associate"]],
+    ["New care route", null, null, ["associate"]],
   );
   assert.deepEqual(
     saved.tags.map((row) => [row.labelEn, row.position]),
@@ -643,7 +642,6 @@ test("createRoute: invalid input is INVALID and the writer is never called", asy
     { nameEn: "two\nlines" },
     { nameEn: null, nameMm: "မြန်မာ" },
     { nameMm: "two\nlines" },
-    { programType: "visa" },
     { degrees: [] },
     { degrees: ["diploma"] },
     { settings: { ...settings, minTopik: 7 } },
@@ -663,20 +661,21 @@ test("createRoute: invalid input is INVALID and the writer is never called", asy
   assert.deepEqual(logged, []);
 });
 
-test("the 17.2 save renames and changes program type and degrees at the expected version; a stale one changes nothing", async () => {
+test("the 17.2 save renames and changes degrees at the expected version, never the program; a stale one changes nothing", async () => {
   await signInAs("admin");
   assert.equal(
     (
       await save({
         nameEn: " Caregiver college ",
         nameMm: "",
-        programType: "general",
+        // An old client still sending a program type: dropped (26.1).
+        ...({ programType: "general" } as object),
         degrees: ["associate", "bachelor"],
       })
     ).ok,
     true,
   );
-  assert.deepEqual(await save({ nameEn: "Overwritten", programType: "GKS" }), {
+  assert.deepEqual(await save({ nameEn: "Overwritten" }), {
     ok: false,
     error: "STALE_VERSION",
   });
@@ -689,7 +688,7 @@ test("the 17.2 save renames and changes program type and degrees at the expected
       saved?.degrees,
       saved?.version,
     ],
-    ["Caregiver college", null, "general", ["associate", "bachelor"], 2],
+    ["Caregiver college", null, "caregiver", ["associate", "bachelor"], 2],
   );
 });
 
@@ -700,7 +699,6 @@ test("the 17.2 save refuses bad names and leaves the route as it was", async () 
     { nameEn: "a\rb" },
     { nameEn: "x".repeat(121) },
     { nameEn: null, nameMm: "မြန်မာ" },
-    { programType: "" },
     { degrees: [] },
   ])
     assert.deepEqual(
