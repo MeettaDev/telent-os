@@ -5,7 +5,7 @@ import {
   retireProgramInputSchema,
   saveProgramInputSchema,
   saveUniversityInputSchema,
-  type ProgramInput,
+  type OfferingInput,
   type RetireProgramInput,
   type RetireProgramResult,
   type SaveProgramInput,
@@ -74,6 +74,7 @@ import {
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { isCheckViolation, isUniqueViolation, prop } from "./pg-errors";
+import { dbTransact, type Transact } from "./sql";
 
 const sql = Prisma.sql;
 type Sql = Prisma.Sql;
@@ -277,11 +278,15 @@ function sortRoutes(routes: Route[]) {
   );
 }
 
-/** Degree A to Z, programs without one last. */
+/** 26.4: degrees by level; unknown codes after them (A to Z), none last. */
+const DEGREE_LEVELS = ["language", "associate", "bachelor", "master", "phd"];
 function byDegree(a: string | null, b: string | null) {
-  return a === null || b === null
-    ? Number(a === null) - Number(b === null)
-    : a.localeCompare(b);
+  const rank = (degree: string | null) => {
+    if (degree === null) return DEGREE_LEVELS.length + 1;
+    const level = DEGREE_LEVELS.indexOf(degree);
+    return level === -1 ? DEGREE_LEVELS.length : level;
+  };
+  return rank(a) - rank(b) || (a ?? "").localeCompare(b ?? "");
 }
 
 const needsCheck = (program: Program) => program.confirmed !== true;
@@ -392,10 +397,13 @@ export async function listUniversities(
 
 /** A program row as the university page and the Programs page return it. */
 function catalogProgram(program: Program, routes: Route[]): CatalogProgram {
+  const route = routes.find((r) => r.id === program.routeId);
   return {
     id: program.id,
     name: program.name,
     routeId: program.routeId,
+    // 26.4: the route's program_types row (routes read LEFT JOINs it); null without one.
+    programType: route?.program ?? null,
     visaId: program.visaId,
     degree: program.degree,
     departments: program.departments,
@@ -404,9 +412,7 @@ function catalogProgram(program: Program, routes: Route[]): CatalogProgram {
     topikRequirement: program.topikRequirement,
     minTopik: program.minTopik,
     bankProofKrw: program.bankProofKrw,
-    routeBankProofKrw:
-      routes.find((route) => route.id === program.routeId)
-        ?.bankProofRegionalKrw ?? null,
+    routeBankProofKrw: route?.bankProofRegionalKrw ?? null,
     tuitionKrw: program.tuitionKrw,
     applicationFeeKrw: program.applicationFeeKrw,
     deadline: program.deadline,
@@ -526,9 +532,9 @@ const programFilters: Record<ProgramFilter, (program: Program) => boolean> = {
 
 /**
  * 24.1, 24.2: one page of programs across every university, by route sort order (no route last),
- * then program name, university name and id. Route and visa narrow rows and chip counts; the
- * search (program name, university English or Korean name, or a department, any case) narrows
- * rows only. Each row carries its route's program type (null without a known route).
+ * then university English name (any case), degree (none last) and id (26.4). Route and visa narrow rows and chip counts; the
+ * search (university English or Korean name, or a department, any case; 26.4: not the hidden
+ * program name) narrows rows only. Each row carries its route's program type (null without one).
  */
 export async function listPrograms(
   query: ProgramListQuery,
@@ -559,18 +565,15 @@ export async function listPrograms(
     .filter(
       ({ program, university }) =>
         !search ||
-        [
-          program.name,
-          university.name,
-          university.nameKo,
-          ...program.departments,
-        ].some((text) => text?.normalize("NFC").toLowerCase().includes(search)),
+        [university.name, university.nameKo, ...program.departments].some(
+          (text) => text?.normalize("NFC").toLowerCase().includes(search),
+        ),
     )
     .sort(
       (a, b) =>
         index(a.program.routeId) - index(b.program.routeId) ||
-        lower(a.program.name).localeCompare(lower(b.program.name)) ||
         lower(a.university.name).localeCompare(lower(b.university.name)) ||
+        byDegree(a.program.degree, b.program.degree) ||
         a.program.id.localeCompare(b.program.id),
     );
   const start = (query.page - 1) * query.pageSize;
@@ -579,8 +582,6 @@ export async function listPrograms(
       .slice(start, start + query.pageSize)
       .map(({ program, university }) => ({
         ...catalogProgram(program, routes),
-        programType:
-          routeById.get(program.routeId ?? "")?.route.programType ?? null,
         universityId: university.id,
         universityName: university.name,
         universityNameKo: university.nameKo,
@@ -1067,19 +1068,46 @@ export function slug(text: string): string {
     .replace(/^-|-$/g, "");
 }
 
-/** A new program's id stem from its university, route and name (non-Latin parts drop out). */
+/**
+ * A new program's id stem from its university, route and a last part (non-Latin parts drop out):
+ * the degree for the offering dialog (26.4), the sheet's program name for the import.
+ */
 export function programIdBase(
   universityName: string,
   routeId: string,
-  name: string,
+  last: string | null,
 ): string {
-  const base = [universityName, routeId, name]
+  const base = [universityName, routeId, last ?? ""]
     .map(slug)
     .filter(Boolean)
     .join("-")
     .slice(0, 80)
     .replace(/-$/, "");
   return base || "program";
+}
+
+/** 26.4: the English degree words a built offering name uses; an unknown code shows as is. */
+const DEGREE_WORDS: Record<string, string> = {
+  language: "Language",
+  associate: "Associate",
+  bachelor: "Bachelor",
+  master: "Master",
+  phd: "PhD",
+};
+/** programs.name is varchar(120), counted in characters. */
+const PROGRAM_NAME_MAX = 120;
+
+/**
+ * 26.4: an offering's programs.name: the route's display name, then " · " and the degree word
+ * when set. The route part is cut (by character) so the whole fits programs.name.
+ */
+export function programDisplayName(
+  routeName: string,
+  degree: string | null,
+): string {
+  const suffix = degree ? ` · ${DEGREE_WORDS[degree] ?? degree}` : "";
+  const room = PROGRAM_NAME_MAX - [...suffix].length;
+  return [...routeName].slice(0, room).join("").trimEnd() + suffix;
 }
 
 /** The base, or base-2, base-3, … : the first one nobody has used, retired programs included. */
@@ -1092,6 +1120,20 @@ export function freeProgramId(base: string, taken: Iterable<string>): string {
 type Saved = { id: string; version: number };
 /** 26.3: the save would unlink these departments (A to Z), which a plan or an employer uses. */
 type DepartmentsInUse = { departmentsInUse: string[] };
+type ProgramSaveOutcome =
+  | Saved
+  | DepartmentsInUse
+  | "STALE_VERSION"
+  | "INVALID"
+  | "NOT_FOUND"
+  | "DUPLICATE_OFFERING";
+
+/** 26.4: thrown out of the transaction when the save hit an FK; the caller reads in-use links after the rollback. */
+class ForeignKeyRefusal extends Error {
+  constructor(readonly cause: unknown) {
+    super("program save refused by a foreign key");
+  }
+}
 
 export type CatalogEditWriter = {
   /**
@@ -1111,16 +1153,17 @@ export type CatalogEditWriter = {
    * INVALID when the route, visa or a field code is not in the database. Departments and fields
    * are replaced in the same statement. 26.3: when the save would unlink a department that a
    * student plan or an employer uses, nothing is written and the names come back.
+   * 26.4: the server names the offering (route · degree) on create, and on an edit that changes
+   * the route or degree; DUPLICATE_OFFERING when a create, or an edit that moves, lands on a live
+   * offering's university, route and degree. One transaction, behind a lock on that triple.
    */
   saveProgram(input: {
     id: string | null;
     universityId: bigint;
     expectedVersion: number | null;
-    program: ProgramInput;
+    program: OfferingInput;
     userId: number;
-  }): Promise<
-    Saved | DepartmentsInUse | "STALE_VERSION" | "INVALID" | "NOT_FOUND"
-  >;
+  }): Promise<ProgramSaveOutcome>;
   /** Sets (retired; keeps the first retirement) or clears retired_at and retired_by together, bumping the version. */
   setProgramRetired(input: {
     id: string;
@@ -1137,7 +1180,10 @@ const editRow = z.object({
   current: z.number().int().nullable(),
 });
 /** The 17.3 edit writer on any SQL runner (the database, or a local Postgres in a check). */
-export function createEditWriter(run: RunSql): CatalogEditWriter {
+export function createEditWriter(
+  run: RunSql,
+  transact: Transact = (fn) => fn(run),
+): CatalogEditWriter {
   return {
     async saveUniversity({ id, expectedVersion, fields: f, userId }) {
       // shortcut: two concurrent adds differing only in case can both pass; add a lower() unique index if that ever happens
@@ -1202,54 +1248,32 @@ export function createEditWriter(run: RunSql): CatalogEditWriter {
       program: p,
       userId,
     }) {
-      if (id !== null) {
-        // A department created by a concurrent save makes the insert fail; the retry links to it.
-        for (let attempt = 0; ; attempt++) {
-          try {
-            return await saveProgramRow(run, {
+      // A department or id taken by a concurrent save makes the insert fail; the retry (a fresh
+      // transaction) links to it or picks the next id.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await transact((tx) =>
+            saveProgramInTx(tx, {
               id,
-              isNew: false,
               universityId,
               expectedVersion,
               p,
               userId,
-            });
-          } catch (error) {
-            if (attempt < 2 && isUniqueViolation(error)) continue;
-            throw error;
-          }
-        }
-      }
-      const university = z
-        .array(z.object({ name: z.string() }))
-        .max(1)
-        .parse(
-          await run(sql`
-            SELECT university_name::text AS name FROM universities WHERE id = ${universityId}::bigint`),
-        )[0];
-      if (!university) return "NOT_FOUND";
-      const base = programIdBase(university.name, p.routeId, p.name);
-      // Two staff adding the same program (or department) at once: the loser's insert hits a
-      // unique key; pick again.
-      for (let attempt = 0; ; attempt++) {
-        const taken = z
-          .array(z.object({ id: z.string() }))
-          .parse(
-            await run(sql`
-              SELECT id FROM programs WHERE id LIKE ${base + "%"}
-              UNION SELECT id FROM university_programs WHERE id LIKE ${base + "%"}`),
-          )
-          .map((row) => row.id);
-        try {
-          return await saveProgramRow(run, {
-            id: freeProgramId(base, taken),
-            isNew: true,
-            universityId,
-            expectedVersion: null,
-            p,
-            userId,
-          });
+            }),
+          );
         } catch (error) {
+          if (error instanceof ForeignKeyRefusal) {
+            // Backstop: a plan or employer link added after the statement's snapshot made the FK
+            // refuse the unlink; the transaction rolled back. Read which removed links are in use.
+            const departmentsInUse = oneRow(
+              z.object({ inUse: z.array(z.string()) }),
+              await run(
+                sql`WITH ${inUseSql(id ?? "", p)} SELECT ${inUseNames} AS "inUse"`,
+              ),
+            ).inUse;
+            if (departmentsInUse.length === 0) throw error.cause;
+            return { departmentsInUse };
+          }
           if (attempt < 2 && isUniqueViolation(error)) continue;
           throw error;
         }
@@ -1281,74 +1305,18 @@ export function createEditWriter(run: RunSql): CatalogEditWriter {
   };
 }
 
-export const dbEditWriter: CatalogEditWriter = createEditWriter(runDb);
+export const dbEditWriter: CatalogEditWriter = createEditWriter(
+  runDb,
+  dbTransact,
+);
 
 /**
- * One statement: checks the route, visa and field codes exist, inserts (programs row + offering at
- * version 1) or updates at expectedVersion, then links departments (by name, any case, creating
- * missing ones) and fields, removing the ones no longer listed, and writes one history row (17.4).
- * Nothing is written unless the offering row is saved, and it is not saved when a department to
- * unlink is used by a plan or an employer (26.3; checked in the statement, the FK as backstop).
- * A listed name keeps the department the offering already links in that case, so a case-only
- * change is not a removal. Department and link ids follow the import's
- * scheme (meetta-v3 catalog-import-plan.ts): dep-<sha256(name)>, upd-<sha256(program id \0 name)>,
- * 16 hex chars.
+ * 26.4: the in-use part of a program save (26.3). Each listed name keeps every department this
+ * offering already links under that name, any case; a name it does not link resolves to the
+ * exact-case department, else the lowest id, else a new one (existing null). in_use = the
+ * offering's links outside that list that a plan or an employer uses.
  */
-async function saveProgramRow(
-  run: RunSql,
-  {
-    id,
-    isNew,
-    universityId,
-    expectedVersion,
-    p,
-    userId,
-  }: {
-    id: string;
-    isNew: boolean;
-    universityId: bigint;
-    expectedVersion: number | null;
-    p: ProgramInput;
-    userId: number;
-  },
-): Promise<
-  Saved | DepartmentsInUse | "STALE_VERSION" | "INVALID" | "NOT_FOUND"
-> {
-  const values = sql`${p.routeId}, ${p.visaId}, ${p.degree}, ${p.topikRequirement},
-    ${p.minTopik}::numeric, ${p.bankProofKrw}::bigint, ${p.tuitionKrw}::bigint,
-    ${p.applicationFeeKrw}::bigint, ${p.deadline}::date, ${p.rounds}, ${p.selection},
-    ${p.source}, ${p.note}, ${p.confirmed}, ${p.checkedAt}::date`;
-  const columns = sql`route_id, visa_id, degree, topik_requirement, min_topik, bank_proof_krw,
-    tuition_krw, application_fee_krw, application_deadline, application_rounds, selection,
-    source, note, confirmed, checked_at`;
-  const save = isNew
-    ? sql`named AS (
-        INSERT INTO programs (id, name) SELECT ${id}, ${p.name} FROM ok WHERE valid RETURNING id
-      ), saved AS (
-        INSERT INTO university_programs (id, university_id, program_id, ${columns},
-          version, updated_by, updated_at)
-        SELECT n.id, ${universityId}::bigint, n.id, ${values}, 1, ${userId}::int, now() FROM named n
-        RETURNING *
-      )`
-    : sql`saved AS (
-        UPDATE university_programs SET (${columns}) = (${values}),
-          version = version + 1, updated_by = ${userId}::int, updated_at = now()
-        WHERE id = ${id} AND university_id = ${universityId}::bigint
-          AND version = ${expectedVersion}::int AND (SELECT valid FROM ok)
-          AND NOT EXISTS (SELECT 1 FROM in_use)
-        RETURNING *
-      ), named AS (
-        UPDATE programs SET name = ${p.name} WHERE id IN (SELECT program_id FROM saved)
-      )`;
-  // A new program has no before; an edit's before is the row in the statement's snapshot.
-  const before = isNew
-    ? sql`NULL::jsonb`
-    : sql`(SELECT ${programSnapshot("o", storedProgram("o"))} FROM university_programs o WHERE o.id = s.id)`;
-  // Each listed name keeps every department this offering already links under that name, any
-  // case; a name it does not link resolves to the exact-case department, else the lowest id, else
-  // a new one (existing null). in_use = the offering's links outside that list that a plan or an
-  // employer uses.
-  const inUse = sql`listed AS (
+const inUseSql = (id: string, p: OfferingInput) => sql`listed AS (
       SELECT w.name FROM unnest(${p.departments}::text[]) AS w(name)
     ), resolved AS (
       SELECT w.name, d.id AS existing FROM listed w
@@ -1370,11 +1338,146 @@ async function saveProgramRow(
         AND pd.department_id NOT IN (SELECT existing FROM resolved WHERE existing IS NOT NULL)
         AND ${pdLinkInUse}
     )`;
-  const inUseNames = sql`ARRAY(SELECT name FROM in_use ORDER BY name)`;
-  // After: the saved row, the new name, the linked departments and the listed fields. CTE reads
-  // see the old snapshot, hence built here.
+const inUseNames = sql`ARRAY(SELECT name FROM in_use ORDER BY name)`;
+
+/**
+ * 26.4: one program save inside a transaction. First a transaction lock on the target university,
+ * route and degree (so two saves onto one triple run one after the other, and the second
+ * statement's snapshot sees the first's row), with the university and route names; then, for a
+ * create, the ids in use; then the save statement.
+ */
+async function saveProgramInTx(
+  tx: RunSql,
+  {
+    id,
+    universityId,
+    expectedVersion,
+    p,
+    userId,
+  }: {
+    id: string | null;
+    universityId: bigint;
+    expectedVersion: number | null;
+    p: OfferingInput;
+    userId: number;
+  },
+): Promise<ProgramSaveOutcome> {
+  const key = ["offering", universityId, p.routeId, p.degree ?? ""].join(":");
+  // The route's English name, else its id (= code); the dictionary label is client-only.
+  const names = oneRow(
+    z.object({ name: z.string().nullable(), routeName: z.string().nullable() }),
+    await tx(sql`
+      SELECT (SELECT university_name::text FROM universities WHERE id = ${universityId}::bigint) AS name,
+        (SELECT COALESCE(NULLIF(btrim(r.name_en), ''), r.id)::text FROM routes r
+          WHERE r.id = ${p.routeId}) AS "routeName"
+      FROM (SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))) AS l`),
+  );
+  // An unknown route falls back to its id here; the save then answers INVALID.
+  const name = programDisplayName(names.routeName ?? p.routeId, p.degree);
+  const row = { universityId, expectedVersion, p, userId, name };
+  if (id !== null) return saveProgramRow(tx, { ...row, id, isNew: false });
+  if (names.name === null) return "NOT_FOUND";
+  const base = programIdBase(names.name, p.routeId, p.degree);
+  const taken = z
+    .array(z.object({ id: z.string() }))
+    .parse(
+      await tx(sql`
+        SELECT id FROM programs WHERE id LIKE ${base + "%"}
+        UNION SELECT id FROM university_programs WHERE id LIKE ${base + "%"}`),
+    )
+    .map((r) => r.id);
+  return saveProgramRow(tx, {
+    ...row,
+    id: freeProgramId(base, taken),
+    isNew: true,
+  });
+}
+
+/**
+ * One statement: checks the route, visa and field codes exist, inserts (programs row + offering at
+ * version 1) or updates at expectedVersion, then links departments (by name, any case, creating
+ * missing ones) and fields, removing the ones no longer listed, and writes one history row (17.4).
+ * Nothing is written unless the offering row is saved, and it is not saved when a department to
+ * unlink is used by a plan or an employer (26.3; checked in the statement, the FK as backstop,
+ * thrown as ForeignKeyRefusal), or when a create or a move (route or degree changed) lands on a
+ * live offering's university, route and degree (26.4, DUPLICATE_OFFERING). The programs name is
+ * set on create and rewritten only on a move. A listed name keeps the department the offering
+ * already links in that case, so a case-only change is not a removal. Department and link ids
+ * follow the import's scheme (meetta-v3 catalog-import-plan.ts): dep-<sha256(name)>,
+ * upd-<sha256(program id \0 name)>, 16 hex chars.
+ */
+async function saveProgramRow(
+  run: RunSql,
+  {
+    id,
+    isNew,
+    name,
+    universityId,
+    expectedVersion,
+    p,
+    userId,
+  }: {
+    id: string;
+    isNew: boolean;
+    /** The built programs.name (26.4): stored on create, and on an edit that moves. */
+    name: string;
+    universityId: bigint;
+    expectedVersion: number | null;
+    p: OfferingInput;
+    userId: number;
+  },
+): Promise<ProgramSaveOutcome> {
+  const values = sql`${p.routeId}, ${p.visaId}, ${p.degree}, ${p.topikRequirement},
+    ${p.minTopik}::numeric, ${p.bankProofKrw}::bigint, ${p.tuitionKrw}::bigint,
+    ${p.applicationFeeKrw}::bigint, ${p.deadline}::date, ${p.rounds}, ${p.selection},
+    ${p.source}, ${p.note}, ${p.confirmed}, ${p.checkedAt}::date`;
+  const columns = sql`route_id, visa_id, degree, topik_requirement, min_topik, bank_proof_krw,
+    tuition_krw, application_fee_krw, application_deadline, application_rounds, selection,
+    source, note, confirmed, checked_at`;
+  // moved: no stored row at this id with this route and degree (true for a create). dup: a move
+  // onto another live offering's university, route and degree. Both read the statement's snapshot.
+  const guards = sql`moved AS (
+      SELECT NOT EXISTS (SELECT 1 FROM university_programs o WHERE o.id = ${id}
+        AND o.route_id = ${p.routeId} AND o.degree IS NOT DISTINCT FROM ${p.degree}::text) AS moved
+    ), dup AS (
+      SELECT EXISTS (SELECT 1 FROM university_programs x
+        WHERE x.university_id = ${universityId}::bigint AND x.route_id = ${p.routeId}
+          AND x.degree IS NOT DISTINCT FROM ${p.degree}::text AND x.retired_at IS NULL
+          AND x.id <> ${id})
+        AND (SELECT moved FROM moved) AS taken
+    )`;
+  const save = isNew
+    ? sql`named AS (
+        INSERT INTO programs (id, name) SELECT ${id}, ${name} FROM ok WHERE valid AND NOT (SELECT taken FROM dup) RETURNING id
+      ), saved AS (
+        INSERT INTO university_programs (id, university_id, program_id, ${columns},
+          version, updated_by, updated_at)
+        SELECT n.id, ${universityId}::bigint, n.id, ${values}, 1, ${userId}::int, now() FROM named n
+        RETURNING *
+      )`
+    : sql`saved AS (
+        UPDATE university_programs SET (${columns}) = (${values}),
+          version = version + 1, updated_by = ${userId}::int, updated_at = now()
+        WHERE id = ${id} AND university_id = ${universityId}::bigint
+          AND version = ${expectedVersion}::int AND (SELECT valid FROM ok)
+          AND NOT EXISTS (SELECT 1 FROM in_use) AND NOT (SELECT taken FROM dup)
+        RETURNING *
+      ), named AS (
+        UPDATE programs n SET name = ${name} FROM saved s
+        WHERE n.id = s.program_id AND (SELECT moved FROM moved)
+        RETURNING n.name
+      )`;
+  // A new program has no before; an edit's before is the row in the statement's snapshot.
+  const before = isNew
+    ? sql`NULL::jsonb`
+    : sql`(SELECT ${programSnapshot("o", storedProgram("o"))} FROM university_programs o WHERE o.id = s.id)`;
+  const inUse = inUseSql(id, p);
+  // After: the saved row, the name actually stored (new, renamed on a move, else the stored one),
+  // the linked departments and the listed fields. CTE reads see the old snapshot, hence built here.
   const after = programSnapshot("s", {
-    name: sql`${p.name}::text`,
+    name: isNew
+      ? sql`${name}::text`
+      : sql`COALESCE((SELECT name::text FROM named), ${storedProgram("s").name})`,
     departments: sql`ARRAY(SELECT name::text FROM linked_departments ORDER BY 1)`,
     fields: sql`ARRAY(SELECT f.field::text FROM fields f
       WHERE f.field = ANY(${p.fields}::text[]) ORDER BY 1)`,
@@ -1382,7 +1485,7 @@ async function saveProgramRow(
   let rows: unknown[];
   try {
     rows = await run(sql`
-    WITH ok AS (
+    WITH ${guards}, ok AS (
       SELECT EXISTS (SELECT 1 FROM routes WHERE id = ${p.routeId})
         AND (${p.visaId}::text IS NULL OR EXISTS (SELECT 1 FROM visas WHERE id = ${p.visaId}))
         AND (SELECT count(*) FROM fields WHERE field = ANY(${p.fields}::text[]))
@@ -1422,31 +1525,30 @@ async function saveProgramRow(
       SELECT s.university_id, s.id, ${before}, ${after}, ${userId}::int FROM saved s
     )
     SELECT (SELECT id FROM saved) AS id, (SELECT version FROM saved) AS version,
-      (SELECT valid FROM ok) AS valid,
+      (SELECT valid FROM ok) AS valid, (SELECT taken FROM dup) AS duplicate,
       (SELECT version FROM university_programs
         WHERE id = ${id} AND university_id = ${universityId}::bigint) AS current,
       ${inUseNames} AS "inUse"`);
   } catch (error) {
-    // Backstop: a plan or employer link added after this statement's snapshot makes the FK refuse
-    // the unlink, and the statement rolls back. Read which removed links are in use now.
-    if (!isForeignKeyViolation(error)) throw error;
-    const departmentsInUse = oneRow(
-      z.object({ inUse: z.array(z.string()) }),
-      await run(sql`WITH ${inUse} SELECT ${inUseNames} AS "inUse"`),
-    ).inUse;
-    if (departmentsInUse.length === 0) throw error;
-    return { departmentsInUse };
+    if (isForeignKeyViolation(error)) throw new ForeignKeyRefusal(error);
+    throw error;
   }
   const row = oneRow(
-    editRow.extend({ valid: z.boolean(), inUse: z.array(z.string()) }),
+    editRow.extend({
+      valid: z.boolean(),
+      duplicate: z.boolean(),
+      inUse: z.array(z.string()),
+    }),
     rows,
   );
   if (row.id !== null && row.version !== null)
     return { id: row.id, version: row.version };
   if (!row.valid) return "INVALID";
-  if (row.current === null) return "NOT_FOUND";
-  if (row.current !== expectedVersion) return "STALE_VERSION";
+  if (!isNew && row.current === null) return "NOT_FOUND";
+  if (!isNew && row.current !== expectedVersion) return "STALE_VERSION";
+  if (row.duplicate) return "DUPLICATE_OFFERING";
   if (row.inUse.length > 0) return { departmentsInUse: row.inUse };
+  if (row.current === null) return "NOT_FOUND";
   // A concurrent save bumped the version after this statement's snapshot.
   return "STALE_VERSION";
 }

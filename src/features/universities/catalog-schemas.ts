@@ -42,11 +42,17 @@ export const catalogUniversityRowSchema = z.object({
   noFieldsCount: z.number().int(),
 });
 
+/** 26.4: the route's program type (program_types); null when the route has none or is unknown. */
+const offeringProgramTypeSchema = z
+  .object({ id: z.string(), nameEn: z.string(), nameMm: z.string().nullable() })
+  .nullable();
+
 export const catalogProgramSchema = z.object({
   id: z.string(),
-  /** programs.name. */
+  /** programs.name: the server sets it on create (26.4); staff no longer see or type it. */
   name: z.string(),
   routeId: z.string().nullable(),
+  programType: offeringProgramTypeSchema,
   visaId: z.string().nullable(),
   degree: z.string().nullable(),
   departments: z.array(z.string()),
@@ -242,7 +248,7 @@ const optionalId = z
   .default(null);
 export const programListQuerySchema = z.object({
   ...pageQuery,
-  /** Program name, university English or Korean name, or a department name. */
+  /** University English or Korean name, or a department name (26.4: not the program name). */
   q: z.string().max(100).catch(""),
   routeId: optionalId,
   /** visas.id. */
@@ -250,14 +256,12 @@ export const programListQuerySchema = z.object({
   filter: programFilterSchema.catch("all"),
 });
 export const catalogProgramListRowSchema = catalogProgramSchema.extend({
-  /** The route's routes.program_type; null when the program has no route or it is gone. */
-  programType: z.string().nullable(),
   universityId: z.string(),
   universityName: z.string(),
   universityNameKo: z.string().nullable(),
 });
 export const catalogProgramPageSchema = z.object({
-  /** By route sort_order (no route last), then program name, university name and id. */
+  /** By route sort_order (no route last), then university English name (any case), degree (none last) and id. */
   rows: z.array(catalogProgramListRowSchema),
   ...pageEnvelope,
   /** Chip counts under the route and visa dropdowns; they ignore the search. */
@@ -657,6 +661,7 @@ export const saveUniversityInputSchema = z.union([
   z.object({ id: z.undefined().optional(), fields: universityFieldsSchema }),
 ]);
 
+/** One program row of the sheet import (17.5), which names its programs. */
 export const programInputSchema = z.object({
   /** programs.name. */
   name: name(120),
@@ -696,18 +701,24 @@ export const programInputSchema = z.object({
   checkedAt: z.iso.date().nullable(),
 });
 
+/**
+ * 26.4: the offering dialog's input: a program row without a name. The server names a new
+ * offering and an edit keeps the stored name; an old client's name is stripped.
+ */
+export const offeringInputSchema = programInputSchema.omit({ name: true });
+
 /** No id: a new program at universityId. With id: an edit at expectedVersion. */
 export const saveProgramInputSchema = z.union([
   z.object({
     id: idText,
     universityId,
     expectedVersion: version,
-    program: programInputSchema,
+    program: offeringInputSchema,
   }),
   z.object({
     id: z.undefined().optional(),
     universityId,
-    program: programInputSchema,
+    program: offeringInputSchema,
   }),
 ]);
 
@@ -746,6 +757,7 @@ export type Ownership = z.infer<typeof ownershipSchema>;
 export type Degree = (typeof degreeCodes)[number];
 export type UniversityFields = z.infer<typeof universityFieldsSchema>;
 export type ProgramInput = z.infer<typeof programInputSchema>;
+export type OfferingInput = z.infer<typeof offeringInputSchema>;
 export type Visa = z.infer<typeof visaSchema>;
 /** Inputs take plain strings (form state); the server checks the codes. */
 export type SaveUniversityInput = {
@@ -757,10 +769,7 @@ export type SaveProgramInput = {
   id?: string;
   universityId: string;
   expectedVersion?: number;
-  /** An empty name may be sent as null; the server answers INVALID. */
-  program: Omit<Loose<z.input<typeof programInputSchema>>, "name"> & {
-    name: string | null;
-  };
+  program: Loose<z.input<typeof offeringInputSchema>>;
 };
 export type RetireProgramInput = z.input<typeof retireProgramInputSchema>;
 export type HistoryQuery = z.infer<typeof historyQuerySchema>;
@@ -776,7 +785,11 @@ export type SaveUniversityResult =
     };
 export type SaveProgramResult =
   | { ok: true; id: string; version: number }
-  | { ok: false; error: "STALE_VERSION" | "INVALID" | "NOT_FOUND" }
+  | {
+      ok: false;
+      /** DUPLICATE_OFFERING (26.4): a live offering already has this university, route and degree; nothing was written. */
+      error: "STALE_VERSION" | "INVALID" | "NOT_FOUND" | "DUPLICATE_OFFERING";
+    }
   /** 26.3: the save would remove these departments (A to Z), which a plan or an employer uses; nothing was written. */
   | { ok: false; error: "DEPARTMENT_IN_USE"; departments: string[] };
 /** retireProgram and restoreProgram. */

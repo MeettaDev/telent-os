@@ -10,7 +10,7 @@ import type {
   CatalogEditWriter,
 } from "@/lib/server/catalog";
 import type {
-  ProgramInput,
+  OfferingInput,
   SaveProgramInput,
   UniversityFields,
 } from "./catalog-schemas";
@@ -25,8 +25,10 @@ type University = UniversityFields & {
   version: number;
   updatedBy: number | null;
 };
-type Program = ProgramInput & {
+type Program = OfferingInput & {
   id: string;
+  /** programs.name, as the writer stores it (26.4). */
+  name: string;
   universityId: string;
   departmentIds: string[];
   version: number;
@@ -47,6 +49,7 @@ let actions: CatalogEditActions;
 let catalog: typeof import("@/lib/server/catalog");
 
 const ROUTES = new Set(["d4", "d2", "gks_u"]);
+const ROUTE_NAMES: Record<string, string> = { d4: "D-4 Language Program" };
 const VISAS = new Set(["D-4-1", "D-2-2"]);
 const FIELDS = new Set(["it", "care", "kor", "biz"]);
 
@@ -72,8 +75,7 @@ const facts: UniversityFields = {
   contactLast: null,
   guidelineUrl: null,
 };
-const program: ProgramInput = {
-  name: "Korean Language Education Center",
+const program: OfferingInput = {
   routeId: "d4",
   visaId: "D-4-1",
   degree: "language",
@@ -135,6 +137,21 @@ const writer: CatalogEditWriter = {
     )
       return "INVALID";
     if (current && current.version !== expectedVersion) return "STALE_VERSION";
+    // 26.4: a create or a move onto a live offering's university, route and degree is refused.
+    const moved =
+      !current || current.routeId !== p.routeId || current.degree !== p.degree;
+    if (
+      moved &&
+      [...programs.values()].some(
+        (other) =>
+          other.id !== id &&
+          other.retiredAt === null &&
+          other.universityId === university.id &&
+          other.routeId === p.routeId &&
+          other.degree === p.degree,
+      )
+    )
+      return "DUPLICATE_OFFERING";
     // 26.3: unlinking a department a plan or an employer uses refuses the whole save.
     const keep = new Set(p.departments.map((name) => name.toLowerCase()));
     const blocked = (current?.departmentIds ?? [])
@@ -146,12 +163,18 @@ const writer: CatalogEditWriter = {
     const newId =
       id ??
       catalog.freeProgramId(
-        catalog.programIdBase(university.name, p.routeId, p.name),
+        catalog.programIdBase(university.name, p.routeId, p.degree),
         programs.keys(),
       );
     const saved: Program = {
       ...p,
       id: newId,
+      name: moved
+        ? catalog.programDisplayName(
+            ROUTE_NAMES[p.routeId] ?? p.routeId,
+            p.degree,
+          )
+        : current.name,
       universityId: university.id,
       departmentIds: p.departments.map(departmentIdFor),
       version: current ? current.version + 1 : 1,
@@ -231,7 +254,7 @@ async function redirectTarget(run: () => Promise<unknown>) {
   return null;
 }
 
-const addProgram = (p: Partial<ProgramInput> = {}) =>
+const addProgram = (p: Partial<OfferingInput> = {}) =>
   actions.saveProgram({ universityId: "7", program: { ...program, ...p } });
 
 test("signed-out and student callers are sent to /login and nothing is written", async () => {
@@ -349,26 +372,138 @@ test("invalid university input is INVALID and nothing is written", async () => {
   assert.equal(universities.get("7")?.version, 1);
 });
 
-test("a new program gets a slug id from university, route and name, version 1, and a suffix on collision", async () => {
+test("a new program gets a slug id from university, route and degree, version 1, and a suffix on collision", async () => {
   const userId = await signInAs("admin");
   const first = await addProgram();
   assert.deepEqual(first, {
     ok: true,
-    id: "yonsei-university-d4-korean-language-education-center",
+    id: "yonsei-university-d4-language",
     version: 1,
   });
-  // The same program again (or one retired under that id) never reuses the id.
+  assert.equal(
+    programs.get(first.ok ? first.id : "")?.name,
+    "D-4 Language Program · Language",
+  );
+  // Once retired, the same offering can be added again, and never reuses the id.
+  assert.ok(first.ok);
+  assert.ok(
+    (await actions.retireProgram({ id: first.id, expectedVersion: 1 })).ok,
+  );
+  logged = logged.filter((line) => !line.includes("program_retire"));
   const second = await addProgram();
   assert.ok(second.ok);
-  assert.equal(
-    second.id,
-    "yonsei-university-d4-korean-language-education-center-2",
-  );
+  assert.equal(second.id, "yonsei-university-d4-language-2");
+  // No degree: university and route only.
+  const third = await addProgram({ degree: null });
+  assert.ok(third.ok);
+  assert.equal(third.id, "yonsei-university-d4");
   assert.equal(programs.get(second.id)?.updatedBy, userId);
   assert.deepEqual(logged, [
     `catalog.program_save actor=${userId} program=${first.ok && first.id} version=1`,
     `catalog.program_save actor=${userId} program=${second.id} version=1`,
+    `catalog.program_save actor=${userId} program=${third.id} version=1`,
   ]);
+});
+
+test("26.4: a second live offering with the same university, route and degree is DUPLICATE_OFFERING; nothing written or logged", async () => {
+  await signInAs("admin");
+  const first = await addProgram();
+  assert.ok(first.ok);
+  logged = [];
+  assert.deepEqual(await addProgram({ note: "again" }), {
+    ok: false,
+    error: "DUPLICATE_OFFERING",
+  });
+  // No degree equals no degree.
+  assert.ok((await addProgram({ degree: null })).ok);
+  assert.deepEqual(await addProgram({ degree: null }), {
+    ok: false,
+    error: "DUPLICATE_OFFERING",
+  });
+  // Another route or another university is fine.
+  assert.ok((await addProgram({ routeId: "d2" })).ok);
+  assert.equal(programs.size, 3);
+  assert.equal(logged.length, 2);
+});
+
+test("26.4: an edit moving onto a live offering is DUPLICATE_OFFERING; an edit that stays put is never refused", async () => {
+  await signInAs("admin");
+  const a = await addProgram();
+  const b = await addProgram({ degree: "bachelor" });
+  assert.ok(a.ok && b.ok);
+  const edit = (id: string, patch: Partial<OfferingInput>) =>
+    actions.saveProgram({
+      id,
+      universityId: "7",
+      expectedVersion: programs.get(id)?.version ?? 0,
+      program: { ...program, ...patch },
+    });
+  assert.deepEqual(await edit(b.id, { degree: "language" }), {
+    ok: false,
+    error: "DUPLICATE_OFFERING",
+  });
+  assert.equal(programs.get(b.id)?.degree, "bachelor");
+  assert.equal((await edit(b.id, { degree: "bachelor", note: "x" })).ok, true);
+});
+
+test("26.4: an edit rebuilds the name when the route or degree changes and keeps it otherwise", async () => {
+  await signInAs("admin");
+  const added = await addProgram();
+  assert.ok(added.ok);
+  const edit = (patch: Partial<OfferingInput>) =>
+    actions.saveProgram({
+      id: added.id,
+      universityId: "7",
+      expectedVersion: programs.get(added.id)?.version ?? 0,
+      program: { ...program, ...patch },
+    });
+  const stored = programs.get(added.id);
+  assert.ok(stored);
+  programs.set(added.id, { ...stored, name: "Legacy sheet name" });
+  assert.ok((await edit({ note: "same route and degree" })).ok);
+  assert.equal(programs.get(added.id)?.name, "Legacy sheet name");
+  assert.ok((await edit({ degree: "master" })).ok);
+  assert.equal(programs.get(added.id)?.name, "D-4 Language Program · Master");
+  assert.ok((await edit({ degree: "master", routeId: "d2" })).ok);
+  assert.equal(programs.get(added.id)?.name, "d2 · Master");
+});
+
+test("26.4: an old client's program name is ignored, on add and on edit; the writer never sees it", async () => {
+  await signInAs("admin");
+  const seen: unknown[] = [];
+  const spy = catalog.createCatalogEditActions({
+    requireStaff: async () => ({ userId: 1 }),
+    writer: {
+      ...writer,
+      saveProgram: async (input) => {
+        seen.push(input.program);
+        return writer.saveProgram(input);
+      },
+    },
+    log: () => {},
+  });
+  // Any name, even one the old schema refused, is stripped, not INVALID.
+  const names = ["Old typed name", "", null, "x".repeat(500)];
+  const degrees = ["associate", "bachelor", "master", "phd"] as const;
+  for (const [i, name] of names.entries()) {
+    const added = await spy.saveProgram({
+      universityId: "7",
+      program: { ...program, degree: degrees[i], name },
+    } as never);
+    assert.equal(added.ok, true, String(name));
+  }
+  const added = await spy.saveProgram({ universityId: "7", program });
+  assert.ok(added.ok);
+  const edited = await spy.saveProgram({
+    id: added.id,
+    universityId: "7",
+    expectedVersion: 1,
+    program: { ...program, name: "Renamed" },
+  } as never);
+  assert.deepEqual(edited, { ok: true, id: added.id, version: 2 });
+  assert.ok(
+    seen.length === 6 && seen.every((p) => !Object.hasOwn(Object(p), "name")),
+  );
 });
 
 test("a program at an unknown university is NOT_FOUND", async () => {
@@ -389,7 +524,7 @@ test("departments link to existing names in any case, new names create a departm
   assert.deepEqual([...departments.values()], ["Korean Language", "Nursing"]);
 });
 
-test("an edit replaces departments and fields, bumps the version and renames", async () => {
+test("an edit replaces departments and fields and bumps the version", async () => {
   await signInAs("admin");
   const added = await addProgram({
     departments: ["Korean", "IT"],
@@ -400,14 +535,11 @@ test("an edit replaces departments and fields, bumps the version and renames", a
     id: added.id,
     universityId: "7",
     expectedVersion: 1,
-    program: { ...program, name: "KLEC", departments: ["IT"], fields: [] },
+    program: { ...program, departments: ["IT"], fields: [] },
   });
   assert.deepEqual(edited, { ok: true, id: added.id, version: 2 });
   const saved = programs.get(added.id);
-  assert.deepEqual(
-    [saved?.name, saved?.departments, saved?.fields],
-    ["KLEC", ["IT"], []],
-  );
+  assert.deepEqual([saved?.departments, saved?.fields], [["IT"], []]);
 });
 
 test("removing a department a plan or an employer uses is DEPARTMENT_IN_USE with its names; nothing written or logged (26.3)", async () => {
@@ -477,11 +609,7 @@ test("editing a program under another university or an unknown id is NOT_FOUND",
 
 test("invalid program input is INVALID and nothing is written", async () => {
   await signInAs("admin");
-  const invalid: Partial<Record<keyof ProgramInput, unknown>>[] = [
-    { name: "" },
-    { name: "  " },
-    { name: null },
-    { name: "x".repeat(121) },
+  const invalid: Partial<Record<keyof OfferingInput, unknown>>[] = [
     { routeId: "nope" },
     { routeId: "" },
     { visaId: "E-9" },
@@ -508,7 +636,7 @@ test("invalid program input is INVALID and nothing is written", async () => {
   ];
   for (const fields of invalid)
     assert.deepEqual(
-      await addProgram(fields as Partial<ProgramInput>),
+      await addProgram(fields as Partial<OfferingInput>),
       { ok: false, error: "INVALID" },
       JSON.stringify(fields),
     );

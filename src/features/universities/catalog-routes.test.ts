@@ -660,7 +660,16 @@ test("staff get 200 with the programs page shape, no-store", async () => {
         row.routeBankProofKrw,
         row.programType,
       ]),
-      [["p1", "7", "Busan University", null, 16000000, "root"]],
+      [
+        [
+          "p1",
+          "7",
+          "Busan University",
+          null,
+          16000000,
+          { id: "root", nameEn: "Root industry", nameMm: null },
+        ],
+      ],
     );
     assert.deepEqual(
       [page.total, page.page, page.pageSize, page.counts],

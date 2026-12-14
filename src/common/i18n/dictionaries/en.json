@@ -1978,7 +1978,7 @@
     },
     "programsPage": {
       "description": "Every program across all universities. Search, filter, add, edit and retire programs here.",
-      "search": "Search by program, university or department",
+      "search": "Search by university or department",
       "clearSearch": "Clear search",
       "searching": "Updating search",
       "filterLabel": "Filter programs",
@@ -1988,6 +1988,7 @@
       "allVisas": "All visas",
       "filters": { "all": "All", "needsCheck": "Needs check", "noFields": "No fields", "retired": "Retired" },
       "columns": {
+        "programType": "Program type",
         "program": "Program",
         "type": "Type",
         "university": "University",
@@ -2467,7 +2468,9 @@
     "program": {
       "addTitle": "Add program",
       "editTitle": "Edit program",
-      "name": "Program name",
+      "programType": "Program",
+      "chooseProgram": "Choose a program",
+      "noProgram": "No program",
       "route": "Route",
       "choose": "Choose a route",
       "degree": "Degree",
@@ -2477,6 +2480,7 @@
       "departmentN": "Department {n}",
       "removeDepartment": "Remove department {n}",
       "addDepartment": "Add department",
+      "duplicateOffering": "This university already has a live offering on this route with this degree.",
       "departmentInUse": "These departments are used by a student plan or employer and can't be removed: {names}. Nothing was saved.",
       "fields": "Fields",
       "fieldsHelp": "Leave all unticked for every field.",

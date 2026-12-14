@@ -44,13 +44,13 @@ import { ProgramDialog } from "./ProgramDialog";
 
 const filters: ProgramFilter[] = ["all", "needsCheck", "noFields", "retired"];
 const columns = [
-  "program",
+  "university",
+  "programType",
   "departments",
   "visa",
   "topik",
   "deadline",
   "status",
-  "university",
   "checked",
 ] as const;
 
@@ -72,7 +72,7 @@ function programsHref(pathname: string, state: ProgramListQuery) {
 
 /** The offerings of one route: the Universities section of the route page. */
 export function ProgramsView({ routeId }: { routeId: string }) {
-  const { dictionary } = useLocale();
+  const { dictionary, locale } = useLocale();
   const t = dictionary.universityWorkspace;
   const p = t.programsPage;
   const ru = t.routeUniversities;
@@ -292,9 +292,9 @@ export function ProgramsView({ routeId }: { routeId: string }) {
                     placeholder: (key === "status" ? "badge" : "text") as
                       "badge" | "text",
                     width:
-                      key === "program" || key === "university"
+                      key === "university"
                         ? "w-40"
-                        : key === "departments"
+                        : key === "departments" || key === "programType"
                           ? "w-32"
                           : "w-16",
                   })),
@@ -326,123 +326,191 @@ export function ProgramsView({ routeId }: { routeId: string }) {
                   <TableBody>
                     {data.rows.map((row) => {
                       const retired = row.retiredAt !== null;
-                      return (
-                        <TableRow
-                          key={row.id}
-                          className={cn(retired && "text-muted-foreground")}
-                        >
-                          <TableCell className="min-w-40">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditing(row);
-                                setDialogOpen(true);
-                              }}
-                              className="block cursor-pointer rounded-sm text-left hover:text-primary-hover focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <span className="block font-semibold wrap-anywhere hover:underline">
-                                {row.name || "—"}
-                              </span>
-                              <span className="mt-0.5 block text-xs text-muted-foreground">
-                                {label(t.degrees, row.degree)}
-                              </span>
-                            </button>
-                          </TableCell>
-                          <TableCell className="min-w-24 max-w-48 wrap-anywhere">
-                            {row.departments.length
-                              ? row.departments.length > 2
-                                ? `${row.departments.slice(0, 2).join(", ")} +${row.departments.length - 2}`
-                                : row.departments.join(", ")
-                              : "—"}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            {visaCode(row.visaId)}
-                          </TableCell>
-                          <TableCell>{topik(row)}</TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            {formatDate(row.deadline)}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap gap-1.5">
-                              {retired ? (
-                                <Badge variant="secondary" className="text-xs">
-                                  {p.status.retired}
-                                </Badge>
-                              ) : row.confirmed ? (
-                                <Badge variant="success" className="text-xs">
-                                  {p.status.confirmed}
-                                </Badge>
-                              ) : (
-                                <Badge
-                                  variant="destructive"
-                                  className="text-xs"
-                                >
-                                  {p.status.needsCheck}
-                                </Badge>
-                              )}
-                              {row.fields.length === 0 && (
-                                <Badge variant="warning" className="text-xs">
-                                  {t.allFields}
-                                </Badge>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell className="min-w-32">
-                            <Link
-                              href={
-                                "/universities/" +
-                                encodeURIComponent(row.universityId)
-                              }
-                              className="font-semibold wrap-anywhere text-foreground hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              {row.universityName}
-                            </Link>
-                            <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
-                              {row.universityNameKo || "—"}
-                            </p>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            {formatDate(row.checkedAt)}
-                          </TableCell>
-                          <TableCell className="w-12 text-right">
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={p.rowActions.replace(
-                                    "{name}",
-                                    row.name || row.universityName,
-                                  )}
-                                >
-                                  <MoreHorizontal aria-hidden="true" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    setEditing(row);
-                                    setDialogOpen(true);
-                                  }}
-                                >
-                                  {t.edit}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  disabled={busyId !== null}
-                                  onSelect={() =>
-                                    retired
-                                      ? void setRetired(row, false)
-                                      : (setRetiring(row), setRetireOpen(true))
+                      // One row per department; an offering with none is one row with a dash.
+                      const departments = row.departments.length
+                        ? row.departments
+                        : [null];
+                      const span = departments.length;
+                      const type = row.programType;
+                      const typeName = type
+                        ? locale === "my"
+                          ? type.nameMm?.trim() || type.nameEn
+                          : type.nameEn
+                        : null;
+                      const edit = () => {
+                        setEditing(row);
+                        setDialogOpen(true);
+                      };
+                      return departments.map((department, index) => {
+                        const first = index === 0;
+                        return (
+                          <TableRow
+                            key={`${row.id}:${index}`}
+                            className={cn(
+                              // A group reads as one block: a line only under its last row.
+                              index < span - 1 && "border-b-0",
+                              span > 1 && "[tbody>&]:hover:bg-transparent",
+                              retired && "text-muted-foreground",
+                            )}
+                          >
+                            {first && (
+                              <TableCell
+                                rowSpan={span}
+                                className="min-w-32 align-top"
+                              >
+                                <Link
+                                  href={
+                                    "/universities/" +
+                                    encodeURIComponent(row.universityId)
                                   }
+                                  className="font-semibold wrap-anywhere text-foreground hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                                 >
-                                  {retired ? t.retire.restore : t.retire.action}
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </TableCell>
-                        </TableRow>
-                      );
+                                  {row.universityName}
+                                </Link>
+                                <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
+                                  {row.universityNameKo || "—"}
+                                </p>
+                              </TableCell>
+                            )}
+                            {first && (
+                              <TableCell
+                                rowSpan={span}
+                                className="min-w-28 align-top"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={edit}
+                                  className="block cursor-pointer rounded-sm text-left focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  {typeName ? (
+                                    <Badge
+                                      variant="secondary"
+                                      className="text-xs"
+                                    >
+                                      {typeName}
+                                    </Badge>
+                                  ) : (
+                                    "—"
+                                  )}
+                                  {row.degree && (
+                                    <span className="mt-1 block text-xs text-muted-foreground">
+                                      {label(t.degrees, row.degree)}
+                                    </span>
+                                  )}
+                                </button>
+                              </TableCell>
+                            )}
+                            <TableCell className="min-w-24 max-w-48 align-top wrap-anywhere">
+                              {department ?? "—"}
+                            </TableCell>
+                            {first && (
+                              <>
+                                <TableCell
+                                  rowSpan={span}
+                                  className="whitespace-nowrap align-top"
+                                >
+                                  {visaCode(row.visaId)}
+                                </TableCell>
+                                <TableCell rowSpan={span} className="align-top">
+                                  {topik(row)}
+                                </TableCell>
+                                <TableCell
+                                  rowSpan={span}
+                                  className="whitespace-nowrap align-top"
+                                >
+                                  {formatDate(row.deadline)}
+                                </TableCell>
+                                <TableCell rowSpan={span} className="align-top">
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {retired ? (
+                                      <Badge
+                                        variant="secondary"
+                                        className="text-xs"
+                                      >
+                                        {p.status.retired}
+                                      </Badge>
+                                    ) : row.confirmed ? (
+                                      <Badge
+                                        variant="success"
+                                        className="text-xs"
+                                      >
+                                        {p.status.confirmed}
+                                      </Badge>
+                                    ) : (
+                                      <Badge
+                                        variant="destructive"
+                                        className="text-xs"
+                                      >
+                                        {p.status.needsCheck}
+                                      </Badge>
+                                    )}
+                                    {row.fields.length === 0 && (
+                                      <Badge
+                                        variant="warning"
+                                        className="text-xs"
+                                      >
+                                        {t.allFields}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                </TableCell>
+                                <TableCell
+                                  rowSpan={span}
+                                  className="whitespace-nowrap align-top"
+                                >
+                                  {formatDate(row.checkedAt)}
+                                </TableCell>
+                                <TableCell
+                                  rowSpan={span}
+                                  className="w-12 text-right align-top"
+                                >
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={p.rowActions.replace(
+                                          "{name}",
+                                          [
+                                            row.universityName,
+                                            typeName,
+                                            row.degree
+                                              ? label(t.degrees, row.degree)
+                                              : null,
+                                          ]
+                                            .filter(Boolean)
+                                            .join(" · "),
+                                        )}
+                                      >
+                                        <MoreHorizontal aria-hidden="true" />
+                                      </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                      <DropdownMenuItem onSelect={edit}>
+                                        {t.edit}
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        disabled={busyId !== null}
+                                        onSelect={() =>
+                                          retired
+                                            ? void setRetired(row, false)
+                                            : (setRetiring(row),
+                                              setRetireOpen(true))
+                                        }
+                                      >
+                                        {retired
+                                          ? t.retire.restore
+                                          : t.retire.action}
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </TableCell>
+                              </>
+                            )}
+                          </TableRow>
+                        );
+                      });
                     })}
                   </TableBody>
                 </Table>

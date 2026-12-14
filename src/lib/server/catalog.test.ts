@@ -429,6 +429,7 @@ test("getUniversity returns facts and programs ordered by route sort order, then
     id: "p-busan-ba",
     name: "Business Administration",
     routeId: "bachelor",
+    programType: { id: "general", nameEn: "General", nameMm: null },
     visaId: "D-2-2",
     degree: "bachelor",
     departments: ["Business", "Korean"],
@@ -692,18 +693,34 @@ test("results match the client response schemas", async () => {
   assert.deepEqual(schemas.catalogRoutePageSchema.parse(routeList), routeList);
 });
 
-test("programs with no degree sort after those with one", async () => {
+test("degrees sort by level (26.4): language, associate, bachelor, master, phd, then unknown codes, then none", async () => {
   const reader = {
     ...fakeReader(),
-    programs: async () => [
-      { ...programs[1], id: "no-degree", degree: null },
-      { ...programs[1], id: "master", degree: "master" },
-    ],
+    programs: async () =>
+      [
+        "phd",
+        null,
+        "zzz",
+        "master",
+        "bachelor",
+        "associate",
+        "aaa",
+        "language",
+      ].map((degree) => ({ ...programs[1], id: `d-${degree}`, degree })),
   };
   const university = await catalog.getUniversity("2", reader);
   assert.deepEqual(
     university?.programs.map((row) => row.id),
-    ["master", "no-degree"],
+    [
+      "d-language",
+      "d-associate",
+      "d-bachelor",
+      "d-master",
+      "d-phd",
+      "d-aaa",
+      "d-zzz",
+      "d-null",
+    ],
   );
 });
 
@@ -957,27 +974,20 @@ test("the university list SQL counts, filters and lists routes from live program
   }
 });
 
-test("program ids: a slug of university, route and name, with a suffix when taken", () => {
+test("program ids: a slug of university, route and degree (26.4), with a suffix when taken", () => {
   assert.equal(
-    catalog.programIdBase(
-      "Yonsei University",
-      "d4",
-      "Korean Language Institute",
-    ),
-    "yonsei-university-d4-korean-language-institute",
+    catalog.programIdBase("Yonsei University", "d4", "language"),
+    "yonsei-university-d4-language",
   );
   assert.equal(
-    catalog.programIdBase(
-      "Ewha Womans Univ.",
-      "gks_u",
-      "Café · Nursing (B.A.)",
-    ),
-    "ewha-womans-univ-gks-u-cafe-nursing-b-a",
+    catalog.programIdBase("Ewha Womans Univ.", "gks_u", "bachelor"),
+    "ewha-womans-univ-gks-u-bachelor",
   );
+  assert.equal(catalog.programIdBase("Café Univ.", "d4", null), "cafe-univ-d4");
   // Korean-only names drop out; nothing left falls back to "program".
-  assert.equal(catalog.programIdBase("연세대학교", "d4", "한국어"), "d4");
-  assert.equal(catalog.programIdBase("연세", "", "한국어"), "program");
-  const long = catalog.programIdBase("a".repeat(50), "d4", "b".repeat(50));
+  assert.equal(catalog.programIdBase("연세대학교", "d4", null), "d4");
+  assert.equal(catalog.programIdBase("연세", "", null), "program");
+  const long = catalog.programIdBase("a".repeat(90), "d4", "bachelor");
   assert.ok(long.length <= 80 && !long.endsWith("-"), long);
 
   assert.equal(catalog.freeProgramId("x-d4", []), "x-d4");
@@ -1025,7 +1035,17 @@ test("every save, retire and restore statement writes its history row in the sam
   const replies: unknown[][] = [
     [{ id: "7", version: 2, duplicate: false, current: 1 }],
     [{ id: "7", version: 1, duplicate: false, current: null }],
-    [{ id: "p1", version: 2, valid: true, current: 1, inUse: [] }],
+    lockRow,
+    [
+      {
+        id: "p1",
+        version: 2,
+        valid: true,
+        current: 1,
+        duplicate: false,
+        inUse: [],
+      },
+    ],
     [{ version: 3, found: true }],
   ];
   const writer = catalog.createEditWriter(async (query) => {
@@ -1058,7 +1078,6 @@ test("every save, retire and restore statement writes its history row in the sam
     universityId: BigInt(7),
     expectedVersion: 1,
     program: {
-      name: "Korean",
       routeId: "d4",
       visaId: null,
       degree: null,
@@ -1085,7 +1104,11 @@ test("every save, retire and restore statement writes its history row in the sam
     retired: true,
     userId: 5,
   });
-  assert.equal(statements.length, 4);
+  // 26.4: the program save first takes the offering lock and reads names (no write).
+  assert.equal(statements.length, 5);
+  assert.match(statements[2], /pg_advisory_xact_lock/);
+  assert.doesNotMatch(statements[2], /INSERT|UPDATE|DELETE/);
+  statements.splice(2, 1);
   for (const text of statements) {
     assert.equal(
       text.match(/INSERT INTO university_histories/g)?.length,
@@ -1104,12 +1127,19 @@ test("every save, retire and restore statement writes its history row in the sam
 
 // 26.3: removing a department whose link a plan or an employer uses refuses the whole save.
 
+/** 26.4: the first statement of every program save: the offering lock plus the names. */
+const lockRow = [{ name: "Yonsei University", routeName: "Root industry" }];
+/** A writer whose save statement answers `save` (after the lock row). */
+const replying = (save: unknown[]) =>
+  catalog.createEditWriter(async (query) =>
+    /pg_advisory_xact_lock/.test(query.text) ? lockRow : save,
+  );
+
 const editedProgram = (departments: string[]) => ({
   id: "p1",
   universityId: BigInt(7),
   expectedVersion: 1,
   program: {
-    name: "Korean",
     routeId: "d4",
     visaId: null,
     degree: null,
@@ -1135,21 +1165,24 @@ test("a program save that would unlink an in-use department is DEPARTMENT_IN_USE
   const statements: string[] = [];
   const writer = catalog.createEditWriter(async (query) => {
     statements.push(query.text);
-    return [
-      {
-        id: null,
-        version: null,
-        valid: true,
-        current: 1,
-        inUse: ["Global Care", "Law"],
-      },
-    ];
+    return statements.length === 1
+      ? lockRow
+      : [
+          {
+            id: null,
+            version: null,
+            valid: true,
+            current: 1,
+            duplicate: false,
+            inUse: ["Global Care", "Law"],
+          },
+        ];
   });
   assert.deepEqual(await writer.saveProgram(editedProgram(["Korean"])), {
     departmentsInUse: ["Global Care", "Law"],
   });
-  assert.equal(statements.length, 1);
-  const [text] = statements;
+  assert.equal(statements.length, 2);
+  const text = statements[1];
   // The check runs in the same statement and gates the row update, so nothing is written.
   assert.match(text, /in_use AS \(/);
   assert.match(
@@ -1162,15 +1195,29 @@ test("a program save that would unlink an in-use department is DEPARTMENT_IN_USE
 });
 
 test("a stale save that would also unlink an in-use department is STALE_VERSION (the dialog refetches)", async () => {
-  const writer = catalog.createEditWriter(async () => [
-    { id: null, version: null, valid: true, current: 3, inUse: ["Law"] },
+  const writer = replying([
+    {
+      id: null,
+      version: null,
+      valid: true,
+      current: 3,
+      duplicate: false,
+      inUse: ["Law"],
+    },
   ]);
   assert.equal(await writer.saveProgram(editedProgram([])), "STALE_VERSION");
 });
 
 test("a program save with nothing in use returns the saved row", async () => {
-  const writer = catalog.createEditWriter(async () => [
-    { id: "p1", version: 2, valid: true, current: 1, inUse: [] },
+  const writer = replying([
+    {
+      id: "p1",
+      version: 2,
+      valid: true,
+      current: 1,
+      duplicate: false,
+      inUse: [],
+    },
   ]);
   assert.deepEqual(await writer.saveProgram(editedProgram([])), {
     id: "p1",
@@ -1180,25 +1227,46 @@ test("a program save with nothing in use returns the saved row", async () => {
 
 test("a plan or employer link added after the statement's snapshot: the FK refusal is DEPARTMENT_IN_USE too", async () => {
   const statements: string[] = [];
-  const writer = catalog.createEditWriter(async (query) => {
-    statements.push(query.text);
-    if (statements.length === 1)
-      throw pgError("23503", { kind: "ForeignKeyConstraintViolation" });
-    return [{ inUse: ["Global Care"] }];
-  });
+  const inTransaction: boolean[] = [];
+  let open = false;
+  const writer = catalog.createEditWriter(
+    async (query) => {
+      statements.push(query.text);
+      inTransaction.push(open);
+      if (statements.length === 1) return lockRow;
+      if (statements.length === 2)
+        throw pgError("23503", { kind: "ForeignKeyConstraintViolation" });
+      return [{ inUse: ["Global Care"] }];
+    },
+    async (fn) => {
+      open = true;
+      try {
+        return await fn(async (query) => {
+          statements.push(query.text);
+          inTransaction.push(open);
+          if (statements.length === 1) return lockRow;
+          throw pgError("23503", { kind: "ForeignKeyConstraintViolation" });
+        });
+      } finally {
+        open = false;
+      }
+    },
+  );
   assert.deepEqual(await writer.saveProgram(editedProgram(["Korean"])), {
     departmentsInUse: ["Global Care"],
   });
-  // The second statement only reads which removed links are in use.
-  assert.match(statements[1] ?? "", /in_use AS \(/);
-  assert.doesNotMatch(statements[1] ?? "", /INSERT|UPDATE|DELETE/);
+  // The third statement only reads which removed links are in use, after the rollback.
+  assert.deepEqual(inTransaction, [true, true, false]);
+  assert.match(statements[2] ?? "", /in_use AS \(/);
+  assert.doesNotMatch(statements[2] ?? "", /INSERT|UPDATE|DELETE/);
 });
 
 test("an FK refusal with no in-use link removed is thrown, not hidden", async () => {
   let calls = 0;
   const writer = catalog.createEditWriter(async () => {
     calls++;
-    if (calls === 1)
+    if (calls === 1) return lockRow;
+    if (calls === 2)
       throw pgError("23503", { kind: "ForeignKeyConstraintViolation" });
     return [{ inUse: [] }];
   });
@@ -1221,7 +1289,12 @@ const withRetired = (): CatalogReader => ({
 });
 const ids = (page: { rows: { id: string }[] }) => page.rows.map((r) => r.id);
 
-test("listPrograms: live programs by route order (no route last), then program name, with program type and university names", async () => {
+// 26.4: an offering row carries its route's program type (program_types), or null.
+const general = { id: "general", nameEn: "General", nameMm: null };
+const gks = { id: "GKS", nameEn: "GKS scholarship", nameMm: "ဂျီကေအက်စ်" };
+const root = { id: "root", nameEn: "Root industry", nameMm: null };
+
+test("listPrograms: live programs by route order (no route last), then university and degree, with program type and university names", async () => {
   const page = await catalog.listPrograms(programQuery, withRetired());
   assert.deepEqual(ids(page), [
     "p-busan-ba",
@@ -1237,9 +1310,9 @@ test("listPrograms: live programs by route order (no route last), then program n
       row.universityNameKo,
     ]),
     [
-      ["general", "2", "busan University", "부산대학교"],
-      ["general", "2", "busan University", "부산대학교"],
-      ["GKS", "2", "busan University", "부산대학교"],
+      [general, "2", "busan University", "부산대학교"],
+      [general, "2", "busan University", "부산대학교"],
+      [gks, "2", "busan University", "부산대학교"],
       [null, "1", "Ajou University", null],
     ],
   );
@@ -1269,53 +1342,68 @@ test("listPrograms: live programs by route order (no route last), then program n
   assert.equal(page.rows[1]?.confirmed, false);
 });
 
-test("listPrograms: same route sorts by program name (any case), then university name, then id; unknown route has no type", async () => {
+test("listPrograms: same route sorts by university English name (any case), then degree (none last), then id; unknown route has no type", async () => {
   const row = (
     id: string,
     universityId: string,
-    name: string,
+    degree: string | null,
     routeId: string | null,
   ) => ({
     ...programs[3],
     id,
     universityId,
-    name,
+    // 26.4: the hidden program name no longer orders rows.
+    name: id === "p-s" ? "zzz" : "aaa",
+    degree,
     routeId,
   });
   const reader: CatalogReader = {
     ...fakeReader(),
     programs: async () => [
-      row("p-z", "2", "banana", "bachelor"),
-      row("p-y", "2", "Apple", "bachelor"),
-      row("p-x", "2", "apple", "bachelor"),
-      row("p-w", "1", "apple", "bachelor"),
-      row("p-v", "1", "Zoo", "d4"),
-      row("p-u", "1", "Aa", "gone"),
-      row("p-t", "1", "Ab", null),
+      row("p-z", "2", "bachelor", "bachelor"),
+      row("p-y", "2", null, "bachelor"),
+      row("p-x", "2", "associate", "bachelor"),
+      row("p-w", "1", "master", "bachelor"),
+      row("p-s", "1", "master", "bachelor"),
+      row("p-v", "2", null, "d4"),
+      row("p-u", "1", null, "gone"),
+      row("p-t", "1", null, null),
     ],
   };
   const page = await catalog.listPrograms(programQuery, reader);
+  // "Ajou University" (1) before "busan University" (2): any case.
   assert.deepEqual(ids(page), [
     "p-v",
+    "p-s",
     "p-w",
     "p-x",
-    "p-y",
     "p-z",
-    "p-u",
+    "p-y",
     "p-t",
+    "p-u",
   ]);
   assert.deepEqual(
     page.rows.map((r) => r.programType),
-    ["root", "general", "general", "general", "general", null, null],
+    [root, general, general, general, general, general, null, null],
   );
 });
 
-test("listPrograms: the university page rows carry no program type", async () => {
+test("getUniversity: each offering row carries its route's program type, null without one", async () => {
   const university = await catalog.getUniversity("2", fakeReader());
-  assert.equal(
-    university?.programs.some((p) => "programType" in p),
-    false,
+  assert.deepEqual(
+    university?.programs.map((p) => [p.id, p.programType]),
+    [
+      ["p-busan-ba", general],
+      ["p-busan-ma", general],
+      ["p-busan-gks", gks],
+    ],
   );
+  const noProgram = await catalog.getUniversity("2", {
+    ...fakeReader(),
+    routes: async () =>
+      routes.map((route) => ({ ...route, programType: null, program: null })),
+  });
+  assert.ok(noProgram?.programs.every((p) => p.programType === null));
 });
 
 test("listPrograms: each chip filters the rows; counts stay the same", async () => {
@@ -1379,7 +1467,7 @@ test("listPrograms: route and visa narrow the rows and the chip counts", async (
   });
 });
 
-test("listPrograms: search matches program name, university English or Korean name or a department, any case; counts ignore it", async () => {
+test("listPrograms: search matches university English or Korean name or a department, any case, not the program name (26.4); counts ignore it", async () => {
   const search = async (q: string, filter: "all" | "retired" = "all") =>
     catalog.listPrograms({ ...programQuery, q, filter }, withRetired());
   assert.deepEqual(ids(await search("  AJOU ")), ["p-ajou-none"]);
@@ -1393,13 +1481,10 @@ test("listPrograms: search matches program name, university English or Korean na
   assert.deepEqual(ids(await search("korean", "retired")), ["p-busan-retired"]);
   // Decomposed Hangul matches the stored composed form.
   assert.deepEqual(ids(await search("부산".normalize("NFD"))).length, 3);
-  // The program's own name.
-  assert.deepEqual(ids(await search("business ADMIN")), ["p-busan-ba"]);
-  assert.deepEqual(ids(await search("program")), [
-    "p-busan-ma",
-    "p-busan-gks",
-    "p-ajou-none",
-  ]);
+  // Not the offering's hidden name (26.4): staff no longer see it.
+  assert.deepEqual(ids(await search("business ADMIN")), []);
+  assert.deepEqual(ids(await search("program")), []);
+  assert.deepEqual(ids(await search("BUSINESS")), ["p-busan-ba"]);
   // Not the city or note.
   assert.deepEqual(ids(await search("Fall only")), []);
   const none = await search("%");
@@ -2071,4 +2156,235 @@ test("setRouteProgram: nothing updated reads the route again: ROUTE_CHANGED with
     throw pgError("23503", { kind: "ForeignKeyConstraintViolation" });
   });
   assert.equal(await raced.setRouteProgram(input), "NOT_FOUND");
+});
+
+// ---- 26.4: the server names an offering; one live offering per university, route and degree ----
+
+const newProgram = (degree: "associate" | "language" | null) => ({
+  ...editedProgram([]),
+  id: null,
+  expectedVersion: null,
+  program: { ...editedProgram([]).program, degree },
+});
+const movedProgram = (degree: "bachelor" | null) => ({
+  ...editedProgram([]),
+  program: { ...editedProgram([]).program, degree },
+});
+const saveRow = (row: Record<string, unknown>) => [
+  {
+    id: null,
+    version: null,
+    valid: true,
+    current: null,
+    duplicate: false,
+    inUse: [],
+    ...row,
+  },
+];
+
+function recordingWriter(replies: unknown[][]) {
+  const queries: { text: string; values: unknown[]; inTx: boolean }[] = [];
+  let inTx = false;
+  const run = async (query: { text: string; values: unknown[] }) => {
+    queries.push({ text: query.text, values: query.values, inTx });
+    return replies[queries.length - 1] ?? [];
+  };
+  const writer = catalog.createEditWriter(run, async (fn) => {
+    inTx = true;
+    try {
+      return await fn(run);
+    } finally {
+      inTx = false;
+    }
+  });
+  return { writer, queries };
+}
+
+test('programDisplayName: the route name, then " · " and the degree word; an unknown code as is', () => {
+  const name = catalog.programDisplayName;
+  assert.equal(
+    name("D-4 Language Program", "bachelor"),
+    "D-4 Language Program · Bachelor",
+  );
+  assert.equal(name("R", "language"), "R · Language");
+  assert.equal(name("R", "associate"), "R · Associate");
+  assert.equal(name("R", "master"), "R · Master");
+  assert.equal(name("R", "phd"), "R · PhD");
+  assert.equal(name("R", "diploma"), "R · diploma");
+  assert.equal(name("Root industry", null), "Root industry");
+});
+
+test("programDisplayName fits programs.name (120 characters): the route part is shortened, the degree kept", () => {
+  const long = "x".repeat(113) + " " + "y".repeat(6);
+  const built = catalog.programDisplayName("r".repeat(120), "bachelor");
+  assert.equal([...built].length, 120);
+  assert.ok(built.endsWith("r · Bachelor"), built);
+  // Trailing spaces left by the cut go.
+  const spaced = catalog.programDisplayName(long, "phd");
+  assert.ok([...spaced].length <= 120 && !spaced.includes("  "), spaced);
+  assert.ok(spaced.endsWith("x · PhD"), spaced);
+  // Characters, not UTF-16 units: a cut never splits an emoji.
+  const emoji = catalog.programDisplayName("😀".repeat(120), "master");
+  assert.equal([...emoji].length, 120);
+  assert.ok(!emoji.includes("\uFFFD") && emoji.endsWith("😀 · Master"));
+  assert.equal(
+    catalog.programDisplayName("r".repeat(120), null),
+    "r".repeat(120),
+  );
+});
+
+test("a new offering: lock, names, ids and the save all run in one transaction; name = route · degree word; id suffixed when taken", async () => {
+  const { writer, queries } = recordingWriter([
+    lockRow,
+    [{ id: "yonsei-university-d4-associate" }],
+    saveRow({ id: "yonsei-university-d4-associate-2", version: 1 }),
+  ]);
+  assert.deepEqual(await writer.saveProgram(newProgram("associate")), {
+    id: "yonsei-university-d4-associate-2",
+    version: 1,
+  });
+  assert.ok(queries.every((q) => q.inTx));
+  // The lock is keyed on university, route and degree; the route's English name, else its id.
+  assert.match(queries[0].text, /pg_advisory_xact_lock\(hashtextextended\(/);
+  assert.ok(queries[0].values.includes("offering:7:d4:associate"));
+  assert.match(
+    queries[0].text,
+    /COALESCE\(NULLIF\(btrim\(r\.name_en\), ''\), r\.id\)/,
+  );
+  assert.ok(queries[1].values.includes("yonsei-university-d4-associate%"));
+  const save = queries[2];
+  assert.match(save.text, /INSERT INTO programs \(id, name\)/);
+  assert.ok(save.values.includes("Root industry · Associate"));
+  assert.ok(save.values.includes("yonsei-university-d4-associate-2"));
+  assert.match(save.text, /'name', \$\d+::text/);
+});
+
+test("a new offering without a degree is named after the route alone and locks on an empty degree", async () => {
+  const { writer, queries } = recordingWriter([
+    lockRow,
+    [],
+    saveRow({ id: "yonsei-university-d4", version: 1 }),
+  ]);
+  assert.deepEqual(await writer.saveProgram(newProgram(null)), {
+    id: "yonsei-university-d4",
+    version: 1,
+  });
+  assert.ok(queries[0].values.includes("offering:7:d4:"));
+  assert.ok(queries[2].values.includes("Root industry"));
+  assert.ok(
+    !queries[2].values.some((v) => typeof v === "string" && v.includes(" · ")),
+  );
+});
+
+test("a new offering that duplicates a live one (same university, route, degree) is DUPLICATE_OFFERING; the insert is gated in the statement", async () => {
+  const { writer, queries } = recordingWriter([
+    lockRow,
+    [],
+    saveRow({ duplicate: true }),
+  ]);
+  assert.equal(
+    await writer.saveProgram(newProgram("language")),
+    "DUPLICATE_OFFERING",
+  );
+  const text = queries[2].text;
+  const dup = text.match(/dup AS \(([\s\S]*?)\), ok AS/)?.[1] ?? "";
+  assert.match(dup, /x\.retired_at IS NULL/);
+  assert.match(dup, /x\.degree IS NOT DISTINCT FROM \$\d+::text/);
+  assert.match(dup, /x\.university_id = \$\d+::bigint/);
+  assert.match(dup, /x\.id <> \$\d+/);
+  // Nothing is written: the programs insert and so the offering insert need it false.
+  assert.match(
+    text,
+    /INSERT INTO programs \(id, name\) SELECT [\s\S]*? FROM ok WHERE valid AND NOT \(SELECT taken FROM dup\)/,
+  );
+});
+
+test("a new offering on an unknown route: the name falls back to the route id and the save is INVALID", async () => {
+  const { writer, queries } = recordingWriter([
+    [{ name: "Yonsei University", routeName: null }],
+    [],
+    saveRow({ valid: false }),
+  ]);
+  assert.equal(await writer.saveProgram(newProgram(null)), "INVALID");
+  assert.ok(queries[2].values.includes("d4"));
+});
+
+test("a new offering at an unknown university is NOT_FOUND before anything is written", async () => {
+  const { writer, queries } = recordingWriter([
+    [{ name: null, routeName: "Root industry" }],
+  ]);
+  assert.equal(await writer.saveProgram(newProgram(null)), "NOT_FOUND");
+  assert.equal(queries.length, 1);
+});
+
+test("an edit renames only when the route or degree changes; history records the name actually stored", async () => {
+  const { writer, queries } = recordingWriter([
+    lockRow,
+    saveRow({ id: "p1", version: 2, current: 1 }),
+  ]);
+  assert.deepEqual(await writer.saveProgram(movedProgram("bachelor")), {
+    id: "p1",
+    version: 2,
+  });
+  assert.ok(queries.every((q) => q.inTx));
+  const { text, values } = queries[1];
+  assert.doesNotMatch(text, /INSERT INTO programs/);
+  // The rebuilt name, written only when the stored row's route or degree differs.
+  assert.ok(values.includes("Root industry · Bachelor"));
+  const named = text.match(/named AS \(([\s\S]*?)RETURNING/)?.[1] ?? "";
+  assert.match(named, /UPDATE programs n SET name = \$\d+/);
+  assert.match(named, /AND \(SELECT moved FROM moved\)/);
+  assert.match(
+    text,
+    /moved[\s\S]*NOT EXISTS \(SELECT 1 FROM university_programs o WHERE o\.id = \$\d+\s+AND o\.route_id = \$\d+ AND o\.degree IS NOT DISTINCT FROM \$\d+::text\)/,
+  );
+  // After = the new name when renamed, else the stored one.
+  assert.match(
+    text,
+    /'name', COALESCE\(\(SELECT name::text FROM named\), \(SELECT n\.name::text FROM programs n WHERE n\.id = s\.program_id\)\)/,
+  );
+});
+
+test("an edit moving onto a live offering's university, route and degree is DUPLICATE_OFFERING; staying put is never refused", async () => {
+  const { writer, queries } = recordingWriter([
+    lockRow,
+    saveRow({ current: 1, duplicate: true }),
+  ]);
+  assert.equal(
+    await writer.saveProgram(movedProgram(null)),
+    "DUPLICATE_OFFERING",
+  );
+  const text = queries[1].text;
+  // Only a move is checked, so legacy duplicates stay editable; the update is gated on it.
+  assert.match(text, /dup AS \([\s\S]*AND \(SELECT moved FROM moved\)/);
+  assert.match(
+    text,
+    /UPDATE university_programs[\s\S]*AND NOT \(SELECT taken FROM dup\)/,
+  );
+  // A stale or unknown edit reports that first.
+  const stale = recordingWriter([
+    lockRow,
+    saveRow({ current: 3, duplicate: true }),
+  ]);
+  assert.equal(
+    await stale.writer.saveProgram(movedProgram(null)),
+    "STALE_VERSION",
+  );
+  const gone = recordingWriter([
+    lockRow,
+    saveRow({ current: null, duplicate: true }),
+  ]);
+  assert.equal(await gone.writer.saveProgram(movedProgram(null)), "NOT_FOUND");
+});
+
+test("a unique-key race on create retries the whole transaction, at most three times", async () => {
+  let saves = 0;
+  const writer = catalog.createEditWriter(async (query) => {
+    if (/pg_advisory_xact_lock/.test(query.text)) return lockRow;
+    if (/SELECT id FROM programs WHERE id LIKE/.test(query.text)) return [];
+    saves++;
+    throw pgError("23505", { kind: "UniqueConstraintViolation" });
+  });
+  await assert.rejects(writer.saveProgram(newProgram(null)));
+  assert.equal(saves, 3);
 });

@@ -10,6 +10,7 @@ import {
   historyQuerySchema,
   programListQuerySchema,
   routeSettingsSchema,
+  saveProgramInputSchema,
   saveProgramTypeInputSchema,
   saveRouteSettingsInputSchema,
   setRouteProgramInputSchema,
@@ -259,14 +260,46 @@ test("programListQuerySchema: bad values fall back instead of failing", () => {
   );
 });
 
-// 24.2: the list row carries the route's program type; the university page row does not.
+// 26.4: every offering row (university page and Programs list) carries the route's program type.
 
-test("catalogProgramListRowSchema: programType is a string or null and required", () => {
-  const programType = catalogProgramListRowSchema.shape.programType;
-  assert.equal(programType.parse("caregiver"), "caregiver");
+test("catalogProgramSchema: programType is the route's program { id, nameEn, nameMm } or null, and required", () => {
+  const programType = catalogProgramSchema.shape.programType;
+  const caregiver = { id: "caregiver", nameEn: "Caregiver", nameMm: null };
+  assert.deepEqual(programType.parse(caregiver), caregiver);
   assert.equal(programType.parse(null), null);
   assert.equal(programType.safeParse(undefined).success, false);
-  assert.equal("programType" in catalogProgramSchema.shape, false);
+  assert.equal(programType.safeParse("caregiver").success, false);
+  assert.equal(catalogProgramListRowSchema.shape.programType, programType);
+});
+
+test("saveProgramInputSchema: no name; an old client's name is stripped, whatever it holds", () => {
+  const program = {
+    routeId: "d4",
+    visaId: null,
+    degree: null,
+    departments: [],
+    fields: [],
+    topikRequirement: null,
+    minTopik: null,
+    bankProofKrw: null,
+    tuitionKrw: null,
+    applicationFeeKrw: null,
+    deadline: null,
+    rounds: null,
+    selection: null,
+    source: null,
+    note: null,
+    confirmed: false,
+    checkedAt: null,
+  };
+  for (const name of [undefined, "Typed", "", null, "x".repeat(500)]) {
+    const parsed = saveProgramInputSchema.safeParse({
+      universityId: "7",
+      program: { ...program, name },
+    });
+    assert.ok(parsed.success, String(name));
+    assert.equal(Object.hasOwn(parsed.data.program, "name"), false);
+  }
 });
 
 // 25.1: route identity (names, program type, degrees) on add and on the 17.2 save.

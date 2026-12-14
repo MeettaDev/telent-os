@@ -31,7 +31,11 @@ import {
   invalidateUniversity,
   reloadUniversity,
   universityKeys,
+  useCatalogRoutes,
+  useProgramTypes,
+  useRouteSettings,
 } from "../queries";
+import { programName } from "../program-types";
 import { useRouteOptions } from "../route-names";
 import { CheckboxGroup } from "./CheckboxGroup";
 import { DepartmentCombobox } from "./DepartmentCombobox";
@@ -49,7 +53,6 @@ const toNumber = (v: string) => (v ? Number(v) : null);
 
 const schema = z
   .object({
-    name: z.string().trim().min(1, "required").max(120, "tooLong"),
     routeId: z.string().min(1, "required"),
     visaId: z.string(),
     degree: z.string(),
@@ -82,7 +85,6 @@ const schema = z
     checkedAt: z.string(),
   })
   .transform((v) => ({
-    name: v.name,
     routeId: v.routeId,
     visaId: orNull(v.visaId),
     degree: orNull(v.degree),
@@ -118,7 +120,6 @@ type TextKey = Exclude<
 
 const str = (v: number | null | undefined) => (v == null ? "" : String(v));
 const toForm = (p?: CatalogProgram | null): FormIn => ({
-  name: p?.name ?? "",
   routeId: p?.routeId ?? "",
   visaId: p?.visaId ?? "",
   degree: p?.degree ?? "",
@@ -180,10 +181,25 @@ export function ProgramDialog({
       <DialogContent
         closeLabel={t.editor.close}
         className="flex max-h-[calc(100dvh-2rem)] max-w-4xl flex-col overflow-hidden"
+        // Escape with the department list open closes only the list (Radix listens on the
+        // document in the capture phase, so the input's own stopPropagation is too late).
+        onEscapeKeyDown={(event) => {
+          const target = event.target;
+          if (
+            target instanceof HTMLElement &&
+            target.getAttribute("role") === "combobox" &&
+            target.getAttribute("aria-expanded") === "true"
+          )
+            event.preventDefault();
+        }}
         // Add from the Programs page starts at the University field.
         onOpenAutoFocus={(event) => {
-          if (universityId) return;
           event.preventDefault();
+          // Not the first select: focusing it opens its list. Focus the dialog itself instead.
+          if (universityId) {
+            (event.currentTarget as HTMLElement | null)?.focus();
+            return;
+          }
           pickerRef.current?.querySelector("input")?.focus();
         }}
       >
@@ -228,7 +244,7 @@ function ProgramForm({
   pendingRef: { current: boolean };
   onClose: () => void;
 }) {
-  const { dictionary } = useLocale();
+  const { dictionary, locale } = useLocale();
   const t = dictionary.universityWorkspace;
   // A stale reload may carry a route the options would otherwise hide (an inactive one).
   const [reloadedRouteId, setReloadedRouteId] = useState<string | null>(null);
@@ -265,6 +281,51 @@ function ProgramForm({
   });
   const departments = useFieldArray({ control, name: "departments" });
   const watched = useWatch({ control, name: "departments" });
+  const routeValue = useWatch({ control, name: "routeId" });
+  // Program picks the routes: an explicit pick wins, else the chosen route's program ("none" = no program).
+  const programTypes = useProgramTypes();
+  const catalogRoutes = useCatalogRoutes({ page: 1, pageSize: 100 });
+  const [pickedProgram, setPickedProgram] = useState<string | null>(null);
+  // shortcut: one 100-row page holds every route (about a dozen today); page through if routes pass 100.
+  const routeProgram = new Map(
+    (catalogRoutes.data?.rows ?? []).map((r) => [
+      r.id,
+      r.program?.id ?? "none",
+    ]),
+  );
+  const programValue =
+    pickedProgram ?? (routeValue ? (routeProgram.get(routeValue) ?? "") : "");
+  const lockedRouteLabel =
+    routeOptions.find((o) => o.value === lockedRouteId)?.label ??
+    lockedRouteId ??
+    "";
+  // Names by program id, from the types list and from the routes (an inactive type still names its route).
+  const programNames = new Map<string, string>();
+  for (const r of catalogRoutes.data?.rows ?? [])
+    if (r.program)
+      programNames.set(r.program.id, programName(r.program, locale));
+  for (const row of programTypes.data?.rows ?? [])
+    programNames.set(row.id, programName(row, locale));
+  // Offer a program only when a route has it; the offering's own program stays even if inactive.
+  const withRoutes = new Set(routeProgram.values());
+  const programOptions = [
+    ...(programTypes.data?.rows ?? [])
+      .filter((row) => row.active && withRoutes.has(row.id))
+      .map((row) => ({ value: row.id, label: programName(row, locale) })),
+    ...(programValue &&
+    programValue !== "none" &&
+    !(programTypes.data?.rows ?? []).some(
+      (row) => row.id === programValue && row.active && withRoutes.has(row.id),
+    ) &&
+    programNames.has(programValue)
+      ? [{ value: programValue, label: programNames.get(programValue)! }]
+      : []),
+    ...(withRoutes.has("none") ? [{ value: "none", label: p.noProgram }] : []),
+  ];
+  const programLoading = programTypes.isPending || catalogRoutes.isPending;
+  const visibleRoutes = programValue
+    ? routeOptions.filter((o) => routeProgram.get(o.value) === programValue)
+    : routeOptions;
   const message = (m?: string) =>
     m ? (e[m as keyof typeof e] ?? e.invalid) : undefined;
   // Fields staff set earlier stay offered even if the list changes.
@@ -411,6 +472,8 @@ function ProgramForm({
           p.departmentInUse.replace("{names}", () => names.join(", ")),
         );
         void invalidateUniversity(queryClient, universityId);
+      } else if (result.error === "DUPLICATE_OFFERING") {
+        setFormError(p.duplicateOffering);
       } else
         setFormError(
           result.error === "INVALID" ? t.editor.invalid : t.editor.failed,
@@ -428,6 +491,7 @@ function ProgramForm({
     const next = latest.programs.find((item) => item.id === program?.id);
     if (!next) return false; // gone from the page; the user closes the dialog
     setReloadedRouteId(next.routeId);
+    setPickedProgram(null);
     reset(toForm(next));
     setVersion(next.version);
     setStale(false);
@@ -483,25 +547,57 @@ function ProgramForm({
             </Section>
           )}
           <Section title={p.sectionProgram}>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_1fr]">
-              {input("name", p.name, { maxLength: 120 })}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1.6fr_0.9fr_0.9fr]">
               {lockedRouteId ? (
-                <FormField id={prefix + "routeId"} label={p.route}>
-                  <div
-                    id={prefix + "routeId"}
-                    className="flex min-h-10 items-center rounded-xl bg-muted px-4 text-base text-foreground wrap-anywhere"
-                  >
-                    {routeOptions.find((o) => o.value === lockedRouteId)
-                      ?.label ?? lockedRouteId}
-                  </div>
-                </FormField>
+                <>
+                  <ProgramTypeField
+                    id={prefix + "programType"}
+                    routeId={routeValue}
+                  />
+                  <FormField id={prefix + "routeId"} label={p.route}>
+                    <div
+                      id={prefix + "routeId"}
+                      className="flex min-h-10 items-center rounded-xl bg-muted px-4 text-base text-foreground"
+                      title={lockedRouteLabel}
+                    >
+                      <span className="truncate">{lockedRouteLabel}</span>
+                    </div>
+                  </FormField>
+                </>
               ) : (
-                select(
-                  "routeId",
-                  p.route,
-                  routeOptions.map((o): [string, string] => [o.value, o.label]),
-                  p.choose,
-                )
+                <>
+                  <FormField id={prefix + "program"} label={p.programType}>
+                    <SelectDropdown
+                      id={prefix + "program"}
+                      value={programValue}
+                      onValueChange={(next) => {
+                        setPickedProgram(next || null);
+                        // The route stays only if it belongs to the new program.
+                        if (next && routeProgram.get(routeValue) !== next)
+                          setValue("routeId", "", {
+                            shouldDirty: true,
+                            shouldValidate: !!errors.routeId,
+                          });
+                      }}
+                      emptyLabel={
+                        programLoading
+                          ? t.programsPage.dialog.loading
+                          : p.chooseProgram
+                      }
+                      disabled={programLoading}
+                      options={programOptions}
+                    />
+                  </FormField>
+                  {select(
+                    "routeId",
+                    p.route,
+                    visibleRoutes.map((o): [string, string] => [
+                      o.value,
+                      o.label,
+                    ]),
+                    p.choose,
+                  )}
+                </>
               )}
               {select(
                 "degree",
@@ -684,6 +780,33 @@ function ProgramForm({
       />
     </form>
   );
+}
+
+/** The program type of the chosen route, read-only; the route decides it. */
+function ProgramTypeField({ id, routeId }: { id: string; routeId: string }) {
+  const t = useLocale().dictionary.universityWorkspace;
+  return (
+    <FormField id={id} label={t.program.programType}>
+      <div
+        id={id}
+        className="flex min-h-10 items-center rounded-xl bg-muted px-4 text-base text-foreground wrap-anywhere"
+      >
+        {routeId ? <RouteProgramName routeId={routeId} /> : "—"}
+      </div>
+    </FormField>
+  );
+}
+
+/** The program type name of a route (one cached request per route). */
+export function RouteProgramName({ routeId }: { routeId: string }) {
+  const { dictionary, locale } = useLocale();
+  const { data } = useRouteSettings(routeId);
+  if (!data) return "—";
+  const program = data.program;
+  if (!program) return dictionary.universityWorkspace.program.noProgram;
+  return locale === "my"
+    ? program.nameMm?.trim() || program.nameEn
+    : program.nameEn;
 }
 
 function Section({

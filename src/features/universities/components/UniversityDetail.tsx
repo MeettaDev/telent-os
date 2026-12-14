@@ -27,7 +27,8 @@ import type {
   CatalogUniversityHistoryPage,
 } from "../catalog-schemas";
 import { restoreProgram, retireProgram } from "../actions";
-import { formatDate, formatKrw, formatTimestamp } from "../format";
+import { formatDate, formatKrw, formatTimestamp, label } from "../format";
+import { programName } from "../program-types";
 import { useRouteNames } from "../route-names";
 import { fill, historyLines } from "../history";
 import {
@@ -313,7 +314,7 @@ function SkeletonPanel({ kind, rows }: { kind: SkeletonKind; rows: number }) {
 }
 
 export function UniversityDetail({ id }: { id: string }) {
-  const { dictionary } = useLocale();
+  const { dictionary, locale } = useLocale();
   const { routeName } = useRouteNames();
   const t = dictionary.universityWorkspace;
   const d = t.detail;
@@ -378,6 +379,16 @@ export function UniversityDetail({ id }: { id: string }) {
     );
   const { programs } = university;
   const live = programs.filter((p) => !p.retiredAt);
+  // "Route · Degree" (degree left out when unset): offerings of one route stay apart.
+  const offeringTitle = (program: CatalogProgram) =>
+    [
+      routeName(program.routeId),
+      program.degree ? label(t.degrees, program.degree) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const programTypeName = (type: CatalogProgram["programType"]) =>
+    type ? programName(type, locale) : null;
   const visaCode = (program: CatalogProgram) =>
     university.visas.find((v) => v.id === program.visaId)?.code ?? null;
   const mmk = (krw: number) =>
@@ -607,10 +618,10 @@ export function UniversityDetail({ id }: { id: string }) {
                     >
                       <div className="min-w-0">
                         <p className="font-semibold leading-5 text-foreground wrap-anywhere">
-                          {program.name || routeName(program.routeId)}
+                          {offeringTitle(program)}
                         </p>
                         <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
-                          {[routeName(program.routeId), visa]
+                          {[programTypeName(program.programType), visa]
                             .filter(Boolean)
                             .join(" · ")}
                         </p>
@@ -638,7 +649,7 @@ export function UniversityDetail({ id }: { id: string }) {
                             type="button"
                             variant="ghost"
                             size="icon"
-                            aria-label={`${t.programColumns.actions}: ${program.name}`}
+                            aria-label={`${t.programColumns.actions}: ${offeringTitle(program)}`}
                             className="md:order-last"
                           >
                             <MoreHorizontal aria-hidden="true" />
