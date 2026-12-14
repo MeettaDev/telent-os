@@ -40,6 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useRouteNames } from "@/features/universities/route-names";
 import { useLocale } from "@/providers/locale-provider";
 import { deletePaper, movePaper } from "../actions";
 import { taskTemplateKeys } from "../queries";
@@ -92,6 +93,7 @@ export function NodeDialog({
   onDraftGone?: () => void;
 }) {
   const { dictionary } = useLocale();
+  const { routes } = useRouteNames();
   const t = dictionary.taskTemplates.dialog;
   const l = dictionary.taskTemplates.labels;
   const label = useTemplateLabels();
@@ -258,7 +260,7 @@ export function NodeDialog({
                 <ul className="mt-1 list-disc ps-4">
                   {node.warnings.map((w, i) => (
                     <li key={i} className="wrap-anywhere">
-                      {describeWarning(w, node.applies, dictionary)}
+                      {describeWarning(w, node.applies, dictionary, routes)}
                     </li>
                   ))}
                 </ul>
@@ -353,7 +355,7 @@ export function NodeDialog({
                                   aria-label={t.warningLabel}
                                   className="mt-px size-3.5 shrink-0"
                                 />
-                                {describeWarning(w, paper.applies, dictionary)}
+                                {describeWarning(w, paper.applies, dictionary, routes)}
                               </p>
                             ))}
                           </TableCell>

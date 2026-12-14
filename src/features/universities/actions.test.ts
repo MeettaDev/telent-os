@@ -16,7 +16,16 @@ import type { RouteSettingsInput, RouteTagInput } from "./catalog-schemas";
 // The action logic from src/lib/server/catalog.ts, bound to a real Better Auth session and an
 // in-memory catalog whose writer keeps the database's rules (version check, tag replacement).
 
-type StoredRoute = CatalogRoute & { version: number; updatedBy: number | null };
+type StoredRoute = CatalogRoute & {
+  version: number;
+  updatedBy: number | null;
+  nameEn: string | null;
+  nameMm: string | null;
+  programType: string;
+  degrees: string[];
+  /** Set by the server on add only. */
+  matchingRule: Record<string, never>;
+};
 
 let t: Awaited<ReturnType<typeof createTestAuth>>;
 let requestHeaders: Headers;
@@ -68,13 +77,30 @@ function route(
     tags: [],
     version: 1,
     updatedBy: null,
+    nameEn: id,
+    nameMm: null,
+    programType: "caregiver",
+    degrees: ["associate"],
+    matchingRule: {},
   };
 }
+const identity = {
+  nameEn: "Caregiver training college",
+  nameMm: "စောင့်ရှောက်သူ သင်တန်းကောလိပ်",
+  programType: "caregiver",
+  degrees: ["associate"],
+};
+let createCalls: number;
+let createInputs: object[];
 
 const writer: CatalogWriter = {
   async saveRouteSettings({
     routeId,
     expectedVersion,
+    nameEn,
+    nameMm,
+    programType,
+    degrees,
     settings,
     tags,
     userId,
@@ -85,12 +111,36 @@ const writer: CatalogWriter = {
     const version = current.version + 1;
     routes.set(routeId, {
       ...current,
+      nameEn,
+      nameMm,
+      programType,
+      degrees,
       ...settings,
       tags: tags.map((tag, position) => ({ ...tag, position })),
       version,
       updatedBy: userId,
     });
     return { version };
+  },
+  // The database's rules: id = code is unique, active false, matching_rule {}, version 1.
+  // Spreads whatever it is given, as a careless INSERT would: anything the action lets through lands here.
+  async createRoute(input) {
+    createCalls += 1;
+    createInputs.push(input);
+    const { code, settings, tags, userId, ...rest } = input;
+    if (routes.has(code)) return "DUPLICATE_CODE";
+    routes.set(code, {
+      ...route(code, [], 0),
+      labelKey: `catalog.routes.${code}`,
+      ...settings,
+      ...rest,
+      sortOrder: settings.sortOrder ?? routes.size + 1,
+      active: false,
+      matchingRule: {},
+      tags: tags.map((tag, position) => ({ ...tag, position })),
+      updatedBy: userId,
+    });
+    return { id: code, version: 1 };
   },
   async saveCurrencyRate(perKrw, userId) {
     rate = { perKrw, updatedBy: userId };
@@ -136,6 +186,8 @@ beforeEach(async () => {
   ]);
   rate = { perKrw: 3, updatedBy: null };
   logged = [];
+  createCalls = 0;
+  createInputs = [];
   const { createStaffGuards } = await import("@/lib/server/staff");
   const { createRouteSettingsActions } = await import("@/lib/server/catalog");
   actions = createRouteSettingsActions({
@@ -177,6 +229,7 @@ const save = (
   actions.saveRouteSettings({
     routeId: "care",
     expectedVersion: 1,
+    ...identity,
     settings,
     tags: [tag],
     ...input,
@@ -232,6 +285,7 @@ test("a staff save bumps the version, records the session user, and returns no w
     routeId: "care",
     expectedVersion: 1,
     settings: { ...settings, boostGoals: ["job", "job", "family"] },
+    ...identity,
     tags: [tag],
     // Never trusted: the author comes from the session.
     updatedBy: 999,
@@ -345,6 +399,7 @@ test("a save that leaves some education level with zero routes still saves and r
   const result = await actions.saveRouteSettings({
     routeId: "d4",
     expectedVersion: 1,
+    ...identity,
     settings: {
       ...settings,
       educationLevels: ["hs_lower", "hs_grad", "diploma"],
@@ -470,4 +525,192 @@ test("saveCurrencyRate rejects a zero, below-0.0001, negative, huge or non-numer
       String(perKrw),
     );
   assert.deepEqual(rate, { perKrw: 3, updatedBy: null });
+});
+
+// 25.1: identity fields on the save, and Add route.
+
+const create = (
+  input: Partial<Parameters<RouteSettingsActions["createRoute"]>[0]> = {},
+) =>
+  actions.createRoute({
+    code: "care_2",
+    ...identity,
+    settings,
+    tags: [tag],
+    ...input,
+  });
+
+test("createRoute: signed-out, student and deactivated staff callers are sent to /login and nothing is written", async () => {
+  for (const kind of [null, "student", "deactivated"]) {
+    if (kind) {
+      // A fresh staff user each time: the student one can no longer sign in.
+      const staffRole = kind === "student" ? "admin" : "super_admin";
+      await signInAs(staffRole);
+      const row = t.store.user.find(
+        (candidate) => candidate.email === `${staffRole}@meetta.test`,
+      );
+      assert.ok(row);
+      if (kind === "student") row.role = "student";
+      else row.deactivatedAt = new Date();
+    }
+    assert.equal(await redirectTarget(() => create()), "/login", `${kind}`);
+  }
+  assert.equal(createCalls, 0);
+  assert.equal(routes.has("care_2"), false);
+  assert.deepEqual(logged, []);
+});
+
+test("createRoute adds an inactive route at version 1 with both names, its tags, and the session user as author", async () => {
+  const userId = await signInAs("admin");
+  const result = await create({
+    nameEn: "  New care route ",
+    nameMm: " ",
+    // The server drops active.
+    settings: { ...settings, sortOrder: null, ...({ active: true } as object) },
+    tags: [tag, { labelEn: "Popular", labelMm: "လူကြိုက်", tone: "amber" }],
+    // Never trusted.
+    ...({
+      id: "evil",
+      version: 9,
+      labelKey: "x",
+      active: true,
+      matchingRule: { sourceText: "x" },
+      updatedBy: 999,
+    } as object),
+  });
+  assert.deepEqual(result, { ok: true, id: "care_2", version: 1 });
+  // Only the parsed fields reach the writer (the stub spreads its input, so a leak would show below).
+  assert.deepEqual(Object.keys(createInputs[0] ?? {}).sort(), [
+    "code",
+    "degrees",
+    "nameEn",
+    "nameMm",
+    "programType",
+    "settings",
+    "tags",
+    "userId",
+  ]);
+  assert.equal(
+    "active" in Reflect.get(createInputs[0] ?? {}, "settings"),
+    false,
+  );
+  const saved = routes.get("care_2");
+  assert.ok(saved);
+  assert.equal(saved.id, "care_2");
+  assert.equal(saved.version, 1);
+  assert.equal(saved.active, false);
+  assert.deepEqual(saved.matchingRule, {});
+  assert.equal(saved.labelKey, "catalog.routes.care_2");
+  assert.equal(saved.updatedBy, userId);
+  assert.deepEqual(
+    [saved.nameEn, saved.nameMm, saved.programType, saved.degrees],
+    ["New care route", null, "caregiver", ["associate"]],
+  );
+  assert.deepEqual(
+    saved.tags.map((row) => [row.labelEn, row.position]),
+    [
+      ["Work while studying", 0],
+      ["Popular", 1],
+    ],
+  );
+  assert.deepEqual(logged, [
+    `catalog.route_create actor=${userId} route=care_2`,
+  ]);
+});
+
+test("createRoute: a code in use is DUPLICATE_CODE and the existing route is untouched", async () => {
+  await signInAs("super_admin");
+  assert.deepEqual(await create({ code: "care" }), {
+    ok: false,
+    error: "DUPLICATE_CODE",
+  });
+  assert.equal(routes.get("care")?.nameEn, "care");
+  assert.equal(routes.get("care")?.active, true);
+  assert.deepEqual(logged, []);
+});
+
+test("createRoute: invalid input is INVALID and the writer is never called", async () => {
+  await signInAs("admin");
+  const invalid: unknown[] = [
+    { code: "Care_2" },
+    { code: "2care" },
+    { code: "care-2" },
+    { code: "x".repeat(31) },
+    { code: "" },
+    { nameEn: "" },
+    { nameEn: "   " },
+    { nameEn: "x".repeat(121) },
+    { nameEn: "two\nlines" },
+    { nameEn: null, nameMm: "မြန်မာ" },
+    { nameMm: "two\nlines" },
+    { programType: "visa" },
+    { degrees: [] },
+    { degrees: ["diploma"] },
+    { settings: { ...settings, minTopik: 7 } },
+    { tags: [{ ...tag, tone: "red" }] },
+  ];
+  for (const input of invalid)
+    assert.deepEqual(
+      await create(input as never),
+      { ok: false, error: "INVALID" },
+      JSON.stringify(input),
+    );
+  assert.deepEqual(await actions.createRoute(null as never), {
+    ok: false,
+    error: "INVALID",
+  });
+  assert.equal(createCalls, 0);
+  assert.deepEqual(logged, []);
+});
+
+test("the 17.2 save renames and changes program type and degrees at the expected version; a stale one changes nothing", async () => {
+  await signInAs("admin");
+  assert.equal(
+    (
+      await save({
+        nameEn: " Caregiver college ",
+        nameMm: "",
+        programType: "general",
+        degrees: ["associate", "bachelor"],
+      })
+    ).ok,
+    true,
+  );
+  assert.deepEqual(await save({ nameEn: "Overwritten", programType: "GKS" }), {
+    ok: false,
+    error: "STALE_VERSION",
+  });
+  const saved = routes.get("care");
+  assert.deepEqual(
+    [
+      saved?.nameEn,
+      saved?.nameMm,
+      saved?.programType,
+      saved?.degrees,
+      saved?.version,
+    ],
+    ["Caregiver college", null, "general", ["associate", "bachelor"], 2],
+  );
+});
+
+test("the 17.2 save refuses bad names and leaves the route as it was", async () => {
+  await signInAs("admin");
+  for (const input of [
+    { nameEn: "" },
+    { nameEn: "a\rb" },
+    { nameEn: "x".repeat(121) },
+    { nameEn: null, nameMm: "မြန်မာ" },
+    { programType: "" },
+    { degrees: [] },
+  ])
+    assert.deepEqual(
+      await save(input as never),
+      {
+        ok: false,
+        error: "INVALID",
+      },
+      JSON.stringify(input),
+    );
+  assert.equal(routes.get("care")?.version, 1);
+  assert.equal(routes.get("care")?.nameEn, "care");
 });

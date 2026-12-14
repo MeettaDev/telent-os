@@ -9,6 +9,7 @@ import {
 } from "@/features/students/lib/detail-labels";
 import type { ActivityEntry } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
+import { useRouteNames } from "@/features/universities/route-names";
 
 const SHOWN = 20;
 
@@ -17,7 +18,7 @@ export function ActivityCard({ entries }: { entries: ActivityEntry[] }) {
   const { dictionary } = useLocale();
   const t = dictionary.activity;
   const outcomes: Record<string, string> = dictionary.recordOutcome.outcomes;
-  const routes: Record<string, string> = dictionary.universityWorkspace.routes;
+  const { routes } = useRouteNames();
   const [all, setAll] = useState(false);
   if (!entries.length) return null;
   const shown = all ? entries : entries.slice(0, SHOWN);

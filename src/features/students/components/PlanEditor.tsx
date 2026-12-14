@@ -20,6 +20,7 @@ import {
 } from "@/features/students/lib/plan-form";
 import { whyLines, type PlanPage } from "@/features/students/types/plan";
 import { useLocale } from "@/providers/locale-provider";
+import { useRouteNames } from "@/features/universities/route-names";
 
 /** One status for the page badge and the phone preview. A pending request on this version wins. */
 function planDisplayStatus(data: PlanPage) {
@@ -43,8 +44,7 @@ export function PlanEditor({ data }: { data: PlanPage }) {
   const draft = usePlanDraft(data, locked);
   const { values } = draft;
   const [error, setError] = useState<string | null>(null);
-  const routeNames: Record<string, string> =
-    dictionary.universityWorkspace.routes;
+  const { routes: routeNames } = useRouteNames();
   const choices = useMemo(
     () => buildPlanChoices(data, routeNames, values.routeId),
     [data, routeNames, values.routeId],

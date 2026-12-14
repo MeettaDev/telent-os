@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import type { StudentListRow } from "@/features/students/types/list";
+import { useRouteNames } from "@/features/universities/route-names";
 import { useLocale } from "@/providers/locale-provider";
 
 /** Short route label (E-7-M, Root, Caregiver...); any other route keeps its long catalog name, an unknown id its code. */
 export function useRouteLabel() {
   const { dictionary } = useLocale();
   const short: Record<string, string> = dictionary.students.list.route;
-  const long: Record<string, string> = dictionary.universityWorkspace.routes;
+  const { routes: long } = useRouteNames();
   return (route: { id: string; code: string }) =>
     short[route.id] ?? long[route.id] ?? route.code;
 }

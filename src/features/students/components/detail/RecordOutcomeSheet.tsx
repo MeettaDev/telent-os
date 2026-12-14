@@ -47,6 +47,7 @@ import { useStudentPlan } from "@/features/students/queries";
 import type { StudentDetail } from "@/features/students/types/detail";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
+import { useRouteNames } from "@/features/universities/route-names";
 import { Choices } from "./OutcomeChoices";
 import { Field } from "./OutcomeField";
 import {
@@ -151,8 +152,7 @@ function OutcomeForm({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.recordOutcome;
-  const routeNames: Record<string, string> =
-    dictionary.universityWorkspace.routes;
+  const { routes: routeNames } = useRouteNames();
   const staff = useStaffSession();
   const prefix = useId();
   // Fixed when the sheet opens: a refetch under it must not change what it saves.

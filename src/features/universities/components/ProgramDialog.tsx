@@ -32,6 +32,7 @@ import {
   reloadUniversity,
   universityKeys,
 } from "../queries";
+import { useRouteOptions } from "../route-names";
 import { CheckboxGroup } from "./CheckboxGroup";
 import { DepartmentCombobox } from "./DepartmentCombobox";
 import { EditorActions } from "./EditorActions";
@@ -212,6 +213,7 @@ function ProgramForm({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
+  const { options: routeOptions } = useRouteOptions(program?.routeId ?? null);
   const p = t.program;
   const e = t.editor.errors;
   const queryClient = useQueryClient();
@@ -439,7 +441,12 @@ function ProgramForm({
           <Section title={p.sectionProgram}>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_1fr]">
               {input("name", p.name, { maxLength: 120 })}
-              {select("routeId", p.route, entries(t.routes), p.choose)}
+              {select(
+                "routeId",
+                p.route,
+                routeOptions.map((o): [string, string] => [o.value, o.label]),
+                p.choose,
+              )}
               {select(
                 "degree",
                 p.degree,

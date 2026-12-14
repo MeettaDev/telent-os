@@ -14,6 +14,7 @@ import {
   type CurrencyRate,
   type ProgramListQuery,
   type RouteListQuery,
+  type RouteNames,
   type RouteSettings,
   type UniversityListQuery,
 } from "./catalog-schemas";
@@ -87,6 +88,14 @@ export function routeSettingsResponse(
   },
 ): Promise<Response> {
   return staffJson(deps.getStaff, () => deps.getRouteSettings(id));
+}
+
+/** GET /api/universities/route-names: every route's id and stored names, inactive ones too. */
+export function routeNamesResponse(deps: {
+  getStaff: GetStaff;
+  listRouteNames: () => Promise<RouteNames>;
+}): Promise<Response> {
+  return staffJson(deps.getStaff, deps.listRouteNames);
 }
 
 /** GET /api/universities/rate: the MMK rate, or 200 with null when none is set. */

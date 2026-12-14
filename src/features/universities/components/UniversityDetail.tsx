@@ -27,7 +27,8 @@ import type {
   CatalogUniversityHistoryPage,
 } from "../catalog-schemas";
 import { restoreProgram, retireProgram } from "../actions";
-import { formatDate, formatKrw, formatTimestamp, label } from "../format";
+import { formatDate, formatKrw, formatTimestamp } from "../format";
+import { useRouteNames } from "../route-names";
 import { fill, historyLines } from "../history";
 import {
   CatalogNotFoundError,
@@ -136,6 +137,7 @@ function HistoryPage({
   firstIsLatest: boolean;
 }) {
   const { dictionary } = useLocale();
+  const { routes } = useRouteNames();
   const t = dictionary.universityWorkspace;
   const d = t.detail;
   const { data, error, refetch } = useUniversityHistory(id, page);
@@ -180,7 +182,7 @@ function HistoryPage({
         {data.rows
           .filter((row) => !earlier.has(row.id))
           .map((row, i) => {
-            const lines = historyLines(row, dictionary);
+            const lines = historyLines(row, dictionary, routes);
             const version = row.after.version;
             return (
               <li key={row.id} className="flex items-start gap-3">
@@ -312,6 +314,7 @@ function SkeletonPanel({ kind, rows }: { kind: SkeletonKind; rows: number }) {
 
 export function UniversityDetail({ id }: { id: string }) {
   const { dictionary } = useLocale();
+  const { routeName } = useRouteNames();
   const t = dictionary.universityWorkspace;
   const d = t.detail;
   const queryClient = useQueryClient();
@@ -604,10 +607,10 @@ export function UniversityDetail({ id }: { id: string }) {
                     >
                       <div className="min-w-0">
                         <p className="font-semibold leading-5 text-foreground wrap-anywhere">
-                          {program.name || label(t.routes, program.routeId)}
+                          {program.name || routeName(program.routeId)}
                         </p>
                         <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
-                          {[label(t.routes, program.routeId), visa]
+                          {[routeName(program.routeId), visa]
                             .filter(Boolean)
                             .join(" · ")}
                         </p>
@@ -767,7 +770,7 @@ export function UniversityDetail({ id }: { id: string }) {
                           {student.routeId
                             ? d.savedRoute.replace(
                                 "{route}",
-                                label(t.routes, student.routeId),
+                                routeName(student.routeId),
                               )
                             : d.saved}
                         </span>

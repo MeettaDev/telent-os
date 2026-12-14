@@ -149,6 +149,8 @@ model routes {
   version                 Int                      @default(1)
   updated_by              Int?
   updated_at              DateTime?                @db.Timestamptz(6)
+  name_en                 String?
+  name_mm                 String?
   consultation_outcomes   consultation_outcomes[]
   employer_routes         employer_routes[]
   route_tags              route_tags[]

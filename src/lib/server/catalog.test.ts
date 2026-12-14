@@ -696,6 +696,10 @@ test("programs with no degree sort after those with one", async () => {
 // 17.2: route settings, MMK rate and the matching catalog, rows as the settings reader's SQL returns them.
 const settingsRow = {
   id: "care",
+  nameEn: "Caregiver training college",
+  nameMm: null,
+  programType: "caregiver",
+  degrees: ["associate"],
   active: true,
   educationLevels: ["hs_lower", "hs_grad"],
   minTopik: "2.5",
@@ -781,6 +785,10 @@ function settingsReader(
 test("getRouteSettings returns the route's settings, ordered tags, version and the updater", async () => {
   assert.deepEqual(await catalog.getRouteSettings("care", settingsReader()), {
     id: "care",
+    nameEn: "Caregiver training college",
+    nameMm: null,
+    programType: "caregiver",
+    degrees: ["associate"],
     active: true,
     educationLevels: ["hs_lower", "hs_grad"],
     minTopik: 2.5,
@@ -1305,4 +1313,175 @@ test("listPrograms reads no visas and returns none (ux reads them from the catal
   const page = await catalog.listPrograms(programQuery, fakeReader(calls));
   assert.equal(calls.includes("visas"), false);
   assert.equal("visas" in page, false);
+});
+
+// 25.1: route names, the identity fields on the 17.2 save, and Add route.
+
+test("listRouteNames returns every route's id and stored names from explicit columns, inactive ones too", async () => {
+  const statements: string[] = [];
+  const names = await catalog.listRouteNames(async (query) => {
+    statements.push(query.text);
+    return [
+      {
+        id: "care",
+        nameEn: "Caregiver training college",
+        nameMm: "မြန်မာ",
+        active: true,
+      },
+      { id: "draft_route", nameEn: null, nameMm: null, active: false },
+    ];
+  });
+  assert.deepEqual(names, {
+    routes: [
+      {
+        id: "care",
+        nameEn: "Caregiver training college",
+        nameMm: "မြန်မာ",
+        active: true,
+      },
+      { id: "draft_route", nameEn: null, nameMm: null, active: false },
+    ],
+  });
+  assert.equal(statements.length, 1);
+  assert.match(
+    statements[0],
+    /SELECT r\.id, r\.name_en AS "nameEn", r\.name_mm AS "nameMm", r\.active/,
+  );
+  assert.match(statements[0], /ORDER BY r\.sort_order NULLS LAST, r\.id/);
+  assert.doesNotMatch(statements[0], /\*|WHERE/);
+});
+
+const writerSettings = {
+  active: true,
+  educationLevels: ["hs_grad"],
+  minTopik: null,
+  boostGoals: [],
+  boostFields: [],
+  minGradeHs: null,
+  minGradeUni: null,
+  sortOrder: null,
+} as const;
+const writerIdentity = {
+  nameEn: "Care",
+  nameMm: null,
+  programType: "caregiver",
+  degrees: ["associate"],
+} as const;
+
+test("the 17.2 save writes the names, program type and degrees in the same versioned UPDATE; never code or id", async () => {
+  const queries: { text: string; values: unknown[] }[] = [];
+  const writer = catalog.createSettingsWriter(async (query) => {
+    queries.push({ text: query.text, values: query.values });
+    return [{ version: 2, found: true }];
+  });
+  const saved = await writer.saveRouteSettings({
+    routeId: "care",
+    expectedVersion: 1,
+    ...writerIdentity,
+    degrees: ["associate", "bachelor"],
+    settings: {
+      ...writerSettings,
+      educationLevels: [...writerSettings.educationLevels],
+      boostGoals: [],
+      boostFields: [],
+    },
+    tags: [],
+    userId: 5,
+  });
+  assert.deepEqual(saved, { version: 2 });
+  const [{ text, values }] = queries;
+  assert.match(
+    text,
+    /UPDATE routes SET name_en = \$\d+::text, name_mm = \$\d+::text,\s+program_type = \$\d+::text, degrees = \$\d+::text::jsonb/,
+  );
+  assert.match(text, /WHERE id = \$\d+ AND version = \$\d+::int/);
+  assert.doesNotMatch(text, /\bcode =|\bid =.*SET|matching_rule|label_key/);
+  assert.ok(values.includes("Care"));
+  assert.ok(values.includes('["associate","bachelor"]'));
+});
+
+test("createRoute inserts route and tags in one statement: id = code, label key, empty matching rule, inactive, version 1", async () => {
+  const queries: { text: string; values: unknown[] }[] = [];
+  const writer = catalog.createSettingsWriter(async (query) => {
+    queries.push({ text: query.text, values: query.values });
+    return [{ id: "care_2", version: 1 }];
+  });
+  const created = await writer.createRoute({
+    code: "care_2",
+    ...writerIdentity,
+    degrees: ["associate"],
+    settings: {
+      ...writerSettings,
+      educationLevels: ["hs_grad"],
+      boostGoals: [],
+      boostFields: [],
+    },
+    tags: [{ labelEn: "New", labelMm: "အသစ်", tone: "green" }],
+    userId: 7,
+  });
+  assert.deepEqual(created, { id: "care_2", version: 1 });
+  assert.equal(queries.length, 1);
+  const [{ text, values }] = queries;
+  assert.match(
+    text,
+    /INSERT INTO routes \(id, code, label_key, name_en, name_mm, program_type, degrees,\s+matching_rule, active,/,
+  );
+  assert.match(text, /'\{\}'::jsonb, false,/);
+  assert.match(
+    text,
+    /INSERT INTO route_tags \(route_id, label_en, label_mm, tone, position\)/,
+  );
+  // sortOrder null: after the last route.
+  assert.match(
+    text,
+    /COALESCE\(\$\d+::int, \(SELECT COALESCE\(max\(sort_order\), 0\) \+ 1 FROM routes\)\)/,
+  );
+  assert.ok(values.includes("care_2"));
+  assert.ok(values.includes("catalog.routes.care_2"));
+  assert.ok(values.includes(7));
+  assert.ok(!values.includes(true), "active is never a parameter");
+  assert.ok(
+    values.includes(
+      JSON.stringify([
+        { label_en: "New", label_mm: "အသစ်", tone: "green", position: 0 },
+      ]),
+    ),
+  );
+});
+
+test("createRoute: a unique violation on id or code is DUPLICATE_CODE; other errors are thrown", async () => {
+  const input = {
+    code: "care",
+    ...writerIdentity,
+    degrees: ["associate" as const],
+    settings: {
+      ...writerSettings,
+      educationLevels: ["hs_grad" as const],
+      boostGoals: [],
+      boostFields: [],
+    },
+    tags: [],
+    userId: 7,
+  };
+  for (const error of [
+    Object.assign(new Error("dup"), { code: "P2002" }),
+    Object.assign(new Error("dup"), { code: "23505" }),
+    Object.assign(new Error("raw"), {
+      code: "P2010",
+      meta: {
+        driverAdapterError: {
+          cause: { originalCode: "23505", kind: "UniqueConstraintViolation" },
+        },
+      },
+    }),
+  ]) {
+    const writer = catalog.createSettingsWriter(async () => {
+      throw error;
+    });
+    assert.equal(await writer.createRoute(input), "DUPLICATE_CODE");
+  }
+  const broken = catalog.createSettingsWriter(async () => {
+    throw new Error("connection lost");
+  });
+  await assert.rejects(() => broken.createRoute(input), /connection lost/);
 });

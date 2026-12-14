@@ -3,10 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Plus } from "lucide-react";
 import { Pagination } from "@/common/components/Pagination";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -19,8 +21,10 @@ import {
 import { useLocale } from "@/providers/locale-provider";
 import { formatKrw, label } from "../format";
 import { useCatalogRoutes } from "../queries";
+import { useRouteNames } from "../route-names";
 import { listHref, parseRouteParams } from "../table-params";
 import { RatePanel } from "./RatePanel";
+import { RouteAddDialog } from "./RouteAddDialog";
 
 // Mobile hides an inactive route; a route with no programs shows "Schools coming soon".
 const flagged = (route: { active: boolean; programCount: number }) =>
@@ -46,6 +50,8 @@ const numericColumns = new Set<string>([
 export function RoutesView() {
   const { dictionary } = useLocale();
   const t = dictionary.universityWorkspace;
+  const { routeName } = useRouteNames();
+  const [adding, setAdding] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   // Page and size live in the URL; replace, so paging adds no history entries.
@@ -63,6 +69,16 @@ export function RoutesView() {
       <WorkspacePageHeader
         title={dictionary.sidebar.routes}
         description={t.routesDescription}
+        actions={
+          <Button
+            type="button"
+            className="grow sm:grow-0"
+            onClick={() => setAdding(true)}
+          >
+            <Plus aria-hidden="true" />
+            {t.routeEditor.addButton}
+          </Button>
+        }
       />
       <div className="space-y-5 px-4 pb-10 md:px-6 xl:px-8">
         <RatePanel />
@@ -141,17 +157,21 @@ export function RoutesView() {
                             href={`/routes/${encodeURIComponent(route.id)}`}
                             className="font-semibold text-primary-hover wrap-anywhere hover:underline"
                           >
-                            {label(t.routes, route.id)}
+                            {routeName(route.id)}
                           </Link>
-                          {flagged(route) && (
-                            <Badge
-                              variant="destructive"
-                              className="mt-1 whitespace-normal text-xs"
-                            >
-                              {route.active
-                                ? t.noProgramsHidden
-                                : t.inactiveHidden}
-                            </Badge>
+                          {!route.active ? (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {t.routeEditor.hiddenOnMobile}
+                            </p>
+                          ) : (
+                            flagged(route) && (
+                              <Badge
+                                variant="destructive"
+                                className="mt-1 whitespace-normal text-xs"
+                              >
+                                {t.noProgramsHidden}
+                              </Badge>
+                            )
                           )}
                         </TableCell>
                         <TableCell>
@@ -230,6 +250,7 @@ export function RoutesView() {
           </CardContent>
         </Card>
       </div>
+      <RouteAddDialog open={adding} onOpenChange={setAdding} />
     </main>
   );
 }

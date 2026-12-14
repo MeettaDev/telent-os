@@ -1,6 +1,7 @@
 "use client";
 
 import { TriangleAlert } from "lucide-react";
+import { useRouteNames } from "@/features/universities/route-names";
 import { useLocale } from "@/providers/locale-provider";
 import { describeWarning } from "../labels";
 import type { Applies, PageNode } from "../schemas";
@@ -18,9 +19,10 @@ export function WarningMark({
   extra?: string[];
 }) {
   const { dictionary } = useLocale();
+  const { routes } = useRouteNames();
   const lines = [
     ...new Set([
-      ...warnings.map((w) => describeWarning(w, applies, dictionary)),
+      ...warnings.map((w) => describeWarning(w, applies, dictionary, routes)),
       ...extra,
     ]),
   ];

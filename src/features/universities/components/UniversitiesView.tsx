@@ -22,7 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import type { UniversityFilter } from "../catalog-schemas";
-import { label } from "../format";
+import { useRouteNames } from "../route-names";
 import { useUniversities, type UniversityListParams } from "../queries";
 import { listHref, parseUniversityParams } from "../table-params";
 import { ExportUniversitiesMenu } from "./ExportUniversitiesMenu";
@@ -41,6 +41,7 @@ const numericColumns = new Set<string>(["programs", "needsCheck"]);
 
 export function UniversitiesView() {
   const { dictionary } = useLocale();
+  const { routeName } = useRouteNames();
   const t = dictionary.universityWorkspace;
   const router = useRouter();
   const pathname = usePathname();
@@ -278,7 +279,7 @@ export function UniversitiesView() {
                                     variant="secondary"
                                     className="whitespace-normal text-xs"
                                   >
-                                    {label(t.routes, id)}
+                                    {routeName(id)}
                                   </Badge>
                                 ))
                               : "—"}

@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react";
 import { ComboboxDropdown } from "@/common/components/ComboboxDropdown";
 import { Button } from "@/components/ui/button";
 import { label as labelOf } from "@/features/universities/format";
+import { useRouteNames } from "@/features/universities/route-names";
 import { useLocale } from "@/providers/locale-provider";
 import { useCatalogOptions } from "../queries";
 import { FILTER_PARTS } from "../select";
@@ -64,7 +65,7 @@ export function CatalogCombobox(
 
 /** The catalog as the four fields need it: route and visa lists, universities, and each program's university. */
 export function useAppliesOptions(catalog: CatalogOptions | undefined) {
-  const routesText = useLocale().dictionary.universityWorkspace.routes;
+  const { routes: routesText } = useRouteNames();
   const routeName = (id: string) => labelOf(routesText, id);
   const routes = catalog?.routes ?? [];
   const universities = catalog?.universities ?? [];

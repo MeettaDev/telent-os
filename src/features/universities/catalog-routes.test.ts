@@ -15,6 +15,7 @@ import {
   catalogUniversitySchema,
   currencyRateSchema,
   departmentListSchema,
+  routeNamesSchema,
   routeSettingsSchema,
   type ProgramListQuery,
   type RouteListQuery,
@@ -379,6 +380,10 @@ const settingsReader: SettingsReader = {
     return [
       {
         id: "care",
+        nameEn: "Caregiver training college",
+        nameMm: null,
+        programType: "caregiver",
+        degrees: ["associate"],
         active: true,
         educationLevels: ["hs_grad"],
         minTopik: "2.0",
@@ -466,6 +471,10 @@ test("staff get the route settings and the rate in their response shapes", async
     assert.deepEqual(
       [body.version, body.minTopik, body.updatedByName, body.tags[0]?.tone],
       [2, 2, "Aye Chan", "amber"],
+    );
+    assert.deepEqual(
+      [body.nameEn, body.nameMm, body.programType, body.degrees],
+      ["Caregiver training college", null, "caregiver", ["associate"]],
     );
     const rate = await getRate();
     assert.equal(rate.headers.get("cache-control"), "no-store");
@@ -671,4 +680,62 @@ test("programs: the query is parsed from the URL; bad values fall back to the de
     { page: 1, pageSize: 5, q: "", routeId: null, visa: null, filter: "all" },
     { page: 1, pageSize: 5, q: "", routeId: null, visa: null, filter: "all" },
   ]);
+});
+
+// 25.1: GET /api/universities/route-names.
+let nameReads = 0;
+const getRouteNames = () =>
+  routes.routeNamesResponse({
+    getStaff,
+    listRouteNames: () => {
+      nameReads += 1;
+      return catalog.listRouteNames(async () => [
+        {
+          id: "care",
+          nameEn: "Caregiver training college",
+          nameMm: "မြန်မာ",
+          active: true,
+        },
+        { id: "new_route", nameEn: "New route", nameMm: null, active: false },
+      ]);
+    },
+  });
+
+test("route names: 401 JSON for signed-out, student and deactivated staff sessions before any read, no-store", async () => {
+  nameReads = 0;
+  const signedOut = await getRouteNames();
+  assert.equal(signedOut.status, 401);
+  assert.deepEqual(await signedOut.json(), { error: "unauthorized" });
+  assert.equal(signedOut.headers.get("cache-control"), "no-store");
+  await signInAs("admin@meetta.test");
+  const row = t.store.user.find(
+    (candidate) => candidate.email === "admin@meetta.test",
+  );
+  assert.ok(row);
+  row.role = "student";
+  assert.equal((await getRouteNames()).status, 401);
+  row.role = "admin";
+  row.deactivatedAt = new Date();
+  assert.equal((await getRouteNames()).status, 401);
+  assert.equal(nameReads, 0);
+});
+
+test("route names: staff get every route's names, no-store", async () => {
+  for (const email of ["admin@meetta.test", "boss@meetta.test"]) {
+    await signInAs(email);
+    const response = await getRouteNames();
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(routeNamesSchema.parse(await response.json()), {
+      routes: [
+        {
+          id: "care",
+          nameEn: "Caregiver training college",
+          nameMm: "မြန်မာ",
+          active: true,
+        },
+        { id: "new_route", nameEn: "New route", nameMm: null, active: false },
+      ],
+    });
+  }
 });

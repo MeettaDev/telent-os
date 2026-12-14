@@ -16,11 +16,13 @@ import {
   previewInputSchema,
   saveCurrencyRateInputSchema,
   saveRouteSettingsInputSchema,
+  createRouteInputSchema,
+  type CreateRouteInput,
+  type CreateRouteResult,
+  type RouteNames,
   type CoverageWarning,
   type PreviewInput,
   type PreviewResult,
-  type RouteSettingsInput,
-  type RouteTagInput,
   type SaveCurrencyRateInput,
   type SaveCurrencyRateResult,
   type SaveRouteSettingsInput,
@@ -585,6 +587,10 @@ const codes = z
   .transform((list) => list ?? []);
 const routeSettingsRow = z.object({
   id: z.string(),
+  nameEn: z.string().nullable(),
+  nameMm: z.string().nullable(),
+  programType: z.string(),
+  degrees: z.array(z.string()),
   active: z.boolean(),
   educationLevels: codes,
   minTopik: amount,
@@ -636,7 +642,8 @@ const matchingUniversityRow = z.object({
 
 const settingsDbReader: SettingsReader = {
   routeSettings: (routeId) => db.$queryRaw<unknown[]>`
-    SELECT r.id, r.active, r.education_levels AS "educationLevels", r.min_topik::text AS "minTopik",
+    SELECT r.id, r.name_en AS "nameEn", r.name_mm AS "nameMm", r.program_type AS "programType",
+      r.degrees, r.active, r.education_levels AS "educationLevels", r.min_topik::text AS "minTopik",
       r.boost_goals AS "boostGoals", r.boost_fields AS "boostFields",
       r.min_grade_hs AS "minGradeHs", r.min_grade_uni AS "minGradeUni", r.sort_order AS "sortOrder",
       COALESCE((
@@ -696,6 +703,21 @@ export async function getRouteSettings(
   return row ?? null;
 }
 
+const routeNameRow = z.object({
+  id: z.string(),
+  nameEn: z.string().nullable(),
+  nameMm: z.string().nullable(),
+  active: z.boolean(),
+});
+
+/** 25.1: every route's stored names, inactive ones too, by sort order then id. */
+export async function listRouteNames(run: RunSql = runDb): Promise<RouteNames> {
+  const rows = await run(sql`
+    SELECT r.id, r.name_en AS "nameEn", r.name_mm AS "nameMm", r.active
+    FROM routes r ORDER BY r.sort_order NULLS LAST, r.id`);
+  return { routes: z.array(routeNameRow).parse(rows) };
+}
+
 /** The MMK per 1 KRW rate with its last editor; null when none is set. */
 export async function getCurrencyRate(
   reader: SettingsReader = settingsDbReader,
@@ -727,20 +749,21 @@ export async function loadMatchingCatalog(
 
 // ---- 17.2 writes and the Server Action logic (actions.ts binds it to requireStaff and the db) ----
 
-type SavedSettings = {
-  routeId: string;
-  expectedVersion: number;
-  settings: RouteSettingsInput;
-  tags: RouteTagInput[];
-  /** From the verified session, never from input. */
+/** userId comes from the verified session, never from input. */
+type SavedSettings = z.infer<typeof saveRouteSettingsInputSchema> & {
   userId: number;
 };
+type NewRoute = z.infer<typeof createRouteInputSchema> & { userId: number };
 
 export type CatalogWriter = {
-  /** All-or-nothing: settings, version bump, author and the full tag list, only at expectedVersion. */
+  /** All-or-nothing: names, program type, degrees, settings, version bump, author and the full tag list, only at expectedVersion. */
   saveRouteSettings(
     input: SavedSettings,
   ): Promise<{ version: number } | "STALE_VERSION" | "NOT_FOUND">;
+  /** 25.1: one statement for the route row and its tags; always inactive at version 1. */
+  createRoute(
+    input: NewRoute,
+  ): Promise<{ id: string; version: number } | "DUPLICATE_CODE">;
   /** Upserts MMK; returns the ISO updated_at. */
   saveCurrencyRate(perKrw: number, userId: number): Promise<string>;
 };
@@ -750,28 +773,40 @@ const saveRow = z.object({
   found: z.boolean(),
 });
 
-export const dbWriter: CatalogWriter = {
-  async saveRouteSettings({
-    routeId,
-    expectedVersion,
-    settings: s,
-    tags,
-    userId,
-  }) {
-    const tagRows = JSON.stringify(
-      tags.map((tag, position) => ({
-        label_en: tag.labelEn,
-        label_mm: tag.labelMm,
-        tone: tag.tone,
-        position,
-      })),
-    );
-    // The tags go in as text, cast once: a driver that sees a jsonb parameter would JSON-encode the string again.
-    // One statement, so it commits or fails as a whole. A concurrent save waits on the row lock,
-    // then sees the bumped version and updates nothing; the tag CTEs only run on an updated row.
-    const rows = await db.$queryRaw<unknown[]>`
+/** Tags as route_tags rows, position from the order. */
+const tagRowsJson = (tags: SavedSettings["tags"]) =>
+  JSON.stringify(
+    tags.map((tag, position) => ({
+      label_en: tag.labelEn,
+      label_mm: tag.labelMm,
+      tone: tag.tone,
+      position,
+    })),
+  );
+
+export function createSettingsWriter(run: RunSql): CatalogWriter {
+  return {
+    async saveRouteSettings({
+      routeId,
+      expectedVersion,
+      nameEn,
+      nameMm,
+      programType,
+      degrees,
+      settings: s,
+      tags,
+      userId,
+    }) {
+      const tagRows = tagRowsJson(tags);
+      // JSON goes in as text, cast once: a driver that sees a jsonb parameter would JSON-encode the string again.
+      // One statement, so it commits or fails as a whole. A concurrent save waits on the row lock,
+      // then sees the bumped version and updates nothing; the tag CTEs only run on an updated row.
+      // code and id never change.
+      const rows = await run(sql`
       WITH updated AS (
-        UPDATE routes SET active = ${s.active}, education_levels = ${s.educationLevels}::text[],
+        UPDATE routes SET name_en = ${nameEn}::text, name_mm = ${nameMm}::text,
+          program_type = ${programType}::text, degrees = ${JSON.stringify(degrees)}::text::jsonb,
+          active = ${s.active}, education_levels = ${s.educationLevels}::text[],
           min_topik = ${s.minTopik}::numeric, boost_goals = ${s.boostGoals}::text[],
           boost_fields = ${s.boostFields}::text[], min_grade_hs = ${s.minGradeHs}::text,
           min_grade_uni = ${s.minGradeUni}::text, sort_order = ${s.sortOrder}::int,
@@ -787,25 +822,72 @@ export const dbWriter: CatalogWriter = {
           AS t(label_en text, label_mm text, tone text, position int)
       )
       SELECT (SELECT version FROM updated) AS version,
-        EXISTS (SELECT 1 FROM routes WHERE id = ${routeId}) AS found`;
-    const row = saveRow.parse(z.array(z.unknown()).length(1).parse(rows)[0]);
-    if (row.version !== null) return { version: row.version };
-    return row.found ? "STALE_VERSION" : "NOT_FOUND";
-  },
-  async saveCurrencyRate(perKrw, userId) {
-    const rows = await db.$queryRaw<unknown[]>`
+        EXISTS (SELECT 1 FROM routes WHERE id = ${routeId}) AS found`);
+      const row = saveRow.parse(z.array(z.unknown()).length(1).parse(rows)[0]);
+      if (row.version !== null) return { version: row.version };
+      return row.found ? "STALE_VERSION" : "NOT_FOUND";
+    },
+    async createRoute({
+      code,
+      nameEn,
+      nameMm,
+      programType,
+      degrees,
+      settings: s,
+      tags,
+      userId,
+    }) {
+      // One statement: the tag insert runs on the inserted row, and the FK is checked at its end.
+      // matching_rule is the empty default (no app code reads it); a new route starts inactive.
+      let rows: unknown[];
+      try {
+        rows = await run(sql`
+        WITH created AS (
+          INSERT INTO routes (id, code, label_key, name_en, name_mm, program_type, degrees,
+            matching_rule, active, education_levels, min_topik, boost_goals, boost_fields,
+            min_grade_hs, min_grade_uni, sort_order, version, updated_by, updated_at)
+          VALUES (${code}, ${code}, ${`catalog.routes.${code}`}, ${nameEn}::text, ${nameMm}::text,
+            ${programType}::text, ${JSON.stringify(degrees)}::text::jsonb,
+            '{}'::jsonb, false, ${s.educationLevels}::text[], ${s.minTopik}::numeric,
+            ${s.boostGoals}::text[], ${s.boostFields}::text[], ${s.minGradeHs}::text,
+            ${s.minGradeUni}::text,
+            COALESCE(${s.sortOrder}::int, (SELECT COALESCE(max(sort_order), 0) + 1 FROM routes)),
+            1, ${userId}::int, now())
+          RETURNING id, version
+        ), added AS (
+          INSERT INTO route_tags (route_id, label_en, label_mm, tone, position)
+          SELECT c.id, t.label_en, t.label_mm, t.tone, t.position
+          FROM created c, jsonb_to_recordset(${tagRowsJson(tags)}::text::jsonb)
+            AS t(label_en text, label_mm text, tone text, position int)
+        )
+        SELECT id, version FROM created`);
+      } catch (error) {
+        // route_pkey or route_code_key: the code is taken (caught here, so a race cannot slip past).
+        if (isUniqueViolation(error)) return "DUPLICATE_CODE";
+        throw error;
+      }
+      return oneRow(
+        z.object({ id: z.string(), version: z.number().int() }),
+        rows,
+      );
+    },
+    async saveCurrencyRate(perKrw, userId) {
+      const rows = await run(sql`
       INSERT INTO currency_rates (currency, per_krw, updated_at, updated_by)
       VALUES ('MMK', ${perKrw}::numeric, now(), ${userId}::int)
       ON CONFLICT (currency) DO UPDATE
         SET per_krw = EXCLUDED.per_krw, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
-      RETURNING updated_at AS "updatedAt"`;
-    return z
-      .array(z.object({ updatedAt: z.date() }))
-      .length(1)
-      .parse(rows)[0]
-      .updatedAt.toISOString();
-  },
-};
+      RETURNING updated_at AS "updatedAt"`);
+      return z
+        .array(z.object({ updatedAt: z.date() }))
+        .length(1)
+        .parse(rows)[0]
+        .updatedAt.toISOString();
+    },
+  };
+}
+
+export const dbWriter: CatalogWriter = createSettingsWriter(runDb);
 
 /** The catalog with one route's unsaved settings and tags swapped in; null for an unknown route. */
 function applyDraft(
@@ -874,6 +956,18 @@ export function createRouteSettingsActions(deps: ActionDeps) {
         version: saved.version,
         warnings: catalog ? coverageWarnings(catalog) : [],
       };
+    },
+
+    /** 25.1 Add route: always inactive; DUPLICATE_CODE when the code (or id) is taken. */
+    async createRoute(input: CreateRouteInput): Promise<CreateRouteResult> {
+      const { userId } = await deps.requireStaff();
+      const parsed = createRouteInputSchema.safeParse(input);
+      if (!parsed.success) return { ok: false, error: "INVALID" };
+      const created = await deps.writer.createRoute({ ...parsed.data, userId });
+      if (typeof created === "string") return { ok: false, error: created };
+      // shortcut: last editor only, no history, as the 17.2 save
+      deps.log(`catalog.route_create actor=${userId} route=${created.id}`);
+      return { ok: true, ...created };
     },
 
     /** Throws on invalid answers or an unknown draft route: only a tampered client sends those. */

@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { label } from "../format";
+import { useRouteNames } from "../route-names";
 import type { ImportPreview } from "../import/types";
 import { issueText } from "./upload-text";
 
@@ -27,6 +28,7 @@ export function UploadPreviewStage({
   alreadyAdded: boolean;
 }) {
   const t = useLocale().dictionary.universityWorkspace;
+  const { routeName } = useRouteNames();
   const imp = t.import;
   const { counts } = preview;
   const stats = [
@@ -139,7 +141,7 @@ export function UploadPreviewStage({
                           </span>
                         )}
                       </TableCell>
-                      <TableCell>{label(t.routes, line.route)}</TableCell>
+                      <TableCell>{routeName(line.route)}</TableCell>
                       <TableCell className="whitespace-nowrap">
                         {line.visa ?? "—"}
                       </TableCell>

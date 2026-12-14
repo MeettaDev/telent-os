@@ -9,6 +9,7 @@ import type {
   StudentOnboarding,
 } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
+import { useRouteNames } from "@/features/universities/route-names";
 
 const dash = "—";
 
@@ -92,7 +93,7 @@ export function SavedUniversities({
 }) {
   const { dictionary } = useLocale();
   const s = dictionary.students;
-  const routes: Record<string, string> = dictionary.universityWorkspace.routes;
+  const { routes } = useRouteNames();
   return (
     <Card>
       <CardHeader className="pb-4">

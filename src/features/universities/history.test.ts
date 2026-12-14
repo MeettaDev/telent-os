@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { dictionaries } from "@/common/i18n/dictionaries";
-import { fill, historyLines } from "./history";
+import { fill, historyLines as linesOf } from "./history";
+import { buildRouteNames } from "./route-names";
 
 const dict = dictionaries.en;
+const historyLines = (
+  row: Parameters<typeof linesOf>[0],
+  dictionary: typeof dict,
+  routeNames: Record<string, string> = dictionary.universityWorkspace.routes,
+) => linesOf(row, dictionary, routeNames);
 const d = dict.universityWorkspace.detail;
 const row = (before: Record<string, unknown> | null, after: object) => ({
   before,
@@ -106,4 +112,26 @@ test("unknown keys, ids and version are skipped; amounts and dates format", () =
       after: "1 Oct 2026",
     },
   ]);
+});
+
+test("route names: the stored name wins, then the dictionary, then the code", () => {
+  const [line] = historyLines(
+    row({ routeId: "care" }, { routeId: "new_one" }),
+    dict,
+    buildRouteNames(
+      [{ id: "new_one", nameEn: "Stored name", nameMm: null }],
+      dict.universityWorkspace.routes,
+      "en",
+    ),
+  );
+  assert.equal(line.kind === "change" && line.after, "Stored name");
+  assert.equal(
+    line.kind === "change" && line.before,
+    dict.universityWorkspace.routes.care,
+  );
+  const [bare] = historyLines(
+    row({ routeId: "care" }, { routeId: "unknown_code" }),
+    dict,
+  );
+  assert.equal(bare.kind === "change" && bare.after, "unknown_code");
 });

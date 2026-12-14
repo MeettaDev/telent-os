@@ -69,6 +69,8 @@ const shorten = (text: string) =>
 export function historyLines(
   row: Pick<CatalogHistoryRow, "before" | "after">,
   dictionary: Dictionary,
+  /** Route names by id (stored names over the dictionary); pass the dictionary names when there are no stored ones. */
+  routeNames: Readonly<Record<string, string>>,
 ): HistoryLine[] {
   const t = dictionary.universityWorkspace;
   const d = t.detail;
@@ -82,7 +84,7 @@ export function historyLines(
     const maps = {
       region: t.region,
       ownership: t.ownership,
-      routes: t.routes,
+      routes: routeNames,
       degrees: t.degrees,
       fields: t.fields,
     };

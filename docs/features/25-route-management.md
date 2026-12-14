@@ -55,6 +55,19 @@ Names come from dictionaries keyed by route id, not from the database: telent-os
 4. **Not in scope (closed sets that treat a new route as "other"):** the Students route groups (E-7-M, Root, Caregiver, Other: a new route counts under Other), the Employers route lists and chips (the database allows employers on four routes only), the one-time catalog import settings. Each is listed in the history entry as a follow-up if staff want them.
 5. **Languages:** only English and Myanmar are stored. Mobile Korean keeps the dictionary text for the nine routes and falls back to the English stored name for a new one.
 
+**Base commits:** telent-os `43ea1e1` (`dev`, after 24.1), meetta-v3 `ac37ece`. SQL applied 2026-12-14 (user's go).
+
+**Files (one editor each):**
+
+| Owner | Files |
+|---|---|
+| backend (telent-os) | `src/lib/server/catalog.ts` + test (names read for every route, `createRoute`, identity fields on the 17.2 save), `src/features/universities/catalog-schemas.ts` + test, `catalog-routes.ts` + test, `actions.ts` + tests, new `src/app/api/universities/route-names/route.ts`, `GET /api/universities/routes/[routeId]` (adds names, program type, degrees), `prisma/schema.prisma` (already holds `name_en`, `name_mm`) |
+| backend (meetta-v3) | done 2026-12-14: recommendations and consultation payloads, `routeTitle`, plan cards |
+| ux | new `src/features/universities/route-names.ts` (the hook) and its `queries.ts` entry, Add route dialog and the edit fields in `RouteSettingsView.tsx`, `RoutesView.tsx` (Add route button), every site in the inventory switched to the hook (Universities, Students, Task templates, Programs Route filter and `ProgramDialog` route select), dictionary keys `universityWorkspace.routeEditor.*` |
+| ui | look only: screenshots of `/routes`, the Add dialog and the edit page at 1280 and 375 px |
+
+24.1 owns `/programs` and `UniversityDetail.tsx` until its UAT ends: 25.1 touches them only to switch the route-name lookup to the hook.
+
 **Build must list:** every catalog read in both repos that shows a route name (`query_graph` callers of `label_key`) and switch it to the name helper.
 
 **Access:** every staff member (`admin`, `super_admin`); `requireStaff()`; zod validation; unique `code` check; optimistic `version` as in 17.2. No delete.

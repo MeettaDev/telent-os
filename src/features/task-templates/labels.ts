@@ -148,6 +148,8 @@ export function describeWarning(
   w: Warning | PlanMismatch,
   applies: Applies,
   dictionary: Dictionary,
+  /** Route names by id (stored names over the dictionary); pass the dictionary names when there are no stored ones. */
+  routeNames: object,
 ) {
   const t = dictionary.taskTemplates.labels.warning;
   if (w.code === "PAPER_NEVER_SHOWS") return t.paperNeverShows;
@@ -156,12 +158,12 @@ export function describeWarning(
       .replace("{ref}", t.ref[w.ref])
       .replace("{name}", () =>
         w.ref === "route"
-          ? label(dictionary.universityWorkspace.routes, w.expected)
+          ? label(routeNames, w.expected)
           : w.expected,
       );
   const filter = applies[w.filter];
   const name = filter
-    ? referenceName(filter, w.ref, dictionary.universityWorkspace.routes)
+    ? referenceName(filter, w.ref, routeNames)
     : w.id;
   return t[w.reason]
     .replace("{ref}", t.ref[w.ref])

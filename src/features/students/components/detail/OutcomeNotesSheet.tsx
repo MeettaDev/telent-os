@@ -18,13 +18,13 @@ import type {
   StudentDetail,
 } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
+import { useRouteNames } from "@/features/universities/route-names";
 import { RecordOutcomeSheet } from "./RecordOutcomeSheet";
 
 function OutcomeRow({ entry }: { entry: OutcomeEntry }) {
   const { dictionary } = useLocale();
   const t = dictionary.outcomeNotes;
-  const routeNames: Record<string, string> =
-    dictionary.universityWorkspace.routes;
+  const { routes: routeNames } = useRouteNames();
   const outcomes: Record<string, string> = dictionary.recordOutcome.outcomes;
   const stamp = (iso: string) =>
     yangonDay(iso) + " · " + yangonTime(iso);

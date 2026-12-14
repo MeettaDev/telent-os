@@ -41,6 +41,7 @@ import {
 } from "../catalog-schemas";
 import { formatDate, label } from "../format";
 import { invalidateUniversity, usePrograms } from "../queries";
+import { useRouteNames, useRouteOptions } from "../route-names";
 import { ProgramDialog } from "./ProgramDialog";
 
 const filters: ProgramFilter[] = ["all", "needsCheck", "noFields", "retired"];
@@ -152,10 +153,8 @@ export function ProgramsView() {
     setRetireOpen(false);
   }
 
-  const routeOptions = Object.entries(t.routes).map(([value, text]) => ({
-    value,
-    label: text,
-  }));
+  const { options: routeOptions } = useRouteOptions(null, true);
+  const { routeName } = useRouteNames();
   const visaOptions = visas.map((v) => ({ value: v.id, label: v.code }));
   const visaCode = (id: string | null) =>
     id ? (visas.find((v) => v.id === id)?.code ?? id) : "—";
@@ -358,7 +357,7 @@ export function ProgramsView() {
                               {row.universityNameKo || "—"}
                             </p>
                           </TableCell>
-                          <TableCell className="min-w-44">{label(t.routes, row.routeId)}</TableCell>
+                          <TableCell className="min-w-44">{routeName(row.routeId)}</TableCell>
                           <TableCell>{visaCode(row.visaId)}</TableCell>
                           <TableCell>{label(t.degrees, row.degree)}</TableCell>
                           <TableCell className="min-w-44 max-w-56 wrap-anywhere">

@@ -2,6 +2,7 @@
 
 import { Fragment } from "react";
 import { Badge } from "@/components/ui/badge";
+import { useRouteNames } from "@/features/universities/route-names";
 import { useLocale } from "@/providers/locale-provider";
 import { referenceName, type Reference } from "../labels";
 import type { Applies, Warning } from "../schemas";
@@ -20,7 +21,7 @@ export function AppliesTo({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.taskTemplates.labels;
-  const routes = dictionary.universityWorkspace.routes;
+  const { routes } = useRouteNames();
   if (applies.length === 0)
     return (
       <span className="whitespace-nowrap text-muted-foreground">

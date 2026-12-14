@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   catalogUniversityHistoryPageSchema,
+  createRouteInputSchema,
   historyQuerySchema,
   programListQuerySchema,
+  routeProgramTypes,
+  saveRouteSettingsInputSchema,
   saveUniversityInputSchema,
   universityFieldsSchema,
 } from "./catalog-schemas";
@@ -248,4 +251,144 @@ test("programListQuerySchema: bad values fall back instead of failing", () => {
       filter: "all",
     },
   );
+});
+
+// 25.1: route identity (names, program type, degrees) on add and on the 17.2 save.
+
+const routeSettings = {
+  active: true,
+  educationLevels: ["hs_grad"],
+  minTopik: null,
+  boostGoals: [],
+  boostFields: [],
+  minGradeHs: null,
+  minGradeUni: null,
+  sortOrder: null,
+};
+const identity = {
+  nameEn: "Caregiver training college",
+  nameMm: "စောင့်ရှောက်သူ သင်တန်းကောလိပ်",
+  programType: "caregiver",
+  degrees: ["associate"],
+};
+const newRoute = (patch: Record<string, unknown> = {}) =>
+  createRouteInputSchema.safeParse({
+    code: "care_2",
+    ...identity,
+    settings: routeSettings,
+    tags: [],
+    ...patch,
+  });
+const savedRoute = (patch: Record<string, unknown> = {}) =>
+  saveRouteSettingsInputSchema.safeParse({
+    routeId: "care",
+    expectedVersion: 1,
+    ...identity,
+    settings: routeSettings,
+    tags: [],
+    ...patch,
+  });
+
+test("route names are trimmed; an empty Myanmar name is null; English is required", () => {
+  for (const parse of [newRoute, savedRoute]) {
+    const padded = parse({ nameEn: "  Care  ", nameMm: "\tမြန်မာ " });
+    assert.ok(padded.success);
+    assert.deepEqual(
+      [padded.data.nameEn, padded.data.nameMm],
+      ["Care", "မြန်မာ"],
+    );
+    for (const nameMm of ["", "   ", null]) {
+      const blank = parse({ nameMm });
+      assert.ok(blank.success, JSON.stringify(nameMm));
+      assert.equal(blank.data.nameMm, null);
+    }
+    const max = parse({ nameEn: "x".repeat(120), nameMm: "မ".repeat(120) });
+    assert.ok(max.success);
+  }
+});
+
+test("route names: empty, too long, a line break, or Myanmar only without English are refused", () => {
+  const bad: Record<string, unknown>[] = [
+    { nameEn: "" },
+    { nameEn: "   " },
+    { nameEn: null },
+    { nameEn: undefined },
+    { nameEn: "x".repeat(121) },
+    { nameEn: "two\nlines" },
+    { nameEn: "two\rlines" },
+    { nameMm: "မ".repeat(121) },
+    { nameMm: "two\nlines" },
+    { nameEn: "", nameMm: "မြန်မာ" },
+    { nameEn: null, nameMm: "မြန်မာ" },
+  ];
+  for (const patch of bad) {
+    assert.equal(
+      newRoute(patch).success,
+      false,
+      `add ${JSON.stringify(patch)}`,
+    );
+    assert.equal(
+      savedRoute(patch).success,
+      false,
+      `save ${JSON.stringify(patch)}`,
+    );
+  }
+});
+
+test("program type is one of the six in use; degrees are 1 to 5 known codes, deduplicated", () => {
+  for (const programType of routeProgramTypes)
+    assert.ok(newRoute({ programType }).success, programType);
+  for (const programType of ["", "Caregiver", "e7m", null])
+    assert.equal(newRoute({ programType }).success, false, String(programType));
+  const deduped = newRoute({ degrees: ["master", "phd", "master"] });
+  assert.ok(deduped.success);
+  assert.deepEqual(deduped.data.degrees, ["master", "phd"]);
+  for (const degrees of [[], ["diploma"], "associate", null])
+    assert.equal(newRoute({ degrees }).success, false, JSON.stringify(degrees));
+});
+
+test("route code: a lowercase letter, then lowercase letters, digits or _, at most 30", () => {
+  for (const code of ["a", "care_2", "e7m", "x".repeat(30)])
+    assert.ok(newRoute({ code }).success, code);
+  for (const code of [
+    "",
+    "Care",
+    "CARE",
+    "2care",
+    "_care",
+    "care-2",
+    " care",
+    "care ",
+    "x".repeat(31),
+    "ca re",
+    null,
+  ])
+    assert.equal(newRoute({ code }).success, false, String(code));
+});
+
+test("a new route ignores any active value the client sends", () => {
+  const parsed = newRoute({ settings: { ...routeSettings, active: true } });
+  assert.ok(parsed.success);
+  assert.equal("active" in parsed.data.settings, false);
+});
+
+test("route names refuse tabs and other control, bidi and zero-width characters", () => {
+  for (const value of [
+    "a\u202Eb",
+    "a\tb",
+    "a\u200Bb",
+    "a\u2066b",
+    "a\u0000b",
+  ]) {
+    assert.equal(
+      newRoute({ nameEn: value }).success,
+      false,
+      JSON.stringify(value),
+    );
+    assert.equal(
+      savedRoute({ nameMm: value }).success,
+      false,
+      JSON.stringify(value),
+    );
+  }
 });

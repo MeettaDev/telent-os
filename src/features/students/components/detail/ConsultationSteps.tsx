@@ -11,6 +11,7 @@ import {
 import type { OutcomeEntry } from "@/features/students/types/detail";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
+import { useRouteNames } from "@/features/universities/route-names";
 
 type Props = {
   booking: { startsAt: string; mode: "office" | "online" } | null;
@@ -167,7 +168,7 @@ export function ConsultationSteps({
   const day = (iso: string) => yangonDay(iso);
   const modes = { online: d.steps.online, office: d.steps.office };
   const outcomes: Record<string, string> = dictionary.recordOutcome.outcomes;
-  const routes: Record<string, string> = dictionary.universityWorkspace.routes;
+  const { routes } = useRouteNames();
 
   // The open booking's time, else the completed booking's time.
   const slot = booking ?? completed;

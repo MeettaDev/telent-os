@@ -27,6 +27,7 @@ import {
   type RouteDraft,
 } from "../catalog-schemas";
 import { label } from "../format";
+import { useRouteNames } from "../route-names";
 import { CheckboxGroup } from "./CheckboxGroup";
 
 type MatchAnswersInput = PreviewInput["answers"];
@@ -59,6 +60,7 @@ export function RoutePreview({
   warningText: (warning: CoverageWarning) => string;
 }) {
   const { dictionary, locale } = useLocale();
+  const { routeName } = useRouteNames();
   const t = dictionary.universityWorkspace;
   const [answers, setAnswers] = useState<MatchAnswersInput>({
     edu: "hs_grad",
@@ -235,7 +237,7 @@ export function RoutePreview({
             {result?.routes.map((route, index) => (
               <li key={route.id} className="rounded-xl border bg-card p-3">
                 <p className="font-semibold wrap-anywhere">
-                  {index + 1}. {label(t.routes, route.id)}
+                  {index + 1}. {routeName(route.id)}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {route.pills.map((pill, i) => (

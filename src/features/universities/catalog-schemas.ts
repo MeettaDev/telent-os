@@ -311,10 +311,70 @@ const routeIdSchema = z.string().min(1).max(100);
 /** Tags in display order; the server sets position from the order. */
 const tagsInput = z.array(routeTagInputSchema).max(10);
 
+/** university_programs.degree values in use; also routes.degrees (25.1). */
+export const degreeCodes = [
+  "associate",
+  "bachelor",
+  "master",
+  "phd",
+  "language",
+] as const;
+
+// 25.1 route identity. Rules match the routes_name_en_ok / routes_name_mm_ok /
+// routes_name_en_first / routes_code_format CHECKs (zod trims more whitespace than btrim does).
+/** routes.program_type values in use (the nine routes, 2026-12-14). */
+export const routeProgramTypes = [
+  "caregiver",
+  "E-7-M",
+  "root",
+  "metro",
+  "general",
+  "GKS",
+] as const;
+export const routeProgramTypeSchema = z.enum(routeProgramTypes);
+/** routes.code (and id): typed once on add, read-only after. */
+export const ROUTE_CODE_PATTERN = /^[a-z][a-z0-9_]{0,29}$/;
+/** Characters a route name may not hold: control (incl. CR/LF and tab), bidi and zero-width. No g flag, so test() keeps no state. */
+export const ROUTE_NAME_FORBIDDEN =
+  /[\p{Cc}\u200B-\u200F\u202A-\u202E\u2066-\u2069]/u;
+const routeName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  // Stricter than the SQL CHECKs (they refuse only CR/LF): no control, bidi or zero-width characters.
+  .refine((value) => !ROUTE_NAME_FORBIDDEN.test(value));
+const routeIdentity = {
+  nameEn: routeName,
+  /** Blank = null; mobile then shows the English name. */
+  nameMm: z
+    .string()
+    .nullable()
+    .transform((value) => value?.trim() || null)
+    .pipe(routeName.nullable()),
+  programType: routeProgramTypeSchema,
+  degrees: z
+    .array(z.enum(degreeCodes))
+    .min(1)
+    .transform((list) => [...new Set(list)]),
+};
+
 export const saveRouteSettingsInputSchema = z.object({
   routeId: routeIdSchema,
   expectedVersion: z.int32().min(1),
+  ...routeIdentity,
   settings: routeSettingsInputSchema,
+  tags: tagsInput,
+});
+
+/**
+ * 25.1 Add route. The server sets id = code, label_key, matching_rule = {}, version 1 and
+ * active = false (an active value sent here is dropped). sortOrder null = after the last route.
+ */
+export const createRouteInputSchema = z.object({
+  code: z.string().regex(ROUTE_CODE_PATTERN),
+  ...routeIdentity,
+  settings: routeSettingsInputSchema.omit({ active: true }),
   tags: tagsInput,
 });
 
@@ -355,9 +415,28 @@ export const routeTagSchema = z.object({
   position: z.number().int(),
 });
 
+/** GET /api/universities/route-names: every route, active or not, by sort order then id. */
+export const routeNamesSchema = z.object({
+  routes: z.array(
+    z.object({
+      id: z.string(),
+      /** null = not set; show the dictionary name, then the code. */
+      nameEn: z.string().nullable(),
+      nameMm: z.string().nullable(),
+      active: z.boolean(),
+    }),
+  ),
+});
+
 /** GET /api/universities/routes/[routeId]. */
 export const routeSettingsSchema = z.object({
   id: z.string(),
+  nameEn: z.string().nullable(),
+  nameMm: z.string().nullable(),
+  /** Stored text; routeProgramTypes for every route saved by staff. */
+  programType: z.string(),
+  /** degreeCodes, in stored order. */
+  degrees: z.array(z.string()),
   active: z.boolean(),
   educationLevels: z.array(z.string()),
   minTopik: z.number().nullable(),
@@ -403,6 +482,12 @@ export type CoverageWarning = z.infer<typeof coverageWarningSchema>;
 export type SaveRouteSettingsResult =
   | { ok: true; version: number; warnings: CoverageWarning[] }
   | { ok: false; error: "STALE_VERSION" | "INVALID" | "NOT_FOUND" };
+export type CreateRouteInput = Loose<z.input<typeof createRouteInputSchema>>;
+export type CreateRouteResult =
+  | { ok: true; id: string; version: number }
+  | { ok: false; error: "INVALID" | "DUPLICATE_CODE" };
+export type RouteNames = z.infer<typeof routeNamesSchema>;
+export type RouteProgramType = z.infer<typeof routeProgramTypeSchema>;
 export type SaveCurrencyRateResult =
   { ok: true; updatedAt: string } | { ok: false; error: "INVALID" };
 /** previewRecommendations: the routes a student with these answers gets, plus coverage warnings. */
@@ -418,14 +503,6 @@ export type CurrencyRate = NonNullable<z.infer<typeof currencyRateSchema>>;
 // and text that is only spaces counts as empty (null).
 
 export const ownershipSchema = z.enum(["public", "private"]);
-/** university_programs.degree values in use. */
-export const degreeCodes = [
-  "associate",
-  "bachelor",
-  "master",
-  "phd",
-  "language",
-] as const;
 /** Field codes a program can list; "any" is stored as no rows. */
 export const programFieldCodes = fieldCodes.filter(
   (code) => code !== "any",

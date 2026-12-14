@@ -8,6 +8,7 @@ import { taskTemplateKeys } from "@/features/task-templates/queries";
 import {
   catalogRoutePageSchema,
   currencyRateSchema,
+  routeNamesSchema,
   routeSettingsSchema,
   catalogUniversityPageSchema,
   catalogUniversitySchema,
@@ -45,6 +46,8 @@ export const universityKeys = {
   /** Every page of the routes list. */
   routesAll: () => [...universityKeys.all, "routes"] as const,
   route: (id: string) => [...universityKeys.all, "route", id] as const,
+  /** Every route's stored names (all routes, active or not). */
+  routeNames: () => [...universityKeys.all, "route-names"] as const,
   rate: () => [...universityKeys.all, "rate"] as const,
   departments: () => [...universityKeys.all, "departments"] as const,
   programs: (params: ProgramListQuery) =>
@@ -53,10 +56,11 @@ export const universityKeys = {
   programsAll: () => [...universityKeys.all, "programs"] as const,
 };
 
-/** After a route save: the route and the routes list (active, education, counts). */
+/** After a route save or create: the route, the routes list (active, education, counts) and the route names. */
 export function invalidateRoute(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({ queryKey: universityKeys.route(id) });
   void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
+  void queryClient.invalidateQueries({ queryKey: universityKeys.routeNames() });
   // A route turned on or off changes the task-template picker's suggestions.
   void queryClient.invalidateQueries({
     queryKey: taskTemplateKeys.catalogOptions(),
@@ -245,6 +249,24 @@ export function useRouteSettings(id: string) {
         queryClient,
         `/api/universities/routes/${encodeURIComponent(id)}`,
         routeSettingsSchema,
+      ),
+  });
+}
+
+/** GET /api/universities/route-names: every route's stored names, for every place that shows a route name. */
+export function useRouteNameRows() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...cached,
+    // Fresh for a minute, and refetched on focus: another staff member's rename shows without a hard reload.
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    queryKey: universityKeys.routeNames(),
+    queryFn: () =>
+      getJson(
+        queryClient,
+        "/api/universities/route-names",
+        routeNamesSchema,
       ),
   });
 }

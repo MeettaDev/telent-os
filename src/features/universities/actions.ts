@@ -7,9 +7,14 @@ import {
   dbWriter,
   loadMatchingCatalog,
 } from "@/lib/server/catalog";
-import { createImportActions, dbImportStore } from "@/lib/server/catalog-import";
+import {
+  createImportActions,
+  dbImportStore,
+} from "@/lib/server/catalog-import";
 import { requireStaff } from "@/lib/server/staff";
 import type {
+  CreateRouteInput,
+  CreateRouteResult,
   PreviewInput,
   PreviewResult,
   RetireProgramInput,
@@ -46,11 +51,21 @@ const edit = createCatalogEditActions({
   log: (line) => console.info(line),
 });
 
-/** Any staff member. STALE_VERSION when the route changed since expectedVersion; nothing is written then. */
+/** Any staff member. Names, program type, degrees, settings and tags in one versioned write; code never changes. STALE_VERSION when the route changed since expectedVersion; nothing is written then. */
 export async function saveRouteSettings(
   input: SaveRouteSettingsInput,
 ): Promise<SaveRouteSettingsResult> {
   return run.saveRouteSettings(input);
+}
+
+/**
+ * Any staff member. Adds a route with id = code, always inactive at version 1 (any active value
+ * is dropped). DUPLICATE_CODE when the code is taken.
+ */
+export async function createRoute(
+  input: CreateRouteInput,
+): Promise<CreateRouteResult> {
+  return run.createRoute(input);
 }
 
 /** Any staff member. Matching on the live catalog with the unsaved draft applied; writes nothing. */
