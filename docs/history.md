@@ -9,6 +9,13 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Grill checklist: "Device UAT setup": device, a build that talks to the dev server, test account, checked during the build (the UAT 27 sign-up never reached the dev database).
 - The UAT's lessons are added when it runs.
 
+## 2026-12-15 — 28.1 Skip for now (admin)
+
+- Documents card (`StageTasksCard.tsx`): a TOPIK or Bank balance row that isn't completed has a Skip for now / Undo skip pill (pill choice `actionsFor` in `stage-tasks.ts`; Open review sits beside it when a send exists), a "Skipped for now" badge and "by {name} · {date}"; confirm dialog `SkipLongTermDialog.tsx` (its mutation lives in the file; the dialog keeps the action and event id from when it opened); Activity lines for skip and undo.
+- Server: `long-term-skip.ts` + `students/long-term-actions.ts` (`skipLongTermTask`, `undoLongTermSkip`: staff only, active-checklist task of the student, journey lock, READ_ONLY for a deactivated student, replay on request id and actor, STALE on `expectedEventId`, log line with ids). `readChecklist` reads the skipped keys (the review loader now uses it); open tasks are no longer re-gated on their own prerequisites; the visa move back and every stage write go through `laterStage`. Behaviour change: a replacement plan that adds a required Documents task no longer moves a student back from Application or later (stage never moves back).
+- Checks: typecheck, lint (one old warning), 1990 tests (1840 pass, 0 fail), `REVIEW_DB_TEST=1` skip test rolled back; build passed on a clean copy of HEAD plus these files. Security nothing blocking; edge-cases 2 blocking (pills hidden behind Open review, open dialog following live data), both fixed and rechecked; ui widened the action column for Myanmar. Signed-in checks on UAT Student 4 (1868): 8 permanent skip/undo rows, both tasks end un-skipped.
+- Next: 28.2 detail pages and staff entries.
+
 ## 2026-12-15 — Area 27 review fixes (edge-cases area review)
 
 - Nothing blocking. Cleanups in the area's own files: writers hand the sender every row they inserted or replayed and the sender's read (`notified`, actor, student) is the one push rule; one `push` dependency per writer (`afterPush`); `dataPushMessage` and `EXPIRY_MS` shared in `fcm-send.ts` (announcement messages unchanged); `removeGoneTokens` in new `device-tokens.ts`; `errorCodeToken` in `pg-errors.ts`; `useTaskReminderInfo` lost its unused `enabled`. Drift test: `student-push-text.fixture.json` mirrors meetta-v3 `en.json` `notifications.events` (twin test in meetta-v3).

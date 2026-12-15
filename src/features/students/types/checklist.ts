@@ -66,6 +66,19 @@ export const latestAttemptSchema = z.object({
   decidedAt: z.string().nullable(),
 });
 
+/** 28.1: the long-term tasks staff can skip for now (exact keys). */
+export const longTermTaskKeys = ["topik", "bank-balance"] as const;
+export type LongTermTaskKey = (typeof longTermTaskKeys)[number];
+
+/**
+ * 28.1 (staff only): the journey's newest task_skip_events row for this task key. `lastEventId` is
+ * the action's expectedEventId; `skipped` is set while that row is a skip (its time and staff name).
+ */
+export const taskSkipSchema = z.object({
+  lastEventId: z.string().nullable(),
+  skipped: z.object({ at: z.string(), byName: z.string() }).nullable(),
+});
+
 export const checklistTaskSchema = z.object({
   id: z.string(),
   taskKey: z.string(),
@@ -78,6 +91,8 @@ export const checklistTaskSchema = z.object({
   steps: z.array(checklistStepSchema),
   /** Null when no review step of the task has an attempt. */
   latestAttempt: latestAttemptSchema.nullable(),
+  /** 28.1: set on `topik` and `bank-balance` only; null on every other task. */
+  skip: taskSkipSchema.nullable(),
 });
 
 export const studentChecklistSchema = z.object({
@@ -107,6 +122,7 @@ export type ChecklistView = (typeof checklistViews)[number];
 export type ChecklistContent = z.infer<typeof checklistContentSchema>;
 export type ChecklistPaper = z.infer<typeof checklistPaperSchema>;
 export type ChecklistTask = z.infer<typeof checklistTaskSchema>;
+export type TaskSkip = z.infer<typeof taskSkipSchema>;
 export type LatestAttempt = z.infer<typeof latestAttemptSchema>;
 export type StudentChecklist = z.infer<typeof studentChecklistSchema>;
 export type StudentChecklistPage = z.infer<typeof studentChecklistPageSchema>;

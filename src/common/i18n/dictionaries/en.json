@@ -3611,6 +3611,27 @@
           "failed": "Couldn't send the reminder. Try again."
         }
       },
+      "skip": {
+        "pill": "Skip for now",
+        "undoPill": "Undo skip",
+        "badge": "Skipped for now",
+        "by": "by {name} · {date}",
+        "skipTitle": "Skip {task} for now?",
+        "skipBody": "University application can open without it. {name} can still finish {task}, and you can undo this.",
+        "skipConfirm": "Skip for now",
+        "undoTitle": "Undo skip for {task}?",
+        "undoBody": "Anything already open stays open.",
+        "undoConfirm": "Undo skip",
+        "cancel": "Cancel",
+        "saving": "Saving…",
+        "skipDone": "Skipped for now",
+        "undoDone": "Skip undone",
+        "errors": {
+          "conflict": "Someone already did this",
+          "readOnly": "This student is deactivated.",
+          "failed": "Couldn't save. Try again."
+        }
+      },
       "view": "View",
       "opensOn": "Opens {date}"
     },
@@ -3664,7 +3685,10 @@
     "by": "{line} · {name}",
     "ownerChanged": "Owner: {from} → {to}",
     "ownerUnassigned": "Unassigned",
-    "ownerDeactivated": "Unassigned (staff deactivated)"
+    "ownerDeactivated": "Unassigned (staff deactivated)",
+    "taskSkipped": "Skipped {task} for now",
+    "taskSkipUndone": "Undid skip: {task}",
+    "taskTitles": {"topik": "TOPIK", "bank-balance": "Bank balance"}
   },
   "detailBanner": {
     "noJourney": "No active journey",

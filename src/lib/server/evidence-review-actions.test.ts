@@ -1115,3 +1115,21 @@ test("27.1 a failing stored-row lookup on a papers-close replay keeps the replay
   assert.equal(w.sent.length, 6);
   assert.deepEqual(w.pushed, [pushOf("note-1")]);
 });
+
+test("28.1 approve while TOPIK and Bank are skipped: University application opens and the stage moves to Application", async () => {
+  checklist.tasks[2].status = "completed";
+  checklist.steps[2].status = "completed";
+  const open = (id: string, key: string) => ({
+    id, key, stage: "documents" as const, required: true, completion: "children", prerequisites: needs("plan-confirmed"), status: "current" as const,
+  });
+  checklist.tasks.push(open("T-topik", "topik"), open("T-bank", "bank-balance"));
+  checklist.tasks[3].prerequisites = needs("plan-confirmed", "passport-copy", "photo-x2", "topik", "bank-balance");
+  checklist.skipped = ["topik", "bank-balance"];
+  assert.equal((await decide(approve())).ok, true);
+  const [w] = writes;
+  assert.deepEqual(w.tasks, [
+    { id: "T-passport", status: "completed" },
+    { id: "T-ua", status: "current" },
+  ]);
+  assert.equal(w.currentStage, "application");
+});

@@ -18,24 +18,35 @@ const noOutcome: OutcomeOf = () => null;
 
 /**
  * A prerequisite is met when its key is completed (and, when it names an outcome, that key's
- * outcome equals it exactly), or when the key is not in this checklist at all.
+ * outcome equals it exactly), or when the key is not in this checklist at all, or (28.1) when the
+ * key is a skipped task key that isn't completed (an outcome on it too; a completed key is never skipped).
  */
 export function prerequisitesMet(
   prerequisites: readonly Prerequisite[],
   completed: ReadonlySet<string>,
   present: ReadonlySet<string>,
   outcomeOf: OutcomeOf = noOutcome,
+  skipped: ReadonlySet<string> = new Set(),
 ): boolean {
   return prerequisites.every(
     ({ key, outcome }) =>
-      !present.has(key) || (completed.has(key) && (outcome === undefined || outcomeOf(key) === outcome)),
+      !present.has(key) ||
+      (completed.has(key) ? outcome === undefined || outcomeOf(key) === outcome : skipped.has(key)),
   );
 }
 
-/** The first stage holding a required task that isn't completed; `study` when there is none (06.2). */
-export function currentStageOf(tasks: readonly { stage: Stage; required: boolean; status: string }[]): Stage {
+/**
+ * The first stage holding a required task that isn't completed and isn't skipped (28.1, by task key);
+ * `study` when there is none (06.2).
+ */
+export function currentStageOf(
+  tasks: readonly { key?: string; stage: Stage; required: boolean; status: string }[],
+  skipped: ReadonlySet<string> = new Set(),
+): Stage {
   const open = JOURNEY_STAGES.find((stage) =>
-    tasks.some((t) => t.stage === stage && t.required && t.status !== 'completed'),
+    tasks.some(
+      (t) => t.stage === stage && t.required && t.status !== 'completed' && !(t.key !== undefined && skipped.has(t.key)),
+    ),
   );
   return open ?? 'study';
 }
@@ -54,7 +65,8 @@ type Row = {
 };
 export type ChecklistTask = Row & { stage: Stage };
 export type ChecklistStep = Row & { taskId: string; parentId: string | null };
-export type Checklist = { tasks: ChecklistTask[]; steps: ChecklistStep[] };
+/** `skipped`: the journey's skipped task keys (28.1, newest task_skip_events row is 'skip'); settle and unlockAll read it, every rule here carries it. */
+export type Checklist = { tasks: ChecklistTask[]; steps: ChecklistStep[]; skipped?: readonly string[] };
 
 /**
  * A "children" row's status from its required children: completed when all are completed;
@@ -75,9 +87,7 @@ function fromChildren(children: readonly Row[], current: WorkflowStatus): Workfl
 
 /**
  * After step `stepId` changed status: its "children" parents (bottom-up) and its task take their
- * status from their children. With `unlock`, every locked task whose prerequisites are met, and
- * every locked step whose parent is open and whose prerequisites are met, becomes current.
- * opensAt never holds a step back here (display and action gate only). Returns a new checklist.
+ * status from their children. With `unlock`, then the unlock pass (unlockAll). Returns a new checklist.
  */
 export function settle(
   list: Checklist,
@@ -100,23 +110,34 @@ export function settle(
   if (owner?.completion === 'children')
     owner.status = fromChildren(steps.filter((s) => s.taskId === owner.id && s.parentId === null), owner.status);
 
-  if (unlock) {
-    const present = new Set([...tasks, ...steps].map((r) => r.key));
-    const completed = new Set([...tasks, ...steps].filter((r) => r.status === 'completed').map((r) => r.key));
-    const statusById = (id: string) => (tasks.find((t) => t.id === id) ?? steps.find((s) => s.id === id))?.status;
-    let opened = true;
-    while (opened) {
-      opened = false;
-      for (const r of [...tasks, ...steps]) {
-        if (r.status !== 'locked') continue;
-        const parent = 'taskId' in r ? statusById(r.parentId ?? r.taskId) : 'current';
-        if (parent === 'locked' || !prerequisitesMet(r.prerequisites, completed, present, outcomeOf)) continue;
-        r.status = 'current';
-        opened = true;
-      }
+  return unlock ? unlockAll({ ...list, tasks, steps }, { outcomeOf }) : { ...list, tasks, steps };
+}
+
+/**
+ * The unlock pass with no changed step (28.1 skip): every locked task whose prerequisites are met
+ * (skipped keys count as met), and every locked step whose parent is open and whose prerequisites
+ * are met, becomes current, until nothing more opens. opensAt never holds a step back here (display
+ * and action gate only). Returns a new checklist.
+ */
+export function unlockAll(list: Checklist, { outcomeOf = noOutcome }: { outcomeOf?: OutcomeOf }): Checklist {
+  const tasks = list.tasks.map((t) => ({ ...t }));
+  const steps = list.steps.map((s) => ({ ...s }));
+  const present = new Set([...tasks, ...steps].map((r) => r.key));
+  const completed = new Set([...tasks, ...steps].filter((r) => r.status === 'completed').map((r) => r.key));
+  const skipped = new Set(list.skipped);
+  const statusById = (id: string) => (tasks.find((t) => t.id === id) ?? steps.find((s) => s.id === id))?.status;
+  let opened = true;
+  while (opened) {
+    opened = false;
+    for (const r of [...tasks, ...steps]) {
+      if (r.status !== 'locked') continue;
+      const parent = 'taskId' in r ? statusById(r.parentId ?? r.taskId) : 'current';
+      if (parent === 'locked' || !prerequisitesMet(r.prerequisites, completed, present, outcomeOf, skipped)) continue;
+      r.status = 'current';
+      opened = true;
     }
   }
-  return { tasks, steps };
+  return { ...list, tasks, steps };
 }
 
 /**
@@ -148,7 +169,7 @@ export function relock(
     if (t.completion !== 'children' || t.status === 'locked') continue;
     t.status = fromChildren(steps.filter((s) => s.taskId === t.id && s.parentId === null), 'current');
   }
-  return { tasks, steps };
+  return { ...list, tasks, steps };
 }
 
 /** Steps a TOPIK retake locks again (Register goes current). */

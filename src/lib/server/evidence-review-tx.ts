@@ -19,7 +19,7 @@ import { insertedNotificationId } from "./notifications";
 import { dbTransact, type RunSql } from "./sql";
 import { assertStudentActive } from "./student-active";
 import { fillPlaceholders } from "./student-checklist";
-import { checklistTopikTarget, latestRecord, outcomesOf } from "./step-records";
+import { checklistTopikTarget, latestRecord, outcomesOf, readChecklist } from "./step-records";
 import { loadVisaFacts, type VisaAttempt, type VisaFacts } from "./visa-papers";
 
 // decideSubmission's transaction seam (07.2, 08.3): the rows it reads under the journey lock and
@@ -188,17 +188,6 @@ const sql = Prisma.sql;
 const json = (value: unknown) => sql`${JSON.stringify(value)}::jsonb`;
 const completedAt = sql`CASE WHEN x.status = 'completed' THEN COALESCE(r.completed_at, now()) END`;
 
-const checklistRow = z.object({
-  id: z.string(),
-  key: z.string(),
-  required: z.boolean(),
-  completion: z.string(),
-  prerequisites: z.array(
-    z.object({ key: z.string(), outcome: z.string().optional() }).loose(),
-  ),
-  status: z.enum(workflowStatuses),
-});
-
 /** The SQL for one transaction. To prove it by hand, run it on Neon and throw at the end. */
 export function sqlDecideTx(run: RunSql): DecideTx {
   return {
@@ -282,32 +271,8 @@ export function sqlDecideTx(run: RunSql): DecideTx {
         ORDER BY r.sequence`);
       return z.array(reviewSchema).parse(rows);
     },
-    async checklist(checklistId) {
-      const tasks = await run(sql`
-        SELECT t.id::text, t.task_key AS key, t.stage::text AS stage, t.required,
-          t.completion::text AS completion, t.prerequisites, t.status::text AS status
-        FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id
-        WHERE ct.checklist_id = ${checklistId}::uuid`);
-      const steps = await run(sql`
-        SELECT s.id::text, s.task_id::text AS "taskId", s.parent_step_id::text AS "parentId",
-          s.step_key AS key, s.required, s.completion::text AS completion, s.prerequisites,
-          s.status::text AS status
-        FROM student_checklist_tasks ct JOIN task_steps s ON s.task_id = ct.task_id
-        WHERE ct.checklist_id = ${checklistId}::uuid`);
-      return {
-        tasks: z
-          .array(checklistRow.extend({ stage: stageSchema }))
-          .parse(tasks),
-        steps: z
-          .array(
-            checklistRow.extend({
-              taskId: z.string(),
-              parentId: z.string().nullable(),
-            }),
-          )
-          .parse(steps),
-      };
-    },
+    // 28.1: the shared loader, so a review decide sees the skipped keys.
+    checklist: (checklistId) => readChecklist(run, checklistId),
     async outcomes(journeyId, checklistId) {
       return outcomesOf(
         {

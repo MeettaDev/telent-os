@@ -6,6 +6,7 @@ import type {
   WorkflowStatus,
 } from "../types/checklist";
 import {
+  actionsFor,
   canRemind,
   groupStageTasks,
   hasLongTermStep,
@@ -46,6 +47,7 @@ const task = (
   content: { title: text(id) },
   steps: [],
   latestAttempt: null,
+  skip: null,
   ...patch,
 });
 
@@ -243,5 +245,41 @@ describe("canRemind", () => {
     assert.equal(canRemind(task("a", "locked")), false);
     assert.equal(canRemind(task("a", "completed")), false);
     assert.equal(canRemind(task("topik", "current")), false);
+  });
+});
+
+describe("actionsFor (28.1 pills)", () => {
+  const attempt = (status: "submitted" | "changes_requested" | "approved") => ({
+    stepKey: "topik:upload",
+    documentId: "topik",
+    attempt: 1,
+    submittedAt: "2026-12-01T00:00:00.000Z",
+    status,
+    decidedBy: null,
+    decidedAt: null,
+  });
+  const lt = (status: WorkflowStatus, skipped: boolean, sent?: ReturnType<typeof attempt>) =>
+    task("topik", status, {
+      skip: { lastEventId: null, skipped: skipped ? { at: "2026-12-15T00:00:00.000Z", byName: "May" } : null },
+      latestAttempt: sent ?? null,
+    });
+  it("no attempt: Skip, or Undo once skipped", () => {
+    assert.deepEqual(actionsFor(lt("current", false), false), ["skip"]);
+    assert.deepEqual(actionsFor(lt("current", true), false), ["undoSkip"]);
+  });
+  it("a send that waits or was sent back keeps Open review beside the pill", () => {
+    assert.deepEqual(actionsFor(lt("submitted", false, attempt("submitted")), false), ["openReview", "skip"]);
+    assert.deepEqual(
+      actionsFor(lt("changes_requested", false, attempt("changes_requested")), false),
+      ["openReview", "skip"],
+    );
+    assert.deepEqual(actionsFor(lt("submitted", true, attempt("submitted")), false), ["openReview", "undoSkip"]);
+  });
+  it("a completed task has no skip pill; a deactivated student has nothing", () => {
+    assert.ok(!actionsFor(lt("completed", false), false).includes("skip"));
+    assert.ok(!actionsFor(lt("completed", true), false).includes("undoSkip"));
+    assert.deepEqual(actionsFor(lt("current", false), true), []);
+    assert.deepEqual(actionsFor(lt("current", true), true), []);
+    assert.deepEqual(actionsFor(lt("submitted", true, attempt("submitted")), true), ["openReview"]); // Open review is not a write: read-only keeps it
   });
 });

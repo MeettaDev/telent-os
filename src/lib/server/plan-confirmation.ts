@@ -19,6 +19,7 @@ import {
 import { Prisma } from "./generated/prisma/client";
 import {
   currentStageOf,
+  laterStage,
   prerequisitesMet,
   type OutcomeOf,
 } from "./checklist-status";
@@ -95,6 +96,8 @@ const journeyStateSchema = z.object({
     .nullable(),
   /** A pending change request on the plan's current version. */
   changePending: z.boolean(),
+  /** student_journeys.current_stage: a confirm never moves it back (28.1). */
+  currentStage: stageSchema,
   plan: z
     .object({
       version: z.number().int(),
@@ -280,6 +283,8 @@ export type CarryContext = {
   saveMet: boolean | null;
   /** Outcomes for prerequisites, as on the new checklist (TOPIK derived against the new target). */
   outcomeOf: OutcomeOf;
+  /** 28.1: the journey's skipped task keys; they count as met on the copy. */
+  skipped?: ReadonlySet<string>;
 };
 
 /** The rows the carry rules read (09.0). */
@@ -302,6 +307,8 @@ export type CarryFacts = {
    * checklists of the new program.
    */
   outcomes: Record<string, string | null>;
+  /** 28.1: task keys whose newest task_skip_events row on the journey is a skip. */
+  skipped: string[];
 };
 
 /** The carry rules' context from the facts (targets of the new checklist, Q19). */
@@ -331,6 +338,7 @@ export function carryContextOf(facts: CarryFacts, newProgramId: string): CarryCo
           ? null
           : topikScoreOutcome(facts.scoreLevel, topik)
         : (facts.outcomes[key] ?? null),
+    skipped: new Set(facts.skipped),
   };
 }
 
@@ -451,7 +459,7 @@ export function copyRows(
   const submitted = new Set<string>();
   const outcomeOf = context?.outcomeOf;
   const met = (prerequisites: Task["prerequisites"]) =>
-    prerequisitesMet(prerequisites, completed, copied, outcomeOf);
+    prerequisitesMet(prerequisites, completed, copied, outcomeOf, context?.skipped);
   const settleCarry = () => {
     completed.clear();
     submitted.clear();
@@ -704,7 +712,11 @@ export async function confirmPlan(
         confirmerId: input.confirmerId,
         method: input.method,
       },
-      currentStage: currentStageOf(rows.tasks),
+      // 28.1: skipped tasks hold no stage open, and the stage never moves back.
+      currentStage: laterStage(
+        journey.currentStage,
+        currentStageOf(rows.tasks.map((t) => ({ ...t, key: t.taskKey })), context?.skipped),
+      ),
     });
     return {
       ok: true,
@@ -741,6 +753,7 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
       // Its own statement after the locks, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT j.student_id AS "studentId", j.status = 'active' AS active,
+          j.current_stage::text AS "currentStage",
           j.active_checklist_id::text AS "activeChecklistId",
           (SELECT json_build_object('id', c.id, 'templateRevision', c.template_revision)
             FROM student_checklists c WHERE c.journey_id = j.id AND c.plan_version = ${version}::int) AS checklist,
@@ -790,7 +803,11 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
             WHERE r.journey_id = ${journeyId} AND r.kind = 'topik_score'
             ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1) AS "scoreLevel",
           (SELECT b.amount_mmk FROM bank_balance_reports b WHERE b.journey_id = ${journeyId}
-            ORDER BY b.reported_at DESC, b.id DESC LIMIT 1) AS "reportMmk"
+            ORDER BY b.reported_at DESC, b.id DESC LIMIT 1) AS "reportMmk",
+          -- 28.1: the journey's skipped task keys (newest event per key is a skip).
+          ARRAY(SELECT k.task_key FROM (SELECT DISTINCT ON (e.task_key) e.task_key, e.action
+              FROM task_skip_events e WHERE e.journey_id = ${journeyId}
+              ORDER BY e.task_key, e.acted_at DESC, e.id DESC) k WHERE k.action = 'skip') AS skipped
         FROM routes ro
           LEFT JOIN university_programs up ON up.id = ${plan.universityProgramId}::text
           LEFT JOIN universities un ON un.id = up.university_id
@@ -823,6 +840,7 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
           mmkPerKrw: z.number().nullable(),
           scoreLevel: z.number().int().nullable(),
           reportMmk: num,
+          skipped: z.array(z.string()),
         })
         .parse(row);
       return {

@@ -12,6 +12,7 @@ import {
   settle,
   stepOpensOn,
   topikScoreOutcome,
+  unlockAll,
   yangonToday,
 } from './status';
 
@@ -129,4 +130,113 @@ test('yangonToday is the Asia/Yangon calendar date', () => {
 test('currentStageOf: first stage with an open required task, else study', () => {
   assert.equal(currentStageOf([{ stage: 'visa', required: true, status: 'current' }, { stage: 'documents', required: true, status: 'locked' }]), 'documents');
   assert.equal(currentStageOf([]), 'study');
+});
+
+// 28.1 Skip for now: a skipped task key counts as met and holds no stage open; completed is never skipped.
+test('prerequisitesMet: a skipped key counts as met, an outcome on it too; a completed key is not skipped', () => {
+  const present = new Set(['topik', 'topik:score']);
+  const skipped = new Set(['topik']);
+  assert.equal(prerequisitesMet([{ key: 'topik' }], new Set(), present, undefined, skipped), true);
+  assert.equal(prerequisitesMet([{ key: 'topik', outcome: 'x' }], new Set(), present, () => null, skipped), true);
+  assert.equal(prerequisitesMet([{ key: 'topik' }], new Set(), present), false, 'unskipped stays unmet');
+  assert.equal(prerequisitesMet([{ key: 'topik:score' }], new Set(), present, undefined, skipped), false, 'steps inside a skipped task are unaffected');
+  assert.equal(prerequisitesMet([{ key: 'topik', outcome: 'x' }], new Set(['topik']), present, () => 'y', skipped), false, 'completed-and-skipped is not skipped');
+});
+
+test('currentStageOf: a skipped task holds no stage open; a completed skipped task is just completed', () => {
+  const tasks = [
+    { key: 'topik', stage: 'documents' as const, required: true, status: 'current' },
+    { key: 'bank-balance', stage: 'documents' as const, required: true, status: 'current' },
+    { key: 'university-application', stage: 'application' as const, required: true, status: 'locked' },
+  ];
+  assert.equal(currentStageOf(tasks), 'documents');
+  assert.equal(currentStageOf(tasks, new Set(['topik'])), 'documents');
+  assert.equal(currentStageOf(tasks, new Set(['topik', 'bank-balance'])), 'application');
+  const done = tasks.map((t) => (t.key === 'university-application' ? t : { ...t, status: 'completed' }));
+  assert.equal(currentStageOf(done, new Set(['topik', 'bank-balance'])), 'application');
+});
+
+/** Aye Aye (spec worked example): Passport, Photo, Legalized papers, Application form done; TOPIK at Score, Bank at Plan. */
+function ayeAye(skipped: string[] = []): Checklist {
+  const done = { status: 'completed' as const };
+  return {
+    skipped,
+    tasks: [
+      task('tp', 'passport-copy', done),
+      task('tph', 'photo-x2', done),
+      task('tl', 'legalized-papers', done),
+      task('tt', 'topik'),
+      task('tb', 'bank-balance'),
+      task('tu', 'university-application', {
+        stage: 'application', status: 'locked',
+        prerequisites: ['passport-copy', 'photo-x2', 'legalized-papers', 'topik'].map((key) => ({ key, state: 'completed' })),
+      }),
+    ],
+    steps: [
+      step('sp', 'passport-copy:upload', 'tp', done),
+      step('ss', 'topik:score', 'tt', { status: 'current', completion: 'recorded_outcome' }),
+      step('su', 'topik:upload', 'tt', { prerequisites: [{ key: 'topik:score', outcome: 'target_level_reached' }] }),
+      step('sb', 'bank-balance:plan', 'tb', { status: 'current' }),
+      step('sa', 'application-form', 'tu', { completion: 'manual' }),
+    ],
+  };
+}
+const statusOf = (list: Checklist, id: string) => [...list.tasks, ...list.steps].find((r) => r.id === id)?.status;
+const stageOf = (list: Checklist) => currentStageOf(list.tasks, new Set(list.skipped));
+
+test('worked example: skip TOPIK opens University application, stage stays Documents', () => {
+  const before = ayeAye();
+  assert.equal(statusOf(unlockAll(before, {}), 'tu'), 'locked');
+  const after = unlockAll(ayeAye(['topik']), {});
+  assert.equal(statusOf(after, 'tu'), 'current');
+  assert.equal(statusOf(after, 'sa'), 'current');
+  assert.equal(statusOf(after, 'su'), 'locked', 'steps inside the skipped task are unaffected');
+  assert.deepEqual(after.skipped, ['topik']);
+  assert.equal(stageOf(after), 'documents');
+});
+
+test('worked example: skip Bank too moves the stage to Application', () => {
+  const after = unlockAll(ayeAye(['topik', 'bank-balance']), {});
+  assert.equal(stageOf(after), 'application');
+});
+
+test('worked example: a later step change unlocks University application through settle', () => {
+  // Passport still open when TOPIK is skipped; its approval later opens University application.
+  const list = ayeAye(['topik']);
+  const open: Checklist = {
+    ...list,
+    tasks: list.tasks.map((t) => (t.id === 'tp' ? { ...t, status: 'current' } : t)),
+    steps: list.steps.map((s) => (s.id === 'sp' ? { ...s, status: 'submitted' } : s)),
+  };
+  assert.equal(statusOf(unlockAll(open, {}), 'tu'), 'locked');
+  const approved = settle({ ...open, steps: open.steps.map((s) => (s.id === 'sp' ? { ...s, status: 'completed' } : s)) }, 'sp', { unlock: true });
+  assert.equal(statusOf(approved, 'tp'), 'completed');
+  assert.equal(statusOf(approved, 'tu'), 'current');
+  assert.deepEqual(approved.skipped, ['topik']);
+});
+
+test('worked example: undo keeps everything open; TOPIK goes on as today', () => {
+  const skipped = unlockAll(ayeAye(['topik', 'bank-balance']), {});
+  const undone: Checklist = { ...skipped, skipped: [] };
+  const after = settle(
+    { ...undone, steps: undone.steps.map((s) => (s.id === 'ss' ? { ...s, status: 'completed' } : s)) },
+    'ss',
+    { unlock: true, outcomeOf: () => 'target_level_reached' },
+  );
+  assert.equal(statusOf(after, 'tu'), 'current', 'nothing locks again');
+  assert.equal(statusOf(after, 'su'), 'current');
+  assert.equal(statusOf(relock(after, { steps: ['su'] }), 'tu'), 'current');
+  assert.deepEqual(relock(skipped, { steps: ['su'] }).skipped, ['topik', 'bank-balance'], 'relock keeps the skipped keys');
+});
+
+test('worked example: completed and skipped is not skipped (an outcome prerequisite on it must hold)', () => {
+  const list = ayeAye(['topik']);
+  const gated: Checklist = {
+    ...list,
+    tasks: list.tasks.map((t) =>
+      t.id === 'tt' ? { ...t, status: 'completed' } : t.id === 'tu' ? { ...t, prerequisites: [{ key: 'topik', outcome: 'ok' }] } : t,
+    ),
+  };
+  assert.equal(statusOf(unlockAll(gated, { outcomeOf: () => 'no' }), 'tu'), 'locked');
+  assert.equal(statusOf(unlockAll(gated, { outcomeOf: () => 'ok' }), 'tu'), 'current');
 });

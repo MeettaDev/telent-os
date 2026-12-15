@@ -85,6 +85,7 @@ const activityNulls = {
   fromName: null,
   toName: null,
   reason: null,
+  taskKey: null,
 };
 const activityRow = () => [
   { ...activityNulls, kind: "owner_changed", at: "2026-11-30T10:00:00+06:30", byName: "Ko Min", toName: "Ma Su", reason: "change_owner" },
@@ -703,7 +704,7 @@ test("sqlDetailStore 15.3: Activity owner rows name from, to and by through LEFT
   const sql = flat(seen[0]);
   assert.match(
     sql,
-    /SELECT 'owner_changed', oc\.changed_at, cb\.name::text, .* fu\.name::text, tu\.name::text, oc\.reason::text, oc\.id::text FROM student_owner_changes oc LEFT JOIN users cb ON cb\.id = oc\.changed_by LEFT JOIN users fu ON fu\.id = oc\.from_owner_id LEFT JOIN users tu ON tu\.id = oc\.to_owner_id WHERE oc\.journey_id = j\.id/,
+    /SELECT 'owner_changed', oc\.changed_at, cb\.name::text, .* fu\.name::text, tu\.name::text, oc\.reason::text, oc\.id::text, NULL::text FROM student_owner_changes oc LEFT JOIN users cb ON cb\.id = oc\.changed_by LEFT JOIN users fu ON fu\.id = oc\.from_owner_id LEFT JOIN users tu ON tu\.id = oc\.to_owner_id WHERE oc\.journey_id = j\.id/,
   );
   // The first branch names the owner columns; the six other non-owner branches pad them.
   assert.equal(sql.match(/NULL::text AS "fromName", NULL::text AS "toName", NULL::text AS reason, u\.id::text AS key/g)?.length, 1);
@@ -716,7 +717,7 @@ test("sqlDetailStore 09.0b: a plan withdrawal is an Activity row with the withdr
   await mod.sqlDetailStore(client).find(13);
   assert.match(
     flat(seen[0]),
-    /SELECT 'plan_withdrawn', pw\.withdrawn_at, wb\.name::text, NULL, .* pw\.withdrawn_version, NULL, NULL::text, NULL::text, NULL::text, pw\.id::text FROM plan_withdrawals pw LEFT JOIN users wb ON wb\.id = pw\.withdrawn_by WHERE pw\.journey_id = j\.id/,
+    /SELECT 'plan_withdrawn', pw\.withdrawn_at, wb\.name::text, NULL, .* pw\.withdrawn_version, NULL, NULL::text, NULL::text, NULL::text, pw\.id::text, NULL::text FROM plan_withdrawals pw LEFT JOIN users wb ON wb\.id = pw\.withdrawn_by WHERE pw\.journey_id = j\.id/,
   );
 });
 
@@ -759,4 +760,30 @@ test("sqlDetailStore 16.2: reads the marker and the deactivating staff member's 
   await mod.sqlDetailStore(client).find(13);
   assert.match(sql, /u\."deactivatedAt", u\."deactivatedById"/);
   assert.match(sql, /\(SELECT d\.name::text FROM users d WHERE d\.id = u\."deactivatedById" AND d\.id <> u\.id\) AS "deactivatedByName"/);
+});
+
+test("sqlDetailStore 28.1: every skip event is an Activity row (skip or undo) with the task key and staff name", async () => {
+  const { seen, client } = capture();
+  await mod.sqlDetailStore(client).find(13);
+  const sql = flat(seen[0]);
+  assert.match(
+    sql,
+    /SELECT CASE WHEN e\.action = 'skip' THEN 'task_skipped' ELSE 'task_skip_undone' END, e\.acted_at, eb\.name::text, .* e\.id::text, e\.task_key FROM task_skip_events e JOIN users eb ON eb\.id = e\.acted_by WHERE e\.journey_id = j\.id/,
+  );
+  // The first branch names the task key column.
+  assert.match(sql, /u\.id::text AS key, NULL::text AS "taskKey"/);
+});
+
+test("GET detail 28.1: skip and undo rows parse with the task key and staff name", async () => {
+  found = detailRow({
+    activity: [
+      { ...activityNulls, kind: "task_skip_undone", at: "2026-12-15T10:00:00+06:30", byName: "Hnin", taskKey: "topik" },
+      { ...activityNulls, kind: "task_skipped", at: "2026-12-15T09:00:00+06:30", byName: "May Zin", taskKey: "bank-balance" },
+    ],
+  });
+  const json = studentDetailSchema.parse(await (await get("21")).json());
+  assert.deepEqual(
+    json.activity.map((a) => [a.kind, a.taskKey, a.byName]),
+    [["task_skip_undone", "topik", "Hnin"], ["task_skipped", "bank-balance", "May Zin"]],
+  );
 });

@@ -239,7 +239,7 @@ const shown = (row: RecordRow): RecordedRow => {
 };
 
 /** Only the rows whose status changed. */
-function diff(before: Checklist, after: Checklist): Omit<StatusChange, "journeyId" | "currentStage"> {
+export function diff(before: Checklist, after: Checklist): Omit<StatusChange, "journeyId" | "currentStage"> {
   const pick = <R extends { id: string; status: WorkflowStatus }>(a: R[], b: R[]) =>
     b.filter((r, i) => r.status !== a[i].status).map(({ id, status }) => ({ id, status }));
   return { tasks: pick(before.tasks, after.tasks), steps: pick(before.steps, after.steps) };
@@ -336,11 +336,12 @@ export async function recordInTx(
   const completedKeys = new Set(
     [...before.tasks, ...before.steps].filter((r) => r.status === "completed").map((r) => r.key),
   );
+  // 28.1: a task's prerequisites gate only while it is locked; an open task stays open (an Undo
+  // skip never closes University application).
   const open =
     task.status !== "locked" &&
     row.status !== "locked" &&
-    prerequisitesMet(task.prerequisites, completedKeys, present, outcomeOf) &&
-    prerequisitesMet(row.prerequisites, completedKeys, present, outcomeOf);
+    prerequisitesMet(row.prerequisites, completedKeys, present, outcomeOf, new Set(before.skipped));
   if (!open) return fail("STEP_NOT_OPEN");
 
   // Per-kind guards.
@@ -439,7 +440,7 @@ async function effectOf(
   const { list, step, journey, outcomeOf } = e;
   const forward = (next: Checklist) => {
     const after = settle(next, step.id, { unlock: true, outcomeOf });
-    return { list: after, stage: laterStage(journey.currentStage, currentStageOf(after.tasks)) };
+    return { list: after, stage: laterStage(journey.currentStage, currentStageOf(after.tasks, new Set(after.skipped))) };
   };
   const complete = () =>
     step.status === "completed" ? null : forward(withStatus(list, step.id, "completed"));
@@ -495,7 +496,7 @@ async function visaResultEffect(
   let list = e.list;
   const papers = list.steps.find((s) => s.taskId === step.taskId && s.key === "visa-papers");
 
-  // Away from Issued: visa-result reopens, Arrival re-locks, current_stage recomputed (may go back).
+  // Away from Issued: visa-result reopens, Arrival re-locks, current_stage recomputed (may go back, never before visa).
   if (e.previous === "issued" && e.outcome !== "issued") {
     list = withStatus(list, step.id, "current");
     list = relock(list, { tasks: e.arrivalTaskIds });
@@ -513,10 +514,10 @@ async function visaResultEffect(
   if (papers) list = settle(list, papers.id, { unlock: false, outcomeOf });
   const after = settle(list, step.id, { unlock: true, outcomeOf });
   const movedBack = e.previous === "issued" && e.outcome !== "issued";
-  const derived = currentStageOf(after.tasks);
+  const derived = currentStageOf(after.tasks, new Set(after.skipped));
   return {
     list: after,
-    stage: movedBack ? derived : laterStage(journey.currentStage, derived),
+    stage: laterStage(movedBack ? "visa" : journey.currentStage, derived),
   };
 }
 
@@ -533,11 +534,17 @@ const statusRow = z.object({
   status: z.enum(["locked", "current", "submitted", "changes_requested", "completed"]),
 });
 
-/** The checklist rows as settle reads them (shared with the review decide). */
+/**
+ * The checklist rows as settle reads them (shared with the review decide), with 28.1 `skipped`: the
+ * task keys whose newest task_skip_events row on the journey is a skip (same SQL as mobile loadChecklist).
+ */
 export async function readChecklist(run: RunSql, checklistId: string): Promise<Checklist> {
   const tasks = await run(sql`
     SELECT t.id::text, t.task_key AS key, t.stage::text AS stage, t.required,
-      t.completion::text AS completion, t.prerequisites, t.status::text AS status
+      t.completion::text AS completion, t.prerequisites, t.status::text AS status,
+      COALESCE((SELECT e.action = 'skip' FROM task_skip_events e
+        WHERE e.journey_id = t.journey_id AND e.task_key = t.task_key
+        ORDER BY e.acted_at DESC, e.id DESC LIMIT 1), false) AS skipped
     FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id
     WHERE ct.checklist_id = ${checklistId}::uuid ORDER BY t.id`);
   const steps = await run(sql`
@@ -546,9 +553,11 @@ export async function readChecklist(run: RunSql, checklistId: string): Promise<C
       s.status::text AS status
     FROM student_checklist_tasks ct JOIN task_steps s ON s.task_id = ct.task_id
     WHERE ct.checklist_id = ${checklistId}::uuid ORDER BY s.id`);
+  const taskRows = z.array(statusRow.extend({ stage: stageSchema, skipped: z.boolean() })).parse(tasks);
   return {
-    tasks: z.array(statusRow.extend({ stage: stageSchema })).parse(tasks),
+    tasks: z.array(statusRow.extend({ stage: stageSchema })).parse(taskRows),
     steps: z.array(statusRow.extend({ taskId: z.string(), parentId: z.string().nullable() })).parse(steps),
+    skipped: taskRows.filter((t) => t.skipped).map((t) => t.key),
   };
 }
 

@@ -8,9 +8,10 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { stageSubtitle, staffTurn } from "@/features/students/components/detail/stage-task-subtitle";
 import { RemindTaskDialog } from "@/features/students/components/detail/RemindTaskDialog";
+import { SkipLongTermDialog } from "@/features/students/components/detail/SkipLongTermDialog";
 import { stageKey } from "@/features/students/lib/detail-labels";
 import {
-  canRemind,
+  actionsFor,
   groupStageTasks,
   type StageTaskGroup,
   type StageTaskRow,
@@ -52,7 +53,7 @@ const rowGrid = (withAction: boolean) =>
   cn(
     "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2",
     withAction
-      ? "@xl:grid-cols-[minmax(0,1fr)_9rem_6rem_3.5rem_6.5rem]"
+      ? "@xl:grid-cols-[minmax(0,1fr)_9rem_6rem_3.5rem_8rem]"
       : "@xl:grid-cols-[minmax(0,1fr)_9rem_6rem_3.5rem]",
   );
 
@@ -60,9 +61,7 @@ const rowGrid = (withAction: boolean) =>
 
 // relative z-10 keeps the pill clickable above a long-term row's whole-row link.
 const actionPill =
-  "relative z-10 order-last col-span-full h-9 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:order-none @xl:col-span-1 @xl:w-auto @xl:justify-self-end";
-
-type Action = "openReview" | "view" | "remind";
+  "relative z-10 h-9 flex-1 rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:h-auto @xl:min-h-9 @xl:flex-none @xl:whitespace-normal @xl:px-3 @xl:py-1";
 
 function Progress({ row }: { row: StageTaskRow }) {
   const { locale } = useLocale();
@@ -128,6 +127,11 @@ function TaskRow({
   const { dictionary, locale } = useLocale();
   const d = dictionary.detailLayout.stage;
   const [reminding, setReminding] = useState(false);
+  // Frozen at click: a refetch while the dialog is open must not turn Skip into Undo of someone else's skip.
+  const [skipDialog, setSkipDialog] = useState<{
+    action: "skip" | "undo";
+    expectedEventId: string | null;
+  } | null>(null);
   const date = (iso: string) =>
     new Intl.DateTimeFormat("en-GB", {
       day: "numeric",
@@ -138,7 +142,9 @@ function TaskRow({
   const attempt = task?.latestAttempt ?? null;
   // The server feeds latestAttempt only from registry review steps, and names the page to open.
   const reviewHref = `/students/${studentId}/review/${attempt?.documentId ?? ""}`;
-  const action = actionFor(task, readOnly);
+  const actions = actionsFor(task, readOnly);
+  // A completed task can still carry an old skip: no badge for it.
+  const skipped = row.status === "completed" ? null : (task?.skip?.skipped ?? null);
   const opensOn = task?.steps.find((step) => step.opensOn)?.opensOn;
   const opensText = opensOn
     ? d.opensOn.replace(
@@ -158,7 +164,7 @@ function TaskRow({
     status: row.status,
     steps: task?.steps ?? [],
   });
-  const subtitle =
+  const baseSubtitle =
     kind === "sent" && attempt
       ? d.sentAt
           .replace("{date}", date(attempt.submittedAt))
@@ -173,9 +179,19 @@ function TaskRow({
               .replace("{name}", attempt.decidedBy ?? "")
           : kind === "notSent"
             ? d.notSentYet
-            : [stepsText, opensText, row.status === "changes_requested" ? d.needsChanges : null]
+            : [
+                stepsText,
+                opensText,
+                row.status === "changes_requested" ? d.needsChanges : null,
+              ]
                 .filter(Boolean)
                 .join(" · ");
+  const skipLine = skipped
+    ? d.skip.by
+        .replace("{name}", () => skipped.byName)
+        .replace("{date}", date(skipped.at))
+    : null;
+  const subtitle = [baseSubtitle, skipLine].filter(Boolean).join(" · ");
   // A current task whose open steps staff or the school act on (application sent, result, certificate) is Meetta's turn.
   const meettaTurn = group === "checking" || (group === "todo" && staffTurn(task?.steps ?? []));
   const turn = meettaTurn
@@ -200,12 +216,16 @@ function TaskRow({
           <p className="text-xs leading-5 text-muted-foreground">{subtitle}</p>
         )}
       </div>
-      <Badge
-        variant={statusVariant[shownStatus]}
-        className="order-2 col-span-full justify-self-start text-xs @xl:order-none @xl:col-span-1"
-      >
-        {d.appStatus[shownStatus]}
-      </Badge>
+      <div className="order-2 col-span-full flex flex-wrap items-center gap-1.5 @xl:order-none @xl:col-span-1">
+        <Badge variant={statusVariant[shownStatus]} className="text-xs">
+          {d.appStatus[shownStatus]}
+        </Badge>
+        {skipped && (
+          <Badge variant="purple" className="text-xs">
+            {d.skip.badge}
+          </Badge>
+        )}
+      </div>
       <p className="order-3 col-span-full text-sm @xl:order-none @xl:col-span-1">
         {turn ? (
           <Badge variant={turn} className="text-xs">
@@ -217,16 +237,45 @@ function TaskRow({
       </p>
       <p className="order-1 text-sm tabular-nums @xl:order-none">{due}</p>
       {withAction &&
-        (action === "remind" ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              className={actionPill}
-              onClick={() => setReminding(true)}
-            >
-              {d.remind}
-            </Button>
+        (actions.length > 0 ? (
+          <div className="order-last col-span-full flex flex-wrap gap-2 @xl:order-none @xl:col-span-1 @xl:flex-col @xl:items-stretch @xl:justify-self-end">
+            {actions.map((action) =>
+              action === "remind" ? (
+                <Button
+                  key={action}
+                  type="button"
+                  variant="outline"
+                  className={actionPill}
+                  onClick={() => setReminding(true)}
+                >
+                  {d.remind}
+                </Button>
+              ) : action === "skip" || action === "undoSkip" ? (
+                <Button
+                  key={action}
+                  type="button"
+                  variant="outline"
+                  className={actionPill}
+                  onClick={() =>
+                    setSkipDialog({
+                      action: action === "undoSkip" ? "undo" : "skip",
+                      expectedEventId: task?.skip?.lastEventId ?? null,
+                    })
+                  }
+                >
+                  {action === "skip" ? d.skip.pill : d.skip.undoPill}
+                </Button>
+              ) : (
+                <Link
+                  key={action}
+                  href={reviewHref}
+                  // cn merges, so rounded-full beats the variant's default radius (same pill as Remind).
+                  className={cn(buttonVariants({ variant: "outline" }), actionPill)}
+                >
+                  {action === "view" ? d.view : d.openReview}
+                </Link>
+              ),
+            )}
             {reminding && (
               <RemindTaskDialog
                 studentId={studentId}
@@ -236,15 +285,18 @@ function TaskRow({
                 onClose={() => setReminding(false)}
               />
             )}
-          </>
-        ) : action ? (
-          <Link
-            href={reviewHref}
-            // cn merges, so rounded-full beats the variant's default radius (same pill as Remind).
-            className={cn(buttonVariants({ variant: "outline" }), actionPill)}
-          >
-            {action === "view" ? d.view : d.openReview}
-          </Link>
+            {skipDialog && (
+              <SkipLongTermDialog
+                action={skipDialog.action}
+                studentId={studentId}
+                studentName={studentName}
+                taskId={row.id}
+                taskTitle={title}
+                expectedEventId={skipDialog.expectedEventId}
+                onClose={() => setSkipDialog(null)}
+              />
+            )}
+          </div>
         ) : (
           <span className="hidden text-muted-foreground @xl:block @xl:justify-self-end">
             —
@@ -261,18 +313,6 @@ function TaskRow({
       )}
     </li>
   );
-}
-
-/** The action pill: Open review (latest attempt sent or sent back), View (approved), Remind (to do, not sent yet). */
-function actionFor(
-  task: ChecklistTask | undefined,
-  readOnly: boolean,
-): Action | null {
-  const attempt = task?.latestAttempt ?? null;
-  if (attempt)
-    return attempt.status === "approved" ? "view" : "openReview";
-  // 16.2: Remind is an action on the student; a deactivated student gets none.
-  return task && canRemind(task) && !readOnly ? "remind" : null;
 }
 
 function Group({
@@ -343,7 +383,7 @@ export function StageTasksCard({
     item.rows.some((row) => {
       const task = taskOf(row);
       return (
-        actionFor(task, readOnly) !== null
+        actionsFor(task, readOnly).length > 0
       );
     }),
   );

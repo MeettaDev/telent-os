@@ -2,6 +2,7 @@ import { z } from "zod";
 import { bookingModeSchema } from "@/features/consultations/types";
 import { consultationOutcomes, consultationResults } from "../lib/consultation-outcome";
 import { yangonToday } from "../lib/student-workflow";
+import { longTermTaskKeys } from "./checklist";
 import { journeyStages, studentListRowSchema } from "./list";
 import { APP_SIGNUP, cameInByChannels, heardFromOptions } from "./create";
 import { confirmationMethods, planStatuses } from "./plan";
@@ -105,6 +106,8 @@ export const activityKinds = [
   "plan_confirmed",
   "plan_withdrawn",
   "owner_changed",
+  "task_skipped",
+  "task_skip_undone",
 ] as const;
 
 /** 15.3: why a journey's owner changed (enum owner_change_reason). */
@@ -120,7 +123,8 @@ export const ownerChangeReasons = [
  * 02.7: one Activity card row, built from existing rows. `startsAt`: the booking's time (booked,
  * completed, no_show, cancelled). Outcome rows carry result/outcome/route and, for moved, old/new
  * start. Plan rows carry `version` (plan_withdrawn: the withdrawn one); plan_confirmed also `method`. 15.3 owner_changed rows carry
- * `fromName`/`toName` (null = Unassigned), `reason`, and `byName` = who changed it. Unused fields are null.
+ * `fromName`/`toName` (null = Unassigned), `reason`, and `byName` = who changed it. 28.1 task_skipped /
+ * task_skip_undone rows carry `taskKey` and `byName` = the staff member. Unused fields are null.
  */
 export const activityEntrySchema = z.object({
   kind: z.enum(activityKinds),
@@ -137,6 +141,7 @@ export const activityEntrySchema = z.object({
   fromName: z.string().nullable(),
   toName: z.string().nullable(),
   reason: z.enum(ownerChangeReasons).nullable(),
+  taskKey: z.enum(longTermTaskKeys).nullable(),
 });
 
 /** 02.5: the journey's latest no-show or cancelled booking; `date` is its Yangon day. */

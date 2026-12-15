@@ -593,3 +593,61 @@ test("16.1: recordStepOutcome on a deactivated student → STUDENT_DEACTIVATED; 
   assert.deepEqual(seen, [{ allowDeactivated: false }, { allowDeactivated: true }]);
   assert.equal(inserted.length, 0);
 });
+
+test("28.1: an open task is not re-gated on its prerequisites (Undo skip never blocks a staff application record)", async () => {
+  // University application opened while TOPIK was skipped; the skip was undone and TOPIK is still open.
+  list.tasks.push(task("topik", { stage: "documents", status: "current" }));
+  list.tasks[0].prerequisites = needs("topik");
+  const r = await record({ stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10" } });
+  assert.equal(r.ok, true);
+  assert.equal(statusOf("application-submit"), "completed");
+  // The stage never moves back to Documents for the open TOPIK.
+  assert.equal(stage, "application");
+});
+
+test("28.1: a locked task still checks its prerequisites; a skipped key counts as met", async () => {
+  list.tasks.push(task("topik", { stage: "documents", status: "current" }));
+  list.tasks[0].prerequisites = needs("topik");
+  list.tasks[0].status = "locked";
+  set("application-submit", "current");
+  const input = { stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10" } };
+  assert.deepEqual(await record(input), { ok: false, code: "STEP_NOT_OPEN" });
+});
+
+test("28.1: a visa result moved off Issued never takes the stage back before visa (an open skipped-then-undone task)", async () => {
+  visaOpen();
+  list.tasks.push(task("topik", { stage: "documents", status: "current" }));
+  assert.equal((await result("issued", { issuedOn: "2027-02-20" })).ok, true);
+  stage = "arrival";
+  assert.equal((await result("refused", {})).ok, true);
+  assert.equal(stage, "visa");
+});
+
+test("28.1: readChecklist selects the skipped flag per task (newest task_skip_events row is skip) and sets skipped", async () => {
+  const seen: string[] = [];
+  const run = async (q: { sql: string }) => {
+    seen.push(q.sql.replace(/\s+/g, " "));
+    return seen.length === 1
+      ? [
+          { id: "t1", key: "topik", stage: "documents", required: true, completion: "children", prerequisites: [], status: "current", skipped: true },
+          { id: "t2", key: "passport", stage: "documents", required: true, completion: "children", prerequisites: [], status: "current", skipped: false },
+        ]
+      : [];
+  };
+  const list = await mod.readChecklist(run as never, uuid(1));
+  assert.deepEqual(list.skipped, ["topik"]);
+  assert.ok(!("skipped" in list.tasks[0]));
+  assert.match(
+    seen[0],
+    /COALESCE\(\(SELECT e\.action = 'skip' FROM task_skip_events e WHERE e\.journey_id = t\.journey_id AND e\.task_key = t\.task_key ORDER BY e\.acted_at DESC, e\.id DESC LIMIT 1\), false\) AS skipped/,
+  );
+});
+
+test("28.1 security: a locked task refuses a staff record even when its step is open and its prerequisites are met", async () => {
+  list.tasks[0].status = "locked";
+  list.tasks[0].prerequisites = [];
+  set("application-submit", "current");
+  const r = await record({ stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10" } });
+  assert.deepEqual(r, { ok: false, code: "STEP_NOT_OPEN" });
+  assert.equal(inserted.length, 0);
+});

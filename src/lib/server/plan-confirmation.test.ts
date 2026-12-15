@@ -265,6 +265,7 @@ const sameProgramFacts: CarryFacts = {
   scoreLevel: null,
   reportMmk: null,
   outcomes: {},
+  skipped: [],
 };
 let carryFacts: CarryFacts = sameProgramFacts;
 
@@ -348,6 +349,7 @@ beforeEach(() => {
     checklist: null,
     plan: sentPlan(),
     changePending: false,
+    currentStage: "consultation",
   };
   tree = published();
   writes = [];
@@ -555,6 +557,7 @@ test("confirmPlan: refusals, each before any template read or write", async () =
       checklist: null,
       plan: sentPlan(),
       changePending: false,
+      currentStage: "consultation",
     };
     order = [];
     arrange();
@@ -1494,7 +1497,7 @@ test("09.0 carryContextOf: new program, targets from the new checklist, TOPIK ou
   const facts = {
     previousProgramId: "a", planTopik: "Level 4", programMinTopik: 2, routeMinTopik: 2,
     programKrw: 16_000_000, routeCapitalKrw: null, routeRegionalKrw: null, region: "regional", mmkPerKrw: 3,
-    scoreLevel: 3, reportMmk: 48_000_000, outcomes: { "application-result": "accepted" },
+    scoreLevel: 3, reportMmk: 48_000_000, outcomes: { "application-result": "accepted" }, skipped: [],
   };
   const c = mod.carryContextOf(facts, "b");
   assert.equal(c.newProgram, true);
@@ -1733,7 +1736,7 @@ test("09.0 N3: with no MMK rate the target is unknown and Save and the later ban
   const facts = {
     previousProgramId: "a", planTopik: null, programMinTopik: null, routeMinTopik: null,
     programKrw: 20_000_000, routeCapitalKrw: null, routeRegionalKrw: null, region: "capital",
-    mmkPerKrw: null, scoreLevel: null, reportMmk: 1, outcomes: {},
+    mmkPerKrw: null, scoreLevel: null, reportMmk: 1, outcomes: {}, skipped: [],
   };
   assert.equal(mod.carryContextOf(facts, "a").saveMet, null);
   // Source none needs no rate: met.
@@ -1741,4 +1744,80 @@ test("09.0 N3: with no MMK rate the target is unknown and Save and the later ban
   const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ saveMet: null }));
   for (const k of ["bank-balance:save", "bank-balance:hold", "bank-balance:certificate", "bank-balance:upload"])
     assert.equal(statusOf(rows, k), "completed", k);
+});
+
+// ---------- 28.1 Skip for now ----------
+
+const topikGateTree = (): TemplateTree => ({
+  revision: 6,
+  tasks: [
+    consultation,
+    task("topik", [step("topik:study"), step("topik:register", { prerequisites: needs("topik:study") })], {
+      prerequisites: needs("plan-confirmed"),
+    }),
+    task("university-application", [step("application-submit")], { stage: "application", prerequisites: needs("topik") }),
+  ],
+});
+
+test("28.1 copyRows: a skipped task key counts as met, so the task waiting on it starts current and carries", () => {
+  const tree = journeyTree();
+  const app = tree.tasks.find((t) => t.key === "university-application");
+  if (app) app.prerequisites = needs("topik", "bank-balance");
+  const previous = allPrevious().map((p) =>
+    p.taskKey === "topik" && p.stepKey !== "topik:study" ? { ...p, status: "locked" as const, completedAt: null } : p,
+  );
+  const unskipped = mod.copyRows(tree, previous, ctx());
+  assert.equal(unskipped.tasks.find((t) => t.taskKey === "university-application")?.status, "locked");
+  const rows = mod.copyRows(tree, previous, ctx({ skipped: new Set(["topik"]) }));
+  assert.equal(rows.tasks.find((t) => t.taskKey === "topik")?.status, "current");
+  assert.equal(rows.tasks.find((t) => t.taskKey === "university-application")?.status, "completed");
+  assert.equal(statusOf(rows, "application-submit"), "completed");
+});
+
+test("28.1 carryContextOf passes the journey's skipped keys through", () => {
+  assert.deepEqual([...(mod.carryContextOf({ ...sameProgramFacts, skipped: ["topik"] }, "x").skipped ?? [])], ["topik"]);
+});
+
+test("28.1 confirmPlan: a replacement keeps a skipped TOPIK skipped (University application current) and the stage", async () => {
+  if (state) {
+    state.activeChecklistId = "c0000000-0000-4000-8000-000000000001";
+    state.currentStage = "application";
+  }
+  tree = topikGateTree();
+  carryFacts = { ...sameProgramFacts, skipped: ["topik"] };
+  await mod.confirmPlan(input(), store);
+  assert.equal(writes[0].tasks.find((t) => t.taskKey === "topik")?.status, "current");
+  assert.equal(writes[0].tasks.find((t) => t.taskKey === "university-application")?.status, "current");
+  assert.equal(writes[0].currentStage, "application");
+});
+
+test("28.1 confirmPlan: the stage never moves back (an open Documents task on the new copy)", async () => {
+  if (state) {
+    state.activeChecklistId = "c0000000-0000-4000-8000-000000000001";
+    state.currentStage = "visa";
+  }
+  tree = topikGateTree();
+  await mod.confirmPlan(input(), store);
+  assert.equal(writes[0].tasks.find((t) => t.taskKey === "university-application")?.status, "locked");
+  assert.equal(writes[0].currentStage, "visa");
+});
+
+test("28.1 confirmPlan: a first confirm still takes the derived stage", async () => {
+  tree = topikGateTree();
+  carryFacts = { ...sameProgramFacts, skipped: ["topik"] };
+  await mod.confirmPlan(input(), store);
+  assert.equal(writes[0].currentStage, "documents");
+});
+
+test("28.1 confirmPlan: a replacement that adds a required Documents task leaves the stage at Application", async () => {
+  if (state) {
+    state.activeChecklistId = "c0000000-0000-4000-8000-000000000001";
+    state.currentStage = "application";
+  }
+  // Passport (Documents, required) is new on this copy and starts open: nothing carries.
+  tree = passportTree();
+  carriedSteps = [];
+  await mod.confirmPlan(input(), store);
+  assert.equal(writes[0].tasks.find((t) => t.taskKey === "passport")?.status, "current");
+  assert.equal(writes[0].currentStage, "application");
 });

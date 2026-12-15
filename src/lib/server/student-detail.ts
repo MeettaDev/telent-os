@@ -50,17 +50,18 @@ const NO_OUTCOME = Prisma.sql`NULL::text AS result, NULL::text AS outcome, NULL:
 const NO_PLAN = Prisma.sql`NULL::int AS version, NULL::text AS method`;
 // 15.3 owner columns, then `key` (the source row id), which makes the Activity order total. An owner
 // row's changed_at is clock_timestamp(), so it already sorts above the entry that caused it.
-const NO_OWNER = (key: Prisma.Sql) => Prisma.sql`NULL::text, NULL::text, NULL::text, ${key}`;
+// 28.1: then the task key (skip rows only).
+const NO_OWNER = (key: Prisma.Sql) => Prisma.sql`NULL::text, NULL::text, NULL::text, ${key}, NULL::text`;
 // One row per event: added or signed up (users), bookings (booked: created_at, NULL on old rows and
 // walk-ins; completed; no-show/cancelled at their start, a no-show only without its no_show outcome
 // row), outcome rows, plan sent and confirmed (one plan row per journey: its current version), plan
-// withdrawals (09.0b, staff-only), and
-// owner changes (15.3; names of deactivated staff still show).
+// withdrawals (09.0b, staff-only),
+// owner changes (15.3; names of deactivated staff still show), and Skip for now / Undo skip (28.1).
 const ACTIVITY = Prisma.sql`
   SELECT CASE WHEN u."createdById" IS NULL THEN 'signed_up' ELSE 'added' END AS kind, u."createdAt" AS at,
     (SELECT c.name::text FROM users c WHERE c.id = u."createdById") AS "byName",
     NULL::timestamptz AS "startsAt", ${NO_OUTCOME}, ${NO_PLAN},
-    NULL::text AS "fromName", NULL::text AS "toName", NULL::text AS reason, u.id::text AS key
+    NULL::text AS "fromName", NULL::text AS "toName", NULL::text AS reason, u.id::text AS key, NULL::text AS "taskKey"
   UNION ALL
   SELECT 'booked', b.created_at, NULL, b.starts_at, ${NO_OUTCOME}, ${NO_PLAN}, ${NO_OWNER(Prisma.sql`b.id::text`)}
     FROM booking b WHERE b.journey_id = j.id AND b.created_at IS NOT NULL AND b.purpose = 'consultation'
@@ -92,10 +93,14 @@ const ACTIVITY = Prisma.sql`
     FROM plan_withdrawals pw LEFT JOIN users wb ON wb.id = pw.withdrawn_by WHERE pw.journey_id = j.id
   UNION ALL
   SELECT 'owner_changed', oc.changed_at, cb.name::text, NULL, ${NO_OUTCOME}, ${NO_PLAN},
-      fu.name::text, tu.name::text, oc.reason::text, oc.id::text
+      fu.name::text, tu.name::text, oc.reason::text, oc.id::text, NULL::text
     FROM student_owner_changes oc LEFT JOIN users cb ON cb.id = oc.changed_by
       LEFT JOIN users fu ON fu.id = oc.from_owner_id LEFT JOIN users tu ON tu.id = oc.to_owner_id
-    WHERE oc.journey_id = j.id`;
+    WHERE oc.journey_id = j.id
+  UNION ALL
+  SELECT CASE WHEN e.action = 'skip' THEN 'task_skipped' ELSE 'task_skip_undone' END, e.acted_at, eb.name::text,
+      NULL, ${NO_OUTCOME}, ${NO_PLAN}, NULL::text, NULL::text, NULL::text, e.id::text, e.task_key
+    FROM task_skip_events e JOIN users eb ON eb.id = e.acted_by WHERE e.journey_id = j.id`;
 
 /**
  * The SQL store on a client. To prove the SQL by hand, run it on a `db.$transaction` client

@@ -218,7 +218,7 @@ test("checklist: content is mapped by name; the snapshot and extra keys never le
   const consultation = raw.checklist.tasks[0];
   assert.deepEqual(consultation.content, { title: { en: "Consultation", mm: "" } });
   assert.deepEqual(Object.keys(consultation).sort(), [
-    "completedAt", "content", "dueAt", "id", "latestAttempt", "stage", "status", "steps", "taskKey",
+    "completedAt", "content", "dueAt", "id", "latestAttempt", "skip", "stage", "status", "steps", "taskKey",
   ]);
   assert.deepEqual(Object.keys(raw.checklist.tasks[1].steps[0]).sort(), [
     "actor", "completedAt", "content", "dueAt", "id", "kind", "opensOn", "papers", "status", "stepKey", "steps",
@@ -366,4 +366,32 @@ test("09.3: a retake with no new registration shows no session", async () => {
 
 test("09.3: a retake followed by a new registration shows the new session", async () => {
   assert.deepEqual(await treeSession("2026", "2027"), { test_date: "2027-04-12", score_release_on: "2027-05-21" });
+});
+
+test("28.1: long-term tasks carry skip (newest event, who and when while skipped); other tasks null", async () => {
+  const lt = (id: string, task_key: string) => ({
+    id, task_key, stage: "documents", status: "current", due_at: null, completed_at: null, content: title(task_key),
+  });
+  tree = {
+    ...sampleTree,
+    tasks: [...sampleTree.tasks, lt("t-topik", "topik"), lt("t-bank", "bank-balance")],
+    skipEvents: [
+      { task_key: "topik", last_event_id: "e-2", action: "skip", acted_at: new Date("2026-12-15T08:41:12Z"), by_name: "May Zin" },
+      { task_key: "bank-balance", last_event_id: "e-9", action: "undo", acted_at: new Date("2026-12-15T09:00:00Z"), by_name: "Hsu Wai" },
+    ],
+  };
+  const { checklist } = await body(await get());
+  const skipOf = (key: string) => checklist?.tasks.find((t) => t.taskKey === key)?.skip;
+  assert.deepEqual(skipOf("topik"), { lastEventId: "e-2", skipped: { at: "2026-12-15T08:41:12.000Z", byName: "May Zin" } });
+  assert.deepEqual(skipOf("bank-balance"), { lastEventId: "e-9", skipped: null });
+  assert.equal(skipOf("passport"), null);
+});
+
+test("28.1: a long-term task never acted on has an empty skip", async () => {
+  tree = {
+    ...sampleTree,
+    tasks: [{ id: "t-topik", task_key: "topik", stage: "documents", status: "current", due_at: null, completed_at: null, content: title("TOPIK") }],
+  };
+  const { checklist } = await body(await get());
+  assert.deepEqual(checklist?.tasks[0].skip, { lastEventId: null, skipped: null });
 });

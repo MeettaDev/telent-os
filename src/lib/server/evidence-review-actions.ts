@@ -176,7 +176,7 @@ async function settleStep(
     tasks: changed(before.tasks, after.tasks, stepId),
     steps: changed(before.steps, after.steps, stepId),
     currentStage: done
-      ? laterStage(journey.currentStage, currentStageOf(after.tasks))
+      ? laterStage(journey.currentStage, currentStageOf(after.tasks, new Set(after.skipped)))
       : null,
   };
 }

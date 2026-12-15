@@ -78,6 +78,21 @@ export function taskGroup(task: ChecklistTask): TaskGroup {
 export const canRemind = (task: ChecklistTask): boolean =>
   taskGroup(task) === "todo" && task.latestAttempt === null;
 
+export type Action = "openReview" | "view" | "remind" | "skip" | "undoSkip";
+
+/** The action pills: Open review (latest attempt not approved), View (approved), Skip or Undo skip (28.1, long-term, not completed; beside a review pill), Remind (to do, not sent yet). */
+export function actionsFor(task: ChecklistTask | undefined, readOnly: boolean): Action[] {
+  const attempt = task?.latestAttempt ?? null;
+  const pills: Action[] = [];
+  if (attempt) pills.push(attempt.status === "approved" ? "view" : "openReview");
+  // skip is null outside long-term tasks; staff-side, so a deactivated student gets none.
+  if (task?.skip && task.status !== "completed" && !readOnly)
+    pills.push(task.skip.skipped ? "undoSkip" : "skip");
+  // 16.2: Remind is an action on the student; a deactivated student gets none.
+  if (!attempt && task && canRemind(task) && !readOnly) pills.push("remind");
+  return pills;
+}
+
 /** The selected stage's tasks as ordered, non-empty groups. */
 export function groupStageTasks(
   tasks: ChecklistTask[],

@@ -41,6 +41,7 @@ const todo = (patch: Partial<ChecklistTask> = {}): ChecklistTask => ({
   content: { title: { en: "Passport", mm: "ပတ်စ်ပို့" } },
   steps: [step("passport-copy:scan", "completed"), step("passport-copy:upload", "current")],
   latestAttempt: null,
+  skip: null,
   ...patch,
 });
 

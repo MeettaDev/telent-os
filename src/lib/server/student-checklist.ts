@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import {
   checklistViews,
+  longTermTaskKeys,
   workflowStatuses,
   type ChecklistContent,
   type ChecklistStep,
@@ -86,6 +87,15 @@ type AttemptRow = {
   decided_at: Date | null;
 };
 
+/** 28.1: the journey's newest task_skip_events row per task key, with its staff name. */
+type SkipEventRow = {
+  task_key: string;
+  last_event_id: string;
+  action: string;
+  acted_at: Date;
+  by_name: string;
+};
+
 /** The session of the journey's current-cycle topik_registration (dates YYYY-MM-DD), or null. */
 export type SessionRow = { test_date: string; score_release_on: string } | null;
 
@@ -97,6 +107,7 @@ export type TreeRows = {
   session?: SessionRow;
   /** Asia/Yangon today (YYYY-MM-DD); the read passes the database's. */
   today?: string;
+  skipEvents?: SkipEventRow[];
 };
 
 export type ChecklistStore = {
@@ -135,7 +146,7 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
     return row ?? null;
   },
   async tree(checklistId, journeyId) {
-    const [tasks, steps, papers, attempts, sessions, days] = await Promise.all([
+    const [tasks, steps, papers, attempts, sessions, days, skipEvents] = await Promise.all([
       client.$queryRaw<TaskRow[]>`
         SELECT t.id::text AS id, t.task_key, t.stage::text AS stage, t.status::text AS status,
           t.due_at, t.completed_at, t.content->'title' AS content
@@ -182,8 +193,15 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         WHERE x.journey_id = ${journeyId}`,
       client.$queryRaw<{ today: string }[]>`
         SELECT (now() AT TIME ZONE 'Asia/Yangon')::date::text AS today`,
+      // 28.1: newest skip event per key on the journey (any checklist), same order as every reader.
+      client.$queryRaw<SkipEventRow[]>`
+        SELECT DISTINCT ON (e.task_key) e.task_key, e.id::text AS last_event_id, e.action, e.acted_at,
+          u.name::text AS by_name
+        FROM task_skip_events e JOIN users u ON u.id = e.acted_by
+        WHERE e.journey_id = ${journeyId}
+        ORDER BY e.task_key, e.acted_at DESC, e.id DESC`,
     ]);
-    return { tasks, steps, papers, attempts, session: sessions[0] ?? null, today: days[0]?.today };
+    return { tasks, steps, papers, attempts, session: sessions[0] ?? null, today: days[0]?.today, skipEvents };
   },
 });
 
@@ -286,6 +304,19 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
   const fill = fillPlaceholders(header);
   const papersByStep = Map.groupBy(rows.papers, (paper) => paper.task_step_id);
   const attemptByTask = new Map(rows.attempts.map((a) => [a.task_id, a]));
+  const skipByKey = new Map((rows.skipEvents ?? []).map((e) => [e.task_key, e]));
+  const skipOf = (taskKey: string) => {
+    if (!(longTermTaskKeys as readonly string[]).includes(taskKey)) return null;
+    const event = skipByKey.get(taskKey);
+    if (!event) return { lastEventId: null, skipped: null };
+    return named("skip", () => ({
+      lastEventId: event.last_event_id,
+      skipped:
+        event.action === "skip"
+          ? { at: z.date().parse(event.acted_at).toISOString(), byName: event.by_name }
+          : null,
+    }));
+  };
   const stepsByParent = Map.groupBy(rows.steps, (step) => step.parent_step_id ?? `task:${step.task_id}`);
   // Rows arrive in SQL order (sort_order, step_key); grouping keeps it.
   const toSteps = (key: string): ChecklistStep[] =>
@@ -332,6 +363,7 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
           content: toContent(task.content, fill),
           steps: toSteps(`task:${task.id}`),
           latestAttempt: latestAttemptOf(attemptByTask.get(task.id)),
+          skip: skipOf(task.task_key),
         })),
       ),
     },

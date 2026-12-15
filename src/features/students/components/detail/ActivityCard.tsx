@@ -77,6 +77,15 @@ export function ActivityCard({ entries }: { entries: ActivityEntry[] }) {
       }
       case "plan_sent":
         return t.planSent.replace("{version}", version);
+      case "task_skipped":
+      case "task_skip_undone": {
+        const task: Record<string, string> = t.taskTitles;
+        const key = entry.taskKey ?? "";
+        return (entry.kind === "task_skipped" ? t.taskSkipped : t.taskSkipUndone).replace(
+          "{task}",
+          () => task[key] ?? key,
+        );
+      }
       case "plan_withdrawn":
         return t.planWithdrawn.replace("{version}", version);
       case "plan_confirmed":
