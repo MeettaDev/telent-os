@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Area 26 UAT
+
+- uat agent, signed in, on records it created (program `uat26`, route `uat26_route`, two offerings at Ajou Motor College, departments "UAT 26 Dept …"): 8 of 9 steps passed (programs and route connection, grouped route universities, offering create and duplicate refusal, Program select, department add/rename/duplicate/link/unlink/delete, the in-use lock, the stale save after a rename, Myanmar dark at 375). Failed: `/departments` had no sidebar (its folder lacked the workspace `layout.tsx`); fixed and rechecked in en and my, 1280 and the 375 drawer. Also renamed the Routes list's offering count from "Programs" to "Offerings" (en, my).
+- Linked universities modal (user's asks during UAT): renamed from "Where it's used"; small "Link to a university" button on the right; search plus Program, Route and Status filters, Program and Route connected; capped to the viewport.
+- Test data: all UAT rows deleted (2 offerings with their history, link and program-name rows; the department; the route; the program type). 9 routes and 6 program types remain.
+- Found: the real `metro` route has no program (cleared 2026-12-14 09:45 by a staff edit); the 26.1 apply had connected it to Regional visa. Left for the user.
+
 ## 2026-12-15 — Area 26 review fixes
 
 - Area review (edge-cases, whole area diff `d152472..cfc228b` plus meetta-v3 `1556778`): 1 blocking — the offering dialog still capped department names at 120 while the server and Departments page allow 160 — fixed with shared constants and rechecked.
