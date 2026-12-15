@@ -12,7 +12,7 @@ Add one short entry after each completed feature: where it changed, what works, 
 ## 2026-12-15 — Inbox: a staff reaction ends Waiting (small fix)
 
 - User: reacting to a waiting student's message should take the thread out of Waiting. The thread read now carries each message's reactions (Stream's latest 10, who and when; every user's, so safe in the shared 30 s cache), and a staff reaction made after the student's newest message answers it, like a staff-caused event. The student's own reaction, a reaction made before the newest message, or one on a deleted message does not. Staff reaction events (new, updated, deleted) refresh the thread list live. Same rule feeds the bell and Today's Chat replies.
-- Files: `chat-model.ts`, `inbox.ts`, `thread-list-events.ts` and their tests. Checks: typecheck, lint on the files, inbox and thread-list tests pass (full suite: 5 area 27.1 failures from another session's uncommitted work). Not checked signed in. No data changed.
+- Files: `chat-model.ts`, `inbox.ts`, `thread-list-events.ts` and their tests. Checks: typecheck, lint on the files, inbox and thread-list tests pass (full suite: 5 area 27.1 failures from another session's uncommitted work). Checked signed in 2026-12-15 (UAT admin, clean copy of `HEAD` on its own port because the shared :3000 server was down on another session's half-edit): a test message from UAT Student 3 (1288) showed in Waiting 1; a 👍 from the Inbox took it out live (Waiting empty, Today 25 → 24); removing the 👍 brought Waiting back. Test message hard-deleted; the thread is back to its last message "ok", not Waiting.
 
 ## 2026-12-15 — Checklist page: long-term progress (small fix)
 
