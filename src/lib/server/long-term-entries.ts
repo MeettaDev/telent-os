@@ -10,14 +10,14 @@ import {
   settle,
   type Checklist,
   type ChecklistStep,
+  type Stage,
   type WorkflowStatus,
 } from "./checklist-status";
 import { Prisma } from "./generated/prisma/client";
-import { isLockTimeout, isUniqueViolation, prop } from "./pg-errors";
+import { txConflict } from "./pg-errors";
 import { checklistBankTarget } from "./review-side";
 import { dbTransact, type RunSql } from "./sql";
 import { diff, outcomesOf, recordInTx, type RecordCode } from "./step-records";
-import { isStudentDeactivated } from "./student-active";
 import { cycleOf, sqlTopikStaffTx, type TopikStaffTx } from "./topik-sessions";
 
 // 28.2 staff entries on a student's TOPIK and Bank balance (feature doc 28 "28.2 Step actions").
@@ -26,19 +26,17 @@ import { cycleOf, sqlTopikStaffTx, type TopikStaffTx } from "./topik-sessions";
 // state the button was shown for (STALE once it moved), then writes through the 09.0 record core
 // (recordInTx: same rules and effects as the student's actions) or the bank report rows.
 
-export const longTermEntryErrors = [
-  "UNAUTHORIZED",
-  "INVALID",
-  "NOT_FOUND",
-  "READ_ONLY",
-  "STALE",
-  "STEP_NOT_OPEN",
-  "REQUEST_REUSED",
-  "LATER_STEP_STARTED",
-  "BELOW_TARGET",
-  "NOT_REMOVABLE",
-] as const;
-export type LongTermEntryError = (typeof longTermEntryErrors)[number];
+export type LongTermEntryError =
+  | "UNAUTHORIZED"
+  | "INVALID"
+  | "NOT_FOUND"
+  | "READ_ONLY"
+  | "STALE"
+  | "STEP_NOT_OPEN"
+  | "REQUEST_REUSED"
+  | "LATER_STEP_STARTED"
+  | "BELOW_TARGET"
+  | "NOT_REMOVABLE";
 export type LongTermEntryResult =
   | { ok: true }
   | { ok: false; error: "NOT_YET_OPEN"; opensOn: string }
@@ -87,7 +85,7 @@ export type LongTermEntriesStore = { transact<T>(fn: (tx: LongTermEntriesTx) => 
 type GetStaff = () => Promise<{ userId: number } | null>;
 type Deps = { getStaff: GetStaff; store?: LongTermEntriesStore; log?: (line: string) => void; today?: () => string };
 
-type Ctx = { tx: LongTermEntriesTx; journeyId: string; checklistId: string; list: Checklist; staffId: number; studentId: number; today: string };
+type Ctx = { tx: LongTermEntriesTx; journeyId: string; checklistId: string; currentStage: Stage; list: Checklist; staffId: number; studentId: number; today: string };
 /** `written`: the journey id, when this call wrote (for the log line). */
 type Done = LongTermEntryResult & { written?: string };
 
@@ -100,10 +98,6 @@ class Refused extends Error {
   }
 }
 
-/** The writer trigger's refusal (RAISE, P0001), from the adapter cause or a plain driver. */
-const isRaised = (error: unknown) =>
-  prop(error, "code") === "P0001" ||
-  prop(prop(prop(prop(error, "meta"), "driverAdapterError"), "cause"), "originalCode") === "P0001";
 
 async function act<S extends z.ZodType<{ studentId: number }>>(
   name: string,
@@ -132,11 +126,9 @@ async function act<S extends z.ZodType<{ studentId: number }>>(
     return result;
   } catch (error) {
     if (error instanceof Refused) return error.result;
-    if (isStudentDeactivated(error)) return { ok: false, error: "READ_ONLY" };
-    // Backstops for what the checks above refuse under the lock: lock wait, the request key, the triggers.
-    if (isLockTimeout(error)) return { ok: false, error: "STALE" };
-    if (isUniqueViolation(error)) return { ok: false, error: "REQUEST_REUSED" };
-    if (isRaised(error)) return { ok: false, error: "STALE" };
+    // Backstops for what the checks above refuse under the lock: deactivated, lock wait, deadlock, the request key, the triggers.
+    const conflict = txConflict(error);
+    if (conflict) return { ok: false, error: conflict };
     throw error;
   }
 }
@@ -201,6 +193,34 @@ const scoreDetails = (level: number, totalScore: number | null) => (totalScore =
 
 // --- TOPIK ---------------------------------------------------------------------------------------
 
+type TopikKey = (typeof TOPIK)[number];
+export type RetakeKey = "topik:test" | "topik:score" | "topik:upload";
+
+/**
+ * Staff Retake exactly where the student's is (28.2 Rules), shared with the long-term goals read
+ * (canRetake): Test current; Score current with a below-target score of this cycle; Upload current with
+ * no attempt, or changes_requested. Upload submitted / completed → LATER_STEP_STARTED; else STALE.
+ */
+export function retakeRefusal(
+  stepKey: RetakeKey,
+  f: { status: (key: TopikKey) => WorkflowStatus; uploadAttempts: number; cycleScoreBelowTarget: boolean },
+): "LATER_STEP_STARTED" | "STALE" | null {
+  const upload = f.status("topik:upload");
+  if (upload === "submitted" || upload === "completed") return "LATER_STEP_STARTED";
+  const status = f.status(stepKey);
+  const allowed =
+    stepKey === "topik:test"
+      ? status === "current"
+      : stepKey === "topik:score"
+        ? status === "current" && f.cycleScoreBelowTarget
+        : status === "changes_requested" || (status === "current" && f.uploadAttempts === 0);
+  return allowed ? null : "STALE";
+}
+
+/** Already has a certificate (as the student's already-held): Study current, no Register attempt, no registration this cycle. */
+export const heldAllowed = (f: { studyStatus: WorkflowStatus; registerAttempts: number; cycleRegistration: boolean }) =>
+  f.studyStatus === "current" && f.registerAttempts === 0 && !f.cycleRegistration;
+
 export const confirmTopikStudy = (raw: unknown, deps: Deps) =>
   act("confirm_topik_study", schemas.confirmTopikStudy, raw, deps, async (ctx, v) => {
     const steps = stepsOf(ctx.list, "topik", TOPIK);
@@ -229,8 +249,12 @@ export const recordTopikHeld = (raw: unknown, deps: Deps) =>
     if (seen) return seen;
     const refused = expect(steps["topik:study"], "current");
     if (refused) return refused;
-    if ((await ctx.tx.attemptCount(ctx.checklistId, "topik:register")) > 0) return fail("STEP_NOT_OPEN");
-    if ((await cycleOf(ctx.tx, ctx.journeyId)).registration) return fail("STEP_NOT_OPEN");
+    const eligible = heldAllowed({
+      studyStatus: steps["topik:study"].status,
+      registerAttempts: await ctx.tx.attemptCount(ctx.checklistId, "topik:register"),
+      cycleRegistration: (await cycleOf(ctx.tx, ctx.journeyId)).registration !== null,
+    });
+    if (!eligible) return fail("STEP_NOT_OPEN");
     const outcome = topikScoreOutcome(v.level, await ctx.tx.topikTarget(ctx.checklistId));
     if (outcome === "below_target") return fail("BELOW_TARGET");
     // Study first: its effect completes Study, Register and Test; then the score completes Score.
@@ -263,22 +287,16 @@ export const retakeTopik = (raw: unknown, deps: Deps) =>
     if (isDone(steps)) return steps;
     const seen = await replay(ctx, v.requestId, [{ stepKey: v.stepKey, kind: "topik_retake", details: {} }]);
     if (seen) return seen;
-    const upload = steps["topik:upload"];
-    if (upload.status === "submitted" || upload.status === "completed") return fail("LATER_STEP_STARTED");
-    const step = steps[v.stepKey];
-    let allowed = false;
-    if (v.stepKey === "topik:test") allowed = step.status === "current";
-    if (v.stepKey === "topik:score" && step.status === "current") {
-      // Only a score of this cycle (after the last retake) counts.
-      const level = topikScoreDetailsSchema.safeParse((await cycleOf(ctx.tx, ctx.journeyId)).score?.details);
-      allowed = level.success && topikScoreOutcome(level.data.level, await ctx.tx.topikTarget(ctx.checklistId)) === "below_target";
-    }
-    if (v.stepKey === "topik:upload")
-      allowed =
-        step.status === "changes_requested" ||
-        (step.status === "current" && (await ctx.tx.attemptCount(ctx.checklistId, "topik:upload")) === 0);
-    if (!allowed) return fail("STALE");
-    await write(ctx, step, "topik_retake", {}, v.requestId);
+    // Only a score of this cycle (after the last retake) counts.
+    const level = topikScoreDetailsSchema.safeParse((await cycleOf(ctx.tx, ctx.journeyId)).score?.details);
+    const refused = retakeRefusal(v.stepKey, {
+      status: (key) => steps[key].status,
+      uploadAttempts: await ctx.tx.attemptCount(ctx.checklistId, "topik:upload"),
+      cycleScoreBelowTarget:
+        level.success && topikScoreOutcome(level.data.level, await ctx.tx.topikTarget(ctx.checklistId)) === "below_target",
+    });
+    if (refused) return fail(refused);
+    await write(ctx, steps[v.stepKey], "topik_retake", {}, v.requestId);
     return wrote(ctx.journeyId);
   });
 
@@ -312,16 +330,15 @@ export const addBankReport = (raw: unknown, deps: Deps) =>
     await ctx.tx.insertReport({ journeyId: ctx.journeyId, amountMmk: v.amountMmk, owner: v.owner, reportedBy: ctx.staffId, requestId: v.requestId });
     const save = steps["bank-balance:save"];
     if (save.status === "current" && bankTargetMet(v.amountMmk, await ctx.tx.bankTarget(ctx.checklistId))) {
-      const journey = await ctx.tx.lockJourneyOfStep(save.id, ctx.studentId);
-      if (!journey) throw new Refused(fail("NOT_FOUND"));
+      // The journey is locked (act); its stage was read after the lock.
       const outcomeOf = await outcomesOf(ctx.tx, ctx.journeyId, ctx.checklistId);
       const completed = { ...ctx.list, steps: ctx.list.steps.map((s) => (s.id === save.id ? { ...s, status: "completed" as const } : s)) };
       const after = settle(completed, save.id, { unlock: true, outcomeOf });
-      const stage = laterStage(journey.currentStage, currentStageOf(after.tasks, new Set(after.skipped)));
+      const stage = laterStage(ctx.currentStage, currentStageOf(after.tasks, new Set(after.skipped)));
       await ctx.tx.apply({
         journeyId: ctx.journeyId,
         ...diff(ctx.list, after),
-        currentStage: stage === journey.currentStage ? null : stage,
+        currentStage: stage === ctx.currentStage ? null : stage,
       });
     }
     return wrote(ctx.journeyId);

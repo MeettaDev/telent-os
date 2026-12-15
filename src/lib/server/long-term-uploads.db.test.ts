@@ -297,3 +297,44 @@ test("carried copies (fixture CTEs over the real review read): a replaced origin
     Rollback,
   );
 });
+
+test("inbox ask-for-a-file: an optional paper closed by a replacement review on a reopened step is not offered as Fix needed", opts, async () => {
+  const sql = m.Prisma.sql;
+  const fx = await import("./inbox-file-request.fixtures");
+  const { stepAttempts } = await import("./inbox-file-request-sql");
+  const { requestableFiles } = await import("./inbox-file-request-rules");
+  const [A1, A2] = ["00000000-0000-4000-8000-000000000041", "00000000-0000-4000-8000-000000000042"];
+  const at = (h: number) => `2026-12-0${h}T04:00:00Z`;
+  // Her send (your-nrc, fathers-nrc) replaced by a staff upload of your-nrc only (fathers-nrc optional).
+  const fixture = sql`
+    submission (id, attempt, status, submitted_at, carried_from_id, task_step_id, submitted_by) AS (VALUES
+      (${A1}::uuid, 1, 'changes_requested', ${at(1)}::timestamptz, NULL::uuid, ${fx.S_ORIG}::uuid, ${STUDENT}),
+      (${A2}::uuid, 2, 'approved', ${at(2)}::timestamptz, NULL::uuid, ${fx.S_ORIG}::uuid, ${UAT_ADMIN})),
+    task_papers (id, paper_code, config) AS (VALUES
+      (${fx.P_YOUR}::uuid, 'your-nrc', '{}'::jsonb), (${fx.P_FATHER}::uuid, 'fathers-nrc', '{}'::jsonb)),
+    submission_papers (submission_id, paper_id) AS (VALUES
+      (${A1}::uuid, ${fx.P_YOUR}::uuid), (${A1}::uuid, ${fx.P_FATHER}::uuid), (${A2}::uuid, ${fx.P_YOUR}::uuid)),
+    submission_reviews (submission_id, sequence, status, reviewer_id, paper_id, feedback, notify_student, reviewed_at) AS (VALUES
+      (${A1}::uuid, 1, 'changes_requested', ${UAT_ADMIN}, ${fx.P_YOUR}::uuid, ${m.up.REPLACED_FEEDBACK}, false, ${at(2)}::timestamptz),
+      (${A1}::uuid, 2, 'changes_requested', ${UAT_ADMIN}, ${fx.P_FATHER}::uuid, ${m.up.REPLACED_FEEDBACK}, false, ${at(2)}::timestamptz),
+      (${A2}::uuid, 1, 'approved', ${UAT_ADMIN}, ${fx.P_YOUR}::uuid, NULL::text, true, ${at(3)}::timestamptz)),
+    users (id, role) AS (VALUES (${STUDENT}, 'student'), (${UAT_ADMIN}, 'admin'))`;
+  await assert.rejects(
+    m.db.$transaction(async (t) => {
+      const run: RunSql = (query) => t.$queryRaw<unknown[]>(sql`WITH ${fixture} SELECT * FROM (${query}) q`);
+      const attempts = (await stepAttempts(run, [fx.S_ORIG])).get(fx.S_ORIG) ?? [];
+      assert.deepEqual(attempts.map((a) => a.reviews), [[{ paperCode: "your-nrc", status: "approved" }], []], "replacement reviews left out");
+      const rows = fx.fixture();
+      const c = rows.checklist;
+      assert.ok(c);
+      c.steps = c.steps.map((s) => (s.id === fx.S_ORIG ? { ...s, status: "current" } : s));
+      c.papers = c.papers.map((p) => (p.id === fx.P_FATHER ? { ...p, requirement: "optional" } : p));
+      c.attempts[fx.S_ORIG] = attempts;
+      const father = fx.byCode(requestableFiles(rows).files, fx.S_ORIG, "fathers-nrc");
+      assert.notEqual(father?.state, "needs_fix");
+      assert.equal(father?.state, "to_send");
+      throw new Rollback();
+    }),
+    Rollback,
+  );
+});

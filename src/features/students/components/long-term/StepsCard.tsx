@@ -47,33 +47,20 @@ export function stepActions(
   const status = (key: string) => task.steps.find((s) => s.stepKey === key)?.status;
   switch (step.stepKey) {
     case "topik:study":
-      // Already has a certificate: only with no registration at all (server rule).
-      return step.status === "current"
-        ? topik && (topik.registrations.length > 0 || topik.currentRegistrationId)
-          ? ["markStudy"]
-          : ["markStudy", "held"]
-        : [];
+      return step.status === "current" ? (topik?.canHold ? ["markStudy", "held"] : ["markStudy"]) : [];
     case "topik:register":
       if (step.status === "current") return ["register"];
       return step.status === "completed" && status("topik:test") === "current" && topik?.session
         ? ["changeSession"]
         : [];
     case "topik:test":
-      return step.status === "current" ? ["markTest", "retake"] : [];
+      return step.status === "current" ? (topik?.canRetake ? ["markTest", "retake"] : ["markTest"]) : [];
     case "topik:score":
-      // Retake only while the current-cycle score is below target (not any older score).
-      return step.status === "current"
-        ? topik?.currentScoreId &&
-          topik.scores.find((score) => score.id === topik.currentScoreId)?.outcome === "below_target"
-          ? ["recordScore", "retake"]
-          : ["recordScore"]
-        : [];
+      return step.status === "current" ? (topik?.canRetake ? ["recordScore", "retake"] : ["recordScore"]) : [];
     case "topik:upload": {
-      // Upload: current, changes_requested, or a waiting student send (asks first). Retake: server rule, current with no attempt yet, or changes_requested.
+      // Upload: current, changes_requested, or a waiting student send (asks first).
       const open = step.status === "current" || step.status === "changes_requested" || step.status === "submitted";
-      const retake =
-        step.status === "changes_requested" ||
-        (step.status === "current" && task.latestAttempt?.stepKey !== "topik:upload");
+      const retake = topik?.canRetake && (step.status === "current" || step.status === "changes_requested");
       return [...(open ? ["uploadCertificate" as const] : []), ...(retake ? ["retake" as const] : [])];
     }
     case "bank-balance:plan":

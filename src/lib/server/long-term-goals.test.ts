@@ -52,6 +52,8 @@ const facts = (over: Partial<LongTermFacts> = {}): LongTermFacts => ({
     scores: [{ id: "s1", level: 1, totalScore: null, recordedAt: "2027-01-31T03:00:00.000Z", enteredBy: student }],
     certificateStatus: "locked",
     upload: null,
+    uploadAttempts: 0,
+    registerAttempts: 1,
   },
   bank: {
     target: { source: "program", krw: 16_000_000, mmk: 48_000_000 },
@@ -334,4 +336,29 @@ test("28.3: upload facts pass through on both sections (null without the step)",
   assert.equal(goals?.topik?.upload, null);
   assert.deepEqual(goals?.bank?.upload?.waiting, { attemptId: "a2", submittedAt: "2026-12-04T03:00:00.000Z" });
   assert.deepEqual(goals?.bank?.upload?.papers.map((p) => p.code), ["bank-certificate"]);
+});
+
+test("canRetake / canHold by the server's predicates, across cycles", async () => {
+  const base = facts().topik;
+  assert.ok(base);
+  const goalsOf = async (topik: typeof base) =>
+    (await mod.getLongTermGoals(13, deps({ read: async () => facts({ topik }) }).deps))?.topik;
+  const at = (current: string) =>
+    base.steps.map((s, i) => {
+      const idx = base.steps.findIndex((x) => x.key === current);
+      return { ...s, status: i < idx ? ("completed" as const) : i === idx ? ("current" as const) : ("locked" as const) };
+    });
+  // Test current: Retake allowed; a registration this cycle: no held.
+  assert.deepEqual(await goalsOf(base).then((t) => [t?.canRetake, t?.canHold]), [true, false]);
+  // Score current with only an OLD-cycle below-target score (s1, before the retake): no Retake.
+  assert.equal((await goalsOf({ ...base, steps: at("topik:score"), currentScoreId: null }))?.canRetake, false);
+  // ...and with a below-target score of this cycle: Retake.
+  assert.equal((await goalsOf({ ...base, steps: at("topik:score"), currentScoreId: "s1" }))?.canRetake, true);
+  // Upload current with an attempt already (the server refuses): no Retake; none yet: Retake.
+  assert.equal((await goalsOf({ ...base, steps: at("topik:upload"), uploadAttempts: 1 }))?.canRetake, false);
+  assert.equal((await goalsOf({ ...base, steps: at("topik:upload"), uploadAttempts: 0 }))?.canRetake, true);
+  // Study current after a retake: an older-cycle registration does not block held; a Register attempt does.
+  const study = { ...base, steps: at("topik:study"), currentRegistrationId: null };
+  assert.equal((await goalsOf({ ...study, registerAttempts: 0 }))?.canHold, true);
+  assert.equal((await goalsOf({ ...study, registerAttempts: 1 }))?.canHold, false);
 });

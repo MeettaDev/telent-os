@@ -70,3 +70,16 @@ test("errorCodeToken: the error's code as a log token, never its message; '-' wi
   assert.equal(errorCodeToken(Object.assign(new Error("x"), { code: 4 })), "-");
   assert.equal(errorCodeToken(null), "-");
 });
+
+test("txConflict: deactivated → READ_ONLY; lock timeout, deadlock, raised → STALE; unique → REQUEST_REUSED; else null", async () => {
+  const { txConflict } = await import("./pg-errors");
+  const { StudentDeactivatedError } = await import("./student-deactivated");
+  const cause = (originalCode: string) => ({ meta: { driverAdapterError: { cause: { originalCode } } } });
+  assert.equal(txConflict(new StudentDeactivatedError()), "READ_ONLY");
+  for (const code of ["55P03", "40P01", "P0001"]) {
+    assert.equal(txConflict({ code }), "STALE", code);
+    assert.equal(txConflict(cause(code)), "STALE", code);
+  }
+  assert.equal(txConflict({ code: "P2002" }), "REQUEST_REUSED");
+  assert.equal(txConflict(new Error("other")), null);
+});

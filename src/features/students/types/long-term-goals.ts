@@ -98,6 +98,10 @@ const topikSchema = z.object({
   currentScoreId: z.string().nullable(),
   /** 28.3; null without the step. */
   upload: uploadSchema.nullable(),
+  /** Retake is allowed on the current step (step.key), by the server's rule (retakeRefusal). */
+  canRetake: z.boolean(),
+  /** Already has a certificate is allowed (heldAllowed: Study current, no Register attempt, no registration this cycle). */
+  canHold: z.boolean(),
 });
 
 const ownerSchema = z.enum(["father", "mother", "mine", "joint"]);

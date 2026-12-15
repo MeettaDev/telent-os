@@ -4,10 +4,10 @@ import { stageSchema } from "@/features/task-templates/schemas";
 import { longTermTaskKeys } from "@/features/students/types/checklist";
 import { currentStageOf, laterStage, unlockAll, type Stage, type WorkflowStatus } from "./checklist-status";
 import { Prisma } from "./generated/prisma/client";
-import { isUniqueViolation, prop } from "./pg-errors";
+import { txConflict } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
 import { diff, outcomesOf, sqlStepRecordTx, type StepRecordTx } from "./step-records";
-import { assertJourneyStudentActive, isStudentDeactivated } from "./student-active";
+import { assertJourneyStudentActive } from "./student-active";
 
 // 28.1 Skip for now / Undo skip on a long-term task (TOPIK, Bank balance), staff only. Spec:
 // docs/features/28-long-term-tasks.md 28.1. One append-only task_skip_events row per action; a key
@@ -15,19 +15,17 @@ import { assertJourneyStudentActive, isStudentDeactivated } from "./student-acti
 // no step: after the row, the unlock pass opens what now has its prerequisites met (the stage only
 // moves forward). An Undo relocks nothing.
 
-export const longTermSkipErrors = [
-  "UNAUTHORIZED",
-  "INVALID",
-  "NOT_FOUND",
-  "NOT_LONG_TERM",
-  "COMPLETED",
-  "ALREADY_SKIPPED",
-  "NOT_SKIPPED",
-  "READ_ONLY",
-  "STALE",
-  "REQUEST_REUSED",
-] as const;
-export type LongTermSkipError = (typeof longTermSkipErrors)[number];
+export type LongTermSkipError =
+  | "UNAUTHORIZED"
+  | "INVALID"
+  | "NOT_FOUND"
+  | "NOT_LONG_TERM"
+  | "COMPLETED"
+  | "ALREADY_SKIPPED"
+  | "NOT_SKIPPED"
+  | "READ_ONLY"
+  | "STALE"
+  | "REQUEST_REUSED";
 export type LongTermSkipResult = { ok: true } | { ok: false; error: LongTermSkipError };
 
 export const longTermSkipInputSchema = z.strictObject({
@@ -119,11 +117,6 @@ async function actInTx(
   return { ok: true, written: true };
 }
 
-/** The writer trigger's refusal (RAISE, P0001), from the adapter cause or a plain driver. */
-const isRaised = (error: unknown) =>
-  prop(error, "code") === "P0001" ||
-  prop(prop(prop(prop(error, "meta"), "driverAdapterError"), "cause"), "originalCode") === "P0001";
-
 type GetStaff = () => Promise<{ userId: number } | null>;
 type Deps = { getStaff: GetStaff; store?: LongTermSkipStore; log?: (line: string) => void };
 
@@ -142,11 +135,10 @@ async function act(
     if (written) log(`long_term.${action} actor=${staff.userId} student=${parsed.data.studentId} task=${parsed.data.taskId}`);
     return result;
   } catch (error) {
-    if (isStudentDeactivated(error)) return fail("READ_ONLY");
-    // Backstops for what the checks above already refuse under the lock: the trigger (state moved)
-    // and the (task_id, request_id) key.
-    if (isUniqueViolation(error)) return fail("REQUEST_REUSED");
-    if (isRaised(error)) return fail("STALE");
+    // Backstops for what the checks above already refuse under the lock: deactivated, lock wait,
+    // the trigger (state moved) and the (task_id, request_id) key.
+    const conflict = txConflict(error);
+    if (conflict) return fail(conflict);
     throw error;
   }
 }

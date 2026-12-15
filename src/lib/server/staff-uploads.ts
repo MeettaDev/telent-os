@@ -16,7 +16,7 @@ import { runDb, type RunSql } from "./sql";
 /** Steps whose staff records take files; 28.3: the two long-term upload steps (staff uploads, long-term-uploads.ts). */
 export const STAFF_FILE_STEPS = ["acceptance-tuition", "topik:upload", "bank-balance:upload"] as const;
 /** 28.3 steps that take the step's own file rules (config formats / maxFileBytes), as the student's upload. */
-export const EVIDENCE_UPLOAD_STEPS = ["topik:upload", "bank-balance:upload"] as const;
+const EVIDENCE_UPLOAD_STEPS = ["topik:upload", "bank-balance:upload"] as const;
 /** Open for a staff upload: a waiting student send (submitted) is replaced on confirm (28.3). */
 const UPLOAD_OPEN = ["current", "changes_requested", "submitted"];
 export const STAFF_FILE_MAX_BYTES = 25 * 1024 * 1024;

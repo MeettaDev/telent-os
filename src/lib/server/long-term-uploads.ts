@@ -8,11 +8,10 @@ import { historyOf, paperStatusOf } from "./evidence-review-papers";
 import { isoTimestamp } from "./evidence-review";
 import { sqlDecideTx, type DecideTx } from "./evidence-review-tx";
 import { Prisma } from "./generated/prisma/client";
-import { isDeadlock, isLockTimeout, isUniqueViolation, prop } from "./pg-errors";
-import { PAPER_ATTEMPTS, paperAttemptSchema } from "./plan-confirmation-papers";
+import { txConflict } from "./pg-errors";
+import { PAPER_ATTEMPTS, paperAttemptSchema, REPLACED_FEEDBACK } from "./plan-confirmation-papers";
 import { evidenceStepRules } from "./staff-uploads";
 import { afterPush, storedForPush, type StudentPush } from "./student-push";
-import { isStudentDeactivated } from "./student-active";
 import { issueDateWindow } from "./visa-papers";
 import { dbTransact, type RunSql } from "./sql";
 
@@ -23,24 +22,22 @@ import { dbTransact, type RunSql } from "./sql";
 // certificate), and the same completion as an approval on the review page (settleStep, the
 // review_approved row and push, paper_approved chat lines).
 
-export const REPLACED_FEEDBACK = "Replaced by Meetta's upload.";
-export const UPLOAD_STEP = { topik: "topik:upload", "bank-balance": "bank-balance:upload" } as const;
+export { REPLACED_FEEDBACK };
+const UPLOAD_STEP = { topik: "topik:upload", "bank-balance": "bank-balance:upload" } as const;
 const OPEN = ["current", "changes_requested", "submitted"];
 
-export const uploadErrors = [
-  "UNAUTHORIZED",
-  "INVALID",
-  "NOT_FOUND",
-  "READ_ONLY",
-  "STEP_NOT_OPEN",
-  "STALE",
-  "FILE_NOT_OWNED",
-  "PAPER_MISSING",
-  "ISSUE_DATE_REQUIRED",
-  "ISSUE_DATE_INVALID",
-  "REQUEST_REUSED",
-] as const;
-export type UploadError = (typeof uploadErrors)[number];
+export type UploadError =
+  | "UNAUTHORIZED"
+  | "INVALID"
+  | "NOT_FOUND"
+  | "READ_ONLY"
+  | "STEP_NOT_OPEN"
+  | "STALE"
+  | "FILE_NOT_OWNED"
+  | "PAPER_MISSING"
+  | "ISSUE_DATE_REQUIRED"
+  | "ISSUE_DATE_INVALID"
+  | "REQUEST_REUSED";
 export type UploadForStudentResult =
   | { ok: true; attemptId: string }
   | { ok: false; error: "STUDENT_SEND_WAITING"; waitingAttemptId: string }
@@ -222,9 +219,6 @@ type Deps = {
 };
 type Done = UploadForStudentResult & { written?: string };
 const fail = (error: UploadError): Done => ({ ok: false, error });
-const isRaised = (error: unknown) =>
-  prop(error, "code") === "P0001" ||
-  prop(prop(prop(prop(error, "meta"), "driverAdapterError"), "cause"), "originalCode") === "P0001";
 
 export async function uploadForStudent(raw: unknown, deps: Deps): Promise<UploadForStudentResult> {
   const { getStaff, store = dbUploadStore, postEvent = postChatEvent, push = afterPush, log = console.info } = deps;
@@ -238,10 +232,8 @@ export async function uploadForStudent(raw: unknown, deps: Deps): Promise<Upload
   try {
     done = await store.transact((tx) => upload(tx, input, staff.userId, sink));
   } catch (error) {
-    if (isStudentDeactivated(error)) return fail("READ_ONLY");
-    if (isLockTimeout(error) || isDeadlock(error)) return fail("STALE");
-    if (isUniqueViolation(error)) return fail("REQUEST_REUSED");
-    if (isRaised(error)) return fail("STALE");
+    const conflict = txConflict(error);
+    if (conflict) return fail(conflict);
     throw error;
   }
   const { written, ...result } = done;

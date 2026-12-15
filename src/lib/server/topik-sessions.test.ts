@@ -210,7 +210,7 @@ function seed(stepId: string, kind: string, details: Record<string, unknown> = {
 
 const ttx: TopikStaffTx = {
   async lockStudentJourney(studentId) {
-    return hasJourney && studentId === STUDENT ? { journeyId: "j-13", activeChecklistId: "c-1" } : null;
+    return hasJourney && studentId === STUDENT ? { journeyId: "j-13", activeChecklistId: "c-1", currentStage: "documents" } : null;
   },
   async topikSteps() {
     return tl.steps.map(({ id, key, status }) => ({ id, key, status }));

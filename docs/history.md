@@ -9,6 +9,12 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Grill checklist: "Device UAT setup": device, a build that talks to the dev server, test account, checked during the build (the UAT 27 sign-up never reached the dev database).
 - The UAT's lessons are added when it runs.
 
+## 2026-12-15 — Area 28 review fixes (admin)
+
+- Edge-cases area review: 0 blocking, 10 non-blocking; fixed the ones inside area 28's files. The goals read returns `topik.canRetake` / `canHold` from the action's own rules (`retakeRefusal`, `heldAllowed`), and StepsCard uses them (it offered Retake on Upload where the server refused). One `txConflict` in `pg-errors.ts` for skip, entries and uploads (a lock timeout on skip now shows "Someone already did this"). `doneBy` gets the five mobile DB cases; inbox file-request read tested against a replacement review; `REPLACED_FEEDBACK` used in `REPLACEMENT_REVIEW`; `addBankReport` locks once; unused exports and `longTermPage.addedByMeetta` removed.
+- Checks on a clean copy of HEAD plus these files: typecheck, lint, 1889 tests (0 fail), build passed; `REVIEW_DB_TEST=1` long-term db tests 16/16 rolled back.
+- Next: area 28 UAT on 1868.
+
 ## 2026-12-15 — 28.3 Staff uploads (admin)
 
 - Detail pages: Upload certificate (TOPIK) and Upload bank papers (only papers not yet approved; parent-support by the latest not-removed report; Issue date with the certificate) in `UploadDialog.tsx` (staff file field per paper, the step's types and size, snapshot at open; "{name}'s send is waiting… Upload anyway?" confirm). `staff-uploads.ts` accepts `topik:upload` / `bank-balance:upload` with the step's rules.

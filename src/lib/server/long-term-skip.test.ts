@@ -233,6 +233,13 @@ test("trigger refusals map defensively: a raised error → STALE, a duplicate re
   await assert.rejects(skip(TOPIK), /connection lost/);
 });
 
+test("a lock timeout (55P03) or a deadlock (40P01) on skip → STALE (one conflict mapper)", async () => {
+  insertError = Object.assign(new Error("lock"), { meta: { driverAdapterError: { cause: { originalCode: "55P03" } } } });
+  assert.deepEqual(await skip(TOPIK), fail("STALE"));
+  insertError = Object.assign(new Error("deadlock"), { code: "40P01" });
+  assert.deepEqual(await skip(TOPIK), fail("STALE"));
+});
+
 test("a write logs one line (actor, student, task ids only); a replay or a refusal logs nothing", async () => {
   const first = input(TOPIK);
   assert.deepEqual(await mod.skipLongTermTask(first, deps()), { ok: true });

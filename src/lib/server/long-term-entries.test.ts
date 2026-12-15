@@ -112,7 +112,7 @@ const tx: LongTermEntriesTx = {
   async lockStudentJourney(studentId) {
     if (!hasJourney || studentId !== STUDENT) return null;
     if (studentOff) throw new deactivated.StudentDeactivatedError();
-    return { journeyId: "j-1", activeChecklistId: "c-1" };
+    return { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage };
   },
   async topikSteps() {
     return list.steps.filter((s) => s.taskId === "topik").map(({ id, key, status }) => ({ id, key, status }));

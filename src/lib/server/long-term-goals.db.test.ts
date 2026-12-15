@@ -140,3 +140,114 @@ test("retake rule: a retake ends the cycle; a staff registration after it is cur
     assert.equal(session.test_date, testDate, "checklist view: the new registration's session");
   });
 });
+
+// 28.2 done-by (ported from meetta-v3 server/steps/records.db.test.ts): the real `doneBy` join over fixture
+// tables (CTEs shadow every table it reads; read-only, rolled back). Writers: UAT student 1868, UAT admin 200.
+const DB_STUDENT = 1868;
+const DB_STAFF = 200;
+type FxStep = { key: string; status?: string; completedAt?: string | null };
+type FxWrite = { step: string; kind: string; by: number; at: string };
+type FxReport = { by: number; at: string; removed?: boolean };
+const T = (day: number, ms = 0) => `2027-01-${String(day).padStart(2, "0")}T08:00:00.${String(ms).padStart(3, "0")}Z`;
+const done = (key: string, day: number): FxStep => ({ key, status: "completed", completedAt: T(day) });
+const fxId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** The completed steps whose done-by is staff. */
+async function doneByStaff(steps: FxStep[], writes: FxWrite[], reports: FxReport[] = []): Promise<string[]> {
+  const sql = m.Prisma.sql;
+  const stepId = (key: string) => fxId(700 + steps.findIndex((s) => s.key === key));
+  const ts = (at: string | null | undefined) => sql`${at ?? null}::timestamptz`;
+  const rows = <T,>(list: T[], row: (x: T, i: number) => import("./generated/prisma/client").Prisma.Sql, empty: string) =>
+    list.length ? sql`VALUES ${m.Prisma.join(list.map(row))}` : m.Prisma.raw(`SELECT ${empty} WHERE false`);
+  const fixture = sql`
+    tasks (id, journey_id) AS (VALUES (${fxId(2)}::uuid, 'j1'), (${fxId(3)}::uuid, 'j2')),
+    task_steps (id, task_id, step_key, status, completed_at) AS (VALUES ${m.Prisma.join(
+      steps.map((s) => sql`(${stepId(s.key)}::uuid, ${fxId(2)}::uuid, ${s.key}, ${s.status ?? "current"}, ${ts(s.completedAt)})`),
+    )}),
+    step_records (id, task_step_id, journey_id, kind, recorded_by, recorded_at) AS (${rows(
+      writes,
+      (w, i) => sql`(${fxId(800 + i)}::uuid, ${stepId(w.step)}::uuid, 'j1', ${w.kind}, ${w.by}::int, ${ts(w.at)})`,
+      "NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::int, NULL::timestamptz",
+    )}),
+    bank_balance_reports (id, journey_id, reported_by, reported_at, removed_at) AS (${rows(
+      reports,
+      (r, i) => sql`(${fxId(900 + i)}::uuid, 'j1', ${r.by}::int, ${ts(r.at)}, ${r.removed ? T(28) : null}::timestamptz)`,
+      "NULL::uuid, NULL::text, NULL::int, NULL::timestamptz, NULL::timestamptz",
+    )}),
+    users (id, role, name) AS (VALUES (${DB_STUDENT}::int, 'student', 'Student'), (${DB_STAFF}::int, 'admin', 'Staff'))`;
+  let keys: string[] = [];
+  await assert.rejects(
+    m.db.$transaction(async (t) => {
+      const got = await t.$queryRaw<unknown[]>(sql`
+        WITH ${fixture}
+        SELECT s.step_key AS key FROM tasks t JOIN task_steps s ON s.task_id = t.id ${m.goals.doneBy}
+        WHERE d.role IN ('admin', 'super_admin')`);
+      keys = z.array(z.object({ key: z.string() })).parse(got).map((r) => r.key).sort();
+      throw new Rollback();
+    }),
+    Rollback,
+  );
+  return keys;
+}
+
+test("done-by: only the completing write counts (staff before completion or after it do not)", opts, async () => {
+  const got = await doneByStaff(
+    [done("topik:score", 5)],
+    [
+      { step: "topik:score", kind: "topik_score", by: DB_STAFF, at: T(4) },
+      { step: "topik:score", kind: "topik_score", by: DB_STUDENT, at: T(5, 3) },
+      { step: "topik:score", kind: "topik_score", by: DB_STAFF, at: T(6) },
+    ],
+  );
+  assert.deepEqual(got, []);
+  assert.deepEqual(
+    await doneByStaff([done("bank-balance:plan", 1)], [{ step: "bank-balance:plan", kind: "step_confirmed", by: DB_STAFF, at: T(1, 4) }]),
+    ["bank-balance:plan"],
+  );
+});
+
+test("done-by: a retake clears the old cycle; only the current cycle decides", opts, async () => {
+  const cycle1Staff = [
+    { step: "topik:test", kind: "topik_test", by: DB_STAFF, at: T(1, 2) },
+    { step: "topik:test", kind: "topik_retake", by: DB_STUDENT, at: T(2) },
+  ];
+  assert.deepEqual(await doneByStaff([done("topik:test", 3)], [...cycle1Staff, { step: "topik:test", kind: "topik_test", by: DB_STUDENT, at: T(3, 2) }]), []);
+  const cycle1Student = [
+    { step: "topik:test", kind: "topik_test", by: DB_STUDENT, at: T(1, 2) },
+    { step: "topik:test", kind: "topik_retake", by: DB_STAFF, at: T(2) },
+  ];
+  assert.deepEqual(
+    await doneByStaff([done("topik:test", 3)], [...cycle1Student, { step: "topik:test", kind: "topik_test", by: DB_STAFF, at: T(3, 2) }]),
+    ["topik:test"],
+  );
+  assert.deepEqual(await doneByStaff([{ key: "topik:test", status: "current", completedAt: null }], cycle1Staff), [], "relocked: not done");
+});
+
+test("done-by: Study through a staff registration is staff; a later staff registration after a student Study is not", opts, async () => {
+  const reg = (by: number, at: string) => ({ step: "topik:register", kind: "topik_registration", by, at });
+  assert.deepEqual(await doneByStaff([done("topik:study", 2), done("topik:register", 2)], [reg(DB_STAFF, T(2, 3))]), ["topik:register", "topik:study"]);
+  assert.deepEqual(
+    await doneByStaff(
+      [done("topik:study", 1), done("topik:register", 2)],
+      [{ step: "topik:study", kind: "topik_study", by: DB_STUDENT, at: T(1, 2) }, reg(DB_STAFF, T(2, 3))],
+    ),
+    ["topik:register"],
+  );
+});
+
+test("done-by: Save is decided by the completing report, removed reports included", opts, async () => {
+  const save = [done("bank-balance:save", 4)];
+  assert.deepEqual(await doneByStaff(save, [], [{ by: DB_STUDENT, at: T(3) }, { by: DB_STAFF, at: T(4, 2), removed: true }]), ["bank-balance:save"]);
+  assert.deepEqual(await doneByStaff(save, [], [{ by: DB_STUDENT, at: T(4, 2) }, { by: DB_STAFF, at: T(5), removed: true }]), []);
+});
+
+test("done-by: only completed steps are answered", opts, async () => {
+  const got = await doneByStaff(
+    [{ key: "topik:score", status: "current", completedAt: null }, done("bank-balance:hold", 1)],
+    [
+      { step: "topik:score", kind: "topik_score", by: DB_STAFF, at: T(1, 2) },
+      { step: "bank-balance:hold", kind: "step_confirmed", by: DB_STUDENT, at: T(1, 2) },
+    ],
+  );
+  assert.deepEqual(got, []);
+});

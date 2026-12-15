@@ -18,6 +18,7 @@ import { Prisma } from "./generated/prisma/client";
 import { defaultR2, viewLink, type R2Reader } from "./r2";
 import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
+import { heldAllowed, retakeRefusal, type RetakeKey } from "./long-term-entries";
 import { readUploadTarget } from "./long-term-uploads";
 import { checklistTopikTarget } from "./step-records";
 import { currentRegistrations } from "./topik-current-registrations";
@@ -58,6 +59,9 @@ export type LongTermFacts = {
     scores: { id: string; level: number; totalScore: number | null; recordedAt: string; enteredBy: LongTermEnteredBy }[];
     certificateStatus: WorkflowStatus | null;
     upload: LongTermUpload | null;
+    /** Attempts on the active checklist's topik:upload / topik:register (the Retake and held rules). */
+    uploadAttempts: number;
+    registerAttempts: number;
   };
   bank: null | {
     target: BankTarget | null;
@@ -151,6 +155,31 @@ function buildBank(b: BankFacts): NonNullable<LongTermGoals["bank"]> {
 }
 
 type TopikFacts = NonNullable<LongTermFacts["topik"]>;
+
+const RETAKE_KEYS: readonly string[] = ["topik:test", "topik:score", "topik:upload"] satisfies RetakeKey[];
+const isRetakeKey = (key: string): key is RetakeKey => RETAKE_KEYS.includes(key);
+
+/** canRetake / canHold by the same predicates the staff actions use (long-term-entries.ts). */
+function eligibility(t: TopikFacts): { canRetake: boolean; canHold: boolean } {
+  const status = (key: string) => t.steps.find((s) => s.key === key)?.status ?? "locked";
+  const current = t.steps.find((s) => s.status !== "completed");
+  const cycleScore = t.scores.find((s) => s.id === t.currentScoreId);
+  return {
+    canRetake:
+      !!current &&
+      isRetakeKey(current.key) &&
+      retakeRefusal(current.key, {
+        status,
+        uploadAttempts: t.uploadAttempts,
+        cycleScoreBelowTarget: !!cycleScore && topikScoreOutcome(cycleScore.level, t.target) === "below_target",
+      }) === null,
+    canHold: heldAllowed({
+      studyStatus: status("topik:study"),
+      registerAttempts: t.registerAttempts,
+      cycleRegistration: t.currentRegistrationId !== null,
+    }),
+  };
+}
 type BankFacts = NonNullable<LongTermFacts["bank"]>;
 type Sign = (file: SlipFileFact) => Promise<{ url: string | null; expiresAt: string | null }>;
 
@@ -181,6 +210,7 @@ async function buildTopik(t: TopikFacts, today: string, sign: Sign): Promise<Non
     currentRegistrationId: t.currentRegistrationId,
     currentScoreId: t.currentScoreId,
     upload: t.upload,
+    ...eligibility(t),
   };
 }
 
@@ -278,7 +308,7 @@ type StepRow = z.infer<typeof stepSchema>;
  * topik_registration on the task's Register; for Save also a bank report (removed ones too). A retake
  * clears completed_at, so only the current cycle counts.
  */
-const doneBy = sql`LEFT JOIN LATERAL (
+export const doneBy = sql`LEFT JOIN LATERAL (
     SELECT w.role::text AS role, w.name::text AS name FROM (
       SELECT r.recorded_at AS at, r.id, r.recorded_by AS writer FROM step_records r
         JOIN task_steps rs ON rs.id = r.task_step_id
@@ -368,6 +398,7 @@ async function topikFacts(run: RunSql, journeyId: string, checklistId: string, s
     })),
     certificateStatus: steps.find((s) => s.key === "topik:upload")?.status ?? null,
     upload: await uploadOf(run, checklistId, "topik:upload"),
+    ...(await attemptCounts(run, checklistId)),
   };
 }
 
@@ -425,6 +456,16 @@ async function bankFacts(run: RunSql, journeyId: string, checklistId: string, st
     papers,
     upload: await uploadOf(run, checklistId, "bank-balance:upload"),
   };
+}
+
+async function attemptCounts(run: RunSql, checklistId: string) {
+  const [row] = await run(sql`
+    SELECT count(a.id) FILTER (WHERE s.step_key = 'topik:upload')::int AS "uploadAttempts",
+      count(a.id) FILTER (WHERE s.step_key = 'topik:register')::int AS "registerAttempts"
+    FROM student_checklist_tasks ct JOIN task_steps s ON s.task_id = ct.task_id
+      JOIN submission a ON a.task_step_id = s.id
+    WHERE ct.checklist_id = ${checklistId}::uuid`);
+  return z.object({ uploadAttempts: z.number().int(), registerAttempts: z.number().int() }).parse(row);
 }
 
 /** 28.3: the upload dialog's facts (long-term-uploads readUploadTarget, re-checked by the action under the lock). */

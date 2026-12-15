@@ -25,7 +25,8 @@ import {
 } from "@/features/topik-calendar/schema";
 import { topikScoreOutcome } from "@/shared/checklist/status";
 import { topikScoreDetailsSchema, topikTarget } from "@/shared/goals/targets";
-import type { WorkflowStatus } from "./checklist-status";
+import type { Stage, WorkflowStatus } from "./checklist-status";
+import { stageSchema } from "@/features/task-templates/schemas";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation, prop } from "./pg-errors";
 import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
@@ -301,7 +302,7 @@ export type TopikStaffTx = StepRecordTx & {
    * Locks the student's active journey FOR UPDATE; null without one or without an active checklist.
    * Throws StudentDeactivatedError for a deactivated student (16.1).
    */
-  lockStudentJourney(studentId: number): Promise<{ journeyId: string; activeChecklistId: string } | null>;
+  lockStudentJourney(studentId: number): Promise<{ journeyId: string; activeChecklistId: string; currentStage: Stage } | null>;
   /** The TOPIK task's steps on the checklist. */
   topikSteps(checklistId: string): Promise<TopikStepRow[]>;
   /** The journey's TOPIK (and 28.2 staff-entry) records written with this requestId. */
@@ -538,10 +539,15 @@ export function sqlTopikStaffTx(run: RunSql): TopikStaffTx {
       await assertStudentActive(run, studentId);
       // Its own statement after the lock: sees what a plan confirm we waited on committed.
       const [row] = await run(sql`
-        SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId"
+        SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId", current_stage::text AS "currentStage"
         FROM student_journeys WHERE id = ${id} AND status = 'active'`);
-      const journey = z.object({ journeyId: z.string(), activeChecklistId: z.string().nullable() }).optional().parse(row);
-      return journey?.activeChecklistId ? { journeyId: journey.journeyId, activeChecklistId: journey.activeChecklistId } : null;
+      const journey = z
+        .object({ journeyId: z.string(), activeChecklistId: z.string().nullable(), currentStage: stageSchema })
+        .optional()
+        .parse(row);
+      return journey?.activeChecklistId
+        ? { journeyId: journey.journeyId, activeChecklistId: journey.activeChecklistId, currentStage: journey.currentStage }
+        : null;
     },
     async topikSteps(checklistId) {
       const rows = await run(sql`

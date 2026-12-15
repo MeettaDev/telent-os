@@ -139,8 +139,10 @@ const sql = Prisma.sql;
  * exact feedback, and the step's next attempt is by the reviewer, staff, sent at reviewed_at. Same rule as
  * meetta-v3 server/evidence/attempts.ts replacementReview. Paper status reads and the carry skip it.
  */
+/** 28.3: the feedback a replacement review carries (long-term-uploads.ts writes it). */
+export const REPLACED_FEEDBACK = "Replaced by Meetta's upload.";
 export const REPLACEMENT_REVIEW = sql`(r.status = 'changes_requested' AND r.notify_student = false
-  AND r.feedback = 'Replaced by Meetta''s upload.'
+  AND r.feedback = ${Prisma.raw(`'${REPLACED_FEEDBACK.replaceAll("'", "''")}'`)}
   AND EXISTS (SELECT 1 FROM submission ro JOIN submission rn ON rn.task_step_id = ro.task_step_id
     JOIN users ru ON ru.id = rn.submitted_by AND ru.role IN ('admin', 'super_admin')
     WHERE ro.id = r.submission_id AND rn.submitted_by = r.reviewer_id AND rn.submitted_at = r.reviewed_at
