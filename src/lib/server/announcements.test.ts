@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { testEnv } from "./auth-test-utils";
-import type { FcmSender, PushTarget } from "./announcement-push";
+import type { PushTarget } from "./announcement-push";
+import type { FcmSender } from "./fcm-send";
 import type { AnnouncementStore, Commit, StoredSend } from "./announcements";
 import type { RunSql, Transact } from "./sql";
 

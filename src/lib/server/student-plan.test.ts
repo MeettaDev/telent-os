@@ -98,11 +98,10 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 
 // Chat events the actions posted (13.3), as [studentId, event].
 let events: [number, ChatEvent][] = [];
-// 27.1: the pushes the actions scheduled (defer runs the task at once), in order.
+// 27.1: the pushes the actions scheduled, in order.
 let pushed: StudentPush[] = [];
 const pushDeps = {
-  defer: (task: () => Promise<unknown>) => void task(),
-  pushStudent: async (p: StudentPush) => void pushed.push(p),
+  push: (p: StudentPush) => void pushed.push(p),
 };
 const postEvent = async (studentId: number, event: ChatEvent) => {
   events.push([studentId, event]);
@@ -728,13 +727,14 @@ test("declineChangeRequest: no longer pending (a retry, or a replacement got the
   assert.deepEqual(logged, []);
 });
 
-test("declineChangeRequest (19.1): a decline posts change_request_declined, pushing only when ticked", async () => {
+test("declineChangeRequest (19.1): a decline posts change_request_declined and hands its inserted row to the sender", async () => {
   await declineActions().declineChangeRequest(declineInput({ notifyStudent: true }));
   await declineActions().declineChangeRequest(declineInput());
   const event = { kind: "change_request_declined", requestId: REQUEST, journeyId: "j-1", actorId: 3 };
   assert.deepEqual(events, [[21, event], [21, event]]);
-  // 27.1: only the ticked decline's inserted row is pushed.
-  assert.deepEqual(pushed, [{ studentId: 21, notificationId: "601", actorId: 3 }]);
+  // 27.1: each inserted row goes to the sender, which pushes only the notified (ticked) one.
+  assert.equal(pushed.length, 2);
+  assert.deepEqual(pushed[0], { studentId: 21, notificationId: "601", actorId: 3 });
   assert.deepEqual(declined.map((d) => d.notifyStudent), [true, false]);
 });
 
@@ -749,14 +749,17 @@ test("declineChangeRequest (19.1): a decline by someone else, a refusal or a bad
 // 19.3: this staff member's decline already committed (its stored row says who): re-post the line
 // (fixed id) with the stored tick, never the retry's. The result stays ALREADY_RESOLVED.
 test("declineChangeRequest (19.3): a replayed decline re-posts its line once with the stored tick", async () => {
-  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, notificationId: null, replay: { journeyId: "j-1", notificationId: "602", notified: true } });
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, notificationId: null, replay: { journeyId: "j-1", notificationId: "602" } });
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput({ notifyStudent: false })), { ok: false, code: "ALREADY_RESOLVED" });
-  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, notificationId: null, replay: { journeyId: "j-1", notificationId: "603", notified: false } });
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, notificationId: null, replay: { journeyId: "j-1", notificationId: "603" } });
   await declineActions().declineChangeRequest(declineInput({ notifyStudent: true }));
   const event = { kind: "change_request_declined", requestId: REQUEST, journeyId: "j-1", actorId: 3 };
   assert.deepEqual(events, [[21, event], [21, event]]);
-  // 27.1: an own replay pushes its stored row only when that row was notified.
-  assert.deepEqual(pushed, [{ studentId: 21, notificationId: "602", actorId: 3 }]);
+  // 27.1: an own replay hands its stored row to the sender (which checks that row's notified).
+  assert.deepEqual(pushed, [
+    { studentId: 21, notificationId: "602", actorId: 3 },
+    { studentId: 21, notificationId: "603", actorId: 3 },
+  ]);
   assert.deepEqual(logged, []);
 });
 

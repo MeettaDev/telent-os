@@ -3,10 +3,9 @@ import { beforeEach, test } from "node:test";
 import {
   announcementMessage,
   pushAnnouncement,
-  type FcmBatchResult,
-  type FcmSender,
   type PushTarget,
 } from "./announcement-push";
+import type { FcmBatchResult, FcmSender } from "./fcm-send";
 import type { Message } from "firebase-admin/messaging";
 
 // 22.1 push (mobile doc, Push message): the exact FCM message, batches of 500 sent one after another,

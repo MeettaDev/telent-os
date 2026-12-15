@@ -653,11 +653,10 @@ test("LATER_STEP_STARTED: Request a new copy of TB once visa papers has an attem
 // --- chat events (13.3 contract in chat-events.ts) ----------------------------------------------
 
 let posted: [number, unknown][];
-/** 27.1: the pushes scheduled after the commit (defer runs the task at once). */
+/** 27.1: the pushes the decision scheduled after the commit. */
 let pushed: StudentPush[];
 const pushDeps = (sink: StudentPush[]) => ({
-  defer: (task: () => Promise<unknown>) => void task(),
-  pushStudent: async (p: StudentPush) => void sink.push(p),
+  push: (p: StudentPush) => void sink.push(p),
 });
 const chatDeps = () => {
   posted = [];
@@ -710,13 +709,16 @@ test("19.3 chat: a replayed decision re-posts its line once, with the original t
   assert.deepEqual(notes, []);
 });
 
-test("19.3 chat: an unticked original replayed with the tick stays silent", async () => {
+test("19.3 chat: an unticked original replayed with the tick hands its stored row to the sender (never the retry's tick)", async () => {
   attempt = { ...attempt!, status: "approved", stepStatus: "completed", reviewCount: 1 };
   reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "approved", reviewedAt: "2026-12-02T04:00:00.000Z", notifyStudent: false });
+  stored.set("review-r1", "note-r1");
   const deps = chatDeps();
   assert.equal((await mod.decideSubmission(approve({ notifyStudent: true }), deps)).ok, true);
   assert.equal(posted.length, 1);
-  assert.deepEqual(pushed, []);
+  assert.deepEqual(notes, []);
+  // The sender reads the stored row's notified (false here) and sends nothing.
+  assert.deepEqual(pushed, [pushOf("note-r1")]);
 });
 
 test("19.3 chat: a replay on an attempt no longer active or latest (plan replaced, a newer upload) re-posts nothing", async () => {
@@ -982,7 +984,7 @@ test("27.1 a ticked decision whose row this call did not insert (key already the
   assert.deepEqual(pushed, []);
 });
 
-test("19.1 attempt Fix (unticked by default): review_fix with the reason ids, a row but a silent line", async () => {
+test("19.1 attempt Fix (unticked by default): review_fix with the reason ids, an unnotified row the sender won't push", async () => {
   const deps = chatDeps();
   assert.equal((await mod.decideSubmission(fix(), deps)).ok, true);
   assert.equal(writes[0].review.notifyStudent, false);
@@ -990,7 +992,7 @@ test("19.1 attempt Fix (unticked by default): review_fix with the reason ids, a 
   assert.equal(notes[0].eventCode, "review_fix");
   assert.equal(notes[0].notified, false);
   assert.deepEqual(notes[0].payload.reasonIds, ["guidance-3"]);
-  assert.deepEqual(pushed, []);
+  assert.deepEqual(pushed, [pushOf("note-1")]);
 });
 
 test("19.1 a replayed or refused decision writes no row; a bad tickbox is INVALID", async () => {
@@ -1020,14 +1022,14 @@ test("19.1 paper scope: decisions before the close write no row; the close write
   assert.deepEqual(w.pushed, [pushOf("note-1")]);
 });
 
-test("19.1 paper scope: nothing ticked → the row is not notified and every line is silent", async () => {
+test("19.1 paper scope: nothing ticked → the row is not notified (the sender won't push it) and every line is silent", async () => {
   const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
   await w.run(PP.a);
   await w.run(PP.b);
   await w.run(PP.c);
   assert.equal(w.notes.length, 1);
   assert.equal(w.notes[0].notified, false);
-  assert.deepEqual(w.pushed, []);
+  assert.deepEqual(w.pushed, [pushOf("note-1")]);
 });
 
 test("19.1 paper scope: a tick changed away before the close doesn't count (the paper's final review decides)", async () => {
@@ -1054,13 +1056,15 @@ test("19.3 paper scope: a replayed closing decision re-posts each paper's line, 
   assert.equal(w.notes.length, 1);
 });
 
-test("19.3 paper scope: an unticked close replayed with the tick stays silent", async () => {
+test("19.3 paper scope: an unticked close replayed with the tick hands the stored, unnotified row to the sender", async () => {
   const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
   await w.run(PP.a);
   await w.run(PP.b);
   await w.run(PP.c);
   assert.equal((await w.run(PP.c, { expectedPaperCount: 0, notifyStudent: true })).ok, true);
-  assert.deepEqual(w.pushed, []);
+  assert.equal(w.notes.length, 1);
+  assert.equal(w.notes[0].notified, false);
+  assert.deepEqual(w.pushed, [pushOf("note-1"), pushOf("note-1")]);
 });
 
 test("19.3 paper scope: replaying a decision that didn't close, or another reviewer's close, posts nothing", async () => {

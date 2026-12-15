@@ -2,11 +2,11 @@ import "server-only";
 import type { Message } from "firebase-admin/messaging";
 import { after } from "next/server";
 import { z } from "zod";
-import { dbAnnouncementStore } from "./announcements";
-import { LATE, sendInBatches, withLimit, type FcmSender } from "./fcm-send";
+import { removeGoneTokens } from "./device-tokens";
+import { dataPushMessage, LATE, sendInBatches, withLimit, type FcmSender } from "./fcm-send";
 import { fcmSender } from "./firebase-admin";
 import { Prisma } from "./generated/prisma/client";
-import { prop } from "./pg-errors";
+import { errorCodeToken, prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
 import { studentPushBody } from "./student-push-text";
 
@@ -22,11 +22,10 @@ export type StudentPush = { studentId: number; notificationId: string; actorId: 
 /** What the read found: the row's event, payload and target, and the phones to send to. */
 export type PushRow = { eventCode: string; payload: unknown; target: unknown; tokens: string[] };
 /** Schedules work after the response (`after` from next/server; tests pass their own). */
-export type Defer = (task: () => Promise<unknown>) => void;
-export type PushStudent = (p: StudentPush) => Promise<void>;
+type Defer = (task: () => Promise<unknown>) => void;
+type PushStudent = (p: StudentPush) => Promise<void>;
 
-export const PUSH_LIMIT_MS = 8000;
-const EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
+const PUSH_LIMIT_MS = 8000;
 const callSchema = z.object({
   studentId: z.number().int().positive().max(2147483647),
   notificationId: z.string().regex(/^[1-9][0-9]{0,17}$/),
@@ -71,7 +70,8 @@ export function studentPushMessage(
     stepKey: str(prop(m.target, "stepKey")),
   };
   const target = Object.fromEntries(Object.entries(keys).filter((e): e is [string, string] => e[1] !== null));
-  return {
+  // Data-only on Android: the app draws it (expo-notifications, `meetta_updates` channel, id notification-<id>).
+  return dataPushMessage({
     token,
     data: {
       kind: "notification",
@@ -82,16 +82,11 @@ export function studentPushMessage(
       body: m.body,
       ...target,
     },
-    // Data-only: the app draws it (expo-notifications, `meetta_updates` channel, id notification-<id>).
-    android: { priority: "high", ttl: EXPIRY_MS },
-    apns: {
-      headers: {
-        "apns-collapse-id": `notification-${m.notificationId}`,
-        "apns-expiration": String(Math.floor((now.getTime() + EXPIRY_MS) / 1000)),
-      },
-      payload: { aps: { alert: { title: "Meetta", body: m.body }, threadId: "meetta-event" } },
-    },
-  };
+    alert: { title: "Meetta", body: m.body },
+    threadId: "meetta-event",
+    collapseId: `notification-${m.notificationId}`,
+    now,
+  });
 }
 
 /** An event code as a log token (stored codes are snake_case). */
@@ -155,7 +150,7 @@ export function createStudentPush(deps: {
 export const pushStudentNotification = createStudentPush({
   read: (p) => readStudentPush(runDb, p),
   sender: fcmSender,
-  removeGoneTokens: (tokens) => dbAnnouncementStore.removeGoneTokens(tokens),
+  removeGoneTokens: (tokens) => removeGoneTokens(runDb, tokens),
   log: (line) => console.info(line),
 });
 
@@ -170,8 +165,7 @@ export async function storedForPush<T>(
   try {
     return await lookup();
   } catch (error) {
-    const code = prop(error, "code");
-    log(`student push: lookup_failed code=${typeof code === "string" && /^\w{1,10}$/.test(code) ? code : "-"}`);
+    log(`student push: lookup_failed code=${errorCodeToken(error)}`);
     return null;
   }
 }

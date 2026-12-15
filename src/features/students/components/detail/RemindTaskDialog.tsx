@@ -34,7 +34,7 @@ export function RemindTaskDialog({
   const t = dictionary.detailLayout.stage.remindDialog;
   const [requestKey] = useState(() => crypto.randomUUID());
   const [failed, setFailed] = useState(false);
-  const info = useTaskReminderInfo(studentId, taskId, true);
+  const info = useTaskReminderInfo(studentId, taskId);
   const remind = useRemindTask(studentId);
   const sending = useRef(false); // sync guard: isPending lags a render behind a second click
   const fill = (text: string) =>

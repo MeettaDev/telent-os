@@ -5,9 +5,8 @@ import { postChatEvent, type PostResult } from "./chat-events";
 import { sqlBookCallStore } from "./inbox-book-call-sql";
 import { consultationDates, consultationTimes, isSlotInWindow, toStartsAt, yangonDate } from "./consultation-slots";
 import { dbTransact, runDb } from "./sql";
-import { after } from "next/server";
 import type { StoredBookingNotification } from "./notifications";
-import { deferPush, pushStudentNotification, storedForPush, type Defer, type PushStudent } from "./student-push";
+import { afterPush, storedForPush, type StudentPush } from "./student-push";
 
 // Book a call (13.4): staff book a consultation for a student from the same open slots the student
 // sees, under the same rules as meetta-v3 server/consultation (handler-factory.ts bookings, and
@@ -77,9 +76,8 @@ type Deps = {
   store: BookCallStore;
   now: () => number;
   postChatEvent: (studentId: number, event: ChatEvent) => Promise<PostResult>;
-  /** 27.1: schedules the push after the response (`after`; tests run it themselves). */
-  defer: Defer;
-  pushStudent: PushStudent;
+  /** 27.1: schedules the push of the row this call inserted (or its own replay's); the sender checks notified. */
+  push: (p: StudentPush) => void;
 };
 
 const headers = { "Cache-Control": "no-store" };
@@ -143,13 +141,12 @@ export function createBookCallForStudent(deps: Deps) {
     if (!before.active) return { ok: false, code: "STUDENT_DEACTIVATED" };
     if (!isSlotInWindow(date, time, deps.now())) return { ok: false, code: "SLOT_UNAVAILABLE" };
     const startsAt = toStartsAt(date, time);
-    const push = deferPush(deps.defer, deps.pushStudent);
     const result = await deps.store.book(studentId, mode, startsAt, staff.userId);
     if (result !== null && result !== "CONFLICT") {
       const { notificationId, ...booking } = result;
       // 19.1: Book a call always pushes; 27.1: the row this transaction inserted, the line silent.
       await deps.postChatEvent(studentId, booked(booking, staff.userId));
-      if (notificationId) push({ studentId, notificationId, actorId: staff.userId });
+      if (notificationId) deps.push({ studentId, notificationId, actorId: staff.userId });
       return { ok: true, booking };
     }
     const current = await deps.store.student(studentId);
@@ -164,8 +161,8 @@ export function createBookCallForStudent(deps: Deps) {
         // replay (the stored row is this staff member's) pushes that row again.
         await deps.postChatEvent(studentId, booked(booking, staff.userId));
         const stored = await storedForPush(() => deps.store.storedBooked(own.id));
-        if (stored?.actorId === staff.userId && stored.notified)
-          push({ studentId, notificationId: stored.id, actorId: staff.userId });
+        if (stored?.actorId === staff.userId)
+          deps.push({ studentId, notificationId: stored.id, actorId: staff.userId });
         return { ok: true, booking };
       }
       return own ? { ok: false, code: "BOOKING_EXISTS", openBooking: own } : { ok: false, code: "SLOT_TAKEN" };
@@ -180,7 +177,6 @@ export const bookCallDeps = (getStaff: GetStaff): Deps => ({
   store: sqlBookCallStore(runDb, dbTransact),
   now: Date.now,
   postChatEvent,
-  defer: after,
-  pushStudent: pushStudentNotification,
+  push: afterPush,
 });
 

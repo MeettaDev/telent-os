@@ -72,7 +72,7 @@ export const bookingNotification = (ids: Prisma.Sql, { event, actorId, notified,
     RETURNING id::text AS id`;
 };
 
-/** 27.1: the id a bookingNotification insert returned (its statement's rows), or null on a conflict. */
+/** 27.1: the one `id` of a notifications INSERT ... RETURNING (null on a conflict) or a lookup (null when none). */
 export const insertedNotificationId = (rows: unknown[]) => {
   const parsed = z.object({ id: z.string() }).safeParse(rows[0]);
   return parsed.success ? parsed.data.id : null;

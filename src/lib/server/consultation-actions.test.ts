@@ -117,8 +117,7 @@ const actions = () =>
       posted.push([studentId, event]);
       return postResult;
     },
-    defer: (task) => void task(),
-    pushStudent: async (p) => void pushed.push(p),
+    push: (p) => void pushed.push(p),
   });
 const myId = () => Number(t.store.user.find((r) => r.email === "admin@meetta.test")?.id);
 
@@ -469,7 +468,7 @@ test("sqlStore: Complete on a consultation doesn't wait for the start time; No-s
   assert.match(seen.find((q) => /UPDATE booking/.test(q)) ?? "", /b\.starts_at <= now\(\) AND/);
 });
 
-test("19.1 Complete and No-show: the tickbox reaches the write (its row's notified); 27.1: only a ticked inserted row pushes", async () => {
+test("19.1 Complete and No-show: the tickbox reaches the write (its row's notified); 27.1: each inserted row goes to the sender", async () => {
   await signInAs("admin@meetta.test");
   updated = written({ status: "completed", notificationId: "n-1" });
   await actions().completeBooking({ bookingId: ID, notifyStudent: true });
@@ -477,7 +476,11 @@ test("19.1 Complete and No-show: the tickbox reaches the write (its row's notifi
   await actions().markNoShow({ bookingId: ID });
   assert.deepEqual(notifies, [true, false]);
   assert.equal(posted.length, 2);
-  assert.deepEqual(pushed, [{ studentId: 13, notificationId: "n-1", actorId: myId() }]);
+  // The sender pushes only the notified one (its read checks n.notified).
+  assert.deepEqual(pushed, [
+    { studentId: 13, notificationId: "n-1", actorId: myId() },
+    { studentId: 13, notificationId: "n-2", actorId: myId() },
+  ]);
   assert.deepEqual(await actions().completeBooking({ bookingId: ID, notifyStudent: "yes" }), { ok: false, code: "INVALID" });
 });
 
@@ -513,8 +516,11 @@ test("19.3 a replayed Complete / No-show re-posts its line once with the stored 
     [13, { kind: "consultation_completed", ...base }],
     [13, { kind: "consultation_no_show", ...base }],
   ]);
-  // 27.1: an own replay pushes its stored row again, only when it was notified.
-  assert.deepEqual(pushed, [{ studentId: 13, notificationId: "s-1", actorId: me }]);
+  // 27.1: an own replay hands its stored row to the sender (which skips the unnotified s-2).
+  assert.deepEqual(pushed, [
+    { studentId: 13, notificationId: "s-1", actorId: me },
+    { studentId: 13, notificationId: "s-2", actorId: me },
+  ]);
   assert.ok(calls.some((c) => c[0] === "notification" && c[2] === "booking_no_show"));
 });
 
@@ -580,8 +586,7 @@ test("27.1 a failing stored-row lookup on a replay keeps the replay ok and skips
       getStaff,
       store: failing,
       postEvent: async () => "sent" as const,
-      defer: (task) => void task(),
-      pushStudent: async (p) => void pushed.push(p),
+      push: (p) => void pushed.push(p),
     })
     .completeBooking({ bookingId: ID });
   assert.equal((result as { ok: boolean }).ok, true);

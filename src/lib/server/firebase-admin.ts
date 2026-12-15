@@ -1,7 +1,7 @@
 import "server-only";
 import { cert, getApp, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
-import type { FcmSender } from "./announcement-push";
+import type { FcmSender } from "./fcm-send";
 
 // 22.1: the Firebase Admin app for announcement pushes, from FIREBASE_SERVICE_ACCOUNT_JSON (server env
 // only). Initialised once per server; a missing or unreadable key gives no sender. Errors are never

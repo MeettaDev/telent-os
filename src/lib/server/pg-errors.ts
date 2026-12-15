@@ -5,6 +5,11 @@ export const prop = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null
     ? Reflect.get(value, key)
     : undefined;
+/** The error's code as a log token, never its message (a database message can quote values); "-" without one. */
+export const errorCodeToken = (error: unknown) => {
+  const code = prop(error, "code");
+  return typeof code === "string" && /^\w{1,10}$/.test(code) ? code : "-";
+};
 /** The Prisma driver adapter's error cause (P2010), if any. */
 const adapterCause = (error: unknown) =>
   prop(prop(prop(error, "meta"), "driverAdapterError"), "cause");

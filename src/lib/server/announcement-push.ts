@@ -1,6 +1,6 @@
 import "server-only";
 import type { Message } from "firebase-admin/messaging";
-import { sendInBatches, type FcmSender } from "./fcm-send";
+import { dataPushMessage, sendInBatches, type FcmSender } from "./fcm-send";
 
 // 22.1 announcement push: the one rule source for the FCM message (meetta-v3 docs/features/22-announcements.md,
 // Push message). Logs carry counts and FCM error codes only: never tokens, the key or student data.
@@ -8,10 +8,7 @@ import { sendInBatches, type FcmSender } from "./fcm-send";
 export type PushTarget = { token: string; studentId: number; notificationId: string };
 export type PushAnnouncement = { id: string; title: string; body: string };
 
-export type { FcmBatchResult, FcmSender } from "./fcm-send";
-
 export const NO_KEY_LINE = "announcement push: no Firebase key";
-const EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
 const PREVIEW_CHARS = 150;
 const DEFAULT_LIMITS = { batchMs: 10_000, totalMs: 60_000 };
 
@@ -24,7 +21,8 @@ function preview(body: string) {
 /** The FCM message for one phone. */
 export function announcementMessage(a: PushAnnouncement, t: PushTarget, now: Date): Message {
   const body = preview(a.body);
-  return {
+  // Data-only on Android: the app draws it (expo-notifications, Meetta channel).
+  return dataPushMessage({
     token: t.token,
     data: {
       kind: "announcement",
@@ -34,20 +32,13 @@ export function announcementMessage(a: PushAnnouncement, t: PushTarget, now: Dat
       title: a.title,
       body,
     },
-    // Data-only: the app draws it (expo-notifications, Meetta channel).
-    android: { priority: "high", ttl: EXPIRY_MS },
-    apns: {
-      headers: { "apns-expiration": String(Math.floor((now.getTime() + EXPIRY_MS) / 1000)) },
-      payload: { aps: { alert: { title: a.title, body }, threadId: "meetta-announcement" } },
-    },
-  };
+    alert: { title: a.title, body },
+    threadId: "meetta-announcement",
+    now,
+  });
 }
 
-/**
- * Sends one message per target with sendEach, 500 at a time, one batch after another; each batch has
- * `batchMs` and all of them `totalMs`. A batch that throws or answers late counts as not reached.
- * `gone` lists the tokens FCM called dead, for the caller to delete. Never throws.
- */
+/** Sends the announcement to every target (sendInBatches); `gone` is for the caller to delete. Never throws. */
 export async function pushAnnouncement(input: {
   announcement: PushAnnouncement;
   targets: readonly PushTarget[];

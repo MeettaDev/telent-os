@@ -15,6 +15,7 @@ import {
   paperAttemptSchema,
   type PaperAttempt,
 } from "./plan-confirmation-papers";
+import { insertedNotificationId } from "./notifications";
 import { dbTransact, type RunSql } from "./sql";
 import { assertStudentActive } from "./student-active";
 import { fillPlaceholders } from "./student-checklist";
@@ -199,12 +200,6 @@ const checklistRow = z.object({
 });
 
 /** The SQL for one transaction. To prove it by hand, run it on Neon and throw at the end. */
-/** The one `id` of a RETURNING / lookup row, or null. */
-const insertedId = (rows: unknown[]) => {
-  const parsed = z.object({ id: z.string() }).safeParse(rows[0]);
-  return parsed.success ? parsed.data.id : null;
-};
-
 export function sqlDecideTx(run: RunSql): DecideTx {
   return {
     async lockJourney(studentId) {
@@ -386,10 +381,10 @@ export function sqlDecideTx(run: RunSql): DecideTx {
         WHERE a.id = ${n.attemptId}::uuid
         ON CONFLICT DO NOTHING
         RETURNING id::text AS id`);
-      return insertedId(rows);
+      return insertedNotificationId(rows);
     },
     async notificationId(attemptId, dedupeKey) {
-      return insertedId(await run(sql`
+      return insertedNotificationId(await run(sql`
         SELECT n.id::text AS id FROM notifications n
         WHERE n.student_id = (SELECT j.student_id FROM submission a JOIN tasks t ON t.id = a.task_id
             JOIN student_journeys j ON j.id = t.journey_id WHERE a.id = ${attemptId}::uuid)

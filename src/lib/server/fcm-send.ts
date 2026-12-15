@@ -14,6 +14,34 @@ export type FcmSender = (messages: Message[]) => Promise<FcmBatchResult>;
 export type SendLimits = { batchMs: number; totalMs: number };
 
 const BATCH_SIZE = 500;
+/** How long FCM and APNs keep an undelivered push. */
+export const EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * The FCM message both senders use: data-only on Android (the app draws it, high priority, 3-day
+ * ttl) and an APNs alert with its thread, an optional collapse id and a 3-day expiry; no badge.
+ */
+export function dataPushMessage(m: {
+  token: string;
+  data: Record<string, string>;
+  alert: { title: string; body: string };
+  threadId: string;
+  collapseId?: string;
+  now: Date;
+}): Message {
+  return {
+    token: m.token,
+    data: m.data,
+    android: { priority: "high", ttl: EXPIRY_MS },
+    apns: {
+      headers: {
+        ...(m.collapseId ? { "apns-collapse-id": m.collapseId } : {}),
+        "apns-expiration": String(Math.floor((m.now.getTime() + EXPIRY_MS) / 1000)),
+      },
+      payload: { aps: { alert: m.alert, threadId: m.threadId } },
+    },
+  };
+}
 /** FCM codes that mean a token is dead for good (the app was uninstalled or reinstalled, or the token rotated). */
 const GONE_CODES = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
 

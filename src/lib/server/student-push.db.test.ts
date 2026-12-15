@@ -16,7 +16,7 @@ type Mods = {
   db: typeof import("./db").db;
   intake: typeof import("./student-intake-actions");
   push: typeof import("./student-push");
-  announcements: typeof import("./announcements");
+  tokens: typeof import("./device-tokens");
   Prisma: typeof import("./generated/prisma/client").Prisma;
 };
 type Tx = Parameters<Parameters<Mods["db"]["$transaction"]>[0]>[0];
@@ -27,7 +27,7 @@ before(async () => {
     db: (await import("./db")).db,
     intake: await import("./student-intake-actions"),
     push: await import("./student-push"),
-    announcements: await import("./announcements"),
+    tokens: await import("./device-tokens"),
     Prisma: (await import("./generated/prisma/client")).Prisma,
   };
 });
@@ -129,14 +129,13 @@ test("db: two students holding the same dedupe key: the read finds only the call
 
     // End to end with a fake sender: only A's phone, and a dead token is deleted after the send.
     const batches: Message[][] = [];
-    const store = m.announcements.createAnnouncementStore((f) => f(run), run);
     await m.push.createStudentPush({
       read: (p) => m.push.readStudentPush(run, p),
       sender: () => async (messages) => {
         batches.push(messages);
         return { responses: messages.map(() => ({ success: false, error: { code: "messaging/registration-token-not-registered" } })) };
       },
-      removeGoneTokens: (tokens) => store.removeGoneTokens(tokens),
+      removeGoneTokens: (tokens) => m.tokens.removeGoneTokens(run, tokens),
       log: () => {},
     })({ studentId: a.id, notificationId: rowA, actorId: staffId });
     assert.deepEqual(batches.map((b) => b.map((x) => ("token" in x ? x.token : null))), [[tokenA]]);

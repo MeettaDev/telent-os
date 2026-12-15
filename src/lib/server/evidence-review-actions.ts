@@ -22,9 +22,8 @@ import {
   type WorkflowStatus,
 } from "./checklist-status";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
-import { after } from "next/server";
 import { postChatEvent } from "./chat-events";
-import { deferPush, pushStudentNotification, storedForPush, type Defer, type PushStudent } from "./student-push";
+import { afterPush, storedForPush, type StudentPush } from "./student-push";
 import { isStudentDeactivated } from "./student-active";
 import type { GetStaff } from "./evidence-review";
 import { closedStatus, historyOf, legalizedStage } from "./evidence-review-papers";
@@ -232,16 +231,13 @@ export async function decide(
         made.status === input.decision
       ) {
         // 19.3: re-post its line (same id), only while it is still the newest state: no later
-        // review, the attempt still active and the step's latest. 27.1: its stored row pushes again
-        // when the original was ticked (never the retry's tick).
+        // review, the attempt still active and the step's latest. 27.1: its stored row again (the
+        // sender pushes it only when the original was ticked, never by the retry's tick).
         if (attempt.reviewCount === next && attempt.active && attempt.latest) {
           const facts = await collect(sink, tx, {
             reviewId: made.id, attemptId: attempt.id, paperId: null, status: made.status, actorId: reviewerId,
           });
-          const stored =
-            facts && made.notifyStudent
-              ? await storedForPush(() => tx.notificationId(attempt.id, `review-${made.id}`))
-              : null;
+          const stored = facts ? await storedForPush(() => tx.notificationId(attempt.id, `review-${made.id}`)) : null;
           if (facts && stored) sink.push = { studentId: facts.studentId, notificationId: stored };
         }
         return { ok: true, reviewId: made.id, sequence: next };
@@ -297,7 +293,7 @@ export async function decide(
     const facts = await collect(sink, tx, {
       reviewId, attemptId: attempt.id, paperId: null, status: input.decision, actorId: reviewerId,
     });
-    // 19.1: the student's row, in this transaction. 27.1: pushed when ticked and this call inserted it.
+    // 19.1: the student's row, in this transaction. 27.1: pushed when this call inserted it (the sender checks notified).
     if (facts) {
       const id = await tx.notify({
         attemptId: attempt.id,
@@ -312,7 +308,7 @@ export async function decide(
           ...(approve ? {} : { reasonIds: reasonsOf(input, checkIds) }),
         },
       });
-      if (id && input.notifyStudent) sink.push = { studentId: facts.studentId, notificationId: id };
+      if (id) sink.push = { studentId: facts.studentId, notificationId: id };
     }
     return { ok: true, reviewId, sequence: next };
   });
@@ -344,7 +340,7 @@ async function decidePaper(
     if ("ok" in plan) {
       // 19.3: a replay of the decision that closed the attempt (decide intent, the attempt's last
       // review, attempt now closed and still the step's latest) re-posts the close's lines. 27.1:
-      // its stored papers_closed row pushes again when the close was ticked.
+      // its stored papers_closed row again (the sender pushes it only when the close was ticked).
       if (
         plan.ok &&
         input.intent === "decide" &&
@@ -352,14 +348,12 @@ async function decidePaper(
         attempt.status !== "submitted" &&
         attempt.latest
       ) {
-        const { ticked } = await closeLines(sink, tx, attempt.id, state, input.paperId, null);
-        const found = ticked
-          ? await storedForPush(async () => {
-              const step = await tx.chatFacts(attempt.id, null);
-              const id = step && (await tx.notificationId(attempt.id, `attempt-${attempt.id}-close-${plan.sequence}`));
-              return step && id ? { studentId: step.studentId, notificationId: id } : null;
-            })
-          : null;
+        await closeLines(sink, tx, attempt.id, state, input.paperId, null);
+        const found = await storedForPush(async () => {
+          const step = await tx.chatFacts(attempt.id, null);
+          const id = step && (await tx.notificationId(attempt.id, `attempt-${attempt.id}-close-${plan.sequence}`));
+          return step && id ? { studentId: step.studentId, notificationId: id } : null;
+        });
         if (found) sink.push = found;
       }
       return plan;
@@ -420,7 +414,7 @@ async function decidePaper(
     // attempt from its final review on it (this one for the decided paper). A decision on an open
     // attempt and a reopen post nothing.
     // 19.1: one papers_closed row, notified when any paper's final review in the attempt was
-    // ticked. 27.1: that row pushes when this call inserted it (id taken in this transaction).
+    // ticked. 27.1: that row is pushed when this call inserted it (id taken in this transaction).
     if (input.intent === "decide" && plan.attemptStatus !== null) {
       const { finals, ticked } = await closeLines(sink, tx, attempt.id, state, input.paperId, {
         id: reviewId, status: plan.review.status, reviewerId, notifyStudent: input.notifyStudent,
@@ -440,7 +434,7 @@ async function decidePaper(
             fix: finals.filter((f) => f.status !== "approved").length,
           },
         });
-        if (id && ticked) sink.push = { studentId: step.studentId, notificationId: id };
+        if (id) sink.push = { studentId: step.studentId, notificationId: id };
       }
     }
     return { ok: true, reviewId, sequence };
@@ -529,7 +523,7 @@ function visaClose(
  * decideSubmission for the "use server" file: staff session first; reviewer = session user. After
  * the transaction commits, the chat events (13.3; paper scope: only when the decision closes the
  * attempt, one per paper), all silent; then the student row's push is scheduled (27.1). 19.3: a
- * replay re-posts the same lines and pushes its stored row when it was ticked; a refusal posts none.
+ * replay re-posts the same lines and pushes its stored row (sent only if it was ticked); a refusal posts none.
  */
 export async function decideSubmission(
   input: unknown,
@@ -537,15 +531,13 @@ export async function decideSubmission(
     getStaff,
     store = dbDecideStore,
     postEvent = postChatEvent,
-    defer = after,
-    pushStudent = pushStudentNotification,
+    push = afterPush,
   }: {
     getStaff: GetStaff;
     store?: DecideStore;
     postEvent?: typeof postChatEvent;
-    /** 27.1: schedules the push after the response (`after`; tests run it themselves). */
-    defer?: Defer;
-    pushStudent?: PushStudent;
+    /** 27.1: schedules the push of the row this decision inserted (or its own replay's); the sender checks notified. */
+    push?: (p: StudentPush) => void;
   },
 ): Promise<DecideResult> {
   const staff = await getStaff();
@@ -561,6 +553,6 @@ export async function decideSubmission(
   }
   // Each post has its own timeout and never throws.
   await Promise.all(sink.lines.map((w) => postEvent(w.studentId, w.event)));
-  if (sink.push) deferPush(defer, pushStudent)({ ...sink.push, actorId: staff.userId });
+  if (sink.push) push({ ...sink.push, actorId: staff.userId });
   return result;
 }

@@ -2,6 +2,18 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Area 27 review fixes (edge-cases area review)
+
+- Nothing blocking. Cleanups in the area's own files: writers hand the sender every row they inserted or replayed and the sender's read (`notified`, actor, student) is the one push rule; one `push` dependency per writer (`afterPush`); `dataPushMessage` and `EXPIRY_MS` shared in `fcm-send.ts` (announcement messages unchanged); `removeGoneTokens` in new `device-tokens.ts`; `errorCodeToken` in `pg-errors.ts`; `useTaskReminderInfo` lost its unused `enabled`. Drift test: `student-push-text.fixture.json` mirrors meetta-v3 `en.json` `notifications.events` (twin test in meetta-v3).
+- Checks: typecheck, lint (one old warning), clean copy of HEAD plus these files: 1951 tests (1796 pass, 0 fail), build passed; db tests 26/26 rolled back.
+- Follow-ups in other areas' files are in `ROADMAP.md` Reminders. Next: area UAT on UAT 27.
+
+## 2026-12-15 — 13.7 Reaction pill and hover bar (Inbox)
+
+- A message's reactions are one pill tucked over the bubble's bottom edge on the side facing the middle (`ReactionPill.tsx`, replaces `ReactionChips.tsx`): the emoji, then the total above 1; a click opens a popover of who reacted ("You", student and staff names from Stream's `latest_reactions`, "+N" past them), where the "You" row removes your reaction. `messages.ts` maps `latest_reactions` to `users` per emoji (test added).
+- Hover (or keyboard focus) shows a floating bar on the bubble's top edge: six reactions, Reply and ⋯ (`MessageActions.tsx`, menu opens upward). On touch screens a tap on the bubble opens the ⋯ menu and the always-visible ⋯ is gone; menu rows are 44 px there. Strings `reactionPill`, `reactionRemove` (en, my) replace `reactionLabel`.
+- Checks: typecheck, lint (one old warning), 1802 tests pass. agent-browser as UAT admin on yeye's thread: 1440 px light and dark (pill, popover, bar on student and staff bubbles), iPad emulation (tap opens the menu above the bubble), iPhone 16 emulation. Nothing was reacted or sent. Build passed (shared checkout, other sessions' uncommitted edits included).
+
 ## 2026-12-15 — Area 26 follow-up: duplicate offerings in the sheet import
 
 - The university sheet import (17.5) refuses two programs of one university on the same route and degree (no degree counts as one degree) with `DUPLICATE_OFFERING` on the second program's first row, column Degree, the same rule the offering dialog enforces (26.4). The import only creates new universities, so a clash can only come from inside the file. Copy in en and my.

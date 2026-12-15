@@ -26,8 +26,7 @@ import {
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { guardedWrite, isStudentDeactivated, STUDENT_DEACTIVATED } from "./student-active";
-import { after } from "next/server";
-import { deferPush, pushStudentNotification, type Defer, type PushStudent } from "./student-push";
+import { afterPush, type StudentPush } from "./student-push";
 
 // Plan form read and send (feature doc 04.2). Any staff member may do both. Sending never
 // touches student_checklists or tasks (area 05 copies the checklist on confirmation).
@@ -71,8 +70,8 @@ export type DeclineOutcome = {
   journeyId: string | null;
   /** 27.1: the student row this call inserted, or null. */
   notificationId: string | null;
-  /** 19.3: it was already declined by this staff member: its journey and the stored row (id, notified). */
-  replay: { journeyId: string; notificationId: string; notified: boolean } | null;
+  /** 19.3: it was already declined by this staff member: its journey and the stored row's id. */
+  replay: { journeyId: string; notificationId: string } | null;
 };
 
 export type WithdrawRow = z.output<typeof withdrawPlanReplacementInputSchema>;
@@ -295,7 +294,7 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
         (SELECT journey_id FROM upd) AS "journeyId", (SELECT id::text FROM note) AS "notificationId",
         -- 19.3: declined before this call by this staff member (its stored row's actor) and still the
         -- newest state (no later request, no newer plan version on the journey): a replay.
-        (SELECT json_build_object('journeyId', rc.journey_id, 'notificationId', n.id::text, 'notified', n.notified) FROM rc
+        (SELECT json_build_object('journeyId', rc.journey_id, 'notificationId', n.id::text) FROM rc
           JOIN notifications n ON n.student_id = ${r.studentId}::int AND n.audience = 'student'
             AND n.dedupe_key = 'cr-' || rc.id::text || '-declined'
           WHERE rc.status = 'declined' AND n.actor_id = ${r.staffId}::int
@@ -465,8 +464,7 @@ export function createPlanActions({
   logError = defaultLogError,
   confirm = confirmPlan,
   postEvent = postChatEvent,
-  defer = after,
-  pushStudent = pushStudentNotification,
+  push = afterPush,
 }: {
   getStaff: GetStaff;
   store?: PlanStore;
@@ -474,11 +472,9 @@ export function createPlanActions({
   logError?: LogError;
   confirm?: (input: ConfirmInput) => Promise<ConfirmResult>;
   postEvent?: typeof postChatEvent;
-  /** 27.1: schedules the push after the response (`after`; tests run it themselves). */
-  defer?: Defer;
-  pushStudent?: PushStudent;
+  /** 27.1: schedules the push of a row this call inserted (or its own replay's); the sender decides (notified). */
+  push?: (p: StudentPush) => void;
 }) {
-  const push = deferPush(defer, pushStudent);
   async function sendPlan(input: unknown): Promise<SendPlanResult> {
     const staff = await getStaff();
     if (!staff) return { ok: false, code: "FORBIDDEN" };
@@ -576,23 +572,22 @@ export function createPlanActions({
     if (seen.declined) {
       log(`plan.change_declined student=${row.studentId} request=${row.requestId} by=${row.staffId}`);
       // 19.1: after the statement committed, only when this call declined it. 27.1: the row this
-      // call inserted pushes when ticked.
+      // call inserted is pushed if it is notified (the tickbox; the sender checks).
       if (seen.journeyId)
         await postEvent(row.studentId, {
           kind: "change_request_declined", requestId: row.requestId, journeyId: seen.journeyId, actorId: staff.userId,
         });
-      if (seen.notificationId && row.notifyStudent)
+      if (seen.notificationId)
         push({ studentId: row.studentId, notificationId: seen.notificationId, actorId: staff.userId });
       return { ok: true };
     }
-    // 19.3: this staff member's decline already committed: re-post its line; its stored row pushes
-    // again when that row was notified (never this retry's tick).
+    // 19.3: this staff member's decline already committed: re-post its line; 27.1: its stored row
+    // again (the sender pushes it only when notified, never by this retry's tick).
     if (seen.replay) {
       await postEvent(row.studentId, {
         kind: "change_request_declined", requestId: row.requestId, journeyId: seen.replay.journeyId, actorId: staff.userId,
       });
-      if (seen.replay.notified)
-        push({ studentId: row.studentId, notificationId: seen.replay.notificationId, actorId: staff.userId });
+      push({ studentId: row.studentId, notificationId: seen.replay.notificationId, actorId: staff.userId });
     }
     return { ok: false, code: seen.status === null ? "NOT_FOUND" : "ALREADY_RESOLVED" };
   }

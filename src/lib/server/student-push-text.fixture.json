@@ -1,0 +1,15 @@
+{
+  "plan_sent": "Your counselor sent your plan",
+  "plan_sent_updated": "Your counselor sent an updated plan",
+  "review_approved": "{{title}} was approved",
+  "review_fix": "{{title}} needs a fix",
+  "task_reminder": "Reminder: {{title}} is waiting for you",
+  "papers_closed_all": "{{title}}: all papers approved",
+  "papers_closed": "{{title}}: {{approved}} approved, {{fix}} need a fix",
+  "change_request_declined": "Your plan change request was declined",
+  "booking_staff_booked": "Your call is booked for {{startsAt}}",
+  "booking_staff_moved": "Your call moved to {{startsAt}}",
+  "booking_completed": "Your call is marked as completed",
+  "booking_no_show": "Your call was marked as missed",
+  "titleFallback": "Your document"
+}

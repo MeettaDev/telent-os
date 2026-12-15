@@ -30,8 +30,7 @@ import { isUniqueViolation } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
 import { withOwnerHistory } from "./owner-history";
 import { isStudentDeactivated, lockStudentThenCheck } from "./student-active";
-import { after } from "next/server";
-import { deferPush, pushStudentNotification, storedForPush, type Defer, type PushStudent } from "./student-push";
+import { afterPush, storedForPush, type StudentPush } from "./student-push";
 
 // Consultation outcome, reschedule and walk-in (feature doc 02.7; walk-in keeps 04.1's rules).
 // Each write is one transaction that locks first: the booking row for record, change and reschedule,
@@ -325,8 +324,8 @@ class JourneyChanged extends Error {}
 
 /**
  * What a transaction decided, the log line when it wrote something, and its chat event (13.3, always
- * silent). 27.1 `notificationId`: the student row to push after the commit (inserted by this call
- * and ticked, or an own replay's notified row).
+ * silent). 27.1 `notificationId`: the student row to push after the commit (inserted by this call,
+ * or an own replay's stored row); the sender pushes it only when notified.
  */
 type Done = { result: OutcomeResult; logLine?: string; chat?: { studentId: number; event: ChatEvent; notificationId?: string } };
 const fail = (code: Exclude<OutcomeResult, { ok: true }>["code"]): Done => ({ result: { ok: false, code } });
@@ -337,22 +336,19 @@ export function createOutcomeActions({
   log = (line) => console.info(line),
   now = () => Date.now(),
   postEvent = postChatEvent,
-  defer = after,
-  pushStudent = pushStudentNotification,
+  push = afterPush,
 }: {
   getStaff: GetStaff;
   store?: OutcomeStore;
   log?: (line: string) => void;
   now?: () => number;
   postEvent?: typeof postChatEvent;
-  /** 27.1: schedules the push after the response (`after`; tests run it themselves). */
-  defer?: Defer;
-  pushStudent?: PushStudent;
+  /** 27.1: schedules the push of a row this call inserted (or its own replay's); the sender decides (notified). */
+  push?: (p: StudentPush) => void;
 }) {
-  const push = deferPush(defer, pushStudent);
-  /** 27.1: an own replay pushes the stored row only when this staff member wrote it and it was notified. */
-  const ownNotified = (stored: StoredBookingNotification | null, staffId: number) =>
-    stored?.actorId === staffId && stored.notified ? stored.id : undefined;
+  /** 27.1: an own replay pushes the stored row only when this staff member wrote it. */
+  const ownRow = (stored: StoredBookingNotification | null, staffId: number) =>
+    stored?.actorId === staffId ? stored.id : undefined;
   /**
    * One transaction; logs its line and posts its chat event after commit (postEvent never throws).
    * A journey that closed meanwhile rolls back as BOOKING_CHANGED.
@@ -467,7 +463,7 @@ export function createOutcomeActions({
           chat: {
             studentId,
             event: { kind, bookingId, startsAt: b.startsAt, mode: b.mode, actorId: staffId },
-            notificationId: ownNotified(stored, staffId),
+            notificationId: ownRow(stored, staffId),
           },
         };
       }
@@ -511,7 +507,7 @@ export function createOutcomeActions({
             mode: b.mode,
             actorId: staffId,
           },
-          notificationId: noteId && notifyStudent ? noteId : undefined,
+          notificationId: noteId ?? undefined,
         },
       };
     }, staffId);
@@ -544,7 +540,7 @@ export function createOutcomeActions({
           mode: b.mode, moveId: m.id, actorId: staffId,
         },
         // Move always pushes: 27.1, the move's stored row again.
-        notificationId: ownNotified(
+        notificationId: ownRow(
           await storedForPush(() => tx.notification(bookingId, "booking_staff_moved", m.id)),
           staffId,
         ),

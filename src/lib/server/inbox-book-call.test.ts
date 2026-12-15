@@ -70,8 +70,7 @@ const deps = () => ({
     events.push({ studentId, event });
     return "sent" as const;
   },
-  defer: (task: () => Promise<unknown>) => void task(),
-  pushStudent: async (p: StudentPush) => void pushed.push(p),
+  push: (p: StudentPush) => void pushed.push(p),
 });
 
 test("GET booking-slots: 401 without staff, 404 bad id or non-student, else 5 days × 12 times", async () => {

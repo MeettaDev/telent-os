@@ -400,11 +400,10 @@ export function useLegalizedReview(
 const remindInfoKey = (id: number, taskId: string) =>
   [...studentKeys.all, "remindInfo", id, taskId] as const;
 
-/** Last reminder and Task updates state, read each time the dialog opens (`enabled`). */
-export function useTaskReminderInfo(id: number, taskId: string, enabled: boolean) {
+/** Last reminder and Task updates state, read each time the dialog opens. */
+export function useTaskReminderInfo(id: number, taskId: string) {
   return useQuery({
     queryKey: remindInfoKey(id, taskId),
-    enabled,
     staleTime: 0,
     gcTime: 0,
     retry: false,

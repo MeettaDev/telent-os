@@ -1,7 +1,7 @@
 // 27.2 Remind on the real database (Neon): the actions on the SQL store, inside one transaction that
 // always rolls back, on a staff user, students, checklists and notifications rows it seeds there (no
 // real student is touched). The SQL CHECK and trigger accept the rows the action writes. No push is
-// sent: pushStudent is a fake. Run: npm run review:db-test (skipped by npm test).
+// sent: push is a recorder. Run: npm run review:db-test (skipped by npm test).
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { before, test } from "node:test";
@@ -121,8 +121,7 @@ async function rolledBack(fn: (ctx: Ctx) => Promise<void>) {
         const actions = m.reminders.createTaskReminderActions({
           getStaff: async () => ({ userId: staffId }),
           store: m.reminders.sqlTaskReminderStore(tx),
-          defer: (task) => void task(),
-          pushStudent: async (p) => void pushes.push(p),
+          push: (p) => void pushes.push(p),
           log: (line) => assert.fail(line),
         });
         await fn({ run, staffId, student, actions, pushes });

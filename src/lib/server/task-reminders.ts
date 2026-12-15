@@ -1,14 +1,13 @@
 import "server-only";
-import { after } from "next/server";
 import { z } from "zod";
 import { canRemind } from "@/features/students/lib/stage-tasks";
 import type { ChecklistTask } from "@/features/students/types/checklist";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
-import { prop } from "./pg-errors";
+import { errorCodeToken } from "./pg-errors";
 import type { Staff } from "./staff";
 import { buildChecklistPage, sqlChecklistStore } from "./student-checklist";
-import { deferPush, pushStudentNotification, type Defer, type PushStudent } from "./student-push";
+import { afterPush, type StudentPush } from "./student-push";
 
 // 27.2 Remind (admin doc 27, Server): staff send a task_reminder row to a student about one To do
 // task of the student's active checklist, read the way the page reads it, then push that row. Title
@@ -67,26 +66,18 @@ function reminderRow(task: ChecklistTask, studentId: number, actorId: number, re
   };
 }
 
-/** The error's code as a log token, never its message (a database message can quote values). */
-const codeOf = (error: unknown) => {
-  const code = prop(error, "code");
-  return typeof code === "string" && /^\w{1,10}$/.test(code) ? code : "-";
-};
-
 export function createTaskReminderActions({
   getStaff,
   store = sqlTaskReminderStore(db),
-  defer = after,
-  pushStudent = pushStudentNotification,
+  push = afterPush,
   log = (line) => console.error(line),
 }: {
   getStaff: () => Promise<Pick<Staff, "userId"> | null>;
   store?: TaskReminderStore;
-  defer?: Defer;
-  pushStudent?: PushStudent;
+  /** 27.1: schedules the push of the inserted row; the sender decides. */
+  push?: (p: StudentPush) => void;
   log?: (line: string) => void;
 }) {
-  const push = deferPush(defer, pushStudent);
 
   async function remind(staffId: number, { studentId, taskId, requestKey }: z.output<typeof remindTaskInputSchema>): Promise<RemindTaskResult> {
     const dedupeKey = `remind-${requestKey}`;
@@ -114,7 +105,7 @@ export function createTaskReminderActions({
     try {
       return await remind(staff.userId, parsed.data);
     } catch (error) {
-      log(`task_reminders.remind_failed code=${codeOf(error)}`);
+      log(`task_reminders.remind_failed code=${errorCodeToken(error)}`);
       return { ok: false, error: "FAILED" };
     }
   }
@@ -128,7 +119,7 @@ export function createTaskReminderActions({
     try {
       return { ok: true, ...(await store.info(parsed.data.studentId, parsed.data.taskId)) };
     } catch (error) {
-      log(`task_reminders.info_failed code=${codeOf(error)}`);
+      log(`task_reminders.info_failed code=${errorCodeToken(error)}`);
       return { ok: false, error: "FAILED" };
     }
   }

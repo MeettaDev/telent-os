@@ -171,10 +171,6 @@ test("capped: a hung read gives up after the limit and never throws", async () =
   assert.deepEqual(logged, ["student push: timeout"]);
 });
 
-test("the default cap is 8 s", async () => {
-  assert.equal(mod.PUSH_LIMIT_MS, 8000);
-});
-
 test("deferPush schedules the push; a defer that throws (no request scope) never fails the caller", async () => {
   const tasks: (() => Promise<unknown>)[] = [];
   const pushed: StudentPush[] = [];

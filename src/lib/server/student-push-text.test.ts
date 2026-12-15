@@ -51,3 +51,29 @@ test("an unknown event (announcement included) or a booking without a start has 
   assert.equal(studentPushBody("something_else", {}), null);
   assert.equal(studentPushBody("booking_staff_moved", { startsAt: "not a date" }), null);
 });
+
+// Drift guard: the push bodies mirror meetta-v3 en.json notifications.events. The fixture holds those
+// strings; meetta-v3 keeps an identical fixture with a twin test against its en.json.
+test("drift: every push body matches the app's English row text (student-push-text.fixture.json)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const en = JSON.parse(await readFile(new URL("./student-push-text.fixture.json", import.meta.url), "utf8")) as Record<string, string>;
+  const fill = (key: string, params: Record<string, string | number> = {}) =>
+    en[key].replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(params[name]));
+  const at = "Mon, Dec 14, 3:30 PM";
+  const cases: [string, unknown, string][] = [
+    ["plan_sent", { planVersion: 1 }, fill("plan_sent")],
+    ["plan_sent", { planVersion: 2 }, fill("plan_sent_updated")],
+    ["review_approved", { title }, fill("review_approved", { title: "Passport" })],
+    ["review_fix", { title }, fill("review_fix", { title: "Passport" })],
+    ["review_fix", {}, fill("review_fix", { title: en.titleFallback })],
+    ["task_reminder", { title }, fill("task_reminder", { title: "Passport" })],
+    ["papers_closed", { title, approved: 3, fix: 0 }, fill("papers_closed_all", { title: "Passport" })],
+    ["papers_closed", { title, approved: 2, fix: 1 }, fill("papers_closed", { title: "Passport", approved: 2, fix: 1 })],
+    ["change_request_declined", {}, fill("change_request_declined")],
+    ["booking_staff_booked", { startsAt }, fill("booking_staff_booked", { startsAt: at })],
+    ["booking_staff_moved", { startsAt }, fill("booking_staff_moved", { startsAt: at })],
+    ["booking_completed", { startsAt }, fill("booking_completed")],
+    ["booking_no_show", { startsAt }, fill("booking_no_show")],
+  ];
+  for (const [code, payload, expected] of cases) assert.equal(studentPushBody(code, payload), expected, code);
+});

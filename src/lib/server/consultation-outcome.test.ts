@@ -157,11 +157,10 @@ const actions = () =>
       posted.push([studentId, event]);
       return postResult;
     },
-    defer: (task) => {
+    push: (p) => {
       assert.equal(events.at(-1), "commit");
-      void task();
+      pushed.push(p);
     },
-    pushStudent: async (p) => void pushed.push(p),
   });
 const pushOf = (notificationId: string): StudentPush => ({ studentId: 21, notificationId, actorId: STAFF });
 
@@ -748,8 +747,8 @@ test("19.1 Completed / No-show: the row is written in the transaction with the t
     { bookingId: BOOKING, event: "booking_completed", actorId: STAFF, notified: true },
     { bookingId: BOOKING, event: "booking_no_show", actorId: STAFF, notified: false },
   ]);
-  // 27.1: only the ticked row this call inserted is pushed; the lines are silent.
-  assert.deepEqual(pushed, [pushOf("n-1")]);
+  // 27.1: each row this call inserted goes to the sender, which pushes only the notified one.
+  assert.deepEqual(pushed, [pushOf("n-1"), pushOf("n-2")]);
 });
 
 test("27.1 a second entry point that finds the row already written (Complete on the Consultations page, then record) pushes nothing", async () => {
@@ -856,11 +855,14 @@ test("19.3 a double tap of Completed re-posts its line once with the stored tick
   assert.deepEqual(notes, []);
 });
 
-test("19.3 a No-show retry re-posts silent when the original was unticked, whatever the retry ticks", async () => {
+test("19.3 a No-show retry hands the original row to the sender (not the retry's tick)", async () => {
   booking = { ...booking!, status: "no_show", latest: fresh({ result: "no_show", outcome: null, routeId: null, notes: null }) };
+  stored.set(`${BOOKING}:booking_no_show`, { id: "s-2", actorId: STAFF, notified: false });
   await actions().recordOutcome(noShow({ notifyStudent: true }));
   assert.deepEqual(posted.map(([, e]) => e.kind), ["consultation_no_show"]);
-  assert.deepEqual(pushed, []);
+  assert.deepEqual(notes, []);
+  // The sender skips s-2: it is not notified.
+  assert.deepEqual(pushed, [pushOf("s-2")]);
 });
 
 test("19.3 a Change outcome retry re-posts silent (a change never pushes)", async () => {
@@ -877,7 +879,9 @@ test("19.3 another staff member's save or a stale one is not a replay: nothing r
   // Another staff member completed it: this is a new row (Change outcome rules), posted with this tick.
   await actions().recordOutcome(completed({ notifyStudent: false }));
   assert.equal(outcomes.length, 1);
-  assert.deepEqual(pushed, []);
+  // The new row, unticked, goes to the sender (which won't push it); never the stored s-1.
+  assert.equal(notes[0].notified, false);
+  assert.deepEqual(pushed, [pushOf("n-1")]);
   posted = [];
   booking = { ...booking!, status: "cancelled", latest: fresh({ result: "no_show", outcome: null, routeId: null, notes: null }) };
   await actions().recordOutcome(noShow());
@@ -946,8 +950,7 @@ test("27.1 a failing stored-row lookup on a Completed retry or a move retry keep
       log: (line) => logged.push(line),
       now: () => nowAt,
       postEvent: async (studentId, event) => (posted.push([studentId, event]), "sent" as const),
-      defer: (task) => void task(),
-      pushStudent: async (p) => void pushed.push(p),
+      push: (p) => void pushed.push(p),
     });
   booking = { ...booking!, status: "completed", latest: fresh() };
   assert.equal((await run().recordOutcome(completed())).ok, true);

@@ -79,8 +79,7 @@ function setup(o: {
   const actions = createTaskReminderActions({
     getStaff: async () => (o.staff === undefined ? STAFF : o.staff),
     store,
-    defer: (task) => void task(),
-    pushStudent: async (p) => void pushes.push(p),
+    push: (p) => void pushes.push(p),
     log: (line) => logs.push(line),
   });
   return { actions, rows, pushes, logs };
@@ -218,8 +217,7 @@ describe("remindTask", () => {
         insert: async (row) => (rows.push(row), null),
         info: async () => ({ lastAt: null, lastByName: null, notifyTasks: true }),
       },
-      defer: (task) => void task(),
-      pushStudent: async (p) => void pushes.push(p),
+      push: (p) => void pushes.push(p),
       log: () => {},
     });
     assert.deepEqual(await raced.remindTask(input), { ok: true });
@@ -234,8 +232,7 @@ describe("remindTask", () => {
         insert: async () => null,
         info: async () => ({ lastAt: null, lastByName: null, notifyTasks: true }),
       },
-      defer: (task) => void task(),
-      pushStudent: async (p) => void pushes.push(p),
+      push: (p) => void pushes.push(p),
       log: () => {},
     });
     assert.deepEqual(await lost.remindTask(input), { ok: false, error: "INVALID" });

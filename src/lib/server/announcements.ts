@@ -9,7 +9,9 @@ import {
   type RecipientsCount,
   type SendAnnouncementResult,
 } from "@/features/announcements/schemas";
-import { pushAnnouncement, type FcmSender, type PushTarget } from "./announcement-push";
+import { pushAnnouncement, type PushTarget } from "./announcement-push";
+import { removeGoneTokens } from "./device-tokens";
+import type { FcmSender } from "./fcm-send";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
@@ -223,14 +225,7 @@ export function createAnnouncementStore(
           WHERE id = ${id}::bigint AND send_finished_at IS NULL RETURNING id::text AS id`),
       ).length === 1,
 
-    // A dead token never works again, so its row only inflates "phones targeted". The app posts a new
-    // token on its next launch. Stream drops its own copy when FCM refuses it.
-    removeGoneTokens: async (tokens) =>
-      z
-        .array(z.object({ id: z.string() }))
-        .parse(
-          await run(sql`DELETE FROM device_tokens WHERE token = ANY(${tokens}::text[]) RETURNING id::text AS id`),
-        ).length,
+    removeGoneTokens: (tokens) => removeGoneTokens(run, tokens),
   };
 }
 

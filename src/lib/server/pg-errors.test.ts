@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isCheckViolation, isDeadlock, isLockTimeout, isUniqueViolation } from "./pg-errors";
+import { errorCodeToken, isCheckViolation, isDeadlock, isLockTimeout, isUniqueViolation } from "./pg-errors";
 
 test("isUniqueViolation recognises the Prisma adapter and driver shapes only", () => {
   const known = Object.assign(new Error("dup"), { code: "P2002" });
@@ -62,4 +62,11 @@ test("isLockTimeout recognises 55P03 from the adapter or driver only", () => {
   for (const error of [adapter, pg]) assert.equal(isLockTimeout(error), true);
   const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
   for (const error of [deadlock, new Error("x"), null, "55P03"]) assert.equal(isLockTimeout(error), false);
+});
+
+test("errorCodeToken: the error's code as a log token, never its message; '-' without a usable code", () => {
+  assert.equal(errorCodeToken(Object.assign(new Error("secret value"), { code: "P2010" })), "P2010");
+  assert.equal(errorCodeToken(Object.assign(new Error("x"), { code: "has space" })), "-");
+  assert.equal(errorCodeToken(Object.assign(new Error("x"), { code: 4 })), "-");
+  assert.equal(errorCodeToken(null), "-");
 });
