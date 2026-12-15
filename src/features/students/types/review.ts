@@ -65,6 +65,8 @@ export const reviewDecisionSchema = z.object({
   reviewedAt: z.string(),
   /** Made on the original attempt this one was carried from. */
   carried: z.boolean(),
+  /** 28.3: closed the attempt because staff uploaded over it ("Replaced by Meetta's upload"); not a Fix. */
+  replacement: z.boolean(),
 });
 
 export const reviewAttemptSchema = z.object({
@@ -74,6 +76,10 @@ export const reviewAttemptSchema = z.object({
   submittedAt: z.string(),
   /** The lines the student ticked. */
   acknowledgments: z.array(z.string()),
+  /** 28.3: the sender; staff → "Uploaded by {name}" (a staff upload, approved at once). */
+  submittedBy: z.object({ role: z.enum(["student", "staff"]), name: z.string() }),
+  /** 28.3: closed by a staff upload over it → "Replaced by Meetta's upload" (never Fix needed). */
+  replaced: z.boolean(),
   carriedFrom: z.object({ attempt: z.number().int() }).nullable(),
   /** This attempt's own review count: decideSubmission's expectedSequence. */
   expectedSequence: z.number().int(),

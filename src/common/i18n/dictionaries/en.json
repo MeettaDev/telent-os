@@ -2983,6 +2983,8 @@
         "readOnly": "This attempt is already decided.",
         "historyTitle": "History",
         "historyEmpty": "No attempts yet.",
+        "uploadedByApproved": "Uploaded by {name} · approved",
+        "replaced": "Replaced by Meetta's upload",
         "attemptHeading": "Attempt {n}",
         "sentAt": "Sent {time}",
         "carried": "Carried from attempt {n}",
@@ -3267,7 +3269,7 @@
       "restart": "The upload didn't finish. Please pick the file again.",
       "retry": "The file service is busy. Try again in a moment.",
       "unsupported": "This file type isn't allowed.",
-      "tooLarge": "The file is larger than 25 MB.",
+      "tooLarge": "The file is larger than {size} MB.",
       "tooMany": "Too many files are waiting. Finish or remove one first.",
       "stale": "Something changed. Refresh the page and try again.",
       "failed": "The file couldn't be uploaded."
@@ -4190,7 +4192,9 @@
       "confirmHold": "Confirm hold",
       "remove": "Remove",
       "openReview": "Open review",
-      "view": "View"
+      "view": "View",
+      "uploadCertificate": "Upload certificate",
+      "uploadBank": "Upload bank papers"
     },
     "details": "Details",
     "addedByMeetta": "Added by Meetta",
@@ -4269,7 +4273,27 @@
       "belowTarget": "The score is below the target level. Record a retake instead.",
       "laterStepStarted": "The certificate is already sent. Ask the student to fix it in review.",
       "notRemovable": "This report can't be removed. Only reports added by Meetta can go, and one report must stay.",
-      "sessionGone": "This session is no longer open."
+      "sessionGone": "This session is no longer open.",
+      "issueDate": "The issue date isn't accepted. Check it and try again.",
+      "fileNotOwned": "A file can't be used. Remove it and pick it again."
+    },
+    "upload": {
+      "certificateTitle": "Upload the certificate for {name}",
+      "bankTitle": "Upload bank papers for {name}",
+      "certificate": "TOPIK certificate",
+      "optional": "Optional",
+      "loading": "Loading…",
+      "nothingLeft": "Every paper is already approved.",
+      "pick": "Add the {paper}.",
+      "pickOne": "Add at least one file.",
+      "issueHelp": "The date printed on the certificate. It can't be changed after the upload.",
+      "save": "Upload",
+      "toast": "Uploaded",
+      "waiting": {
+        "title": "Upload over {name}'s send?",
+        "body": "{name}'s send is waiting for review. Upload anyway? Their send stays in the history.",
+        "confirm": "Upload anyway"
+      }
     }
   }
 }

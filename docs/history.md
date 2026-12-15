@@ -9,6 +9,13 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Grill checklist: "Device UAT setup": device, a build that talks to the dev server, test account, checked during the build (the UAT 27 sign-up never reached the dev database).
 - The UAT's lessons are added when it runs.
 
+## 2026-12-15 — 28.3 Staff uploads (admin)
+
+- Detail pages: Upload certificate (TOPIK) and Upload bank papers (only papers not yet approved; parent-support by the latest not-removed report; Issue date with the certificate) in `UploadDialog.tsx` (staff file field per paper, the step's types and size, snapshot at open; "{name}'s send is waiting… Upload anyway?" confirm). `staff-uploads.ts` accepts `topik:upload` / `bank-balance:upload` with the step's rules.
+- Server `long-term-uploads.ts` + `uploadForStudent`: one transaction under the journey lock (replay, state, papers, issue date, files owned by the acting staff and unattached else `FILE_NOT_OWNED`); closes a waiting send's undecided papers as the replacement review (no chat line, no notification), writes the staff submission and approvals, `issued_on` on the certificate, then the review page's `settleStep`, `paper_approved` lines and one `review_approved` push. A paper set that changed since the dialog opened → `STALE`. Review page: "Uploaded by {name} · approved", replaced attempts labelled, replacement reviews flagged and skipped by paper status, the plan carry and the inbox file-request rule.
+- Checks: typecheck, lint (one old warning), 1892 tests (0 fail), `REVIEW_DB_TEST=1` 6/6 on 1868 rolled back; build passed on a clean copy of HEAD plus these files. Security nothing blocking; edge-cases 1 blocking (changed papers left the dialog stuck), fixed and rechecked. Dialog flows and their look are checked live in the area UAT (1868 is not at the upload steps yet).
+- Next: area 28 review, then the area UAT.
+
 ## 2026-12-15 — 28.2 Detail pages and staff entries (admin)
 
 - New pages `/students/[id]/long-term/topik` and `/long-term/bank-balance` (`src/features/students/components/long-term/*`): header with Skip/Undo, step bar, Steps card with the current step's action (Mark study done, Record registration / Change session, Already has a certificate, Mark test taken, Record score, Retake, Confirm plan, Add report, Confirm hold), Registrations / Scores / Reports lists (shared with the Long-term goals card, whose section headers and the Documents card rows now link here). Every dialog freezes the ids it sends when it opens.

@@ -51,6 +51,7 @@ const facts = (over: Partial<LongTermFacts> = {}): LongTermFacts => ({
     ],
     scores: [{ id: "s1", level: 1, totalScore: null, recordedAt: "2027-01-31T03:00:00.000Z", enteredBy: student }],
     certificateStatus: "locked",
+    upload: null,
   },
   bank: {
     target: { source: "program", krw: 16_000_000, mmk: 48_000_000 },
@@ -67,6 +68,14 @@ const facts = (over: Partial<LongTermFacts> = {}): LongTermFacts => ({
     saveCompletedAt: "2026-11-20T03:00:00.000Z",
     holdCompletedAt: null,
     papers: null,
+    upload: {
+      stepId: "u1",
+      status: "submitted",
+      formats: ["image", "pdf"],
+      maxFileBytes: 10_485_760,
+      waiting: { attemptId: "a2", submittedAt: "2026-12-04T03:00:00.000Z" },
+      papers: [{ id: "p1", code: "bank-certificate", title: { en: "Bank certificate", mm: "Bank certificate" }, required: true }],
+    },
   },
   pastExams: [],
   ...over,
@@ -318,4 +327,11 @@ test("28.2: no report is removable once Hold is completed", async () => {
   const read = async () => ({ ...base, bank: base.bank && { ...base.bank, holdCompletedAt: "2026-12-04T03:00:00.000Z" } });
   const b = await body(deps({ read }).deps);
   assert.deepEqual(b.bank?.reports.map((r) => r.removable), [false, false, false]);
+});
+
+test("28.3: upload facts pass through on both sections (null without the step)", async () => {
+  const goals = await mod.getLongTermGoals(13, deps().deps);
+  assert.equal(goals?.topik?.upload, null);
+  assert.deepEqual(goals?.bank?.upload?.waiting, { attemptId: "a2", submittedAt: "2026-12-04T03:00:00.000Z" });
+  assert.deepEqual(goals?.bank?.upload?.papers.map((p) => p.code), ["bank-certificate"]);
 });

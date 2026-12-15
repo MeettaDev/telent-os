@@ -185,6 +185,7 @@ export function LongTermTaskView({
             task={task}
             steps={section.steps}
             topik={topik}
+            upload={section.upload}
             readOnly={readOnly}
           />
           {topik && (

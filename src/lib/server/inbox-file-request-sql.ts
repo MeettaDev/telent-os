@@ -4,6 +4,7 @@ import { attemptStatuses, reviewStatuses, type PaperStatus } from "@/features/st
 import { yangonDate } from "./consultation-slots";
 import { isoTimestamp } from "./evidence-review";
 import { Prisma } from "./generated/prisma/client";
+import { REPLACEMENT_REVIEW } from "./plan-confirmation-papers";
 import type { FileRequestStore, FileRows, StepAttempt } from "./inbox-file-request-rules";
 import type { RunSql, Transact } from "./sql";
 import { assertStudentActive } from "./student-active";
@@ -75,7 +76,8 @@ export async function stepAttempts(run: RunSql, stepIds: string[]): Promise<Map<
           ORDER BY c.depth DESC, r.sequence)
         FROM chain c JOIN submission_reviews r ON r.submission_id = c.id
           JOIN users u ON u.id = r.reviewer_id
-          LEFT JOIN task_papers tp ON tp.id = r.paper_id), '[]'::json)) AS attempt
+          LEFT JOIN task_papers tp ON tp.id = r.paper_id
+        WHERE NOT ${REPLACEMENT_REVIEW}), '[]'::json)) AS attempt
     FROM submission a WHERE a.task_step_id IN (${Prisma.join(stepIds.map((id) => sql`${id}::uuid`))})
     ORDER BY a.task_step_id, a.attempt DESC`);
   const parsed = z.array(z.object({ stepId: z.string(), attempt: attemptRow })).parse(rows);

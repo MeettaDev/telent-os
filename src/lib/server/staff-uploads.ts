@@ -13,8 +13,12 @@ import { runDb, type RunSql } from "./sql";
 // taken from the client. Files are linked to a record through step_record_files (step-records.ts);
 // an unattached one is removed by the meetta-v3 24 h cleanup.
 
-/** Steps whose staff records take files. */
-export const STAFF_FILE_STEPS = ["acceptance-tuition"] as const;
+/** Steps whose staff records take files; 28.3: the two long-term upload steps (staff uploads, long-term-uploads.ts). */
+export const STAFF_FILE_STEPS = ["acceptance-tuition", "topik:upload", "bank-balance:upload"] as const;
+/** 28.3 steps that take the step's own file rules (config formats / maxFileBytes), as the student's upload. */
+export const EVIDENCE_UPLOAD_STEPS = ["topik:upload", "bank-balance:upload"] as const;
+/** Open for a staff upload: a waiting student send (submitted) is replaced on confirm (28.3). */
+const UPLOAD_OPEN = ["current", "changes_requested", "submitted"];
 export const STAFF_FILE_MAX_BYTES = 25 * 1024 * 1024;
 /** Unfinished staff uploads allowed on one step at a time (the 24 h cleanup removes them). */
 export const STAFF_PENDING_MAX = 10;
@@ -65,6 +69,22 @@ export type CompleteStaffUploadResult =
   | { ok: true; file: { id: string; name: string; mimeType: string; sizeBytes: number; completedAt: string } }
   | { ok: false; code: StaffUploadCode };
 
+/** A copied step's file rules (meetta-v3 rules.ts stepRules): formats → MIME types, maxFileBytes capped at the stored limit. */
+const formatMimeTypes = { image: ["image/jpeg", "image/png", "image/heic", "image/webp"], pdf: ["application/pdf"] } as const;
+const stepRulesSchema = z.object({
+  formats: z.array(z.enum(["image", "pdf"])).default([]),
+  maxFileBytes: z.number().int().positive().default(10 * 1024 * 1024),
+});
+export function evidenceStepRules(config: unknown) {
+  const parsed = stepRulesSchema.safeParse(config ?? {});
+  const rules = parsed.success ? parsed.data : { formats: [], maxFileBytes: 0 };
+  return {
+    formats: rules.formats,
+    mimeTypes: rules.formats.flatMap((f) => [...formatMimeTypes[f]]) as string[],
+    maxFileBytes: Math.min(rules.maxFileBytes, STAFF_FILE_MAX_BYTES),
+  };
+}
+
 // --- naming (same as meetta-v3 server/evidence/rules.ts) ---------------------------------------
 
 export function nameSlug(name: string | null | undefined) {
@@ -99,6 +119,8 @@ export type { ObjectHead, R2Writer } from "./r2";
 
 export type StaffStep = {
   id: string; taskId: string; taskKey: string; stepKey: string; journeyId: string; status: string;
+  /** The copied step's config (28.3 upload steps: formats, maxFileBytes). */
+  config?: unknown;
   /** Status of application-result on the same task (null: none). */
   resultStatus: string | null;
   /** 16.1: the student carries the deactivated marker. */
@@ -138,7 +160,7 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
     async step(studentId, stepId) {
       const [row] = await run(sql`
         SELECT s.id::text, s.task_id::text AS "taskId", t.task_key AS "taskKey", s.step_key AS "stepKey",
-          t.journey_id AS "journeyId", s.status::text AS status,
+          t.journey_id AS "journeyId", s.status::text AS status, s.config,
           (SELECT r.status::text FROM task_steps r WHERE r.task_id = t.id AND r.step_key = 'application-result'
             LIMIT 1) AS "resultStatus", u."deactivatedAt" IS NOT NULL AS "studentDeactivated"
         FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
@@ -149,7 +171,7 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
       return row
         ? z.object({
             id: z.string(), taskId: z.string(), taskKey: z.string(), stepKey: z.string(),
-            journeyId: z.string(), status: z.string(), resultStatus: z.string().nullable(),
+            journeyId: z.string(), status: z.string(), config: z.unknown(), resultStatus: z.string().nullable(),
             studentDeactivated: z.boolean(),
           }).parse(row)
         : null;
@@ -228,11 +250,18 @@ export async function createStaffUpload(input: unknown, deps: Deps): Promise<Cre
   // 16.1: a plain read, no lock: an upload is only staged; the record that attaches it is refused
   // under the journey lock (step-records), and the 24 h cleanup removes an unattached row.
   if (step.studentDeactivated) return fail("STUDENT_DEACTIVATED");
-  // Record result uploads the invoice before Save, while tuition is still locked (10.2).
-  const invoiceBeforeResult = step.stepKey === "acceptance-tuition" && step.resultStatus === "current";
-  if (step.status === "locked" && !invoiceBeforeResult) return fail("STEP_NOT_OPEN");
-  if (fileTypeIssue(name, mimeType)) return fail("UNSUPPORTED_TYPE");
-  if (sizeBytes > STAFF_FILE_MAX_BYTES) return fail("FILE_TOO_LARGE");
+  if ((EVIDENCE_UPLOAD_STEPS as readonly string[]).includes(step.stepKey)) {
+    if (!UPLOAD_OPEN.includes(step.status)) return fail("STEP_NOT_OPEN");
+    const rules = evidenceStepRules(step.config);
+    if (fileTypeIssue(name, mimeType) || !rules.mimeTypes.includes(mimeType)) return fail("UNSUPPORTED_TYPE");
+    if (sizeBytes > rules.maxFileBytes) return fail("FILE_TOO_LARGE");
+  } else {
+    // Record result uploads the invoice before Save, while tuition is still locked (10.2).
+    const invoiceBeforeResult = step.stepKey === "acceptance-tuition" && step.resultStatus === "current";
+    if (step.status === "locked" && !invoiceBeforeResult) return fail("STEP_NOT_OPEN");
+    if (fileTypeIssue(name, mimeType)) return fail("UNSUPPORTED_TYPE");
+    if (sizeBytes > STAFF_FILE_MAX_BYTES) return fail("FILE_TOO_LARGE");
+  }
   let r2: R2Writer;
   try {
     r2 = (deps.r2 ?? defaultR2Writer)();

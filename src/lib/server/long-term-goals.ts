@@ -5,6 +5,7 @@ import type {
   LongTermGoals,
   LongTermSession,
   LongTermStep,
+  LongTermUpload,
 } from "@/features/students/types/long-term-goals";
 import {
   opensOnForRead,
@@ -17,6 +18,7 @@ import { Prisma } from "./generated/prisma/client";
 import { defaultR2, viewLink, type R2Reader } from "./r2";
 import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
+import { readUploadTarget } from "./long-term-uploads";
 import { checklistTopikTarget } from "./step-records";
 import { currentRegistrations } from "./topik-current-registrations";
 import { pastExamsOf, type PastExamFact } from "./topik-past-exams";
@@ -55,6 +57,7 @@ export type LongTermFacts = {
     }[];
     scores: { id: string; level: number; totalScore: number | null; recordedAt: string; enteredBy: LongTermEnteredBy }[];
     certificateStatus: WorkflowStatus | null;
+    upload: LongTermUpload | null;
   };
   bank: null | {
     target: BankTarget | null;
@@ -71,6 +74,7 @@ export type LongTermFacts = {
     /** completed_at of bank-balance:hold on the active checklist; null while Hold is not completed. */
     holdCompletedAt: string | null;
     papers: { status: WorkflowStatus; issuedOn: string | null } | null;
+    upload: LongTermUpload | null;
   };
   /** 09.5: staff-entered past exams (student-scoped, any journey), newest test date first. */
   pastExams: PastExamFact[];
@@ -142,6 +146,7 @@ function buildBank(b: BankFacts): NonNullable<LongTermGoals["bank"]> {
     holdBelowTarget: atHold !== undefined && belowTarget(atHold.amountMmk, b.target),
     papers: b.papers,
     steps: b.steps.map(shownStep),
+    upload: b.upload,
   };
 }
 
@@ -175,6 +180,7 @@ async function buildTopik(t: TopikFacts, today: string, sign: Sign): Promise<Non
     steps: t.steps.map(shownStep),
     currentRegistrationId: t.currentRegistrationId,
     currentScoreId: t.currentScoreId,
+    upload: t.upload,
   };
 }
 
@@ -361,6 +367,7 @@ async function topikFacts(run: RunSql, journeyId: string, checklistId: string, s
       enteredBy: enteredBy(s),
     })),
     certificateStatus: steps.find((s) => s.key === "topik:upload")?.status ?? null,
+    upload: await uploadOf(run, checklistId, "topik:upload"),
   };
 }
 
@@ -416,7 +423,23 @@ async function bankFacts(run: RunSql, journeyId: string, checklistId: string, st
     saveCompletedAt: save?.status === "completed" ? save.completedAt : null,
     holdCompletedAt: hold?.status === "completed" ? hold.completedAt : null,
     papers,
+    upload: await uploadOf(run, checklistId, "bank-balance:upload"),
   };
+}
+
+/** 28.3: the upload dialog's facts (long-term-uploads readUploadTarget, re-checked by the action under the lock). */
+async function uploadOf(run: RunSql, checklistId: string, stepKey: string): Promise<LongTermUpload | null> {
+  const t = await readUploadTarget(run, checklistId, stepKey);
+  return (
+    t && {
+      stepId: t.stepId,
+      status: status.parse(t.status),
+      formats: t.formats,
+      maxFileBytes: t.maxFileBytes,
+      waiting: t.waiting,
+      papers: t.papers.map(({ id, code, title, required }) => ({ id, code, title, required })),
+    }
+  );
 }
 
 export const dbLongTermReader = sqlLongTermReader(runDb);

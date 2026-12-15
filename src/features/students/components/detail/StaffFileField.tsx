@@ -67,6 +67,8 @@ export function StaffFileField({
   stepId,
   existing,
   error,
+  accept = ACCEPT,
+  maxBytes = MAX_BYTES,
   onChange,
 }: {
   id: string;
@@ -76,6 +78,9 @@ export function StaffFileField({
   stepId: string;
   existing?: { id: string; name: string } | null;
   error?: string;
+  /** The step's file rules when they differ from the default (28.3 long-term uploads). */
+  accept?: string;
+  maxBytes?: number;
   onChange: (value: FileFieldValue) => void;
 }) {
   const { dictionary } = useLocale();
@@ -88,6 +93,9 @@ export function StaffFileField({
   const good = useRef(existing?.id ?? null);
   const [kept, setKept] = useState(!!existing);
   const [state, setState] = useState<State>({ phase: "idle" });
+
+  // The limit is the step's: the text names it in MB.
+  const sized = (text: string) => text.replace("{size}", String(Math.round(maxBytes / (1024 * 1024))));
 
   useEffect(() => () => xhr.current?.abort(), []);
 
@@ -114,7 +122,7 @@ export function StaffFileField({
         message:
           failure.message === "studentDeactivated"
             ? dictionary.errors.studentDeactivated
-            : (failures[failure.message] ?? failures.failed),
+            : sized(failures[failure.message] ?? failures.failed),
         resume:
           failure.action === "retry" ? { file, fileId, upload } : null,
       });
@@ -177,11 +185,11 @@ export function StaffFileField({
 
   function pick(file: File | undefined) {
     if (!file) return;
-    if (file.size > MAX_BYTES) {
+    if (file.size > maxBytes) {
       setState({
         phase: "failed",
         name: file.name,
-        message: failures.tooLarge,
+        message: sized(failures.tooLarge),
         resume: null,
       });
       report(good.current, false, true);
@@ -219,7 +227,7 @@ export function StaffFileField({
         ref={input}
         id={id}
         type="file"
-        accept={ACCEPT}
+        accept={accept}
         className="sr-only"
         tabIndex={-1}
         aria-labelledby={id + "-label"}

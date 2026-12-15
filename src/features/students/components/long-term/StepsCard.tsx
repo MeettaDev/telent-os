@@ -11,8 +11,10 @@ import { yangonDate } from "@/features/students/lib/detail-labels";
 import type { ChecklistStep, ChecklistTask, WorkflowStatus } from "@/features/students/types/checklist";
 import { localized } from "@/features/task-templates/labels";
 import { useLocale } from "@/providers/locale-provider";
+import type { LongTermUpload } from "@/features/students/types/long-term-goals";
 import { StepConfirmDialog, type ConfirmKind } from "./StepConfirmDialog";
 import { AddReportDialog, ScoreDialog, SessionDialog } from "./StepFormDialogs";
+import { UploadDialog } from "./UploadDialog";
 
 const tone = {
   locked: "secondary",
@@ -32,7 +34,9 @@ type ActionName =
   | "retake"
   | "confirmPlan"
   | "addReport"
-  | "confirmHold";
+  | "confirmHold"
+  | "uploadCertificate"
+  | "uploadBank";
 
 /** The buttons on a step: only the current one has any (Change session sits on a done Register while the test waits). */
 export function stepActions(
@@ -64,18 +68,24 @@ export function stepActions(
           ? ["recordScore", "retake"]
           : ["recordScore"]
         : [];
-    case "topik:upload":
-      // Server rule: current with no attempt yet, or changes_requested.
-      return step.status === "changes_requested" ||
-        (step.status === "current" && task.latestAttempt?.stepKey !== "topik:upload")
-        ? ["retake"]
-        : [];
+    case "topik:upload": {
+      // Upload: current, changes_requested, or a waiting student send (asks first). Retake: server rule, current with no attempt yet, or changes_requested.
+      const open = step.status === "current" || step.status === "changes_requested" || step.status === "submitted";
+      const retake =
+        step.status === "changes_requested" ||
+        (step.status === "current" && task.latestAttempt?.stepKey !== "topik:upload");
+      return [...(open ? ["uploadCertificate" as const] : []), ...(retake ? ["retake" as const] : [])];
+    }
     case "bank-balance:plan":
       return step.status === "current" ? ["confirmPlan"] : [];
     case "bank-balance:save":
       return step.status === "current" ? ["addReport"] : [];
     case "bank-balance:hold":
       return step.status === "current" ? ["confirmHold"] : [];
+    case "bank-balance:upload":
+      return step.status === "current" || step.status === "changes_requested" || step.status === "submitted"
+        ? ["uploadBank"]
+        : [];
     default:
       return [];
   }
@@ -85,7 +95,8 @@ type Open =
   | { type: "confirm"; action: ConfirmKind }
   | { type: "session"; change: boolean; expectedLatestId: string | null }
   | { type: "score"; held: boolean; expectedLatestId: string | null }
-  | { type: "report" };
+  | { type: "report" }
+  | { type: "upload"; kind: "topik" | "bank"; upload: LongTermUpload };
 
 /** One row per top-level step: status, who and when, and the button for the current step. */
 export function StepsCard({
@@ -94,6 +105,7 @@ export function StepsCard({
   task,
   steps,
   topik,
+  upload,
   readOnly,
 }: {
   studentId: number;
@@ -102,6 +114,8 @@ export function StepsCard({
   /** Done-by info from the goals read (topik.steps / bank.steps). */
   steps: (TopikGoals | BankGoals)["steps"];
   topik: TopikGoals | null;
+  /** 28.3: the upload step's goals read (formats, papers left, a waiting send). */
+  upload: LongTermUpload | null;
   readOnly: boolean;
 }) {
   const { dictionary, locale } = useLocale();
@@ -134,6 +148,9 @@ export function StepsCard({
         return setOpen({ type: "score", held: false, expectedLatestId: topik?.currentScoreId ?? null });
       case "addReport":
         return setOpen({ type: "report" });
+      case "uploadCertificate":
+      case "uploadBank":
+        return upload && setOpen({ type: "upload", kind: name === "uploadBank" ? "bank" : "topik", upload });
     }
   };
   const close = () => setOpen(null);
@@ -222,6 +239,15 @@ export function StepsCard({
         )}
         {open?.type === "report" && (
           <AddReportDialog studentId={studentId} studentName={studentName} onClose={close} />
+        )}
+        {open?.type === "upload" && (
+          <UploadDialog
+            studentId={studentId}
+            studentName={studentName}
+            kind={open.kind}
+            upload={open.upload}
+            onClose={close}
+          />
         )}
       </CardContent>
     </Card>

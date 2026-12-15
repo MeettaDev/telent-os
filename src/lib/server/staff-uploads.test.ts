@@ -233,3 +233,45 @@ test("16.1: create and complete on a deactivated student → STUDENT_DEACTIVATED
   assert.equal(g.files.get(FILE)?.completedAt, null);
   assert.deepEqual(g.removed, []);
 });
+
+// 28.3: the long-term upload steps take the step's own file rules and stay open while a student send waits.
+const uploadStep = (stepKey: string, over: Partial<StaffStep> = {}) =>
+  ({ stepKey, taskKey: stepKey.split(":")[0], config: { formats: ["pdf"], maxFileBytes: 2000 }, ...over });
+
+for (const stepKey of ["topik:upload", "bank-balance:upload"]) {
+  test(`create on ${stepKey}: current, changes_requested and submitted are open; the step's formats and size rule`, async () => {
+    for (const status of ["current", "changes_requested", "submitted"]) {
+      const f = fakes({ step: uploadStep(stepKey, { status }) });
+      const r = await mod.createStaffUpload(create, { getStaff: staffIn, ...f });
+      assert.equal(r.ok, true, status);
+      assert.equal(f.files.get(FILE)?.uploadedBy, STAFF, "the acting staff, on the step's journey (store.step scopes it)");
+    }
+    for (const status of ["locked", "completed"]) {
+      const f = fakes({ step: uploadStep(stepKey, { status }) });
+      assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...f }), { ok: false, code: "STEP_NOT_OPEN" }, status);
+      assert.equal(f.files.size, 0);
+    }
+    const image = fakes({ step: uploadStep(stepKey, { status: "current" }) });
+    assert.deepEqual(
+      await mod.createStaffUpload({ ...create, name: "a.jpg", mimeType: "image/jpeg" }, { getStaff: staffIn, ...image }),
+      { ok: false, code: "UNSUPPORTED_TYPE" },
+      "not in the step's formats",
+    );
+    const big = fakes({ step: uploadStep(stepKey, { status: "current" }) });
+    assert.deepEqual(
+      await mod.createStaffUpload({ ...create, sizeBytes: 2001 }, { getStaff: staffIn, ...big }),
+      { ok: false, code: "FILE_TOO_LARGE" },
+      "over the step's maxFileBytes",
+    );
+    assert.equal(image.files.size + big.files.size, 0, "nothing written");
+  });
+}
+
+test("evidenceStepRules: formats to MIME types; size capped at the stored limit; no formats allow nothing", () => {
+  assert.deepEqual(mod.evidenceStepRules({ formats: ["image", "pdf"], maxFileBytes: 100 * 1024 * 1024 }), {
+    formats: ["image", "pdf"],
+    mimeTypes: ["image/jpeg", "image/png", "image/heic", "image/webp", "application/pdf"],
+    maxFileBytes: 25 * 1024 * 1024,
+  });
+  assert.deepEqual(mod.evidenceStepRules(null), { formats: [], mimeTypes: [], maxFileBytes: 10 * 1024 * 1024 });
+});

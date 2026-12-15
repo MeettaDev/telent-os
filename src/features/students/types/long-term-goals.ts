@@ -40,6 +40,27 @@ const stepsSchema = z.array(
   z.object({ key: z.string(), status: workflowStatus, doneAt: timestamp.nullable(), doneBy: enteredBySchema.nullable() }),
 );
 
+/**
+ * 28.3: the upload step (Upload certificate / Upload bank papers). waiting: the student's send waiting for
+ * review (a hint the dialog freezes; the server re-checks under the lock, STALE on a mismatch). papers
+ * (bank only, [] for TOPIK): not yet approved, parent-support decided by the latest not-removed report.
+ */
+const uploadSchema = z.object({
+  stepId: z.string(),
+  status: workflowStatus,
+  formats: z.array(z.enum(["image", "pdf"])),
+  maxFileBytes: z.number().int(),
+  waiting: z.object({ attemptId: z.string(), submittedAt: timestamp }).nullable(),
+  papers: z.array(
+    z.object({
+      id: z.string(),
+      code: z.string(),
+      title: z.object({ en: z.string(), mm: z.string() }),
+      required: z.boolean(),
+    }),
+  ),
+});
+
 const topikSchema = z.object({
   target: z.object({ level: z.number().int(), source: z.enum(["plan", "program", "route"]) }).nullable(),
   /** The first step not completed (else the last); opensOn while a gated step waits for its date. */
@@ -75,6 +96,8 @@ const topikSchema = z.object({
   /** 28.2: expectedLatestId for Change session (the current-cycle registration) and Record score. */
   currentRegistrationId: z.string().nullable(),
   currentScoreId: z.string().nullable(),
+  /** 28.3; null without the step. */
+  upload: uploadSchema.nullable(),
 });
 
 const ownerSchema = z.enum(["father", "mother", "mine", "joint"]);
@@ -107,6 +130,8 @@ const bankSchema = z.object({
   holdBelowTarget: z.boolean(),
   papers: z.object({ status: workflowStatus, issuedOn: isoDate.nullable() }).nullable(),
   steps: stepsSchema,
+  /** 28.3; null without the step. */
+  upload: uploadSchema.nullable(),
 });
 
 /** null section: the active checklist has no such task. pastExams (09.5): staff history, newest test date first, always present. */
@@ -121,4 +146,5 @@ export type LongTermTopik = z.infer<typeof topikSchema>;
 export type LongTermBank = z.infer<typeof bankSchema>;
 export type LongTermEnteredBy = z.infer<typeof enteredBySchema>;
 export type LongTermSession = z.infer<typeof topikSessionSchema>;
+export type LongTermUpload = z.infer<typeof uploadSchema>;
 export type LongTermStep = z.infer<typeof stepsSchema>[number];

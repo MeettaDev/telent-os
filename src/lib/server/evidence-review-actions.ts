@@ -58,7 +58,7 @@ type Written = { studentId: number; event: ChatEvent };
 export type DecideSink = { lines: Written[]; push: { studentId: number; notificationId: string } | null };
 
 /** Collects the chat event of the review just written (inside the transaction, after the write). */
-async function collect(
+export async function collect(
   sink: DecideSink,
   tx: DecideTx,
   w: { reviewId: string; attemptId: string; paperId: string | null; status: string; actorId: number },
@@ -118,7 +118,7 @@ const approvalCompletesStep: Record<string, string> = {
  * (approvalCompletesStep), then roll-up, unlocks (outcome prerequisites read the journey's latest
  * records) and current stage.
  */
-async function settleStep(
+export async function settleStep(
   tx: DecideTx,
   journey: LockedJourney,
   checklistId: string,

@@ -90,12 +90,16 @@ function AttemptBlock({
   const { dictionary } = useLocale();
   const p = dictionary.studentWorkspace.review.passport;
   // Newest first. A change request that follows an approval is a reopen.
-  const decisions = attempt.reviews.map((decision, index) => ({
+  // A replaced attempt shows its badge, not the replacement review (the server flags it).
+  const shown = attempt.replaced
+    ? attempt.reviews.filter((review) => !review.replacement)
+    : attempt.reviews;
+  const decisions = shown.map((decision, index) => ({
     decision,
     label:
       decision.status === "approved"
         ? p.decisionApproved
-        : attempt.reviews[index - 1]?.status === "approved"
+        : shown[index - 1]?.status === "approved"
           ? p.decisionReopened
           : p.decisionFix,
   }));
@@ -113,6 +117,16 @@ function AttemptBlock({
             {p.carried.replace("{n}", String(attempt.carriedFrom.attempt))}
           </Badge>
         )}
+        {/* 28.3: a staff upload, or a student send a staff upload replaced (never shown as Fix needed). */}
+        {attempt.replaced ? (
+          <Badge variant="secondary" className="text-xs">
+            {p.replaced}
+          </Badge>
+        ) : attempt.submittedBy.role === "staff" ? (
+          <Badge variant="success" className="text-xs">
+            {p.uploadedByApproved.replace("{name}", () => attempt.submittedBy.name)}
+          </Badge>
+        ) : null}
       </div>
       {attempt.files.length > 0 && (
         <ul className="flex flex-wrap gap-2">
@@ -142,7 +156,9 @@ function AttemptBlock({
         </ul>
       )}
       {decisions.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{readOnly ? p.statusHandedIn : p.awaiting}</p>
+        !attempt.replaced && (
+          <p className="text-sm text-muted-foreground">{readOnly ? p.statusHandedIn : p.awaiting}</p>
+        )
       ) : (
         <ul className="space-y-2">
           {decisions

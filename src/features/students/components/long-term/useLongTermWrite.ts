@@ -44,6 +44,13 @@ export function useLongTermWrite(
         return t.notRemovable;
       case "SESSION_NOT_AVAILABLE":
         return t.sessionGone;
+      case "ISSUE_DATE_REQUIRED":
+      case "ISSUE_DATE_INVALID":
+        return t.issueDate;
+      case "FILE_NOT_OWNED":
+        return t.fileNotOwned;
+      case "STUDENT_SEND_WAITING":
+        return ""; // the upload dialog asks first and resends
       case "REQUEST_REUSED":
         requestId.current = crypto.randomUUID();
         return t.reused;
@@ -65,7 +72,7 @@ export function useLongTermWrite(
     if (result.ok) {
       toast.success(successText);
       onDone();
-    } else if (["STALE", "STEP_NOT_OPEN", "NOT_FOUND", "ALREADY_REGISTERED", "CERTIFICATE_HELD"].includes(result.error)) {
+    } else if (["STALE", "STEP_NOT_OPEN", "NOT_FOUND", "ALREADY_REGISTERED", "CERTIFICATE_HELD", "PAPER_MISSING"].includes(result.error)) {
       toast.error(t.conflict);
       onDone();
     } else if (result.error === "READ_ONLY" || result.error === "STUDENT_DEACTIVATED") {

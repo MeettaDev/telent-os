@@ -21,10 +21,11 @@ import { useLongTermWrite } from "./useLongTermWrite";
 const owners = ["father", "mother", "mine", "joint"] as const;
 
 /** Dialog frame shared by the form dialogs: title, form, error line, Cancel / Save. */
-function FormDialog({
+export function FormDialog({
   title,
   saveLabel,
   isPending,
+  disabled = false,
   error,
   onSubmit,
   onClose,
@@ -33,6 +34,8 @@ function FormDialog({
   title: string;
   saveLabel: string;
   isPending: boolean;
+  /** Save is off while a file uploads (the form stays editable). */
+  disabled?: boolean;
   error: string;
   onSubmit: () => void;
   onClose: () => void;
@@ -67,7 +70,7 @@ function FormDialog({
             <Button type="button" variant="outline" disabled={isPending} onClick={onClose}>
               {t.cancel}
             </Button>
-            <Button type="submit" disabled={isPending}>
+            <Button type="submit" disabled={isPending || disabled}>
               {isPending && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}
               {isPending ? t.saving : saveLabel}
             </Button>

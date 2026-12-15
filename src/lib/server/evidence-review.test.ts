@@ -77,7 +77,9 @@ const reader: ReviewReader = {
   },
   async attempts(stepId) {
     calls.push(`attempts:${stepId}`);
-    return stageAttempts[stepId] ?? attempts;
+    // 28.3 fields: a student's send unless the fixture says otherwise.
+    const rows = stageAttempts[stepId] ?? attempts;
+    return rows.map((row) => ({ submittedBy: { role: "student", name: "Aye Aye" }, replaced: false, ...(row as object) }));
   },
   async papers(stepId) {
     calls.push(`papers:${stepId}`);
@@ -259,6 +261,7 @@ test("read: the step, its checks from the copied guidance, attempts newest first
     reviewedAt: "2026-12-02T04:00:00.123Z",
     carried: false,
     paperCode: null,
+    replacement: false,
   });
 });
 
@@ -651,4 +654,37 @@ test("read: visa papers show reuse, a stale bank as To do with the renewal line,
   assert.equal(byCode.get("bank")?.status, "to_do");
   assert.deepEqual(byCode.get("bank")?.tooOld, { issuedOn: "2026-10-01", freshFrom: "2026-11-20", anchorDate: "2026-12-20" });
   assert.deepEqual(byCode.get("bank")?.issueDate, { min: "2026-11-20", max: "2026-12-03", anchor: { kind: "embassy", date: "2026-12-20" } });
+});
+
+test("28.3: a staff attempt carries submittedBy staff; a replaced one stays in the history; its replacement review is left out of the paper status", async () => {
+  step = {
+    id: "step-1", key: "bank-balance:upload", status: "completed", content: { title: { en: "Bank papers", mm: "" }, guidance: [] },
+    config: { reviewScope: "paper" }, school: null, course: null, level: null,
+  };
+  papers = [{ id: "p1", code: "bank-statement", requirement: "required", config: null }];
+  attempts = [
+    {
+      id: "a2", attempt: 2, status: "approved", submittedAt: "2026-12-03T05:00:00Z", acknowledgments: [], carriedFrom: null,
+      expectedSequence: 1, papers: ["bank-statement"], files: [], submittedBy: { role: "staff", name: "May Zin" }, replaced: false,
+      reviews: [review({ id: "r2", status: "approved", feedback: null, paperCode: "bank-statement" })],
+    },
+    {
+      id: "a1", attempt: 1, status: "changes_requested", submittedAt: "2026-12-02T05:00:00Z", acknowledgments: [], carriedFrom: null,
+      expectedSequence: 1, papers: ["bank-statement", "parent-support"], files: [], replaced: true,
+      reviews: [
+        review({ id: "r1", status: "changes_requested", checks: {}, reasons: [], feedback: "Replaced by Meetta's upload.", paperCode: "parent-support", replacement: true }),
+      ],
+    },
+  ];
+  papers = [...papers, { id: "p2", code: "parent-support", requirement: "optional", config: null }];
+  const response = await mod.documentReviewResponse("13", "bank-balance", { getStaff: async () => ({ userId: 7 }), reader, r2: () => r2, logError: () => {} });
+  const body = await response.json();
+  const [staffAttempt, replaced] = body.step.attempts;
+  assert.deepEqual([staffAttempt.submittedBy, staffAttempt.replaced], [{ role: "staff", name: "May Zin" }, false]);
+  assert.deepEqual([replaced.submittedBy, replaced.replaced], [{ role: "student", name: "Aye Aye" }, true]);
+  assert.equal(replaced.reviews[0].feedback, "Replaced by Meetta's upload.", "kept in the history");
+  assert.equal(replaced.reviews[0].replacement, true, "flagged for the history label");
+  assert.equal(staffAttempt.reviews[0].replacement, false);
+  const status = Object.fromEntries(body.step.papers.map((p: { code: string; status: string }) => [p.code, p.status]));
+  assert.deepEqual(status, { "bank-statement": "approved", "parent-support": "to_do" }, "replacement skipped, not Fix needed");
 });

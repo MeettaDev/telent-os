@@ -29,6 +29,7 @@ import {
   type VisaFacts,
 } from "./visa-papers";
 import { Prisma } from "./generated/prisma/client";
+import { REPLACEMENT_REVIEW } from "./plan-confirmation-papers";
 import { prop } from "./pg-errors";
 import { defaultR2, viewLink, type R2Reader } from "./r2";
 import type { Staff } from "./staff";
@@ -125,6 +126,16 @@ export function sqlReviewReader(run: RunSql): ReviewReader {
         SELECT json_build_object(
           'id', a.id, 'attempt', a.attempt, 'status', a.status, 'submittedAt', a.submitted_at,
           'acknowledgments', a.acknowledgments,
+          'submittedBy', (SELECT json_build_object('role', CASE WHEN su.role IN ('admin', 'super_admin')
+              THEN 'staff' ELSE 'student' END, 'name', su.name) FROM users su WHERE su.id = a.submitted_by),
+          'replaced', COALESCE((WITH RECURSIVE chain(id, depth) AS (
+              SELECT a.id, 0
+              UNION ALL
+              SELECT o.carried_from_id, c.depth + 1 FROM chain c JOIN submission o ON o.id = c.id
+              WHERE o.carried_from_id IS NOT NULL AND c.depth < 50)
+            -- 28.3 (mobile chainCte): the closing review, the newest of the nearest chain member with reviews.
+            SELECT ${REPLACEMENT_REVIEW} FROM chain c JOIN submission_reviews r ON r.submission_id = c.id
+            ORDER BY c.depth, r.sequence DESC LIMIT 1), false),
           'carriedFrom', (SELECT json_build_object('attempt', o.attempt) FROM submission o
             WHERE o.id = a.carried_from_id),
           'expectedSequence', (SELECT count(*) FROM submission_reviews r WHERE r.submission_id = a.id),
@@ -149,7 +160,8 @@ export function sqlReviewReader(run: RunSql): ReviewReader {
             SELECT json_agg(json_build_object('id', r.id, 'sequence', r.sequence, 'status', r.status,
                 'checks', r.checks, 'reasons', r.reasons, 'feedback', r.feedback,
                 'staffNote', r.staff_note, 'reviewerId', u.id, 'reviewerName', u.name,
-                'reviewedAt', r.reviewed_at, 'carried', c.depth > 0, 'paperCode', tp.paper_code)
+                'reviewedAt', r.reviewed_at, 'carried', c.depth > 0, 'paperCode', tp.paper_code,
+                'replacement', ${REPLACEMENT_REVIEW})
               ORDER BY c.depth DESC, r.sequence)
             FROM chain c JOIN submission_reviews r ON r.submission_id = c.id
               JOIN users u ON u.id = r.reviewer_id
@@ -217,6 +229,10 @@ const attemptRow = z.object({
   status: z.enum(attemptStatuses),
   submittedAt: isoTimestamp,
   acknowledgments: z.array(z.string()),
+  /** 28.3: who sent it (a staff upload shows "Uploaded by {name}"). */
+  submittedBy: z.object({ role: z.enum(["student", "staff"]), name: z.string() }),
+  /** 28.3: closed by a staff upload over it (REPLACEMENT_REVIEW is its last review). */
+  replaced: z.boolean(),
   carriedFrom: z.object({ attempt: z.number().int() }).nullable(),
   expectedSequence: z.coerce.number().int(),
   papers: z.array(z.string()).default([]),
@@ -246,6 +262,8 @@ const attemptRow = z.object({
         reviewedAt: isoTimestamp,
         carried: z.boolean(),
         paperCode: z.string().nullish().transform((v) => v ?? null),
+        /** 28.3: a replacement review; kept in the history, left out of the paper status. */
+        replacement: z.boolean().default(false),
       })
       .transform(({ reviewerId, reviewerName, ...r }) => ({
         ...r,
@@ -371,7 +389,11 @@ export async function readDocumentReview(
     deps.reader.attempts(step.id).then((r) => z.array(attemptRow).parse(r)),
     deps.reader.papers(step.id).then((r) => z.array(paperRow).parse(r)),
   ]);
-  const listed = papersOf(papers, attempts);
+  // 28.3: a paper's status skips replacement reviews (the history still shows them).
+  const listed = papersOf(
+    papers,
+    attempts.map((a) => ({ ...a, reviews: a.reviews.filter((r) => !r.replacement) })),
+  );
   const shown = await datedPapers(
     { studentId, stepKey: step.key, stepId: step.id, completed: step.status === "completed" },
     listed,
