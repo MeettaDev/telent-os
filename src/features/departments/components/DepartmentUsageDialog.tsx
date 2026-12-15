@@ -27,6 +27,13 @@ import { CatalogNotFoundError } from "@/features/universities/queries";
 import { label } from "@/features/universities/format";
 import { programName } from "@/features/universities/program-types";
 import { useDepartmentLinks } from "../queries";
+import {
+  pickProgram,
+  pickRoute,
+  programKey,
+  routeKey,
+  routeOptions,
+} from "../usage-filters";
 import type { DepartmentLink } from "../schemas";
 import { DepartmentLinkForm } from "./DepartmentLinkForm";
 import { DepartmentUnlinkDialog } from "./DepartmentUnlinkDialog";
@@ -77,15 +84,7 @@ export function DepartmentUsageDialog({
   ].map(([value, label]) => ({ value, label }));
   if (links.some((l) => !l.programType))
     programOptions.push({ value: "none", label: t.noProgramType });
-  const routeOptions = [
-    ...new Map(
-      links.flatMap((l) =>
-        l.routeId ? [[l.routeId, l.routeName ?? l.routeId] as const] : [],
-      ),
-    ),
-  ].map(([value, label]) => ({ value, label }));
-  if (links.some((l) => !l.routeId))
-    routeOptions.push({ value: "none", label: t.noRoute });
+  const routeChoices = routeOptions(links, program, t.noRoute);
   const statusOptions = [
     { value: "active", label: f.active },
     { value: "inUse", label: t.inUseBadge },
@@ -97,8 +96,8 @@ export function DepartmentUsageDialog({
       (!needle ||
         l.universityName.toLowerCase().includes(needle) ||
         (l.routeName ?? "").toLowerCase().includes(needle)) &&
-      (!program || (l.programType?.id ?? "none") === program) &&
-      (!route || (l.routeId ?? "none") === route) &&
+      (!program || programKey(l) === program) &&
+      (!route || routeKey(l) === route) &&
       (!status ||
         (status === "active"
           ? !l.retired
@@ -206,7 +205,11 @@ export function DepartmentUsageDialog({
                 value={program}
                 emptyLabel={f.allPrograms}
                 options={programOptions}
-                onValueChange={setProgram}
+                onValueChange={(next) => {
+                  const picked = pickProgram(links, next, route);
+                  setProgram(picked.program);
+                  setRoute(picked.route);
+                }}
               />
             </div>
             <div className="min-w-0 sm:w-44">
@@ -214,8 +217,12 @@ export function DepartmentUsageDialog({
                 ariaLabel={f.route}
                 value={route}
                 emptyLabel={f.allRoutes}
-                options={routeOptions}
-                onValueChange={setRoute}
+                options={routeChoices}
+                onValueChange={(next) => {
+                  const picked = pickRoute(links, next, program);
+                  setRoute(picked.route);
+                  setProgram(picked.program);
+                }}
               />
             </div>
             <div className="min-w-0 sm:w-40">
