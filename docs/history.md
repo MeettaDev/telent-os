@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Area 27 retro (before UAT; UAT paused)
+
+- Keep: security and edge-cases reviewing the SQL and status table during the grill. It caught 5 blocking issues while they were still doc lines; the code then had 1 blocking finding in all (the overlapping preference saves).
+- Changed: `/build-feature` phase 6: shared files (`docs/history.md`, locale and dictionary files) are committed from `HEAD` plus only our lines, never whole and never with `--amend` (a path commit here swept in another session's history entry and staged rename). Phase 3: every brief, reviewers' too, names the `UAT_*` login and test record or says "no signed-in testing", plus the scratchpad path (a reviewer couldn't test signed in; screenshots landed in the repo root).
+- Grill checklist: "Device UAT setup": device, a build that talks to the dev server, test account, checked during the build (the UAT 27 sign-up never reached the dev database).
+- The UAT's lessons are added when it runs.
+
 ## 2026-12-15 — Area 27 review fixes (edge-cases area review)
 
 - Nothing blocking. Cleanups in the area's own files: writers hand the sender every row they inserted or replayed and the sender's read (`notified`, actor, student) is the one push rule; one `push` dependency per writer (`afterPush`); `dataPushMessage` and `EXPIRY_MS` shared in `fcm-send.ts` (announcement messages unchanged); `removeGoneTokens` in new `device-tokens.ts`; `errorCodeToken` in `pg-errors.ts`; `useTaskReminderInfo` lost its unused `enabled`. Drift test: `student-push-text.fixture.json` mirrors meetta-v3 `en.json` `notifications.events` (twin test in meetta-v3).
