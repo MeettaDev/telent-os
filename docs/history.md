@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — 30.1 Content basics
+
+- New sidebar item **Content** (Clapperboard, after Announcements). `/content` lists website videos, shorts and posts (kind chips with counts, search, pages, trust column, status with date; rows stack below 768 px). `/content/new` and `/content/[id]` edit one item: basics, topic and links (university, routes, goals), where it shows, trust and dates (source, consent name + date, deadline), Tiptap body for posts (H2, bold, italic, lists, links, images). Save draft, Publish (5-tick checklist), Save changes, Archive, Restore, Delete draft (never-published drafts only), History.
+- Server: `src/lib/server/content.ts` (reads, writes with `FOR UPDATE` + version → `STALE`, idempotent create by `createKey` returning `created`, kind lock once published, inactive routes refused), Server Actions in `src/features/content/actions.ts`, routes `/api/content`, `/api/content/[id]`, `/api/content/options`; strict Tiptap allow-list (`tiptap-schema.ts`, own-key checks); images through a separate public R2 client (`content-images.ts`: magic bytes, EXIF/XMP refused, server key `content/<uuid>.(jpg|webp)`). Schema pulled (content lines only in this commit). Tiptap 3.35 added.
+- Reviews: security 1 blocking (prototype mark names) fixed; edge-cases 2 blocking (focus refresh never fired with `staleTime: Infinity`; DB test missing trigger cases) fixed and rechecked, 10 small items fixed (edits typed during a save stay unsaved, body upload busy flag on unmount, banners for kind/checklist errors, focus after NOT_READY, Archive off while dirty, kind empty line, create retry follow-up save).
+- Checks: content tests 71/71, `REVIEW_DB_TEST=1` 4/4 rolled back, `npm test` 0 failed, lint clean, build passed on a clean copy. Signed in: create, stale, deleted, NOT_READY, kind switch, focus refresh, 375/dark/Myanmar.
+- Not yet checked live (no public content bucket yet): uploads, publish, Save changes, Archive, Restore; they run once `R2_CONTENT_*` is set, before the area UAT. Known gap: browser Back isn't guarded (as on every OS page). Next: 30.2 Review.
+
 ## 2026-12-15 — 02 UAT: reschedule and no-show on an app-booked call (user)
 
 - Passed on UAT Student 5 (1995), admin on :3000, student on Expo web (:3005). No-show on the Dec 9 16:00 app booking: banner back to booking, next action Rebook consultation due Dec 16, app shows "Book again · You missed your call". The student booked Thu Dec 17 11:00 in the app; the user rescheduled it to Wed Dec 16 11:00; the app shows the new time after a reload.

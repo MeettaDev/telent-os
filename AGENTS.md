@@ -40,6 +40,7 @@ Read the doc that matches the feature you touch. Each doc lists its area's order
 | Direct pushes and the Remind pill on a student's To do task | [27-direct-pushes-remind](docs/features/27-direct-pushes-remind.md) |
 | Long-term tasks: Skip for now, detail pages, staff entries and uploads (TOPIK, Bank balance) | [28-long-term-tasks](docs/features/28-long-term-tasks.md) |
 | University campus photos: Campus photo panel, list thumbnails | [29-university-images](docs/features/29-university-images.md) |
+| Content: website videos, shorts and posts (list, Tiptap editor, review, publish) | [30-content](docs/features/30-content.md) |
 
 Other docs:
 

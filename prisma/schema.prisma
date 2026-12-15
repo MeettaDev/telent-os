@@ -169,6 +169,7 @@ model routes {
   name_mm                 String?
   program_type_id         String?
   consultation_outcomes   consultation_outcomes[]
+  content_item_routes     content_item_routes[]
   employer_routes         employer_routes[]
   route_tags              route_tags[]
   program_types           program_types?           @relation(fields: [program_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -472,6 +473,7 @@ model universities {
   photo_key                                  String?
   photo_updated_at                           DateTime?                @db.Timestamptz(6)
   photo_updated_by                           Int?
+  content_items                              content_items[]
   users_universities_photo_updated_byTousers users?                   @relation("universities_photo_updated_byTousers", fields: [photo_updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users                                      users?                   @relation(fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   university_histories                       university_histories[]
@@ -587,6 +589,10 @@ model users {
   consultation_blocks_consultation_blocks_created_byTousers           consultation_blocks[]     @relation("consultation_blocks_created_byTousers")
   consultation_blocks_consultation_blocks_removed_byTousers           consultation_blocks[]     @relation("consultation_blocks_removed_byTousers")
   consultation_outcomes                                               consultation_outcomes[]
+  content_item_events                                                 content_item_events[]
+  content_items_content_items_created_byTousers                       content_items[]           @relation("content_items_created_byTousers")
+  content_items_content_items_published_byTousers                     content_items[]           @relation("content_items_published_byTousers")
+  content_items_content_items_updated_byTousers                       content_items[]           @relation("content_items_updated_byTousers")
   currency_rates                                                      currency_rates[]
   device_tokens                                                       device_tokens[]
   employers_employers_checked_byTousers                               employers[]               @relation("employers_checked_byTousers")
@@ -1240,6 +1246,73 @@ model topik_past_exams {
 
   @@index([test_date(sort: Desc), id], map: "topik_past_exams_feed")
   @@index([student_id, test_date(sort: Desc), id], map: "topik_past_exams_student")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model content_item_events {
+  id            BigInt        @id @default(autoincrement())
+  content_id    BigInt
+  action        String
+  actor_id      Int
+  version       Int
+  comment       String?
+  checklist     Json?
+  created_at    DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  users         users         @relation(fields: [actor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  content_items content_items @relation(fields: [content_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([content_id, id(sort: Desc)], map: "content_item_events_item")
+}
+
+model content_item_routes {
+  content_id    BigInt
+  route_id      String
+  content_items content_items @relation(fields: [content_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  routes        routes        @relation(fields: [route_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([content_id, route_id])
+  @@index([route_id], map: "content_item_routes_route")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model content_items {
+  id                                      BigInt                @id @default(autoincrement())
+  create_key                              String                @unique @db.Uuid
+  kind                                    String
+  status                                  String                @default("draft")
+  language                                String
+  category                                String
+  title                                   String
+  summary                                 String?
+  cover_key                               String?
+  video_url                               String?
+  video_minutes                           Int?                  @db.SmallInt
+  body                                    Json?
+  university_id                           BigInt?
+  show_for_goals                          String[]              @default([])
+  cta                                     String?
+  featured_until                          DateTime?             @db.Date
+  source_url                              String?
+  applications_open_on                    DateTime?             @db.Date
+  deadline_on                             DateTime?             @db.Date
+  student_shown                           String?
+  consent_signed_on                       DateTime?             @db.Date
+  created_by                              Int
+  created_at                              DateTime              @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_by                              Int
+  updated_at                              DateTime              @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  version                                 Int                   @default(1)
+  published_at                            DateTime?             @db.Timestamptz(6)
+  published_by                            Int?
+  content_item_events                     content_item_events[]
+  content_item_routes                     content_item_routes[]
+  users_content_items_created_byTousers   users                 @relation("content_items_created_byTousers", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_content_items_published_byTousers users?                @relation("content_items_published_byTousers", fields: [published_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  universities                            universities?         @relation(fields: [university_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_content_items_updated_byTousers   users                 @relation("content_items_updated_byTousers", fields: [updated_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([updated_at(sort: Desc), id(sort: Desc)], map: "content_items_list")
+  @@index([published_at(sort: Desc), id(sort: Desc)], map: "content_items_published", where: raw("(status = 'published'::text)"))
 }
 
 enum account_role {

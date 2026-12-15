@@ -7,6 +7,7 @@ import {
   CalendarRange,
   BookOpen,
   CalendarDays,
+  Clapperboard,
   FileText,
   GraduationCap,
   Landmark,
@@ -51,6 +52,7 @@ const groups = [
       { key: "inbox", href: "/inbox", icon: MessageCircle },
       { key: "consultations", href: "/consultations", icon: CalendarCheck },
       { key: "announcements", href: "/announcements", icon: Megaphone },
+      { key: "content", href: "/content", icon: Clapperboard },
     ],
   },
   {

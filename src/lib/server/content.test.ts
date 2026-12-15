@@ -1,0 +1,581 @@
+import assert from "node:assert/strict";
+import { before, beforeEach, test } from "node:test";
+import type { ContentFieldsInput } from "@/features/content/schemas";
+import { testEnv } from "./auth-test-utils";
+import type { RunSql, Transact } from "./sql";
+
+// 30.1 content store and actions with a scripted runner: which statements run, in what order, with which bound
+// values, and how each database answer maps to the contract. The same SQL runs on Neon, rolled back, in
+// content.db.test.ts (REVIEW_DB_TEST=1).
+
+let content: typeof import("./content");
+before(async () => {
+  Object.assign(process.env, testEnv);
+  content = await import("./content");
+});
+
+type Statement = { text: string; values: unknown[] };
+type Rule = [RegExp, unknown[] | (() => unknown[])];
+let statements: Statement[];
+let rules: Rule[];
+let logs: string[];
+let staff: { userId: number } | null;
+
+const run: RunSql = async (query) => {
+  statements.push({ text: query.text, values: query.values });
+  const rule = rules.find(([pattern]) => pattern.test(query.text));
+  if (!rule) return [];
+  return typeof rule[1] === "function" ? rule[1]() : rule[1];
+};
+const transact: Transact = (fn) => fn(run);
+const ran = (pattern: RegExp) => statements.filter((s) => pattern.test(s.text));
+const pgError = (code: string) => () => {
+  throw Object.assign(new Error(`db said ${code} secret detail`), { code });
+};
+
+beforeEach(() => {
+  statements = [];
+  rules = [];
+  logs = [];
+  staff = { userId: 7 };
+});
+
+const BASE = "https://content.example.com";
+const KEY = "content/0b6f5a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg";
+const CREATE_KEY = "6f1c3d2e-4b5a-4c7d-8e9f-0a1b2c3d4e5f";
+const checklist = { consent: true, style: true, cta: true, facts: true, promises: true };
+const fields: ContentFieldsInput = {
+  kind: "video",
+  language: "my",
+  category: "student_stories",
+  title: "UAT 30 video",
+  summary: null,
+  coverKey: KEY,
+  videoUrl: "https://youtu.be/abc",
+  videoMinutes: 4,
+  body: null,
+  universityId: "140",
+  routeIds: ["gks_u"],
+  showForGoals: ["degree"],
+  cta: "find_my_path",
+  featuredUntil: null,
+  sourceUrl: null,
+  applicationsOpenOn: null,
+  deadlineOn: null,
+  studentShown: null,
+  consentSignedOn: null,
+};
+const imageDoc = (src: string) => ({ type: "doc", content: [{ type: "image", attrs: { src, alt: null } }] });
+const post = { ...fields, kind: "post" as const, videoUrl: null, videoMinutes: null };
+
+const LOCK = /FROM content_items c WHERE c\.id = [\s\S]*FOR UPDATE/;
+const INSERT = /INSERT INTO content_items/;
+const UPDATE = /UPDATE content_items/;
+const EVENT = /INSERT INTO content_item_events/;
+const ROUTES_ACTIVE = /FROM routes WHERE id = ANY[\s\S]*active[\s\S]*FOR SHARE/;
+const LINKED = /SELECT route_id FROM content_item_routes/;
+
+/** A locked row as the store reads it. */
+const locked = (over: Record<string, unknown> = {}) => ({
+  version: 3,
+  status: "draft",
+  everPublished: false,
+  createdBy: 7,
+  kind: "video",
+  category: "student_stories",
+  coverKey: KEY,
+  cta: "find_my_path",
+  videoUrl: "https://youtu.be/abc",
+  body: null,
+  sourceUrl: null,
+  applicationsOpenOn: null,
+  deadlineOn: null,
+  studentShown: null,
+  consentSignedOn: null,
+  ...over,
+});
+
+const actions = () =>
+  content.createContentActions({
+    getStaff: async () => staff,
+    writer: content.createContentWriter(transact, (line) => logs.push(line)),
+    imageBase: () => BASE,
+    log: (line) => logs.push(line),
+  });
+
+// ---------------------------------------------------------------- permission
+
+test("every action answers UNAUTHORIZED without a staff session, before any SQL", async () => {
+  staff = null;
+  const a = actions();
+  const v = { id: "12", version: 3 };
+  for (const out of [
+    await a.createContent({ createKey: CREATE_KEY, fields }),
+    await a.saveContent({ ...v, fields }),
+    await a.publishContent({ ...v, checklist, fields }),
+    await a.archiveContent(v),
+    await a.restoreContent(v),
+    await a.deleteContentDraft(v),
+  ])
+    assert.deepEqual(out, { ok: false, error: "UNAUTHORIZED" });
+  assert.equal(statements.length, 0);
+});
+
+test("route handlers answer 401 for a student and read nothing", async () => {
+  let reads = 0;
+  const deps = {
+    getStaff: async () => null,
+    list: async () => (reads++, {}),
+    get: async () => (reads++, {}),
+    options: async () => (reads++, {}),
+  };
+  for (const res of [
+    await content.contentListResponse(new URLSearchParams(), deps),
+    await content.contentItemResponse("12", deps),
+    await content.contentOptionsResponse(new URLSearchParams("item=12"), deps),
+  ])
+    assert.equal(res.status, 401);
+  assert.equal(reads, 0);
+});
+
+// ---------------------------------------------------------------- create
+
+test("create: one insert with the session user as creator, routes, a created event at version 1", async () => {
+  rules = [
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+    [INSERT, [{ id: "12", version: 1 }]],
+  ];
+  const out = await actions().createContent({ createKey: CREATE_KEY, fields });
+  assert.deepEqual(out, { ok: true, id: "12", version: 1, created: true });
+  const insert = ran(INSERT)[0];
+  assert.match(insert?.text ?? "", /ON CONFLICT \(create_key\) DO NOTHING[\s\S]*RETURNING/);
+  assert.ok(insert?.values.includes(CREATE_KEY));
+  assert.ok(insert?.values.includes(7));
+  assert.equal(ran(/INSERT INTO content_item_routes/).length, 1);
+  const [event] = ran(EVENT);
+  assert.match(event?.text ?? "", /'created'/);
+  assert.deepEqual(logs, ["content.create actor=7 item=12 version=1"]);
+});
+
+test("create retry: the same key returns my item, with no second created event", async () => {
+  rules = [
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+    [INSERT, []],
+    [/WHERE create_key = /, [{ id: "12", version: 2, createdBy: 7 }]],
+  ];
+  assert.deepEqual(await actions().createContent({ createKey: CREATE_KEY, fields }), {
+    ok: true,
+    id: "12",
+    version: 2,
+    created: false,
+  });
+  assert.equal(ran(EVENT).length, 0);
+  assert.equal(ran(/INSERT INTO content_item_routes/).length, 0);
+});
+
+test("create retry with someone else's key: INVALID", async () => {
+  rules = [
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+    [INSERT, []],
+    [/WHERE create_key = /, [{ id: "12", version: 1, createdBy: 99 }]],
+  ];
+  assert.deepEqual(await actions().createContent({ createKey: CREATE_KEY, fields }), { ok: false, error: "INVALID" });
+});
+
+test("create: an inactive or unknown route is refused before the insert", async () => {
+  rules = [[ROUTES_ACTIVE, []]];
+  assert.deepEqual(await actions().createContent({ createKey: CREATE_KEY, fields }), {
+    ok: false,
+    error: "INVALID",
+    fields: { routeIds: "routeInactive" },
+  });
+  assert.equal(ran(INSERT).length, 0);
+});
+
+test("field errors come back by field; nothing runs", async () => {
+  const out = await actions().createContent({ createKey: CREATE_KEY, fields: { ...fields, title: " ", videoMinutes: 0 } });
+  assert.deepEqual(out, { ok: false, error: "INVALID", fields: { title: "required", videoMinutes: "minutesRange" } });
+  assert.deepEqual(await actions().createContent({ createKey: "nope", fields }), { ok: false, error: "INVALID" });
+  // Only real field names become field errors.
+  assert.equal(content.isFieldKey("toString"), false);
+  assert.equal(content.isFieldKey("__proto__"), false);
+  assert.equal(content.isFieldKey("title"), true);
+  assert.equal(statements.length, 0);
+});
+
+test("a body image outside the content bucket is refused; one from it passes", async () => {
+  const bad = await actions().createContent({
+    createKey: CREATE_KEY,
+    fields: { ...post, body: imageDoc(`https://evil.example.com/${KEY}`) },
+  });
+  assert.deepEqual(bad, { ok: false, error: "INVALID", fields: { body: "imageNotOurs" } });
+  assert.equal(statements.length, 0);
+  rules = [
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+    [INSERT, [{ id: "13", version: 1 }]],
+  ];
+  const good = await actions().createContent({ createKey: CREATE_KEY, fields: { ...post, body: imageDoc(`${BASE}/${KEY}`) } });
+  assert.deepEqual(good, { ok: true, id: "13", version: 1, created: true });
+  assert.ok(ran(INSERT)[0]?.values.includes(JSON.stringify(imageDoc(`${BASE}/${KEY}`))));
+});
+
+test("without the public URL configured, a body with an image is refused", async () => {
+  const a = content.createContentActions({
+    getStaff: async () => staff,
+    writer: content.createContentWriter(transact),
+    imageBase: () => null,
+    log: () => {},
+  });
+  const out = await a.createContent({ createKey: CREATE_KEY, fields: { ...post, body: imageDoc(`${BASE}/${KEY}`) } });
+  assert.deepEqual(out, { ok: false, error: "INVALID", fields: { body: "imageNotOurs" } });
+});
+
+// ---------------------------------------------------------------- save
+
+test("save a draft: lock, version check, update bumps version, routes replaced, no event", async () => {
+  rules = [
+    [LOCK, [locked()]],
+    [LINKED, [{ route_id: "gks_u" }]],
+    [UPDATE, [{ version: 4 }]],
+  ];
+  assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: true, id: "12", version: 4 });
+  const order = statements.map((s) =>
+    LOCK.test(s.text) ? "lock" : UPDATE.test(s.text) ? "update" : /content_item_routes/.test(s.text) ? "routes" : "other",
+  );
+  assert.equal(order[0], "lock");
+  assert.ok(order.indexOf("update") < order.lastIndexOf("routes"), order.join());
+  assert.match(ran(UPDATE)[0]?.text ?? "", /version = version \+ 1[\s\S]*updated_by = [\s\S]*WHERE id = [\s\S]*AND version = /);
+  assert.ok(ran(UPDATE)[0]?.values.includes(7));
+  assert.equal(ran(/DELETE FROM content_item_routes/).length, 1);
+  assert.equal(ran(EVENT).length, 0);
+  // A kept route skips the active check.
+  assert.equal(ran(ROUTES_ACTIVE).length, 0);
+});
+
+test("save a published item: an updated event with the new version", async () => {
+  rules = [
+    [LOCK, [locked({ status: "published", everPublished: true })]],
+    [UPDATE, [{ version: 4 }]],
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+  ];
+  assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: true, id: "12", version: 4 });
+  const [event] = ran(EVENT);
+  assert.match(event?.text ?? "", /'updated'/);
+  assert.ok(event?.values.includes(4));
+});
+
+test("save a published item that breaks a publish rule: NOT_READY, no write", async () => {
+  rules = [[LOCK, [locked({ status: "published", everPublished: true })]]];
+  const out = await actions().saveContent({ id: "12", version: 3, fields: { ...fields, category: "scholarships" } });
+  assert.deepEqual(out, { ok: false, error: "NOT_READY", fields: { sourceUrl: "sourceRequired" } });
+  assert.equal(ran(UPDATE).length, 0);
+});
+
+test("save: stale version, unknown item, in review or archived", async () => {
+  rules = [[LOCK, [locked({ version: 4 })]]];
+  assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: false, error: "STALE" });
+  rules = [[LOCK, []]];
+  assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: false, error: "NOT_FOUND" });
+  for (const status of ["in_review", "archived"]) {
+    rules = [[LOCK, [locked({ status })]]];
+    assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: false, error: "INVALID" });
+  }
+  assert.equal(ran(UPDATE).length, 0);
+});
+
+test("save: an ever-published item can't switch to or from a post; video <-> short is fine", async () => {
+  rules = [[LOCK, [locked({ everPublished: true })]]];
+  assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields: post }), {
+    ok: false,
+    error: "INVALID",
+    fields: { kind: "kindLocked" },
+  });
+  // Checked before the publish rules on a published item (an empty post body would be NOT_READY).
+  rules = [[LOCK, [locked({ status: "published", everPublished: true })]]];
+  assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields: post }), {
+    ok: false,
+    error: "INVALID",
+    fields: { kind: "kindLocked" },
+  });
+  rules = [
+    [LOCK, [locked({ everPublished: true })]],
+    [UPDATE, [{ version: 4 }]],
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+  ];
+  assert.equal((await actions().saveContent({ id: "12", version: 3, fields: { ...fields, kind: "short" } })).ok, true);
+});
+
+test("database refusals map to codes; the message never reaches the log", async () => {
+  for (const [code, error] of [
+    ["23503", "INVALID"],
+    ["23514", "INVALID"],
+    ["P0001", "STALE"],
+    ["55P03", "STALE"],
+    ["40P01", "STALE"],
+  ] as const) {
+    logs = [];
+    rules = [
+      [LOCK, [locked()]],
+      [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+      [UPDATE, pgError(code)],
+    ];
+    assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: false, error }, code);
+    assert.ok(logs.every((l) => !/secret/.test(l)), logs.join());
+  }
+  logs = [];
+  rules = [[LOCK, pgError("XX000")]];
+  assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: false, error: "FAILED" });
+  assert.deepEqual(logs, ["content.save_failed actor=7 item=12 name=Error code=XX000"]);
+});
+
+// ---------------------------------------------------------------- publish
+
+test("publish a draft: fields saved and status published in one update, published event with the ticks", async () => {
+  rules = [
+    [LOCK, [locked()]],
+    [UPDATE, [{ version: 4 }]],
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+  ];
+  assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist, fields }), {
+    ok: true,
+    id: "12",
+    version: 4,
+  });
+  assert.equal(ran(UPDATE).length, 1);
+  assert.match(ran(UPDATE)[0]?.text ?? "", /status = 'published'/);
+  const [event] = ran(EVENT);
+  assert.match(event?.text ?? "", /'published'/);
+  assert.ok(event?.values.includes(JSON.stringify(checklist)));
+  assert.ok(event?.values.includes(4));
+});
+
+test("publish refuses missing rules with field names and a missing tick", async () => {
+  rules = [[LOCK, [locked()]]];
+  const out = await actions().publishContent({
+    id: "12",
+    version: 3,
+    checklist,
+    fields: { ...fields, coverKey: null, cta: null, videoUrl: null, studentShown: "Ko Aung" },
+  });
+  assert.deepEqual(out, {
+    ok: false,
+    error: "NOT_READY",
+    fields: { coverKey: "coverRequired", cta: "ctaRequired", videoUrl: "videoRequired", consentSignedOn: "consentRequired" },
+  });
+  const noTick = await actions().publishContent({ id: "12", version: 3, checklist: { ...checklist, facts: false }, fields });
+  assert.deepEqual(noTick, { ok: false, error: "INVALID", fields: { checklist: "checklistIncomplete" } });
+  assert.equal(ran(UPDATE).length, 0);
+});
+
+test("publish: a draft needs fields; from review fields are refused and the stored row is checked", async () => {
+  rules = [[LOCK, [locked()]]];
+  assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist }), { ok: false, error: "INVALID" });
+  rules = [[LOCK, [locked({ status: "in_review" })]]];
+  assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist, fields }), { ok: false, error: "INVALID" });
+  rules = [[LOCK, [locked({ status: "in_review", coverKey: null })]]];
+  assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist }), {
+    ok: false,
+    error: "NOT_READY",
+    fields: { coverKey: "coverRequired" },
+  });
+  rules = [
+    [LOCK, [locked({ status: "in_review" })]],
+    [UPDATE, [{ version: 4 }]],
+  ];
+  assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist }), { ok: true, id: "12", version: 4 });
+  assert.doesNotMatch(ran(UPDATE)[0]?.text ?? "", /title = /);
+  assert.equal(ran(/content_item_routes/).length, 0);
+});
+
+test("two publishes at once: the second is STALE; published or archived can't publish", async () => {
+  rules = [[LOCK, [locked({ version: 4, status: "published" })]]];
+  assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist, fields }), { ok: false, error: "STALE" });
+  for (const status of ["published", "archived"]) {
+    rules = [[LOCK, [locked({ status })]]];
+    assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist, fields }), { ok: false, error: "INVALID" });
+  }
+});
+
+// ---------------------------------------------------------------- archive, restore, delete
+
+test("archive a published item and restore it to a draft: version bump and event each", async () => {
+  rules = [
+    [LOCK, [locked({ status: "published", everPublished: true })]],
+    [UPDATE, [{ version: 4 }]],
+  ];
+  assert.deepEqual(await actions().archiveContent({ id: "12", version: 3 }), { ok: true, id: "12", version: 4 });
+  assert.match(ran(UPDATE)[0]?.text ?? "", /status = 'archived'[\s\S]*version = version \+ 1/);
+  assert.match(ran(EVENT)[0]?.text ?? "", /'archived'/);
+  statements = [];
+  rules = [
+    [LOCK, [locked({ status: "archived", everPublished: true })]],
+    [UPDATE, [{ version: 5 }]],
+  ];
+  assert.deepEqual(await actions().restoreContent({ id: "12", version: 3 }), { ok: true, id: "12", version: 5 });
+  assert.match(ran(UPDATE)[0]?.text ?? "", /status = 'draft'/);
+  assert.match(ran(EVENT)[0]?.text ?? "", /'restored'/);
+});
+
+test("archive and restore from the wrong status: INVALID; stale: STALE; gone: NOT_FOUND", async () => {
+  rules = [[LOCK, [locked()]]];
+  assert.deepEqual(await actions().archiveContent({ id: "12", version: 3 }), { ok: false, error: "INVALID" });
+  assert.deepEqual(await actions().restoreContent({ id: "12", version: 3 }), { ok: false, error: "INVALID" });
+  rules = [[LOCK, [locked({ status: "published", version: 5 })]]];
+  assert.deepEqual(await actions().archiveContent({ id: "12", version: 3 }), { ok: false, error: "STALE" });
+  rules = [[LOCK, []]];
+  assert.deepEqual(await actions().restoreContent({ id: "12", version: 3 }), { ok: false, error: "NOT_FOUND" });
+  assert.deepEqual(await actions().archiveContent({ id: "x", version: 3 }), { ok: false, error: "INVALID" });
+  assert.equal(ran(UPDATE).length, 0);
+});
+
+test("delete: only a never-published draft at the same version", async () => {
+  rules = [[LOCK, [locked()]]];
+  assert.deepEqual(await actions().deleteContentDraft({ id: "12", version: 3 }), { ok: true });
+  assert.match(ran(/DELETE FROM content_items/)[0]?.text ?? "", /WHERE id = [\s\S]*AND version = /);
+  for (const row of [locked({ status: "draft", everPublished: true }), locked({ status: "published" }), locked({ status: "archived" })]) {
+    statements = [];
+    rules = [[LOCK, [row]]];
+    assert.deepEqual(await actions().deleteContentDraft({ id: "12", version: 3 }), { ok: false, error: "INVALID" });
+    assert.equal(ran(/DELETE FROM content_items/).length, 0);
+  }
+  rules = [[LOCK, [locked({ version: 4 })]]];
+  assert.deepEqual(await actions().deleteContentDraft({ id: "12", version: 3 }), { ok: false, error: "STALE" });
+});
+
+// ---------------------------------------------------------------- reads
+
+const listRow = {
+  id: "12",
+  kind: "post",
+  status: "published",
+  language: "my",
+  category: "scholarships",
+  title: "GKS scholarship 2027",
+  updatedAt: new Date("2026-12-15T04:00:00Z"),
+  updatedByName: "Hsu Wai",
+  featured: true,
+  routes: ["GKS-U full undergraduate scholarship"],
+  goals: ["scholar"],
+  universityName: null,
+  sourceUrl: "https://gks.go.kr",
+  applicationsOpenOn: null,
+  deadlineOn: "2027-03-01",
+  studentShown: false,
+  consentSigned: false,
+  version: 3,
+};
+
+test("list: 20 per page newest first, counts follow the search not the chip, search escaped and bound", async () => {
+  rules = [
+    [/AS "inReview"/, [{ all: 3, video: 1, short: 1, post: 1, inReview: 0, total: 1 }]],
+    [/ORDER BY c\.updated_at DESC, c\.id DESC/, [listRow]],
+  ];
+  const page = await content.listContent({ page: 1, q: "50%_off", kind: "post" }, run, "2026-12-15");
+  assert.deepEqual(page, {
+    total: 1,
+    page: 1,
+    pageSize: 20,
+    counts: { all: 3, video: 1, short: 1, post: 1, inReview: 0 },
+    items: [
+      {
+        id: "12",
+        kind: "post",
+        status: "published",
+        language: "my",
+        category: "scholarships",
+        title: "GKS scholarship 2027",
+        updatedAt: "2026-12-15T04:00:00.000Z",
+        updatedByName: "Hsu Wai",
+        featured: true,
+        routes: ["GKS-U full undergraduate scholarship"],
+        goals: ["scholar"],
+        universityName: null,
+        trust: { kind: "deadline", date: "2027-03-01" },
+        version: 3,
+      },
+    ],
+  });
+  const [counts, rows] = statements;
+  for (const s of [counts, rows]) {
+    assert.ok(s?.values.includes("%50\\%\\_off%"), JSON.stringify(s?.values));
+    assert.match(s?.text ?? "", /c\.title ILIKE[\s\S]*university_name ILIKE[\s\S]*name_en/);
+  }
+  assert.match(rows?.text ?? "", /LIMIT/);
+  assert.ok(rows?.values.includes(20));
+  assert.ok(rows?.values.includes("post"));
+});
+
+test("list trust: source missing, consent, deadline, closed, none", async () => {
+  const trust = async (over: Record<string, unknown>) => {
+    rules = [
+      [/AS "inReview"/, [{ all: 1, video: 0, short: 0, post: 1, inReview: 0, total: 1 }]],
+      [/ORDER BY/, [{ ...listRow, ...over }]],
+    ];
+    return (await content.listContent({ page: 1, q: "", kind: "all" }, run, "2026-12-15")).items[0]?.trust;
+  };
+  assert.deepEqual(await trust({ sourceUrl: null }), { kind: "source_missing" });
+  assert.deepEqual(await trust({ sourceUrl: null, category: "student_stories", deadlineOn: null }), null);
+  assert.deepEqual(await trust({ studentShown: true, consentSigned: true }), { kind: "consent" });
+  assert.deepEqual(await trust({ deadlineOn: "2026-12-14" }), { kind: "closed" });
+  assert.deepEqual(await trust({ deadlineOn: null, category: "study_guide" }), null);
+});
+
+test("list: a page past the end shows the last page; nothing found skips the row query", async () => {
+  rules = [
+    [/AS "inReview"/, [{ all: 25, video: 25, short: 0, post: 0, inReview: 0, total: 25 }]],
+    [/ORDER BY/, [listRow]],
+  ];
+  const page = await content.listContent({ page: 9, q: "", kind: "all" }, run, "2026-12-15");
+  assert.equal(page.page, 2);
+  assert.ok(statements[1]?.values.includes(20));
+  statements = [];
+  rules = [[/AS "inReview"/, [{ all: 0, video: 0, short: 0, post: 0, inReview: 0, total: 0 }]]];
+  assert.deepEqual((await content.listContent({ page: 1, q: "", kind: "all" }, run, "2026-12-15")).items, []);
+  assert.equal(statements.length, 1);
+});
+
+test("detail: null for a bad id without SQL; cover URL from the public base; history newest first", async () => {
+  assert.equal(await content.getContent("abc", run, BASE, "2026-12-15"), null);
+  assert.equal(statements.length, 0);
+  rules = [
+    [
+      /FROM content_items c[\s\S]*WHERE c\.id = /,
+      [
+        {
+          id: "12", version: 3, kind: "video", status: "draft", language: "en", category: "scholarships",
+          title: "T", summary: null, coverKey: KEY, videoUrl: "https://youtu.be/a", videoMinutes: 4, body: null,
+          universityId: null, routeIds: ["gks_u"], showForGoals: [], cta: null, featuredUntil: null,
+          sourceUrl: null, applicationsOpenOn: null, deadlineOn: "2027-03-01", studentShown: null,
+          consentSignedOn: null, createdAt: new Date("2026-12-15T01:00:00Z"), createdByName: "A",
+          updatedAt: new Date("2026-12-15T02:00:00Z"), updatedByName: "B", publishedAt: null,
+          publishedByName: null, everPublished: false,
+        },
+      ],
+    ],
+    [
+      /FROM content_item_events/,
+      [{ id: "2", action: "created", actorName: "A", version: 1, comment: null, checklist: null, createdAt: new Date("2026-12-15T01:00:00Z") }],
+    ],
+  ];
+  const detail = await content.getContent("12", run, BASE, "2026-12-15");
+  assert.equal(detail?.item.coverUrl, `${BASE}/${KEY}`);
+  assert.equal(detail?.item.canDelete, true);
+  assert.equal(detail?.item.deadlineStatus, "open");
+  assert.equal(detail?.history[0]?.createdAt, "2026-12-15T01:00:00.000Z");
+  assert.match(ran(/FROM content_item_events/)[0]?.text ?? "", /ORDER BY e\.id DESC/);
+  assert.equal((await content.getContent("12", run, null, "2026-12-15"))?.item.coverUrl, null);
+});
+
+test("options: active routes plus the item's linked ones; a bad item id is ignored", async () => {
+  rules = [
+    [/FROM routes/, [{ id: "gks_u", name: "GKS-U", active: true }, { id: "old", name: "Old", active: false }]],
+    [/FROM universities/, [{ id: "140", name: "Cheongam College" }]],
+  ];
+  const out = await content.listContentOptions("12", run);
+  assert.equal(out.routes.length, 2);
+  assert.match(ran(/FROM routes/)[0]?.text ?? "", /active OR r\.id IN \(SELECT route_id FROM content_item_routes/);
+  assert.ok(ran(/FROM routes/)[0]?.values.includes("12"));
+  statements = [];
+  await content.listContentOptions("x'; drop", run);
+  assert.ok(ran(/FROM routes/)[0]?.values.every((v) => v !== "x'; drop"));
+});

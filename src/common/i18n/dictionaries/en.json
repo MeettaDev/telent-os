@@ -82,6 +82,274 @@
       "failed": "Could not save. Check your connection and try again."
     }
   },
+  "content": {
+    "description": "Videos, shorts and posts for the website.",
+    "create": "Create content",
+    "search": "Search title, university or route",
+    "clearSearch": "Clear search",
+    "searching": "Searching",
+    "filterLabel": "Filter by type",
+    "filters": {
+      "all": "All",
+      "video": "Videos",
+      "short": "Shorts",
+      "post": "Posts"
+    },
+    "list": {
+      "empty": "No content yet",
+      "emptyBody": "Create a video, short or post for the website.",
+      "noHit": "No content matches \"{q}\".",
+      "emptyKind": "No {kind} yet.",
+      "loadError": "Couldn't load content.",
+      "retry": "Try again"
+    },
+    "columns": {
+      "title": "Title",
+      "where": "Where it shows",
+      "trust": "Trust",
+      "status": "Status",
+      "action": "Action"
+    },
+    "edit": "Edit →",
+    "featuredLabel": "★ Featured",
+    "kinds": {
+      "video": "Video",
+      "short": "Short",
+      "post": "Post"
+    },
+    "categories": {
+      "student_stories": "Student stories",
+      "career_paths": "Career paths",
+      "scholarships": "Scholarships",
+      "life_in_korea": "Life in Korea",
+      "study_guide": "Study guide",
+      "learn_korean": "Learn Korean",
+      "inside_meetta": "Inside Meetta"
+    },
+    "languages": {
+      "my": "Burmese",
+      "en": "English",
+      "ko": "Korean"
+    },
+    "goals": {
+      "degree": "Degree",
+      "job": "Job",
+      "scholar": "Scholarship",
+      "fast": "Fast start",
+      "family": "Family"
+    },
+    "ctas": {
+      "find_my_path": "Find my path",
+      "scholarship_options": "Check my scholarship options",
+      "learn_korean": "Learn Korean with HiSeya",
+      "free_consultation": "Book a free consultation"
+    },
+    "status": {
+      "draft": "Draft",
+      "in_review": "In review",
+      "published": "Published",
+      "archived": "Archived"
+    },
+    "deadlineStatus": {
+      "upcoming": "Upcoming",
+      "open": "Applications open",
+      "closing_soon": "Closing soon",
+      "closed": "Closed"
+    },
+    "whereFeatured": "Featured · Home",
+    "whereStories": "Stories & Guides",
+    "whereResults": "Results · {names}",
+    "trust": {
+      "sourceMissing": "Source missing",
+      "consent": "Consent ✓",
+      "deadline": "Deadline {date}",
+      "closed": "Closed"
+    },
+    "sections": {
+      "basics": "Basics",
+      "topic": "Topic and links",
+      "where": "Where it shows",
+      "trust": "Trust and dates",
+      "consent": "Student consent",
+      "body": "Body (posts only)"
+    },
+    "fields": {
+      "title": "Title",
+      "language": "Language",
+      "summary": "Summary",
+      "summaryHint": "Shown on website cards and under the title.",
+      "cover": "Cover image or thumbnail",
+      "videoUrl": "Video link",
+      "videoUrlHint": "A YouTube, Facebook or TikTok link starting with https://",
+      "videoMinutes": "Length (minutes)",
+      "category": "Category",
+      "categoryEmpty": "Choose a category",
+      "routes": "Related routes",
+      "routesSearch": "Search routes",
+      "routesNone": "No routes found",
+      "inactive": "{name} (inactive)",
+      "removeRoute": "Remove {name}",
+      "university": "Related university",
+      "universityAny": "Any",
+      "goals": "Show in results for",
+      "cta": "Next-step button",
+      "ctaEmpty": "Choose a button",
+      "featuredUntil": "Featured until",
+      "featuredHint": "Featured on Stories & Guides and Home until this date (Yangon).",
+      "source": "Official source link",
+      "applicationsOpen": "Applications open",
+      "deadline": "Application deadline",
+      "deadlineStatus": "Shows on the website as",
+      "published": "Published",
+      "onPublish": "On publish",
+      "publishedBy": "{date} by {name}",
+      "studentShown": "Student shown",
+      "studentHint": "Staff only, never shown on the website.",
+      "consentOn": "Consent signed on",
+      "body": "Body",
+      "requiredToPublish": "Required to publish",
+      "requiredChip": "Required",
+      "pickDate": "Pick a date",
+      "clearDate": "Clear date"
+    },
+    "cover": {
+      "empty": "No image yet",
+      "current": "Current image",
+      "upload": "Upload",
+      "replace": "Replace",
+      "uploading": "Uploading…",
+      "failed": "Couldn't upload the image. Try again.",
+      "wrongType": "Choose a JPEG, PNG or WebP image.",
+      "tooLarge": "This image is too large. Choose one under 20 MB."
+    },
+    "body": {
+      "label": "Post body",
+      "toolbar": "Formatting",
+      "bold": "Bold",
+      "italic": "Italic",
+      "heading": "Heading",
+      "bullets": "Bullet list",
+      "link": "Link",
+      "image": "Image",
+      "linkAddress": "Link address",
+      "linkApply": "Apply link",
+      "linkRemove": "Remove link",
+      "linkInvalid": "Links must start with https://",
+      "uploadFailed": "Couldn't upload the image. Try again.",
+      "wrongType": "Choose a JPEG, PNG or WebP image.",
+      "tooLarge": "This image is too large. Choose one under 20 MB."
+    },
+    "editor": {
+      "createTitle": "Create content",
+      "editTitle": "Edit content",
+      "kindLabel": "Content type",
+      "switchTitle": "Switch to {kind}?",
+      "switchRemovesLink": "The video link will be removed.",
+      "switchRemovesBody": "The post body will be removed.",
+      "switchConfirm": "Switch",
+      "stale": "Someone else changed this. Reload to see the latest.",
+      "reload": "Reload",
+      "gone": "This item was deleted.",
+      "backToContent": "Back to Content",
+      "failed": "Couldn't save. Try again.",
+      "wrongStatus": "This item can't be changed that way. Reload to see the latest.",
+      "loadError": "Couldn't load this item.",
+      "inReviewNote": "This item is in review and can't be edited here."
+    },
+    "buttons": {
+      "saveDraft": "Save draft",
+      "saveChanges": "Save changes",
+      "saving": "Saving…",
+      "publish": "Publish",
+      "archive": "Archive",
+      "archiving": "Archiving…",
+      "restore": "Restore",
+      "deleteDraft": "Delete draft",
+      "deleting": "Deleting…"
+    },
+    "messages": {
+      "created": "Draft saved.",
+      "saved": "Draft saved.",
+      "savedChanges": "Changes saved.",
+      "published": "Published to the website.",
+      "archived": "Archived.",
+      "restored": "Restored as a draft.",
+      "deleted": "Draft deleted."
+    },
+    "leave": {
+      "title": "Leave without saving?",
+      "body": "Your changes won't be saved.",
+      "stay": "Stay",
+      "leave": "Leave",
+      "cancel": "Cancel"
+    },
+    "publishDialog": {
+      "title": "Publish to the website?",
+      "description": "Tick each line to confirm. Publishing puts this item on the website now.",
+      "items": {
+        "consent": "Student consent checked",
+        "style": "Thumbnail and title follow the style guide",
+        "cta": "Next-step button set",
+        "facts": "Facts checked against the official source",
+        "promises": "No fees or promises the team hasn't agreed"
+      },
+      "consentBlocked": "Add the consent date first",
+      "cancel": "Cancel",
+      "publish": "Publish",
+      "publishing": "Publishing…"
+    },
+    "archiveDialog": {
+      "title": "Archive this item?",
+      "body": "It will be removed from the website. You can restore it as a draft later."
+    },
+    "deleteDialog": {
+      "title": "Delete this draft?",
+      "body": "The draft and its history will be deleted for good."
+    },
+    "history": {
+      "title": "History",
+      "empty": "No history yet.",
+      "line": "{action} by {name}",
+      "actions": {
+        "created": "Created",
+        "sent_to_review": "Sent to review",
+        "changes_requested": "Changes requested",
+        "published": "Published",
+        "updated": "Updated",
+        "archived": "Archived",
+        "restored": "Restored"
+      }
+    },
+    "errors": {
+      "required": "This field is required.",
+      "tooLong": "This is too long.",
+      "oneLine": "Use one line.",
+      "invalid": "This isn't valid.",
+      "invalidDate": "Enter a valid date.",
+      "videoUrlInvalid": "Use a YouTube, Facebook or TikTok link starting with https://",
+      "minutesRange": "Enter 1 to 600 minutes.",
+      "notForPosts": "Posts have no video.",
+      "postsOnly": "Only posts have a body.",
+      "bodyInvalid": "The post body has content that isn't allowed.",
+      "bodyTooLong": "The post is too long.",
+      "linkNotHttps": "Links must start with https://",
+      "imageNotOurs": "An image in the post isn't from the Meetta library. Upload it again.",
+      "tooManyRoutes": "Choose at most 20 routes.",
+      "sourceUrlInvalid": "Enter a link starting with https://",
+      "deadlineBeforeOpen": "The deadline can't be before applications open.",
+      "consentNeedsStudent": "Add the student's name first.",
+      "kindLocked": "A published item can't switch to or from a post.",
+      "imageTooLarge": "This image is too large.",
+      "imageHasExif": "This image carries location data. Upload a resized copy.",
+      "coverRequired": "Add a cover image to publish.",
+      "ctaRequired": "Choose a next-step button to publish.",
+      "videoRequired": "Add a video link to publish.",
+      "bodyRequired": "Write the post body to publish.",
+      "sourceRequired": "Scholarship and study-guide items, and items with dates, need an official source link.",
+      "consentRequired": "Add the consent date to publish.",
+      "routeInactive": "A route you added is no longer active. Remove it and save again."
+    }
+  },
   "sidebar": {
     "groups": {
       "catalog": "Catalog",
@@ -111,6 +379,7 @@
     "today": "Today",
     "inbox": "Inbox",
     "announcements": "Announcements",
+    "content": "Content",
     "universities": "Universities",
     "departments": "Departments",
     "programs": "Programs",
