@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — 02 UAT: reschedule and no-show on an app-booked call (user)
+
+- Passed on UAT Student 5 (1995), admin on :3000, student on Expo web (:3005). No-show on the Dec 9 16:00 app booking: banner back to booking, next action Rebook consultation due Dec 16, app shows "Book again · You missed your call". The student booked Thu Dec 17 11:00 in the app; the user rescheduled it to Wed Dec 16 11:00; the app shows the new time after a reload.
+- The user's first No-show save showed an error toast and wrote nothing (page open across many dev recompiles from other sessions); the same save on a freshly loaded page worked. Not reproduced. The mobile API on :3005 was down mid-check and came back; the first times load then failed once ("couldn't load the available times"), Try again worked.
+- Test rows on 1995 (kept, permanent area 19 test student; this replaces the "booking left scheduled" note): booking `be46ceff` now `no_show` with outcome `34205648`; new app booking `ed630ada` (scheduled, Dec 16 11:00 Yangon) with outcome `d76cee5b` (moved Dec 17 11:00 → Dec 16 11:00). Journey next action Rebook consultation, due 2026-12-16.
+- Seen, not fixed (student detail page was paused for the area 28 UAT): at 1280 px the header title on `/students/1995` squeezes to one letter per line next to the seven header buttons.
+
 ## 2026-12-15 — Sidebar: items in titled groups
 
 - `AppSidebar.tsx`: nav items in four flat groups (no dropdowns): the daily pages untitled (Today, Students, Inbox, Consultations, Announcements), then Catalog (Programs, Routes, Universities, Departments, Employers, TOPIK calendar), Content (Task templates, Guides, Templates) and Team (Staffs). Each title is small muted text with a line under it; collapsed, a plain line separates the groups. Titles in `sidebar.groups` (en, my); each titled group is a labelled `role="group"`.
