@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -11,14 +12,29 @@ import type { GoalStatus } from "./types";
 /** One section of the card: heading, then its rows. */
 export function GoalSection({
   title,
+  href,
   children,
 }: {
   title: string;
+  /** 28.2: the heading opens the task's detail page. */
+  href?: string;
   children: ReactNode;
 }) {
   return (
     <section className="space-y-5 border-t border-border pt-5 first:border-t-0 first:pt-0">
-      <h3 className="text-base font-semibold">{title}</h3>
+      <h3 className="text-base font-semibold">
+        {href ? (
+          <Link
+            href={href}
+            className="inline-flex items-center gap-1 rounded-sm hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {title}
+            <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
+          </Link>
+        ) : (
+          title
+        )}
+      </h3>
       {children}
     </section>
   );
@@ -52,15 +68,20 @@ export function Field({
 export function ListBlock({
   label,
   empty,
+  hideLabel,
   children,
 }: {
   label: string;
   empty: string | null;
+  /** The page puts the title on its card; the heading stays for screen readers. */
+  hideLabel?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="min-w-0">
-      <h4 className="text-xs font-semibold text-muted-foreground">{label}</h4>
+      <h4 className={cn("text-xs font-semibold text-muted-foreground", hideLabel && "sr-only")}>
+        {label}
+      </h4>
       {empty ? (
         <p className="mt-1 text-sm text-muted-foreground">{empty}</p>
       ) : (

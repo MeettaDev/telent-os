@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, SHARED_KINDS, STAFF_KINDS, STUDENT_KINDS, isSharedKind, isStaffKind, isStudentKind, parseRecord } from './record-kinds';
+import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, SHARED_KINDS, STAFF_CONFIRM_STEPS, STAFF_KINDS, STUDENT_KINDS, isSharedKind, isStaffKind, isStudentKind, parseRecord } from './record-kinds';
 
 const ok = (kind: string, outcome: string | null, details: unknown) =>
   assert.equal(parseRecord(kind, { outcome, details }).success, true, `${kind} should accept ${JSON.stringify(details)}`);
@@ -21,16 +21,25 @@ test('the writer split matches the SQL step_records_writer lists', () => {
   assert.equal(isStudentKind('progress'), false);
 });
 
-test('shared kinds (09.4): student kinds staff may also write, never staff kinds', () => {
-  assert.deepEqual([...SHARED_KINDS].sort(), ['arrival_itinerary', 'topik_registration', 'topik_score', 'topik_study', 'topik_test']);
+test('shared kinds (09.4, 28.2): student kinds staff may also write, never staff kinds', () => {
+  assert.deepEqual([...SHARED_KINDS].sort(), [
+    'arrival_itinerary', 'step_confirmed', 'topik_certificate_held', 'topik_registration', 'topik_retake', 'topik_score', 'topik_study', 'topik_test',
+  ]);
   for (const kind of SHARED_KINDS) {
     assert.equal(isStudentKind(kind), true, kind);
     assert.equal(isStaffKind(kind), false, kind);
   }
   assert.equal(isSharedKind('topik_score'), true);
-  assert.equal(isSharedKind('topik_retake'), false);
-  assert.equal(isSharedKind('topik_certificate_held'), false);
+  assert.equal(isSharedKind('topik_retake'), true);
+  assert.equal(isSharedKind('topik_certificate_held'), true);
+  assert.equal(isSharedKind('step_confirmed'), true);
+  assert.equal(isSharedKind('tb_hospital'), false);
   assert.equal(isSharedKind('visa_result'), false);
+});
+
+test('staff confirm only Bank balance Plan and Hold (28.2, SQL step_records_writer)', () => {
+  assert.deepEqual([...STAFF_CONFIRM_STEPS], ['bank-balance:plan', 'bank-balance:hold']);
+  for (const key of STAFF_CONFIRM_STEPS) assert.equal(KIND_STEPS.step_confirmed.includes(key), true, key);
 });
 
 test('a staff registration has no slip; details stay strict (no writer or name keys)', () => {

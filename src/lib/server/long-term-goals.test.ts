@@ -28,13 +28,14 @@ const facts = (over: Partial<LongTermFacts> = {}): LongTermFacts => ({
   topik: {
     target: { level: 2, source: "plan" },
     steps: [
-      { key: "topik:study", status: "completed", opensAt: null },
-      { key: "topik:register", status: "completed", opensAt: null },
-      { key: "topik:test", status: "current", opensAt: "testDate" },
-      { key: "topik:score", status: "locked", opensAt: "scoreReleaseAt" },
-      { key: "topik:upload", status: "locked", opensAt: null },
+      { key: "topik:study", status: "completed", opensAt: null, doneAt: "2027-02-01T03:00:00.000Z", doneBy: staff("May Zin") },
+      { key: "topik:register", status: "completed", opensAt: null, doneAt: "2027-02-01T03:00:00.000Z", doneBy: staff("May Zin") },
+      { key: "topik:test", status: "current", opensAt: "testDate", doneAt: null, doneBy: null },
+      { key: "topik:score", status: "locked", opensAt: "scoreReleaseAt", doneAt: null, doneBy: null },
+      { key: "topik:upload", status: "locked", opensAt: null, doneAt: null, doneBy: null },
     ],
     currentRegistrationId: "r2",
+    currentScoreId: null,
     heldInCycle: false,
     cycleScoreLevel: null,
     registrations: [
@@ -54,9 +55,14 @@ const facts = (over: Partial<LongTermFacts> = {}): LongTermFacts => ({
   bank: {
     target: { source: "program", krw: 16_000_000, mmk: 48_000_000 },
     reports: [
-      { id: "b3", amountMmk: 47_900_000, owner: "father", reportedAt: "2026-12-03T03:00:00.000Z" },
-      { id: "b2", amountMmk: 48_500_000, owner: "father", reportedAt: "2026-11-20T03:00:00.000Z" },
-      { id: "b1", amountMmk: 30_000_000, owner: "father", reportedAt: "2026-11-01T03:00:00.000Z" },
+      { id: "b3", amountMmk: 47_900_000, owner: "father", reportedAt: "2026-12-03T03:00:00.000Z", enteredBy: staff("May Zin") },
+      { id: "b2", amountMmk: 48_500_000, owner: "father", reportedAt: "2026-11-20T03:00:00.000Z", enteredBy: student },
+      { id: "b1", amountMmk: 30_000_000, owner: "father", reportedAt: "2026-11-01T03:00:00.000Z", enteredBy: student },
+    ],
+    steps: [
+      { key: "bank-balance:plan", status: "completed", opensAt: null, doneAt: "2026-10-01T03:00:00.000Z", doneBy: null },
+      { key: "bank-balance:save", status: "completed", opensAt: null, doneAt: "2026-11-20T03:00:00.000Z", doneBy: student },
+      { key: "bank-balance:hold", status: "current", opensAt: null, doneAt: null, doneBy: null },
     ],
     saveCompletedAt: "2026-11-20T03:00:00.000Z",
     holdCompletedAt: null,
@@ -214,8 +220,8 @@ test("bank reports newest first: change from the previous, lower-than-last only 
 test("a lower report before Save completed is not flagged; no Save completion flags nothing", async () => {
   const f = facts();
   const reports = [
-    { id: "b2", amountMmk: 20_000_000, owner: "mine" as const, reportedAt: "2026-11-10T03:00:00.000Z" },
-    { id: "b1", amountMmk: 30_000_000, owner: "mine" as const, reportedAt: "2026-11-01T03:00:00.000Z" },
+    { id: "b2", amountMmk: 20_000_000, owner: "mine" as const, reportedAt: "2026-11-10T03:00:00.000Z", enteredBy: student },
+    { id: "b1", amountMmk: 30_000_000, owner: "mine" as const, reportedAt: "2026-11-01T03:00:00.000Z", enteredBy: student },
   ];
   for (const saveCompletedAt of [null, "2026-11-05T03:00:00.000Z"]) {
     const read = async () => ({ ...f, bank: { ...f.bank!, reports, saveCompletedAt } });
@@ -281,4 +287,35 @@ test("09.5 pastExams: top-level, present with no TOPIK or bank section; file sig
   assert.deepEqual(signed.keys, ["students/1240-aye/topik-past/pf.pdf"]);
   const raw = await (await mod.longTermGoalsResponse("13", deps({ read: async () => ({ topik: null, bank: null, pastExams }) }).deps)).text();
   assert.equal(raw.includes("storageKey"), false);
+});
+
+test("28.2: steps with doneAt and doneBy (TOPIK and bank), the current registration and score ids", async () => {
+  const b = await body(deps({ read: async () => facts() }).deps);
+  assert.deepEqual(b.topik?.steps.slice(0, 3), [
+    { key: "topik:study", status: "completed", doneAt: "2027-02-01T03:00:00.000Z", doneBy: staff("May Zin") },
+    { key: "topik:register", status: "completed", doneAt: "2027-02-01T03:00:00.000Z", doneBy: staff("May Zin") },
+    { key: "topik:test", status: "current", doneAt: null, doneBy: null },
+  ]);
+  assert.equal(b.topik?.currentRegistrationId, "r2");
+  assert.equal(b.topik?.currentScoreId, null);
+  assert.deepEqual(b.bank?.steps.map((s) => [s.key, s.doneBy?.role ?? null]), [
+    ["bank-balance:plan", null], ["bank-balance:save", "student"], ["bank-balance:hold", null],
+  ]);
+});
+
+test("28.2: reports carry enteredBy; removable only a staff report while another report is left", async () => {
+  const b = await body(deps().deps);
+  assert.deepEqual(b.bank?.reports.map((r) => [r.id, r.enteredBy.role, r.removable]), [
+    ["b3", "staff", true], ["b2", "student", false], ["b1", "student", false],
+  ]);
+  const base = facts();
+  const only = await body(deps({ read: async () => ({ ...base, bank: base.bank && { ...base.bank, reports: base.bank.reports.slice(0, 1) } }) }).deps);
+  assert.equal(only.bank?.reports[0]?.removable, false, "the last report stays");
+});
+
+test("28.2: no report is removable once Hold is completed", async () => {
+  const base = facts();
+  const read = async () => ({ ...base, bank: base.bank && { ...base.bank, holdCompletedAt: "2026-12-04T03:00:00.000Z" } });
+  const b = await body(deps({ read }).deps);
+  assert.deepEqual(b.bank?.reports.map((r) => r.removable), [false, false, false]);
 });

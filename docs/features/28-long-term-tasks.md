@@ -15,7 +15,7 @@ Staff open a TOPIK or Bank balance detail page for a student, see everything abo
 
 ## Steps
 
-Same split as mobile: 28.1 Skip for now · 28.2 detail pages + staff entries · 28.3 staff uploads. Base commits: 28.1 telent-os `f0d1ce7`, meetta-v3 `d992b66` (started 2026-12-15).
+Same split as mobile: 28.1 Skip for now · 28.2 detail pages + staff entries · 28.3 staff uploads. Base commits: 28.1 telent-os `f0d1ce7`, meetta-v3 `d992b66`; 28.2 telent-os `b00f403`, meetta-v3 `d8fc182` (2026-12-15).
 
 ### 28.1 Skip for now (admin)
 
@@ -79,7 +79,7 @@ Same split as mobile: 28.1 Skip for now · 28.2 detail pages + staff entries · 
 | `bank-balance:hold` | Confirm hold | `confirmBankStep` |
 | `bank-balance:certificate` / `:upload` | Upload bank papers | 28.3 |
 
-- `removeBankReport({ studentId, reportId })`: matched `WHERE id = $reportId AND journey_id = <the student's active journey>`; staff-added, not removed, and not the journey's last report left, else `NOT_REMOVABLE`.
+- `removeBankReport({ studentId, reportId })`: matched `WHERE id = $reportId AND journey_id = <the student's active journey>`; staff-added, not removed, not the journey's last report left, and Hold not yet completed (lead call after security review: a removal can't change Hold or parent support after the fact), else `NOT_REMOVABLE`; a retry of the same staff member's removal → ok, someone else's → `STALE`. Retake from Score needs a below-target score in the current cycle (edge-cases B1). Every dialog freezes the ids it sends when it opens (edge-cases B2). Known limit: "done by" on Save may name the other writer when a transaction waited on the journey lock (edge-cases N4).
 - Every write: staff session, active checklist (`NOT_FOUND` without one), deactivated student → `READ_ONLY`, journey lock, expected step status checked (`STALE` when it moved), `requestId` replay matched on the writer too (`reported_by` / `recorded_by` = this staff, as `server/steps/records.ts`), so a replay never returns the student's row. Errors map to "Someone already did this" (STALE, already done) or the 09.4 messages.
 
 #### Response additions (`GET /api/students/[id]/long-term-goals`)
@@ -90,7 +90,7 @@ Same split as mobile: 28.1 Skip for now · 28.2 detail pages + staff entries · 
   "topik": { "steps": [{ "key": "topik:study", "status": "completed", "doneAt": "…", "doneBy": { "role": "student", "name": null } }] } }
 ```
 
-Removed reports are left out everywhere, including `review-side.ts` (review page side box, latest two reports) and `plan-confirmation.ts` (`reportMmk`). `bank.steps` mirrors `topik.steps`. (backend posts the final shapes before ux builds.)
+Removed reports are left out everywhere, including `review-side.ts` (review page side box, latest two reports) and `plan-confirmation.ts` (`reportMmk`). `bank.steps` mirrors `topik.steps`. Final (2026-12-15): `topik.currentRegistrationId` and `topik.currentScoreId` added (the expected ids for Change session and Record score); `doneBy` may be null on a completed step with no completing record (carried by plan confirmation); actions return `LongTermEntryResult` (`NOT_YET_OPEN` with `opensOn`); an already-removed report → `STALE`.
 
 #### Files (one editor each)
 

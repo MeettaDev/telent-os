@@ -15,8 +15,13 @@ export const STAFF_KINDS = [
   'practice_done', 'school_interview', 'application_sent', 'application_result', 'tuition_invoice',
   'admission_certificate', 'visa_appointment', 'visa_result',
 ] as const;
-/** Student kinds active staff may also write (09.4 Decisions 20, 12.1); never in STAFF_KINDS. */
-export const SHARED_KINDS = ['topik_study', 'topik_registration', 'topik_test', 'topik_score', 'arrival_itinerary'] as const satisfies readonly (typeof STUDENT_KINDS)[number][];
+/** Student kinds active staff may also write (09.4 Decisions 20, 12.1, 28.2); never in STAFF_KINDS. */
+export const SHARED_KINDS = [
+  'topik_study', 'topik_registration', 'topik_test', 'topik_score', 'arrival_itinerary',
+  'topik_retake', 'topik_certificate_held', 'step_confirmed',
+] as const satisfies readonly (typeof STUDENT_KINDS)[number][];
+/** The only steps staff may write step_confirmed on (28.2, SQL step_records_writer); the rest stay student-only. */
+export const STAFF_CONFIRM_STEPS = ['bank-balance:plan', 'bank-balance:hold'] as const;
 export type StudentKind = (typeof STUDENT_KINDS)[number];
 export type StaffKind = (typeof STAFF_KINDS)[number];
 export type SharedKind = (typeof SHARED_KINDS)[number];

@@ -4,6 +4,7 @@ import type {
   LongTermEnteredBy,
   LongTermGoals,
   LongTermSession,
+  LongTermStep,
 } from "@/features/students/types/long-term-goals";
 import {
   opensOnForRead,
@@ -29,14 +30,19 @@ type LogError = (line: string, error: unknown) => void;
 const defaultLogError: LogError = (line, error) =>
   console.error(line, { name: prop(error, "name"), code: prop(error, "code") });
 
+/** A top-level step; doneAt/doneBy set only when completed (28.2 done-by rule, in the SQL). */
+export type StepFact = LongTermStep & { opensAt: string | null };
+const shownStep = ({ key, status, doneAt, doneBy }: StepFact): LongTermStep => ({ key, status, doneAt, doneBy });
+
 export type SlipFileFact = { id: string; name: string; mimeType: string; storageKey: string };
 
 /** What the reader loads for one student (everything scoped to that student's active journey). */
 export type LongTermFacts = {
   topik: null | {
     target: TopikTarget | null;
-    steps: { key: string; status: WorkflowStatus; opensAt: string | null }[];
+    steps: StepFact[];
     currentRegistrationId: string | null;
+    currentScoreId: string | null;
     heldInCycle: boolean;
     cycleScoreLevel: number | null;
     registrations: {
@@ -52,8 +58,15 @@ export type LongTermFacts = {
   };
   bank: null | {
     target: BankTarget | null;
-    /** Newest first. */
-    reports: { id: string; amountMmk: number; owner: "father" | "mother" | "mine" | "joint"; reportedAt: string }[];
+    /** Newest first, not removed (28.2). */
+    reports: {
+      id: string;
+      amountMmk: number;
+      owner: "father" | "mother" | "mine" | "joint";
+      reportedAt: string;
+      enteredBy: LongTermEnteredBy;
+    }[];
+    steps: StepFact[];
     saveCompletedAt: string | null;
     /** completed_at of bank-balance:hold on the active checklist; null while Hold is not completed. */
     holdCompletedAt: string | null;
@@ -111,9 +124,13 @@ function buildBank(b: BankFacts): NonNullable<LongTermGoals["bank"]> {
       change: previous ? r.amountMmk - previous.amountMmk : null,
       lowerThanLast:
         previous !== undefined && afterSave(previous.reportedAt) && afterSave(r.reportedAt) && r.amountMmk < previous.amountMmk,
+      // 28.2: staff remove only staff-added reports, never the last one left, and not once Hold is completed
+      // (as removeBankReport).
+      removable: r.enteredBy.role === "staff" && b.reports.length > 1 && b.holdCompletedAt === null,
     };
   });
-  const [latest] = b.reports;
+  const [first] = b.reports;
+  const latest = first && { id: first.id, amountMmk: first.amountMmk, owner: first.owner, reportedAt: first.reportedAt };
   const latestBelow = latest !== undefined && belowTarget(latest.amountMmk, b.target);
   // Judged when Hold was confirmed: the latest report made at or before that moment (later ones don't count).
   const holdAt = b.holdCompletedAt;
@@ -124,6 +141,7 @@ function buildBank(b: BankFacts): NonNullable<LongTermGoals["bank"]> {
     reports,
     holdBelowTarget: atHold !== undefined && belowTarget(atHold.amountMmk, b.target),
     papers: b.papers,
+    steps: b.steps.map(shownStep),
   };
 }
 
@@ -154,6 +172,9 @@ async function buildTopik(t: TopikFacts, today: string, sign: Sign): Promise<Non
     // Q19: derived against the current target, never the stored outcome.
     scores: t.scores.map((s) => ({ ...s, outcome: topikScoreOutcome(s.level, t.target) })),
     certificate: t.certificateStatus && { status: t.certificateStatus },
+    steps: t.steps.map(shownStep),
+    currentRegistrationId: t.currentRegistrationId,
+    currentScoreId: t.currentScoreId,
   };
 }
 
@@ -180,6 +201,8 @@ const stepSchema = z.object({
   status,
   opensAt: z.string().nullable(),
   completedAt: iso.nullable(),
+  doneByRole: z.string().nullable(),
+  doneByName: z.string().nullable(),
 });
 const writerSchema = { writerRole: z.string(), writerName: z.string().nullable() };
 const registrationSchema = z.object({
@@ -220,10 +243,12 @@ export function sqlLongTermReader(run: RunSql): LongTermReader {
       const steps = z.array(stepSchema).parse(
         await run(sql`
           SELECT s.id::text, t.task_key AS "taskKey", s.step_key AS key, s.status::text AS status,
-            s.config->>'opensAt' AS "opensAt", s.completed_at AS "completedAt"
+            s.config->>'opensAt' AS "opensAt", s.completed_at AS "completedAt",
+            d.role AS "doneByRole", d.name AS "doneByName"
           FROM student_checklist_tasks ct
             JOIN tasks t ON t.id = ct.task_id AND t.journey_id = ct.journey_id AND t.task_key IN ('topik', 'bank-balance')
             JOIN task_steps s ON s.task_id = t.id AND s.parent_step_id IS NULL
+            ${doneBy}
           WHERE ct.checklist_id = ${checklistId}::uuid AND ct.journey_id = ${journeyId}
           ORDER BY s.sort_order, s.step_key`),
       );
@@ -239,6 +264,38 @@ export function sqlLongTermReader(run: RunSql): LongTermReader {
 }
 
 type StepRow = z.infer<typeof stepSchema>;
+
+/**
+ * 28.2 done-by (same rule as mobile): on a completed step (`s` of task `t`), the writer of the first
+ * write at or after its completed_at (mirrors meetta-v3 server/steps/records.ts). A write is a
+ * step_records row on that step key in the journey; for Study also a
+ * topik_registration on the task's Register; for Save also a bank report (removed ones too). A retake
+ * clears completed_at, so only the current cycle counts.
+ */
+const doneBy = sql`LEFT JOIN LATERAL (
+    SELECT w.role::text AS role, w.name::text AS name FROM (
+      SELECT r.recorded_at AS at, r.id, r.recorded_by AS writer FROM step_records r
+        JOIN task_steps rs ON rs.id = r.task_step_id
+      WHERE r.journey_id = t.journey_id AND r.recorded_at >= s.completed_at
+        AND (rs.step_key = s.step_key
+          OR (s.step_key = 'topik:study' AND rs.step_key = 'topik:register' AND r.kind = 'topik_registration'))
+      UNION ALL
+      SELECT b.reported_at, b.id, b.reported_by FROM bank_balance_reports b
+      WHERE s.step_key = 'bank-balance:save' AND b.journey_id = t.journey_id AND b.reported_at >= s.completed_at
+    ) x JOIN users w ON w.id = x.writer
+    ORDER BY x.at, x.id LIMIT 1
+  ) d ON s.status = 'completed'`;
+
+const stepFact = (s: StepRow): StepFact => {
+  const done = s.status === "completed";
+  return {
+    key: s.key,
+    status: s.status,
+    opensAt: s.opensAt,
+    doneAt: done ? s.completedAt : null,
+    doneBy: done && s.doneByRole ? enteredBy({ writerRole: s.doneByRole, writerName: s.doneByName }) : null,
+  };
+};
 
 async function topikFacts(run: RunSql, journeyId: string, checklistId: string, steps: StepRow[]): Promise<TopikFacts> {
   // Registrations across the journey's checklists by step key. The slip is the submission named by the
@@ -280,8 +337,9 @@ async function topikFacts(run: RunSql, journeyId: string, checklistId: string, s
       AND r.kind = 'topik_certificate_held' AND ${inCycle}) AS held`);
   return {
     target: await checklistTopikTarget(run, checklistId),
-    steps: steps.map((s) => ({ key: s.key, status: s.status, opensAt: s.opensAt })),
+    steps: steps.map(stepFact),
     currentRegistrationId: registrations.find((r) => r.current)?.id ?? null,
+    currentScoreId: scores.find((s) => s.inCycle)?.id ?? null,
     heldInCycle: z.object({ held: z.boolean() }).parse(held).held,
     cycleScoreLevel: scores.find((s) => s.inCycle)?.details.level ?? null,
     registrations: registrations.map((r) => ({
@@ -325,10 +383,12 @@ async function bankFacts(run: RunSql, journeyId: string, checklistId: string, st
       rate: z.number().nullable(),
     })
     .parse(t);
-  const reports = z.array(z.object({ id: z.string(), amountMmk: num, owner, reportedAt: iso })).parse(
+  // 28.2: removed reports are left out of every read (trend, latest, hold judgement, removable).
+  const reports = z.array(z.object({ id: z.string(), amountMmk: num, owner, reportedAt: iso, ...writerSchema })).parse(
     await run(sql`
-      SELECT b.id::text, b.amount_mmk AS "amountMmk", b.owner, b.reported_at AS "reportedAt"
-      FROM bank_balance_reports b WHERE b.journey_id = ${journeyId}
+      SELECT b.id::text, b.amount_mmk AS "amountMmk", b.owner, b.reported_at AS "reportedAt", ${writer}
+      FROM bank_balance_reports b JOIN users w ON w.id = b.reported_by
+      WHERE b.journey_id = ${journeyId} AND b.removed_at IS NULL
       ORDER BY b.reported_at DESC, b.id DESC`),
   );
   const step = (key: string) => steps.find((s) => s.key === key);
@@ -351,7 +411,8 @@ async function bankFacts(run: RunSql, journeyId: string, checklistId: string, st
       region: inputs.region,
       mmkPerKrw: inputs.rate,
     }),
-    reports,
+    reports: reports.map(({ writerRole, writerName, ...r }) => ({ ...r, enteredBy: enteredBy({ writerRole, writerName }) })),
+    steps: steps.map(stepFact),
     saveCompletedAt: save?.status === "completed" ? save.completedAt : null,
     holdCompletedAt: hold?.status === "completed" ? hold.completedAt : null,
     papers,

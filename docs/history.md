@@ -9,6 +9,13 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Grill checklist: "Device UAT setup": device, a build that talks to the dev server, test account, checked during the build (the UAT 27 sign-up never reached the dev database).
 - The UAT's lessons are added when it runs.
 
+## 2026-12-15 — 28.2 Detail pages and staff entries (admin)
+
+- New pages `/students/[id]/long-term/topik` and `/long-term/bank-balance` (`src/features/students/components/long-term/*`): header with Skip/Undo, step bar, Steps card with the current step's action (Mark study done, Record registration / Change session, Already has a certificate, Mark test taken, Record score, Retake, Confirm plan, Add report, Confirm hold), Registrations / Scores / Reports lists (shared with the Long-term goals card, whose section headers and the Documents card rows now link here). Every dialog freezes the ids it sends when it opens.
+- Server: `long-term-entries.ts` + 7 Server Actions (staff only, journey lock, READ_ONLY, STALE, replay on writer and step key, ids-only log). `recordTopikStudent` fixes a registration before the test (session only). `effectOf` for retake, already-held and `step_confirmed`. Removed reports are left out of goals, the review side box and plan confirmation; Remove only for staff reports, never the last one, not after Hold. Long-term goals gain `steps` with done-by, `currentRegistrationId`, `currentScoreId`, `enteredBy`, `removable`.
+- Checks: typecheck, lint (one old warning), 2021 tests (0 fail), `REVIEW_DB_TEST=1` on 1868 rolled back; build passed on a clean copy of HEAD plus these files. Security nothing blocking; edge-cases 2 blocking (Retake from Score read every cycle, open dialogs followed live ids), fixed and rechecked; ui matched the step buttons to the student page pills. Signed in on 1868: Plan confirmed, two reports added, one removed (permanent).
+- Follow-up: restrict staff `topik_retake` / `topik_certificate_held` to their steps in the trigger (defence in depth). Next: 28.3 staff uploads.
+
 ## 2026-12-15 — 28.1 Skip for now (admin)
 
 - Documents card (`StageTasksCard.tsx`): a TOPIK or Bank balance row that isn't completed has a Skip for now / Undo skip pill (pill choice `actionsFor` in `stage-tasks.ts`; Open review sits beside it when a send exists), a "Skipped for now" badge and "by {name} · {date}"; confirm dialog `SkipLongTermDialog.tsx` (its mutation lives in the file; the dialog keeps the action and event id from when it opened); Activity lines for skip and undo.

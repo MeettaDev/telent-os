@@ -4156,5 +4156,120 @@
   },
   "errors": {
     "studentDeactivated": "This student's account is closed."
+  },
+  "longTermPage": {
+    "description": "Long-term · {done} of {total} done",
+    "loadError": "Could not load this task.",
+    "retry": "Try again",
+    "notOnChecklist": {
+      "title": "This task isn't on the checklist",
+      "body": "{name} has no {task} task on the active checklist."
+    },
+    "stepsTitle": "Steps",
+    "status": {
+      "locked": "Not started",
+      "current": "In progress",
+      "submitted": "To review",
+      "changes_requested": "Waiting",
+      "completed": "Done"
+    },
+    "opensOn": "Opens {date}",
+    "doneBy": "{who} · {date}",
+    "doneByStudent": "Student",
+    "meetta": "Meetta",
+    "actions": {
+      "markStudy": "Mark study done",
+      "register": "Record registration",
+      "changeSession": "Change session",
+      "held": "Already has a certificate",
+      "markTest": "Mark test taken",
+      "recordScore": "Record score",
+      "retake": "Retake",
+      "confirmPlan": "Confirm plan",
+      "addReport": "Add report",
+      "confirmHold": "Confirm hold",
+      "remove": "Remove",
+      "openReview": "Open review",
+      "view": "View"
+    },
+    "details": "Details",
+    "addedByMeetta": "Added by Meetta",
+    "removeLabel": "Remove the {amount} report",
+    "confirm": {
+      "cancel": "Cancel",
+      "saving": "Saving…",
+      "study": {
+        "title": "Mark study done for {name}?",
+        "body": "{name} moves on to registering for the test.",
+        "confirm": "Mark study done"
+      },
+      "test": {
+        "title": "Mark the test taken for {name}?",
+        "body": "{name} moves on to the score step.",
+        "confirm": "Mark test taken"
+      },
+      "plan": {
+        "title": "Confirm the savings plan for {name}?",
+        "body": "{name} moves on to building the balance.",
+        "confirm": "Confirm plan"
+      },
+      "hold": {
+        "title": "Confirm the hold for {name}?",
+        "body": "{name} moves on to the bank certificate.",
+        "confirm": "Confirm hold"
+      },
+      "retake": {
+        "title": "Start a retake for {name}?",
+        "body": "Test, score and upload lock again and registration opens. Earlier records stay in the history.",
+        "confirm": "Start retake"
+      },
+      "remove": {
+        "title": "Remove this report?",
+        "body": "{amount} MMK from {date} is removed from the balance. {name} no longer sees it.",
+        "confirm": "Remove report"
+      }
+    },
+    "session": {
+      "registerTitle": "Record registration for {name}",
+      "changeTitle": "Change session for {name}",
+      "field": "Session",
+      "placeholder": "Choose a session",
+      "pick": "Choose a session.",
+      "save": "Save",
+      "none": "No open sessions. Add one on the TOPIK calendar."
+    },
+    "score": {
+      "title": "Record score for {name}",
+      "level": "Level",
+      "pick": "Choose a level.",
+      "total": "Total score (optional)",
+      "save": "Save"
+    },
+    "held": {
+      "title": "{name} already has a certificate",
+      "body": "Study, register and test are marked done and the score is recorded. Choose the certificate's level.",
+      "save": "Save"
+    },
+    "report": {
+      "title": "Add a bank report for {name}",
+      "amount": "Balance (MMK)",
+      "amountError": "Enter a whole amount above 0.",
+      "owner": "Account owner",
+      "save": "Add report"
+    },
+    "toasts": {
+      "done": "Saved",
+      "removed": "Report removed"
+    },
+    "errors": {
+      "conflict": "Someone already did this",
+      "failed": "Couldn't save. Try again.",
+      "reused": "This save was already used. Close the dialog and try again.",
+      "notYetOpen": "This opens on {date}.",
+      "belowTarget": "The score is below the target level. Record a retake instead.",
+      "laterStepStarted": "The certificate is already sent. Ask the student to fix it in review.",
+      "notRemovable": "This report can't be removed. Only reports added by Meetta can go, and one report must stay.",
+      "sessionGone": "This session is no longer open."
+    }
   }
 }

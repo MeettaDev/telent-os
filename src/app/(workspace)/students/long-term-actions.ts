@@ -6,9 +6,20 @@ import {
   undoLongTermSkip as undo,
   type LongTermSkipResult,
 } from "@/lib/server/long-term-skip";
+import * as entries from "@/lib/server/long-term-entries";
+import type {
+  AddBankReportInput,
+  ConfirmBankStepInput,
+  ConfirmTopikStudyInput,
+  ConfirmTopikTestInput,
+  LongTermEntryResult,
+  RecordTopikHeldInput,
+  RemoveBankReportInput,
+  RetakeTopikInput,
+} from "@/lib/server/long-term-entries";
 
-// 28.1 Skip for now / Undo skip on TOPIK or Bank balance. No staff session returns UNAUTHORIZED (no
-// redirect); the actor is the session user.
+// 28.1 Skip for now / Undo skip on TOPIK or Bank balance; 28.2 staff entries on their steps. No staff
+// session returns UNAUTHORIZED (no redirect); the actor is the session user.
 
 export async function skipLongTermTask(input: unknown): Promise<LongTermSkipResult> {
   return skip(input, { getStaff });
@@ -16,4 +27,32 @@ export async function skipLongTermTask(input: unknown): Promise<LongTermSkipResu
 
 export async function undoLongTermSkip(input: unknown): Promise<LongTermSkipResult> {
   return undo(input, { getStaff });
+}
+
+export async function confirmTopikStudy(input: ConfirmTopikStudyInput): Promise<LongTermEntryResult> {
+  return entries.confirmTopikStudy(input, { getStaff });
+}
+
+export async function recordTopikHeld(input: RecordTopikHeldInput): Promise<LongTermEntryResult> {
+  return entries.recordTopikHeld(input, { getStaff });
+}
+
+export async function confirmTopikTest(input: ConfirmTopikTestInput): Promise<LongTermEntryResult> {
+  return entries.confirmTopikTest(input, { getStaff });
+}
+
+export async function retakeTopik(input: RetakeTopikInput): Promise<LongTermEntryResult> {
+  return entries.retakeTopik(input, { getStaff });
+}
+
+export async function confirmBankStep(input: ConfirmBankStepInput): Promise<LongTermEntryResult> {
+  return entries.confirmBankStep(input, { getStaff });
+}
+
+export async function addBankReport(input: AddBankReportInput): Promise<LongTermEntryResult> {
+  return entries.addBankReport(input, { getStaff });
+}
+
+export async function removeBankReport(input: RemoveBankReportInput): Promise<LongTermEntryResult> {
+  return entries.removeBankReport(input, { getStaff });
 }

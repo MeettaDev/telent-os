@@ -1821,3 +1821,16 @@ test("28.1 confirmPlan: a replacement that adds a required Documents task leaves
   assert.equal(writes[0].tasks.find((t) => t.taskKey === "passport")?.status, "current");
   assert.equal(writes[0].currentStage, "application");
 });
+
+test("28.2: the plan-replacement Save re-check reads the latest report that is not removed", async () => {
+  const seen: string[] = [];
+  const run = async (q: { sql: string }) => {
+    seen.push(q.sql.replace(/\s+/g, " "));
+    return [];
+  };
+  await mod.sqlConfirmTx(run as never).carryFacts("j-1", "00000000-0000-4000-8000-000000000001", {
+    universityProgramId: null, routeId: "r-1",
+  } as never).catch(() => undefined);
+  const text = seen.find((t) => t.includes("AS \"reportMmk\"")) ?? "";
+  assert.match(text, /FROM bank_balance_reports b WHERE b\.journey_id = \? AND b\.removed_at IS NULL ORDER BY b\.reported_at DESC, b\.id DESC LIMIT 1\) AS "reportMmk"/);
+});

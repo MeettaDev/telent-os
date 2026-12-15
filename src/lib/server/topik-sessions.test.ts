@@ -216,7 +216,7 @@ const ttx: TopikStaffTx = {
     return tl.steps.map(({ id, key, status }) => ({ id, key, status }));
   },
   async requestRecords(_j, requestId) {
-    return recs.filter((r) => r.requestId === requestId).map(({ kind, details, recordedBy }) => ({ kind, details, recordedBy }));
+    return recs.filter((r) => r.requestId === requestId).map(({ stepId, kind, details, recordedBy }) => ({ stepKey: KEY[stepId], kind, details, recordedBy }));
   },
   async sessionForShare(id) {
     return sessions[id] ? { ...sessions[id] } : null;
@@ -371,9 +371,28 @@ test("add with no level on any session (NB1): an upcoming one, or a retired one;
   assert.deepEqual([statusOf(STEP.test), statusOf(STEP.score), statusOf(STEP.upload)], ["completed", "completed", "current"]);
 });
 
-test("add: ALREADY_REGISTERED names her session; CERTIFICATE_HELD names her level; nothing written", async () => {
+test("28.2 fix registration: before the test, a new session replaces hers (session only); stale first; a level → ALREADY_REGISTERED", async () => {
   resetTopik();
   registered(UPCOMING);
+  const hers = latestId("topik_registration");
+  const n = recs.length;
+  // A level is no fix: the calendar dialog's old answer, after the stale check.
+  assert.deepEqual(await add({ sessionId: CLOSED, level: 2, expectedLatestId: null }), { ok: false, error: "STALE" });
+  assert.deepEqual(await add({ sessionId: CLOSED, level: 2, expectedLatestId: hers }), {
+    ok: false, error: "ALREADY_REGISTERED", session: { label: "TOPIK 105", testDate: "2027-05-10" },
+  });
+  assert.deepEqual(await add({ sessionId: CLOSED, expectedLatestId: null }), { ok: false, error: "STALE" });
+  assert.equal(recs.length, n);
+  assert.deepEqual(await add({ sessionId: CLOSED, expectedLatestId: hers }), { ok: true, replayed: false });
+  assert.deepEqual(kinds().slice(n), ["topik:register topik_registration"], "no second topik_study");
+  assert.deepEqual(recs.at(-1)?.details, { sessionId: CLOSED });
+  assert.equal(recs.at(-1)?.recordedBy, STAFF);
+  assert.deepEqual([statusOf(STEP.register), statusOf(STEP.test)], ["completed", "current"]);
+});
+
+test("add: ALREADY_REGISTERED (test taken) names her session; CERTIFICATE_HELD names her level; nothing written", async () => {
+  resetTopik();
+  registered(UPCOMING, "score");
   const n = recs.length;
   assert.deepEqual(await add({ sessionId: CLOSED, expectedLatestId: latestId("topik_registration") }), {
     ok: false, error: "ALREADY_REGISTERED", session: { label: "TOPIK 105", testDate: "2027-05-10" },
@@ -549,7 +568,7 @@ test("the core: shared TOPIK kinds only through the 09.4 actions (recordStepOutc
   };
   assert.deepEqual(await recordStepOutcome(input, { getStaff: async () => ({ userId: STAFF }), store: { transact: (fn) => fn(ttx) } }), { ok: false, code: "INVALID" });
   assert.deepEqual(await recordInTx(ttx, input, STAFF), { ok: false, code: "INVALID" });
-  assert.deepEqual(await recordInTx(ttx, { ...input, kind: "topik_retake", outcome: null, details: {} }, STAFF, { sharedKind: true }), { ok: false, code: "INVALID" });
+  assert.deepEqual(await recordInTx(ttx, { ...input, kind: "tb_hospital", outcome: null, details: { hospitalId: "h" } }, STAFF, { sharedKind: true }), { ok: false, code: "INVALID" });
   assert.deepEqual(await recordInTx(ttx, { ...input, details: { level: 3, enteredBy: "staff" } }, STAFF, { sharedKind: true }), { ok: false, code: "INVALID" });
   assert.equal(recs.length, 0);
 });

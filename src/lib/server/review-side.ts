@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { ReviewDocumentId } from "@/features/students/review-documents";
 import { topikScoreOutcome } from "@/shared/checklist/status";
-import { bankTarget } from "@/shared/goals/targets";
+import { bankTarget, type BankTarget } from "@/shared/goals/targets";
 import { Prisma } from "./generated/prisma/client";
 import type { RunSql } from "./sql";
 import { checklistTopikTarget, latestRecord } from "./step-records";
@@ -60,7 +60,8 @@ async function topikSide(run: RunSql, journeyId: string, checklistId: string) {
   };
 }
 
-async function bankSide(run: RunSql, journeyId: string, checklistId: string) {
+/** The checklist's bank target (its program, route, region and today's MMK rate); shared with 28.2 entries. */
+export async function checklistBankTarget(run: RunSql, checklistId: string): Promise<BankTarget | null> {
   const [t] = await run(sql`
     SELECT up.bank_proof_krw AS "programKrw", r.bank_proof_capital_krw AS "capitalKrw",
       r.bank_proof_regional_krw AS "regionalKrw", un.region,
@@ -79,12 +80,23 @@ async function bankSide(run: RunSql, journeyId: string, checklistId: string) {
       rate: z.number().nullable(),
     })
     .parse(t);
+  return bankTarget({
+    programKrw: inputs.programKrw,
+    routeCapitalKrw: inputs.capitalKrw,
+    routeRegionalKrw: inputs.regionalKrw,
+    region: inputs.region,
+    mmkPerKrw: inputs.rate,
+  });
+}
+
+async function bankSide(run: RunSql, journeyId: string, checklistId: string) {
+  const target = await checklistBankTarget(run, checklistId);
   const reports = z
     .array(z.object({ amountMmk: num, owner: owners, reportedAt: iso }))
     .parse(
       await run(sql`
         SELECT b.amount_mmk AS "amountMmk", b.owner, b.reported_at AS "reportedAt"
-        FROM bank_balance_reports b WHERE b.journey_id = ${journeyId}
+        FROM bank_balance_reports b WHERE b.journey_id = ${journeyId} AND b.removed_at IS NULL
         ORDER BY b.reported_at DESC, b.id DESC LIMIT 2`),
     );
   // Parent support as the latest send saved it (Security B4: the mobile send writes the requirement
@@ -99,13 +111,7 @@ async function bankSide(run: RunSql, journeyId: string, checklistId: string) {
   const [latest, before] = reports;
   return {
     kind: "bank",
-    target: bankTarget({
-      programKrw: inputs.programKrw,
-      routeCapitalKrw: inputs.capitalKrw,
-      routeRegionalKrw: inputs.regionalKrw,
-      region: inputs.region,
-      mmkPerKrw: inputs.rate,
-    }),
+    target,
     latest: latest
       ? { ...latest, lowerThanLast: before !== undefined && latest.amountMmk < before.amountMmk }
       : null,

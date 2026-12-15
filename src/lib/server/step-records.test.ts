@@ -59,6 +59,24 @@ function journeyList(): Checklist {
   };
 }
 
+/** 28.2: TOPIK and Bank balance, as the plan copies them. */
+function longTermList(): Checklist {
+  const t = (key: string) => task(key, { stage: "documents" });
+  return {
+    tasks: [t("topik"), t("bank-balance")],
+    steps: [
+      step("topik:study", "topik", { status: "current" }),
+      step("topik:register", "topik", { completion: "submission", prerequisites: needs("topik:study") }),
+      step("topik:test", "topik", { prerequisites: needs("topik:register") }),
+      step("topik:score", "topik", { prerequisites: needs("topik:test") }),
+      step("topik:upload", "topik", { completion: "review", prerequisites: needs("topik:score", "target_level_reached") }),
+      step("bank-balance:plan", "bank-balance", { status: "current" }),
+      step("bank-balance:save", "bank-balance", { prerequisites: needs("bank-balance:plan") }),
+      step("bank-balance:hold", "bank-balance", { prerequisites: needs("bank-balance:save") }),
+    ],
+  };
+}
+
 let list: Checklist;
 let records: RecordRow[];
 let applied: StatusChange[];
@@ -111,7 +129,7 @@ const tx: StepRecordTx = {
     return row ? { ...row, fileIds: recordFiles.get(row.id) ?? [] } : null;
   },
   async latestRecord(_j, stepKey, kind) {
-    return records.filter((r) => r.stepId === stepKey && r.kind === kind).at(-1) ?? null;
+    return records.filter((r) => (r.stepId === stepKey || byUuid(r.stepId) === stepKey) && r.kind === kind).at(-1) ?? null;
   },
   async checklist() {
     return structuredClone(list);
@@ -163,7 +181,7 @@ const latestId = (stepId: string, kind: string) =>
 const ids = new Map<string, string>();
 const realTx = { ...tx };
 const byUuid = (id: string) => [...ids.entries()].find(([, u]) => u === id)?.[0] ?? id;
-for (const key of journeyList().steps.map((s) => s.key)) ids.set(key, uuid(ids.size + 1));
+for (const key of [...journeyList().steps, ...longTermList().steps].map((s) => s.key)) ids.set(key, uuid(ids.size + 1));
 Object.assign(tx, {
   lockJourneyOfStep: (id: string, studentId?: number) => realTx.lockJourneyOfStep(byUuid(id), studentId),
   step: (j: string, id: string) => realTx.step(j, byUuid(id)),
@@ -649,5 +667,74 @@ test("28.1 security: a locked task refuses a staff record even when its step is 
   set("application-submit", "current");
   const r = await record({ stepId: sid("application-submit"), kind: "application_sent", details: { sentOn: "2027-01-10" } });
   assert.deepEqual(r, { ok: false, code: "STEP_NOT_OPEN" });
+  assert.equal(inserted.length, 0);
+});
+
+// --- 28.2 effects: topik_retake, topik_certificate_held, step_confirmed (shared kinds, staff actions only) ---
+
+const shared = (input: Record<string, unknown>) =>
+  recordInTx(tx, { requestId: uuid(request++), expectedLatestId: null, outcome: null, ...input }, STAFF, { sharedKind: true });
+const statuses = (...keys: string[]) => keys.map((k) => statusOf(k));
+
+test("28.2 topik_retake: Test, Score and Upload lock again, Register current; the stage stays", async () => {
+  list = longTermList();
+  stage = "application";
+  for (const k of ["topik:study", "topik:register", "topik:test"]) set(k, "completed");
+  set("topik:score", "current");
+  const r = await shared({ stepId: sid("topik:score"), kind: "topik_retake", details: {} });
+  assert.equal(r.ok, true);
+  assert.deepEqual(statuses("topik:study", "topik:register", "topik:test", "topik:score", "topik:upload", "topik"), [
+    "completed", "current", "locked", "locked", "locked", "current",
+  ]);
+  assert.equal(stage, "application");
+  assert.equal(applied.at(-1)?.currentStage, null);
+});
+
+test("28.2 topik_retake from Upload Fix needed locks Upload too", async () => {
+  list = longTermList();
+  for (const k of ["topik:study", "topik:register", "topik:test", "topik:score"]) set(k, "completed");
+  set("topik:upload", "changes_requested");
+  // Upload is open on a reached score (its outcome prerequisite).
+  assert.equal((await shared({ stepId: sid("topik:score"), kind: "topik_score", outcome: "target_level_reached", details: { level: 3 } })).ok, true);
+  assert.equal((await shared({ stepId: sid("topik:upload"), kind: "topik_retake", details: {} })).ok, true);
+  assert.deepEqual(statuses("topik:register", "topik:test", "topik:score", "topik:upload"), ["current", "locked", "locked", "locked"]);
+});
+
+test("28.2 topik_certificate_held on Study: Study, Register, Test completed, Score opens; then the score completes Score", async () => {
+  list = longTermList();
+  assert.equal((await shared({ stepId: sid("topik:study"), kind: "topik_certificate_held", details: {} })).ok, true);
+  assert.deepEqual(statuses("topik:study", "topik:register", "topik:test", "topik:score"), ["completed", "completed", "completed", "current"]);
+  // The register and test rows change nothing more.
+  const n = applied.length;
+  assert.equal((await shared({ stepId: sid("topik:register"), kind: "topik_certificate_held", details: {} })).ok, true);
+  assert.equal((await shared({ stepId: sid("topik:test"), kind: "topik_certificate_held", details: {} })).ok, true);
+  assert.equal(applied.length, n);
+  const score = await shared({ stepId: sid("topik:score"), kind: "topik_score", outcome: "target_level_reached", details: { level: 3 } });
+  assert.equal(score.ok, true);
+  assert.deepEqual(statuses("topik:score", "topik:upload"), ["completed", "current"]);
+});
+
+test("28.2 step_confirmed completes Bank Plan (Save opens) and Hold; on another step → INVALID", async () => {
+  list = longTermList();
+  assert.equal((await shared({ stepId: sid("bank-balance:plan"), kind: "step_confirmed", details: {} })).ok, true);
+  assert.deepEqual(statuses("bank-balance:plan", "bank-balance:save"), ["completed", "current"]);
+  set("bank-balance:save", "completed");
+  set("bank-balance:hold", "current");
+  assert.equal((await shared({ stepId: sid("bank-balance:hold"), kind: "step_confirmed", details: {} })).ok, true);
+  assert.deepEqual(statuses("bank-balance:hold", "bank-balance"), ["completed", "completed"]);
+
+  list = journeyList();
+  set("visa-papers", "current");
+  const n = inserted.length;
+  assert.deepEqual(await shared({ stepId: sid("visa-papers"), kind: "step_confirmed", details: {} }), { ok: false, code: "INVALID" });
+  assert.equal(inserted.length, n);
+});
+
+test("28.2 the new shared kinds stay out of recordStepOutcome and the generic core", async () => {
+  list = longTermList();
+  for (const kind of ["topik_retake", "topik_certificate_held", "step_confirmed"]) {
+    const r = await record({ stepId: sid("topik:study"), kind, details: {} });
+    assert.deepEqual(r, { ok: false, code: "INVALID" }, kind);
+  }
   assert.equal(inserted.length, 0);
 });

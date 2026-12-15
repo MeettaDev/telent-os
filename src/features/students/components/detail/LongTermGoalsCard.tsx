@@ -12,7 +12,7 @@ import type { JourneyStage } from "@/features/students/types/list";
 import { useLocale } from "@/providers/locale-provider";
 
 /** 09.5: the student's past exams, read-only; staff add and edit them on the TOPIK calendar. */
-function PastExamsSection({
+export function PastExamsSection({
   exams,
 }: {
   exams: LongTermGoals["pastExams"];

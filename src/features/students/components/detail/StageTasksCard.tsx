@@ -15,6 +15,7 @@ import {
   groupStageTasks,
   type StageTaskGroup,
   type StageTaskRow,
+  type StageTaskStep,
   type TaskGroup,
 } from "@/features/students/lib/stage-tasks";
 import { useStudentChecklist } from "@/features/students/queries";
@@ -63,11 +64,11 @@ const rowGrid = (withAction: boolean) =>
 const actionPill =
   "relative z-10 h-9 flex-1 rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:h-auto @xl:min-h-9 @xl:flex-none @xl:whitespace-normal @xl:px-3 @xl:py-1";
 
-function Progress({ row }: { row: StageTaskRow }) {
+export function Progress({ steps }: { steps: StageTaskStep[] }) {
   const { locale } = useLocale();
   return (
     <ol className="order-5 col-span-full flex gap-1.5 @xl:order-none">
-      {row.steps.map((step) => {
+      {steps.map((step) => {
         const done = step.status === "completed";
         const active =
           step.status === "current" ||
@@ -302,11 +303,15 @@ function TaskRow({
             —
           </span>
         ))}
-      {group === "longTerm" && <Progress row={row} />}
+      {group === "longTerm" && <Progress steps={row.steps} />}
       {group === "longTerm" && (
-        // The whole row opens the student's checklist at this task.
+        // 28.2: the whole row opens the task's detail page (task.skip is set on topik and bank-balance only; other long-term tasks keep the checklist link).
         <Link
-          href={`/students/${studentId}/checklist?stage=${stage}&task=${row.id}`}
+          href={
+            task && task.skip
+              ? `/students/${studentId}/long-term/${task.taskKey}`
+              : `/students/${studentId}/checklist?stage=${stage}&task=${row.id}`
+          }
           aria-label={title}
           className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />

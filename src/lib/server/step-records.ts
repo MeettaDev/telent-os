@@ -8,6 +8,7 @@ import {
   prerequisitesMet,
   relock,
   settle,
+  TOPIK_RETAKE_LOCKS,
   type Checklist,
   type OutcomeOf,
   type Stage,
@@ -21,6 +22,7 @@ import {
   parseRecord,
   PROGRAM_SCOPED_TASKS,
   SHARED_KINDS,
+  STAFF_CONFIRM_STEPS,
   STAFF_KINDS,
   isSharedKind,
   type SharedKind,
@@ -317,8 +319,9 @@ export async function recordInTx(
       ? { ok: true, record: shown(replay), replayed: true }
       : fail("REQUEST_REUSED");
 
-  // The kind's step.
+  // The kind's step; staff confirm only Bank Plan and Hold (28.2, as the writer trigger).
   if (!KIND_STEPS[kind].includes(step.key)) return fail("INVALID");
+  if (kind === "step_confirmed" && !(STAFF_CONFIRM_STEPS as readonly string[]).includes(step.key)) return fail("INVALID");
   if (!shape.success) return fail("INVALID");
   const { details } = shape.data;
 
@@ -476,6 +479,20 @@ async function effectOf(
     case "topik_registration":
     case "topik_test":
       return complete();
+    // 28.2 staff entries (same effects as the student's retake, already-held and confirm actions).
+    case "step_confirmed":
+      return complete();
+    case "topik_certificate_held": {
+      const held = stepIds(list, step.taskId, ["topik:study", "topik:register", "topik:test"]);
+      if (list.steps.every((s) => !held.includes(s.id) || s.status === "completed")) return null;
+      return forward({ ...list, steps: list.steps.map((s) => (held.includes(s.id) ? { ...s, status: "completed" as const } : s)) });
+    }
+    case "topik_retake": {
+      const [register] = stepIds(list, step.taskId, ["topik:register"]);
+      if (!register) return null;
+      const locked = relock(list, { steps: stepIds(list, step.taskId, TOPIK_RETAKE_LOCKS) });
+      return { list: settle(withStatus(locked, register, "current"), register, { unlock: false, outcomeOf }), stage: journey.currentStage };
+    }
     case "topik_score": {
       // outcome is derived by the caller against the active checklist's target (Q19).
       if (e.outcome === "target_level_reached") return complete();

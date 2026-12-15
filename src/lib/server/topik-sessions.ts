@@ -304,11 +304,11 @@ export type TopikStaffTx = StepRecordTx & {
   lockStudentJourney(studentId: number): Promise<{ journeyId: string; activeChecklistId: string } | null>;
   /** The TOPIK task's steps on the checklist. */
   topikSteps(checklistId: string): Promise<TopikStepRow[]>;
-  /** The journey's TOPIK records written with this requestId. */
+  /** The journey's TOPIK (and 28.2 staff-entry) records written with this requestId. */
   requestRecords(
     journeyId: string,
     requestId: string,
-  ): Promise<{ kind: string; details: Record<string, unknown>; recordedBy: number }[]>;
+  ): Promise<{ stepKey: string; kind: string; details: Record<string, unknown>; recordedBy: number }[]>;
   /** The session row, read FOR SHARE (a racing date edit waits, then DATES_LOCKED). */
   sessionForShare(id: string): Promise<LockedTopikSession | null>;
 };
@@ -341,7 +341,7 @@ const scoreDetails = (level: number, totalScore: number | null) =>
   totalScore === null ? { level } : { level, totalScore };
 
 /** The current cycle: records newer than the latest topik_retake (mobile GET /api/topik rule). */
-async function cycleOf(tx: TopikStaffTx, journeyId: string) {
+export async function cycleOf(tx: Pick<StepRecordTx, "latestRecord">, journeyId: string) {
   const at = (row: RecordRow | null) => (row ? Date.parse(row.recordedAt) : 0);
   const retakes = await Promise.all(
     ["topik:test", "topik:score", "topik:upload"].map((key) => tx.latestRecord(journeyId, key, "topik_retake")),
@@ -444,13 +444,18 @@ export function createTopikStudentActions(deps: {
         if (!session) return { ok: false, error: "SESSION_NOT_AVAILABLE" };
         const cycle = await cycleOf(tx, journeyId);
         if (cycle.held) return { ok: false, error: "CERTIFICATE_HELD", level: levelOf(cycle.score) };
-        if (steps.register.status === "completed") {
+        // 28.2 fix registration (Q16): before the test, a new registration replaces hers (session only).
+        const fix = steps.register.status === "completed" && steps.test.status !== "completed";
+        const alreadyRegistered = async (): Promise<TopikStudentResult> => {
           const sessionId = sessionIdOf(cycle.registration);
           const hers = sessionId ? await tx.sessionForShare(sessionId) : null;
           if (!hers) return { ok: false, error: "STEP_NOT_OPEN" };
           return { ok: false, error: "ALREADY_REGISTERED", session: { label: hers.label, testDate: hers.testDate } };
-        }
+        };
+        if (steps.register.status === "completed" && !fix) return alreadyRegistered();
         if ((cycle.registration?.id ?? null) !== v.expectedLatestId) return { ok: false, error: "STALE" };
+        // A fix takes a session only; with a level it is the calendar dialog's old answer.
+        if (fix && v.level !== null) return alreadyRegistered();
         // Q27/NB1: any session (past and retired too); staff ignore registration_closes_on. Only a level
         // waits, for the test date (Q37).
         if (v.level !== null && today < session.testDate)
@@ -554,11 +559,13 @@ export function sqlTopikStaffTx(run: RunSql): TopikStaffTx {
     },
     async requestRecords(journeyId, requestId) {
       const rows = await run(sql`
-        SELECT r.kind, r.details, r.recorded_by AS "recordedBy" FROM step_records r
+        SELECT s.step_key AS "stepKey", r.kind, r.details, r.recorded_by AS "recordedBy"
+        FROM step_records r JOIN task_steps s ON s.id = r.task_step_id
         WHERE r.journey_id = ${journeyId} AND r.request_id = ${requestId}::uuid
-          AND r.kind IN ('topik_study', 'topik_registration', 'topik_test', 'topik_score')`);
+          AND r.kind IN ('topik_study', 'topik_registration', 'topik_test', 'topik_score', 'topik_retake',
+            'topik_certificate_held', 'step_confirmed')`);
       return z
-        .array(z.object({ kind: z.string(), details: z.record(z.string(), z.unknown()), recordedBy: z.number().int() }))
+        .array(z.object({ stepKey: z.string(), kind: z.string(), details: z.record(z.string(), z.unknown()), recordedBy: z.number().int() }))
         .parse(rows);
     },
     async sessionForShare(id) {

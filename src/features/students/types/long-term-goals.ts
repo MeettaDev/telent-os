@@ -31,6 +31,15 @@ const slipFileSchema = z.object({
   expiresAt: z.string().nullable(),
 });
 
+/**
+ * 28.2: the task's top-level steps in order. doneAt/doneBy only on a completed step: doneBy is the writer
+ * of the first write at or after its completed_at (a record on the step; Study also the registration;
+ * Save also a bank report), null when none (e.g. carried over by a plan confirmation).
+ */
+const stepsSchema = z.array(
+  z.object({ key: z.string(), status: workflowStatus, doneAt: timestamp.nullable(), doneBy: enteredBySchema.nullable() }),
+);
+
 const topikSchema = z.object({
   target: z.object({ level: z.number().int(), source: z.enum(["plan", "program", "route"]) }).nullable(),
   /** The first step not completed (else the last); opensOn while a gated step waits for its date. */
@@ -62,6 +71,10 @@ const topikSchema = z.object({
     }),
   ),
   certificate: z.object({ status: workflowStatus }).nullable(),
+  steps: stepsSchema,
+  /** 28.2: expectedLatestId for Change session (the current-cycle registration) and Record score. */
+  currentRegistrationId: z.string().nullable(),
+  currentScoreId: z.string().nullable(),
 });
 
 const ownerSchema = z.enum(["father", "mother", "mine", "joint"]);
@@ -74,7 +87,10 @@ const bankSchema = z.object({
   latest: z
     .object({ amountMmk: z.number(), owner: ownerSchema, reportedAt: timestamp, belowTarget: z.boolean() })
     .nullable(),
-  /** Newest first, all reports. lowerThanLast: below the previous one, both made after Save completed. */
+  /**
+   * Newest first, removed reports left out. lowerThanLast: below the previous one, both made after Save
+   * completed. removable (28.2): staff-added, not the only report left, Hold not completed.
+   */
   reports: z.array(
     z.object({
       id: z.string(),
@@ -83,11 +99,14 @@ const bankSchema = z.object({
       reportedAt: timestamp,
       change: z.number().nullable(),
       lowerThanLast: z.boolean(),
+      enteredBy: enteredBySchema,
+      removable: z.boolean(),
     }),
   ),
   /** Hold was confirmed while the latest report made by then was below a known MMK goal (later reports do not change it). */
   holdBelowTarget: z.boolean(),
   papers: z.object({ status: workflowStatus, issuedOn: isoDate.nullable() }).nullable(),
+  steps: stepsSchema,
 });
 
 /** null section: the active checklist has no such task. pastExams (09.5): staff history, newest test date first, always present. */
@@ -102,3 +121,4 @@ export type LongTermTopik = z.infer<typeof topikSchema>;
 export type LongTermBank = z.infer<typeof bankSchema>;
 export type LongTermEnteredBy = z.infer<typeof enteredBySchema>;
 export type LongTermSession = z.infer<typeof topikSessionSchema>;
+export type LongTermStep = z.infer<typeof stepsSchema>[number];

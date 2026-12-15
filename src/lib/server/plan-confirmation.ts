@@ -802,7 +802,8 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
           (SELECT (r.details->>'level')::int FROM step_records r
             WHERE r.journey_id = ${journeyId} AND r.kind = 'topik_score'
             ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1) AS "scoreLevel",
-          (SELECT b.amount_mmk FROM bank_balance_reports b WHERE b.journey_id = ${journeyId}
+          -- 28.2: removed reports never count.
+          (SELECT b.amount_mmk FROM bank_balance_reports b WHERE b.journey_id = ${journeyId} AND b.removed_at IS NULL
             ORDER BY b.reported_at DESC, b.id DESC LIMIT 1) AS "reportMmk",
           -- 28.1: the journey's skipped task keys (newest event per key is a skip).
           ARRAY(SELECT k.task_key FROM (SELECT DISTINCT ON (e.task_key) e.task_key, e.action
