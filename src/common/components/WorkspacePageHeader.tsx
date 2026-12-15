@@ -73,7 +73,7 @@ export function WorkspacePageHeader({
         </nav>
       )}
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex min-w-0 items-start gap-3 xl:flex-1">
+        <div className="flex min-w-0 items-start gap-3 xl:min-w-64 xl:flex-1">
           <Button
             variant="outline"
             size="icon"
@@ -103,7 +103,7 @@ export function WorkspacePageHeader({
           </div>
         </div>
         {actions && (
-          <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
+          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
             {actions}
           </div>
         )}

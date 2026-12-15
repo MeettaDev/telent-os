@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Page header: title no longer squashed by many buttons
+
+- `WorkspacePageHeader.tsx` (32 pages): from `xl` the title block keeps at least 16rem and the actions wrap, right-aligned, instead of never shrinking. The student detail header (seven buttons since the Message button) had squeezed the name to one letter per line at 1280 px.
+- Checks: typecheck, lint. Signed in on `/students/1995` at 1280 and 1440 (buttons wrap to a second row), Myanmar dark at 1280, 375 px (unchanged), Employers (one action, unchanged) and the TOPIK long-term page on 1868 (no actions, unchanged; view only).
+- Seen: the sidebar's Team group (Staffs) now sits below the fold at 900 px tall since the Content item was added; the nav scrolls.
+
 ## 2026-12-15 — 30.1 Content basics
 
 - New sidebar item **Content** (Clapperboard, after Announcements). `/content` lists website videos, shorts and posts (kind chips with counts, search, pages, trust column, status with date; rows stack below 768 px). `/content/new` and `/content/[id]` edit one item: basics, topic and links (university, routes, goals), where it shows, trust and dates (source, consent name + date, deadline), Tiptap body for posts (H2, bold, italic, lists, links, images). Save draft, Publish (5-tick checklist), Save changes, Archive, Restore, Delete draft (never-published drafts only), History.
