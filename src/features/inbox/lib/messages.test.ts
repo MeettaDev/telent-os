@@ -12,6 +12,7 @@ const staff: StreamMessageLike = {
   message_text_updated_at: "2026-08-11T02:05:00Z",
   reaction_groups: { love: { count: 1 }, other: { count: 4 } },
   own_reactions: [{ type: "love" }],
+  latest_reactions: [{ type: "love", user_id: "3" }, { type: "like", user_id: "9" }],
 };
 
 test("senders, edited, reactions and Seen", () => {
@@ -19,7 +20,9 @@ test("senders, edited, reactions and Seen", () => {
   assert.equal(messages[0].fromStudent, true);
   assert.equal(messages[1].mine, true);
   assert.equal(messages[1].edited, true);
-  assert.deepEqual(messages[1].reactions, [{ emoji: "❤️", count: 1, mine: true }]);
+  assert.deepEqual(messages[1].reactions, [{ emoji: "❤️", count: 1, mine: true, users: [] }]);
+  const both = buildThreadMessages([{ ...staff, reaction_groups: { like: { count: 2 } } }], [], "3", "9", 0);
+  assert.deepEqual(both[0].reactions, [{ emoji: "👍", count: 2, mine: false, users: ["9"] }]);
   assert.equal(lastSeenStaffId(messages), "m1");
 });
 

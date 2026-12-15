@@ -23,8 +23,10 @@ type Props = {
   /** ImageGrid and FileRows, above the caption. */
   attachments?: ReactNode;
   reactions?: ReactNode;
-  /** Hover / long-press menu trigger, positioned by the bubble. */
+  /** Hover bar, floated over the bubble's top edge toward the middle of the chat. */
   actions?: ReactNode;
+  /** A tap on the bubble itself (not its buttons or links); opens the menu on touch screens. */
+  onTap?: () => void;
 };
 
 export function MessageBubble({
@@ -42,6 +44,7 @@ export function MessageBubble({
   attachments,
   reactions,
   actions,
+  onTap,
 }: Props) {
   const staff = from === "staff";
   // A run shows the name and time once, under its last bubble; Seen always keeps them.
@@ -56,9 +59,15 @@ export function MessageBubble({
         staff ? "items-end self-end" : "items-start self-start",
       )}
     >
-      <div className="flex min-w-0 max-w-full items-center gap-1">
-        {staff && actions}
+      <div className={cn("relative flex min-w-0 max-w-full flex-col", staff ? "items-end" : "items-start")}>
         <div
+          onClick={
+            onTap
+              ? (event) => {
+                  if (!(event.target as HTMLElement).closest("button, a")) onTap();
+                }
+              : undefined
+          }
           className={cn(
             "w-fit min-w-0 max-w-full rounded-3xl px-4 py-2.5 text-[15px] leading-6 sm:px-5 sm:py-3",
             staff ? "bg-primary-tint" : "bg-muted",
@@ -77,9 +86,20 @@ export function MessageBubble({
             <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
           ) : null}
         </div>
-        {!staff && actions}
+        {actions && (
+          // Padding, not margin, keeps the hover alive on the way up to the bar. Touch screens open the menu from the bubble instead.
+          <div
+            className={cn(
+              "pointer-events-none absolute bottom-full z-20 pb-1 opacity-0 transition-opacity pointer-fine:has-data-[state=open]:pointer-events-auto pointer-fine:has-data-[state=open]:opacity-100 pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:opacity-100",
+              staff ? "right-0" : "left-0",
+            )}
+          >
+            {actions}
+          </div>
+        )}
+        {/* The pill tucks over the bottom edge on the side facing the middle; a wide pill widens this box, never the bubble. */}
+        {reactions && <div className={cn("relative z-10 -mt-3 px-3", staff ? "self-start" : "self-end")}>{reactions}</div>}
       </div>
-      {reactions}
       {metaNode}
       {failed && (
         <p className="text-xs text-destructive">

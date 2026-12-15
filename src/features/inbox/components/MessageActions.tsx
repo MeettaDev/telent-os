@@ -17,57 +17,75 @@ type Props = {
   /** Own messages only. */
   onEdit?: () => void;
   onDelete?: () => void;
+  /** The ⋯ menu; a tap on the bubble opens it on touch screens. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
-/** Hover menu on a mouse, always-visible on touch screens (and keyboard): six reactions, Reply, Copy; Edit and Delete on own messages. */
-export function MessageActions({ selected, onReact, onReply, onCopy, onEdit, onDelete }: Props) {
+/** Hover bar (mouse and keyboard): six reactions, Reply and ⋯ (everything, plus Copy, Edit, Delete). Touch screens get only the menu. */
+export function MessageActions({ selected, onReact, onReply, onCopy, onEdit, onDelete, open, onOpenChange }: Props) {
   const { dictionary } = useLocale();
   const t = dictionary.inboxWorkspace;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
+    <div className="flex items-center gap-0.5 rounded-full border border-border bg-card p-1 shadow-md">
+      {reactionOptions.map(({ emoji }) => (
+        <button
+          key={emoji}
           type="button"
-          size="icon"
-          variant="ghost"
-          aria-label={t.actionsLabel}
-          className="size-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          aria-label={t.react.replace("{emoji}", emoji)}
+          aria-pressed={selected.includes(emoji)}
+          onClick={() => onReact(emoji)}
+          className={cn(
+            "flex size-8 cursor-pointer items-center justify-center rounded-full text-base transition-transform hover:scale-115 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+            selected.includes(emoji) && "bg-primary-tint",
+          )}
         >
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <div className="flex gap-1 px-1 py-1">
-          {reactionOptions.map(({ emoji }) => (
-            <DropdownMenuItem
-              key={emoji}
-              aria-label={t.react.replace("{emoji}", emoji)}
-              onSelect={() => onReact(emoji)}
-              className={cn("size-9 justify-center p-0 text-lg", selected.includes(emoji) && "bg-primary-tint")}
-            >
-              {emoji}
+          {emoji}
+        </button>
+      ))}
+      <Button type="button" size="icon" variant="ghost" aria-label={t.reply} onClick={onReply} className="size-8 rounded-full">
+        <Reply aria-hidden="true" />
+      </Button>
+      <DropdownMenu open={open} onOpenChange={onOpenChange}>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" size="icon" variant="ghost" aria-label={t.actionsLabel} className="size-8 rounded-full">
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        {/* Opens upward so the message itself stays in view (Radix flips it near the top). */}
+        <DropdownMenuContent side="top" align="end">
+          <div className="flex gap-1 px-1 py-1">
+            {reactionOptions.map(({ emoji }) => (
+              <DropdownMenuItem
+                key={emoji}
+                aria-label={t.react.replace("{emoji}", emoji)}
+                onSelect={() => onReact(emoji)}
+                className={cn("size-9 justify-center p-0 text-lg pointer-coarse:size-11", selected.includes(emoji) && "bg-primary-tint")}
+              >
+                {emoji}
+              </DropdownMenuItem>
+            ))}
+          </div>
+          <DropdownMenuItem onSelect={onReply} className="pointer-coarse:min-h-11">
+            <Reply aria-hidden="true" /> {t.reply}
+          </DropdownMenuItem>
+          {onCopy && (
+            <DropdownMenuItem onSelect={onCopy} className="pointer-coarse:min-h-11">
+              <Copy aria-hidden="true" /> {t.copy}
             </DropdownMenuItem>
-          ))}
-        </div>
-        <DropdownMenuItem onSelect={onReply}>
-          <Reply aria-hidden="true" /> {t.reply}
-        </DropdownMenuItem>
-        {onCopy && (
-          <DropdownMenuItem onSelect={onCopy}>
-            <Copy aria-hidden="true" /> {t.copy}
-          </DropdownMenuItem>
-        )}
-        {onEdit && (
-          <DropdownMenuItem onSelect={onEdit}>
-            <Pencil aria-hidden="true" /> {t.edit}
-          </DropdownMenuItem>
-        )}
-        {onDelete && (
-          <DropdownMenuItem onSelect={onDelete} className="text-destructive">
-            <Trash2 aria-hidden="true" /> {t.delete}
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+          )}
+          {onEdit && (
+            <DropdownMenuItem onSelect={onEdit} className="pointer-coarse:min-h-11">
+              <Pencil aria-hidden="true" /> {t.edit}
+            </DropdownMenuItem>
+          )}
+          {onDelete && (
+            <DropdownMenuItem onSelect={onDelete} className="text-destructive pointer-coarse:min-h-11">
+              <Trash2 aria-hidden="true" /> {t.delete}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

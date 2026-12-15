@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
@@ -17,7 +18,7 @@ import { MessageActions } from "./MessageActions";
 import { MessageAttachments } from "./MessageAttachments";
 import { MessageBubble } from "./MessageBubble";
 import { QuoteBlock } from "./QuoteBlock";
-import { ReactionChips } from "./ReactionChips";
+import { ReactionPill } from "./ReactionPill";
 
 type Props = {
   message: ThreadMessage;
@@ -37,6 +38,7 @@ type Props = {
 export function ConversationMessage({ message: m, thread, nameOf, studentId, seen, onOpenImage, onOpenQuote, onReply, onEdit, onDelete }: Props) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.inboxWorkspace;
+  const [menuOpen, setMenuOpen] = useState(false);
   if (m.event)
     return (
       <div id={`msg-${m.id}`}>
@@ -136,10 +138,11 @@ export function ConversationMessage({ message: m, thread, nameOf, studentId, see
         }
         reactions={
           m.reactions.length ? (
-            <ReactionChips
+            <ReactionPill
               reactions={m.reactions}
+              nameOf={nameOf}
+              labels={{ pill: t.reactionPill, you: t.you, remove: t.reactionRemove }}
               onToggle={(emoji) => thread.toggleReaction(m.id, emoji)}
-              getLabel={(r) => t.reactionLabel.replace("{emoji}", r.emoji).replace("{count}", String(r.count))}
             />
           ) : undefined
         }
@@ -158,9 +161,12 @@ export function ConversationMessage({ message: m, thread, nameOf, studentId, see
               }
               onEdit={m.mine ? onEdit : undefined}
               onDelete={m.mine ? onDelete : undefined}
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
             />
           ) : undefined
         }
+        onTap={canAct ? () => { if (window.matchMedia("(pointer: coarse)").matches) setMenuOpen(true); } : undefined}
       />
     </div>
   );

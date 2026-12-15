@@ -27,6 +27,8 @@ export type StreamMessageLike = {
   quoted_message?: StreamMessageLike | null;
   reaction_groups?: Record<string, { count: number }> | null;
   own_reactions?: { type: string }[] | null;
+  /** Stream's newest reactions (a few per message): who reacted, for the reaction popover. */
+  latest_reactions?: { type: string; user_id?: string }[] | null;
   attachments?: StreamAttachment[] | null;
   /** stream-chat v10 keeps custom fields here; the event is read only through `chatEventOf` / `isMeettaEvent`. */
   custom?: { meetta_event?: unknown; meetta_action?: unknown } | null;
@@ -121,7 +123,8 @@ export type ThreadMessage = {
   event?: ChatEvent;
   /** A staff file-request card (13.4); shown as a card, with no edit or delete. */
   action?: ChatAction;
-  reactions: { emoji: string; count: number; mine: boolean }[];
+  /** `users`: other people's ids among Stream's latest reactions (may be fewer than `count`). */
+  reactions: { emoji: string; count: number; mine: boolean; users: string[] }[];
   images: ThreadImage[];
   files: ThreadFile[];
   /** Files of an unsent message, with their progress. */
@@ -131,12 +134,17 @@ export type ThreadMessage = {
 const shown = new Set(["regular", "reply", "deleted"]);
 const isDeleted = (m: StreamMessageLike) => m.type === "deleted" || Boolean(m.deleted_at);
 
-function reactionsOf(message: StreamMessageLike) {
+function reactionsOf(message: StreamMessageLike, me: string) {
   const groups = message.reaction_groups ?? {};
   return reactionOptions.flatMap(({ type, emoji }) => {
     const count = groups[type]?.count ?? 0;
     if (count <= 0) return [];
-    return [{ emoji, count, mine: Boolean(message.own_reactions?.some((r) => r.type === type)) }];
+    const users = [
+      ...new Set(
+        (message.latest_reactions ?? []).flatMap((r) => (r.type === type && r.user_id && r.user_id !== me ? [r.user_id] : [])),
+      ),
+    ];
+    return [{ emoji, count, mine: Boolean(message.own_reactions?.some((r) => r.type === type)), users }];
   });
 }
 
@@ -189,7 +197,7 @@ export function buildThreadMessages(
         state: "sent",
         seen: studentReadAt >= at.getTime(),
         quote: quoteOf(message, byId),
-        reactions: deleted ? [] : reactionsOf(message),
+        reactions: deleted ? [] : reactionsOf(message, me),
         images,
         files,
         uploads: [],

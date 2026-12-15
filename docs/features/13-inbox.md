@@ -201,6 +201,15 @@ Admin only (`telent-os`); meetta-v3 untouched. Asked by the user 2026-12-11: "if
 
 **Decisions (user, 2026-12-11):** the count is unread by me (per staff member, not "since the last staff reply"); it shows on rows and the sidebar Inbox badge, while Waiting, the Today tile and Notifications keep counting students; the row look is the lead's call. Later the same day (user, after the first check): drop the "+", fix the row that didn't clear live, and clear Notifications message rows on read. **Lead's calls:** 25-message window, count only; read states come from the channel read, so the shared cache stays viewer-independent; a read drops the shared cache so badges clear at once; new messages may take up to about 60 s to reach the badges; the cache drop is per server process (existing shortcut); no mobile change.
 
+### 13.7 Reaction pill and hover bar (user, 2026-12-15)
+
+Mobile side: [mobile 13.7](../../../meetta-v3/docs/features/13-chat.md#137-reaction-pill-and-tablet-width).
+
+- **Reaction pill:** a message's reactions show as one pill (the emoji in the fixed order, then the total when it is above 1) tucked over the bubble's bottom edge on the side facing the middle of the chat (student bubbles: right; staff bubbles: left). It has a ring in the conversation's background colour and the primary tint when the session user reacted. The name and time line stays under it.
+- **Who reacted:** clicking the pill opens a small popover: one row per emoji with its count and names ("You", the student's name, staff names; names come from Stream's latest reactions, so a long list ends in "+N"). Clicking a row with "You" removes the session user's reaction; other rows are read-only.
+- **Hover bar:** on a mouse, hovering a message (or keyboard focus inside it) shows a floating bar on the bubble's top edge, growing toward the middle of the chat: the six reactions, Reply, and ⋯ (Copy, Edit, Delete as before, reactions and Reply also listed). On touch screens (phone and tablet browsers) a tap on the bubble opens the ⋯ menu; the always-visible ⋯ button goes away. Targets stay at least 44 px on touch.
+- No data, permission or Stream change: the same six reactions and the same toggle.
+
 ## API contract
 
 | Action / route | Input | Result / errors |
@@ -227,6 +236,7 @@ Sending, editing, deleting, reactions and read state go from the browser to Stre
 - 2026-12-07 · 13.4: Ask for a file covers the student's journey papers; **Other file…** searches the rest of the journey and stores uploads on the journey and in R2 through the existing paper pages (no free-typed name, no schema change); Book a call shows no host name (no schema change). (User's calls.)
 - 2026-12-07 · 13.4 lead's calls: badge row → right drawers (full screen under 768 px); due date sets the step's `due_at`; checklist ticks go into the message; Undo 10 s for file requests only; staff-authored action card in `custom.meetta_action`; 45-minute calls per the 03 constant.
 - 2026-12-03 · Lead's calls: thread list read on the server and filtered there; search by name; Stream client on every workspace page; sidebar count waits for area 20; 13.3/13.4 sheets stay unmounted until their step.
+- 2026-12-15 · Reactions become one pill on the bubble's corner with a who-reacted popover; hover shows a reaction and Reply bar; touch opens the menu by tapping the bubble; tablet layouts covered in both apps. (User's call, chat UI grill Q1–Q4.)
 
 ## Links
 - [Mobile 13](../../../meetta-v3/docs/features/13-chat.md) · [19 Notifications](19-notifications.md) · [20 Dashboard metrics](20-dashboard-metrics.md)
