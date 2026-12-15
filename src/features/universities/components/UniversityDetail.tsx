@@ -33,6 +33,7 @@ import {
   universityKeys,
   useUniversityHistory,
 } from "../queries";
+import { CampusPhotoPanel } from "./CampusPhotoPanel";
 import { OfferingCard } from "./OfferingCard";
 import { ProgramDialog } from "./ProgramDialog";
 import { UniversityDialog } from "./UniversityDialog";
@@ -171,54 +172,59 @@ function HistoryPage({
     );
   if (data.rows.length === 0 && page === 1)
     return <EmptyText>{d.historyEmpty}</EmptyText>;
+  const rows = data.rows.filter((row) => !earlier.has(row.id));
+  // Photo rows carry no version, so the newest row with one is the current version.
+  const latest = firstIsLatest
+    ? rows.find(
+        (row) => row.programId === null && row.after.version !== undefined,
+      )
+    : undefined;
   return (
     <>
       <ul className="space-y-4 pt-1">
-        {data.rows
-          .filter((row) => !earlier.has(row.id))
-          .map((row, i) => {
-            const lines = historyLines(row, dictionary, routes);
-            const version = row.after.version;
-            return (
-              <li key={row.id} className="flex items-start gap-3">
-                {row.programId === null && version !== undefined && (
-                  <Badge
-                    variant={firstIsLatest && i === 0 ? "tint" : "secondary"}
-                    className="min-w-9 shrink-0"
-                  >
-                    {fill(d.historyVersion, { n: String(version) })}
-                  </Badge>
-                )}
-                <div className="min-w-0 text-sm">
-                  {row.programName && (
-                    <p className="font-semibold wrap-anywhere">
-                      {row.programName}
-                    </p>
-                  )}
-                  {lines.length === 0 ? (
-                    <p className="text-muted-foreground">{d.historyNoDetail}</p>
-                  ) : (
-                    lines.map((line) => (
-                      <p
-                        key={line.kind === "text" ? line.text : line.label}
-                        className="mt-1 first:mt-0 wrap-anywhere"
-                      >
-                        {line.kind === "text"
-                          ? line.text
-                          : `${line.label}: ${line.before}\u00A0→\u00A0${line.after}`}
-                      </p>
-                    ))
-                  )}
-                  <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
-                    {fill(row.changedByName ? d.historyBy : d.historyOn, {
-                      name: row.changedByName ?? "",
-                      date: formatTimestamp(row.changedAt),
-                    })}
+        {rows.map((row) => {
+          const lines = historyLines(row, dictionary, routes);
+          const version = row.after.version;
+          return (
+            <li key={row.id} className="flex items-start gap-3">
+              {row.programId === null && version !== undefined && (
+                <Badge
+                  variant={row === latest ? "tint" : "secondary"}
+                  className="min-w-9 shrink-0"
+                >
+                  {fill(d.historyVersion, { n: String(version) })}
+                </Badge>
+              )}
+              <div className="min-w-0 text-sm">
+                {row.programName && (
+                  <p className="font-semibold wrap-anywhere">
+                    {row.programName}
                   </p>
-                </div>
-              </li>
-            );
-          })}
+                )}
+                {lines.length === 0 ? (
+                  <p className="text-muted-foreground">{d.historyNoDetail}</p>
+                ) : (
+                  lines.map((line) => (
+                    <p
+                      key={line.kind === "text" ? line.text : line.label}
+                      className="mt-1 first:mt-0 wrap-anywhere"
+                    >
+                      {line.kind === "text"
+                        ? line.text
+                        : `${line.label}: ${line.before}\u00A0→\u00A0${line.after}`}
+                    </p>
+                  ))
+                )}
+                <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">
+                  {fill(row.changedByName ? d.historyBy : d.historyOn, {
+                    name: row.changedByName ?? "",
+                    date: formatTimestamp(row.changedAt),
+                  })}
+                </p>
+              </div>
+            </li>
+          );
+        })}
       </ul>
       {more && data.page * data.pageSize < data.total && (
         <Button
@@ -667,6 +673,7 @@ export function UniversityDetail({ id }: { id: string }) {
           </Panel>
         </>,
         <>
+          <CampusPhotoPanel university={university} />
           <Panel title={d.studentsTitle}>
             {university.students.length === 0 ? (
               <EmptyText>{d.noStudents}</EmptyText>

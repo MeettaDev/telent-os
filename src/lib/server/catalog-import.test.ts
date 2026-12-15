@@ -599,3 +599,23 @@ test("store.write: a unique violation on the university name key is NAME_EXISTS;
     { error: "WRITE_FAILED" },
   );
 });
+
+test("store.write never writes the photo columns (29.1): explicit INSERT columns only", async () => {
+  const db = fakeDb({ committed: [] });
+  const texts: string[] = [];
+  const writer = mod.createImportStore({
+    run: db.run,
+    transaction: (work) =>
+      db.transaction((run) =>
+        work((query) => {
+          texts.push(query.sql);
+          return run(query);
+        }),
+      ),
+  });
+  await writer.write([uni("A")], 5);
+  const insert = texts.find((text) => text.includes("INSERT INTO universities"));
+  assert.ok(insert);
+  assert.match(insert, /INSERT INTO universities \(university_name,/);
+  for (const text of texts) assert.doesNotMatch(text, /photo/);
+});

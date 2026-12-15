@@ -712,3 +712,72 @@ test("the 17.2 save refuses bad names and leaves the route as it was", async () 
   assert.equal(routes.get("care")?.version, 1);
   assert.equal(routes.get("care")?.nameEn, "care");
 });
+
+// ---- 29.1 campus photo actions on a real session ----
+
+test("photo actions: signed-out and student callers are sent to /login before any read, put or write; admin and super_admin pass", async () => {
+  const { createStaffGuards } = await import("@/lib/server/staff");
+  const { createUniversityPhotoActions } = await import(
+    "@/lib/server/university-photos"
+  );
+  const touched: string[] = [];
+  const photos = createUniversityPhotoActions({
+    requireStaff: createStaffGuards(() =>
+      t.auth.api.getSession({ headers: requestHeaders }),
+    ).requireStaff,
+    store: {
+      async currentKey() {
+        touched.push("read");
+        return null;
+      },
+      async swap() {
+        touched.push("write");
+        return null;
+      },
+    },
+    r2: () => ({
+      async put() {
+        touched.push("put");
+      },
+      async remove() {
+        touched.push("remove");
+      },
+    }),
+    link: async () => null,
+    log: () => {},
+    later: () => {},
+  });
+  const upload = () => {
+    const data = new FormData();
+    data.set("universityId", "140");
+    data.set("expectedKey", "");
+    data.set("file", new File(["x"], "x.jpg", { type: "image/jpeg" }));
+    return photos.setUniversityPhoto(data);
+  };
+  const remove = () =>
+    photos.removeUniversityPhoto({
+      universityId: "140",
+      expectedKey: "universities/140/00000000-0000-4000-8000-000000000001.jpg",
+    });
+  for (const role of [null, "student"]) {
+    if (role) {
+      await signInAs("admin");
+      const row = t.store.user.find((u) => u.email === "admin@meetta.test");
+      assert.ok(row);
+      row.role = role;
+    }
+    assert.equal(await redirectTarget(upload), "/login", `${role} upload`);
+    assert.equal(await redirectTarget(remove), "/login", `${role} remove`);
+  }
+  assert.deepEqual(touched, []);
+
+  for (const role of ["admin", "super_admin"]) {
+    t = await createTestAuth();
+    await signInAs(role);
+    touched.length = 0;
+    // Staff get past the guard: the bad file is refused, the remove reaches the store.
+    assert.deepEqual(await upload(), { ok: false, error: "invalid_file" });
+    assert.deepEqual(await remove(), { ok: true, photo: null });
+    assert.deepEqual(touched, ["write"], role);
+  }
+});

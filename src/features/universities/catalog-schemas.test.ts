@@ -16,6 +16,8 @@ import {
   setRouteProgramInputSchema,
   saveUniversityInputSchema,
   universityFieldsSchema,
+  removeUniversityPhotoInputSchema,
+  setUniversityPhotoFieldsSchema,
 } from "./catalog-schemas";
 
 // 17.4: the university page data in saveUniversity's fields.
@@ -828,4 +830,43 @@ test("saveProgramInputSchema departments: the Departments page's name rule (NFC,
   ]);
   for (const bad of ["x".repeat(161), "", "a\nb", "A‮b", "A​b"])
     assert.equal(parse([bad]).success, false, JSON.stringify(bad));
+});
+
+// 29.1 campus photo actions.
+
+test("photo upload fields: id coerced from text, empty expectedKey is no photo, limits enforced", () => {
+  const parse = (universityId: unknown, expectedKey: unknown) =>
+    setUniversityPhotoFieldsSchema.safeParse({ universityId, expectedKey });
+  assert.deepEqual(parse("140", "").data, {
+    universityId: 140,
+    expectedKey: null,
+  });
+  assert.deepEqual(parse("140", null).data, {
+    universityId: 140,
+    expectedKey: null,
+  });
+  assert.deepEqual(parse("140", "universities/140/a.jpg").data, {
+    universityId: 140,
+    expectedKey: "universities/140/a.jpg",
+  });
+  for (const bad of ["0", "-1", "1.5", "abc", "", null, "2147483648"])
+    assert.equal(parse(bad, "").success, false, String(bad));
+  assert.equal(parse("140", "k".repeat(201)).success, false);
+  assert.equal(parse("140", "k".repeat(200)).success, true);
+});
+
+test("photo remove input: a key is required (an empty panel has nothing to remove)", () => {
+  const parse = (input: unknown) =>
+    removeUniversityPhotoInputSchema.safeParse(input);
+  assert.deepEqual(
+    parse({ universityId: "174", expectedKey: "universities/174/a.jpg" }).data,
+    { universityId: 174, expectedKey: "universities/174/a.jpg" },
+  );
+  assert.equal(parse({ universityId: 174, expectedKey: "" }).success, false);
+  assert.equal(parse({ universityId: 174, expectedKey: null }).success, false);
+  assert.equal(
+    parse({ universityId: 174, expectedKey: "k".repeat(201) }).success,
+    false,
+  );
+  assert.equal(parse({ universityId: 0, expectedKey: "k" }).success, false);
 });

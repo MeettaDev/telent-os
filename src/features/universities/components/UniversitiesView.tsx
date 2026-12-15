@@ -39,6 +39,47 @@ const columns = [
 ] as const;
 const numericColumns = new Set<string>(["programs", "needsCheck"]);
 
+/** 40px campus thumbnail; initials on the muted background when there is no photo or the link fails. Decorative: the name beside it is the text. */
+function UniversityThumb({
+  name,
+  photoUrl,
+}: {
+  name: string;
+  photoUrl: string | null;
+}) {
+  const [failed, setFailed] = useState(false);
+  const base = "size-10 shrink-0 rounded-md";
+  if (photoUrl && !failed)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- signed storage link, no loader configured
+      <img
+        src={photoUrl}
+        alt=""
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className={cn(base, "object-cover")}
+      />
+    );
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? "")
+    .join("")
+    .toUpperCase();
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        base,
+        "flex items-center justify-center bg-muted text-sm font-semibold text-muted-foreground",
+      )}
+    >
+      {initials || "?"}
+    </span>
+  );
+}
+
 export function UniversitiesView() {
   const { dictionary } = useLocale();
   const { routeName } = useRouteNames();
@@ -244,17 +285,27 @@ export function UniversitiesView() {
                     {data.rows.map((row) => (
                       <TableRow key={row.id}>
                         <TableCell className="w-72">
-                          <Link
-                            href={"/universities/" + encodeURIComponent(row.id)}
-                            className="font-semibold wrap-anywhere hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            {row.name}
-                          </Link>
-                          <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
-                            {[row.nameKo, row.city]
-                              .filter(Boolean)
-                              .join(" · ") || "—"}
-                          </p>
+                          <div className="flex items-center gap-3">
+                            {/* key: a refreshed link resets a failed image */}
+                            <UniversityThumb
+                              key={row.photoUrl ?? "none"}
+                              name={row.name}
+                              photoUrl={row.photoUrl}
+                            />
+                            <div className="min-w-0">
+                              <Link
+                                href={"/universities/" + encodeURIComponent(row.id)}
+                                className="font-semibold wrap-anywhere hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                {row.name}
+                              </Link>
+                              <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
+                                {[row.nameKo, row.city]
+                                  .filter(Boolean)
+                                  .join(" · ") || "—"}
+                              </p>
+                            </div>
+                          </div>
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1.5">

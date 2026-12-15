@@ -2,6 +2,16 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — 29.1 University campus photo (admin)
+
+- Schema (SQL applied by hand, meetta-v3 `docs/sql/29.1-university-photo.sql`): `universities.photo_key`, `photo_updated_at`, `photo_updated_by` with CHECKs on the key format and the stamps; `prisma/schema.prisma` pulled (University and users photo lines only in this commit).
+- University page: **Campus photo** panel (`CampusPhotoPanel.tsx`, top of the side column): upload, replace, remove (confirm); the browser re-encodes to a JPEG of at most 1600 px (EXIF orientation applied, white fill, no upscale). Server Actions `setUniversityPhoto` / `removeUniversityPhoto` (`src/lib/server/university-photos.ts`): staff only, JPEG and SOF size checks, server-built key `universities/<id>/<uuid>.jpg`, key check under `FOR UPDATE` (first commit wins, the other is `stale`), a history row per change, old object removed after the response. No `version` bump, so an open Edit dialog never goes stale.
+- Universities list: 40×40 thumbnail per row, initials when none. Links signed for 24 h (`PHOTO_LINK_SECONDS`); a signing failure leaves the read at 200 with the link null.
+- R2 writer: `put` (content type signed) and a 30 s timeout on `put` and `remove` (aws4fetch retried a failing put for ~100 s). The `remove` timeout also covers the 07/09 staff-upload deletes (a hung delete becomes `UNAVAILABLE`).
+- Reviews: security nothing blocking; edge-cases 1 blocking (the put timeout) fixed and re-verified; ui look check passed (Remove aligned). Signed-in checks in English and Myanmar, light and dark, 1280 and 375. Ajou Motor College (174) holds its real campus photo; Cheongam College (140) stays without one (user skipped it) and holds the build's test history rows.
+- Checks: typecheck, lint (0 errors), 2089 tests (0 fail), `REVIEW_DB_TEST=1` lock test 2/2 rolled back, build on a clean copy.
+- Next: 29.2 mobile slots, after the area 28 UAT.
+
 ## 2026-12-15 — Inbox: header with sidebar button on phones and tablets
 
 - `InboxView.tsx`: below `lg` the Inbox gets a header row (menu button that opens the app sidebar, "Inbox" title), like `WorkspacePageHeader` on other pages. From `lg` up it stays screen-reader only (the sidebar is always shown).

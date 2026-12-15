@@ -38,6 +38,8 @@ const edited = {
 
 export const catalogUniversityRowSchema = z.object({
   ...facts,
+  /** 29.1: a 24 h link to the campus photo; null without one or when signing failed. */
+  photoUrl: z.string().nullable(),
   /** Route ids it offers, in routes.sort_order. */
   routes: z.array(z.string()),
   programCount: z.number().int(),
@@ -146,11 +148,21 @@ export function pageFieldMap<V>(
 export const pageValueSchema = (field: PageField): z.ZodType<string | null> =>
   field.kind === "date" ? z.iso.date().nullable() : z.string().nullable();
 
+/** 29.1: the current campus photo. url is null when signing the link failed; key still feeds expectedKey. */
+export const universityPhotoSchema = z.object({
+  key: z.string(),
+  url: z.string().nullable(),
+  updatedAt: z.iso.datetime(),
+  updatedByName: z.string().nullable(),
+});
+
 export const catalogUniversitySchema = z.object({
   ...facts,
   ownership: z.enum(["public", "private"]).nullable(),
   ...pageFieldMap(pageValueSchema),
   ...edited,
+  /** 29.1: null without a photo. */
+  photo: universityPhotoSchema.nullable(),
   /** Ordered by route sort_order, then degree; retired programs included. */
   programs: z.array(catalogProgramSchema),
   /** Every visa, by code, for the program dialog. */
@@ -884,3 +896,36 @@ export type SaveProgramResult =
 export type RetireProgramResult =
   | { ok: true; version: number }
   | { ok: false; error: "STALE_VERSION" | "NOT_FOUND" | "INVALID" };
+
+// ---- 29.1 campus photo ----
+
+const photoUniversityId = z.coerce
+  .number()
+  .int()
+  .positive()
+  .max(2147483647);
+/** setUniversityPhoto's FormData text fields; FormData has no null, so an empty expectedKey means no photo. */
+export const setUniversityPhotoFieldsSchema = z.object({
+  universityId: photoUniversityId,
+  expectedKey: z
+    .string()
+    .max(200)
+    .nullable()
+    .transform((key) => key || null),
+});
+/** The key the staff member saw; only compared, never stored. */
+export const removeUniversityPhotoInputSchema = z.object({
+  universityId: photoUniversityId,
+  expectedKey: z.string().min(1).max(200),
+});
+export type UniversityPhoto = z.infer<typeof universityPhotoSchema>;
+export type RemoveUniversityPhotoInput = z.input<
+  typeof removeUniversityPhotoInputSchema
+>;
+/** stale: the photo changed since the page loaded (refetch). Remove returns photo null. */
+export type UniversityPhotoResult =
+  | { ok: true; photo: UniversityPhoto | null }
+  | {
+      ok: false;
+      error: "stale" | "not_found" | "invalid_file" | "upload_failed";
+    };

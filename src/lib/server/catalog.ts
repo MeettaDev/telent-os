@@ -68,6 +68,7 @@ import {
   type Saved,
 } from "./offerings";
 import { dbTransact, type Transact } from "./sql";
+import { dbPhotoLink, type PhotoLink } from "./university-photos";
 
 const sql = Prisma.sql;
 type Sql = Prisma.Sql;
@@ -116,6 +117,9 @@ const universitySchema = z.object({
   regionalVisa: z.boolean().nullable(),
   ...edited,
   ...pageFieldMap(pageValueSchema),
+  photoKey: z.string().nullable(),
+  photoUpdatedAt: isoOrNull,
+  photoUpdatedByName: z.string().nullable(),
 });
 const programSchema = z.object({
   id: z.string(),
@@ -175,9 +179,12 @@ const countsSchema = z.object({
   noFields: z.number().int(),
   total: z.number().int(),
 });
-const universityListRowSchema = catalogUniversityRowSchema.extend({
-  regionalVisa: z.boolean().nullable(),
-});
+const universityListRowSchema = catalogUniversityRowSchema
+  .omit({ photoUrl: true })
+  .extend({
+    regionalVisa: z.boolean().nullable(),
+    photoKey: z.string().nullable(),
+  });
 
 /** The route's program from a LEFT JOIN program_types p, or NULL. */
 export const programOf = sql`CASE WHEN p.id IS NULL THEN NULL
@@ -220,6 +227,8 @@ const dbReader: CatalogReader = {
     SELECT u.id::text, u.university_name::text AS name, u.name_ko AS "nameKo", u.city, u.region,
       u.ownership, u.regional_visa_university AS "regionalVisa",
       u.version, u.updated_at AS "updatedAt", e.name::text AS "updatedByName",
+      u.photo_key AS "photoKey", u.photo_updated_at AS "photoUpdatedAt",
+      pe.name::text AS "photoUpdatedByName",
       ${Prisma.join(
         PAGE_FIELDS.map(({ key, column, kind }) =>
           Prisma.raw(
@@ -228,6 +237,7 @@ const dbReader: CatalogReader = {
         ),
       )}
     FROM universities u LEFT JOIN users e ON e.id = u.updated_by
+      LEFT JOIN users pe ON pe.id = u.photo_updated_by
     WHERE ${id ?? null}::bigint IS NULL OR u.id = ${id ?? null}::bigint`,
   programs: (universityId) =>
     db.$queryRaw<unknown[]>(programRowsSql(universityId)),
@@ -318,7 +328,7 @@ async function readAll(reader: CatalogReader, universityId?: bigint) {
 const universityStats = sql`
   WITH stats AS (
     SELECT u.id::text AS id, u.university_name::text AS name, u.name_ko AS "nameKo", u.city,
-      u.region, u.regional_visa_university AS "regionalVisa",
+      u.region, u.regional_visa_university AS "regionalVisa", u.photo_key AS "photoKey",
       ARRAY(SELECT r.id FROM routes r WHERE EXISTS (
           SELECT 1 FROM university_programs rp WHERE rp.university_id = u.id AND rp.route_id = r.id
             AND rp.retired_at IS NULL)
@@ -353,6 +363,7 @@ function universityWhere(query: UniversityListQuery): Sql {
 export async function listUniversities(
   query: UniversityListQuery,
   reader: CatalogReader = dbReader,
+  link: PhotoLink = dbPhotoLink,
 ): Promise<CatalogUniversityPage> {
   const where = universityWhere(query);
   const offset = (query.page - 1) * query.pageSize;
@@ -368,10 +379,17 @@ export async function listUniversities(
     z.array(z.unknown()).length(1).parse(counts)[0],
   );
   return {
-    rows: z
-      .array(universityListRowSchema)
-      .parse(rows)
-      .map((row) => ({ ...row, regionalVisa: row.regionalVisa === true })),
+    // 29.1: links for this page's rows only; signing is local (no request per photo).
+    rows: await Promise.all(
+      z
+        .array(universityListRowSchema)
+        .parse(rows)
+        .map(async ({ photoKey, ...row }) => ({
+          ...row,
+          regionalVisa: row.regionalVisa === true,
+          photoUrl: photoKey === null ? null : await link(row.id, photoKey),
+        })),
+    ),
     total,
     page: query.page,
     pageSize: query.pageSize,
@@ -420,6 +438,7 @@ function catalogProgram(program: Program, routes: Route[]): CatalogProgram {
 export async function getUniversity(
   id: string,
   reader: CatalogReader = dbReader,
+  link: PhotoLink = dbPhotoLink,
 ): Promise<CatalogUniversity | null> {
   const universityId = parseId(id);
   if (universityId === null) return null;
@@ -449,6 +468,16 @@ export async function getUniversity(
     version: university.version,
     updatedAt: university.updatedAt,
     updatedByName: university.updatedByName,
+    // 29.1: a failed signing keeps the key (the panel's Replace and Remove send it) with url null.
+    photo:
+      university.photoKey === null || university.photoUpdatedAt === null
+        ? null
+        : {
+            key: university.photoKey,
+            url: await link(university.id, university.photoKey),
+            updatedAt: university.photoUpdatedAt,
+            updatedByName: university.photoUpdatedByName,
+          },
     ...pageFieldMap(({ key }) => university[key]),
     programs: ordered.map((program) => catalogProgram(program, routes)),
     visas: z.array(visaSchema).parse(visas),

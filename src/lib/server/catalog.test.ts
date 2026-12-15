@@ -46,6 +46,12 @@ const routes = [
     sortOrder: null,
   },
 ];
+// 29.1: the photo columns as the reader returns them.
+const noPhoto = {
+  photoKey: null,
+  photoUpdatedAt: null,
+  photoUpdatedByName: null,
+};
 const universities = [
   {
     id: "2",
@@ -58,6 +64,7 @@ const universities = [
     version: 3,
     updatedAt: new Date("2026-11-30T06:38:12.788Z"),
     updatedByName: "Aye Chan",
+    ...noPhoto,
     ...busanPageData(),
   },
   {
@@ -71,6 +78,7 @@ const universities = [
     version: 1,
     updatedAt: null,
     updatedByName: null,
+    ...noPhoto,
     ...emptyPageData(),
   },
 ];
@@ -198,6 +206,7 @@ const universityRows = [
     city: null,
     region: null,
     regionalVisa: null,
+    photoKey: null,
     routes: [],
     programCount: 1,
     needsCheckCount: 0,
@@ -210,6 +219,7 @@ const universityRows = [
     city: "Busan",
     region: "regional",
     regionalVisa: true,
+    photoKey: null,
     routes: ["bachelor", "gks"],
     programCount: 3,
     needsCheckCount: 2,
@@ -300,6 +310,7 @@ test("listUniversities returns one page with the total and the chip counts", asy
         city: null,
         region: null,
         regionalVisa: false,
+        photoUrl: null,
         routes: [],
         programCount: 1,
         needsCheckCount: 0,
@@ -312,6 +323,7 @@ test("listUniversities returns one page with the total and the chip counts", asy
         city: "Busan",
         region: "regional",
         regionalVisa: true,
+        photoUrl: null,
         routes: ["bachelor", "gks"],
         programCount: 3,
         needsCheckCount: 2,
@@ -1581,4 +1593,115 @@ test("route reads accept a route with no program: programType and program are nu
     }),
   );
   assert.deepEqual([settings?.programType, settings?.program], [null, null]);
+});
+
+// ---- 29.1 campus photo on the reads ----
+
+const busanPhoto = {
+  photoKey: "universities/2/3f2b0c1e-0000-4000-8000-000000000001.jpg",
+  photoUpdatedAt: new Date("2026-12-15T10:00:00.000Z"),
+  photoUpdatedByName: "Aye",
+};
+const withPhotos = (): CatalogReader => ({
+  ...fakeReader(),
+  universities: async (id) =>
+    universities
+      .filter((row) => id === undefined || row.id === String(id))
+      .map((row) => (row.id === "2" ? { ...row, ...busanPhoto } : row)),
+  universityRows: async () =>
+    universityRows.map((row) =>
+      row.id === "2" ? { ...row, photoKey: busanPhoto.photoKey } : row,
+    ),
+});
+
+test("getUniversity returns the photo with a signed link, key for expectedKey, and who set it", async () => {
+  const signed: string[] = [];
+  const university = await catalog.getUniversity("2", withPhotos(), async (id, key) => {
+    signed.push(`${id}:${key}`);
+    return `https://r2.test/${key}`;
+  });
+  assert.deepEqual(university?.photo, {
+    key: busanPhoto.photoKey,
+    url: `https://r2.test/${busanPhoto.photoKey}`,
+    updatedAt: "2026-12-15T10:00:00.000Z",
+    updatedByName: "Aye",
+  });
+  assert.deepEqual(signed, [`2:${busanPhoto.photoKey}`]);
+  const none = await catalog.getUniversity("1", withPhotos(), async () => {
+    throw new Error("no photo, no signing");
+  });
+  assert.equal(none?.photo, null);
+});
+
+test("listUniversities signs a photoUrl for the page's rows with a photo; none is null; no key in the rows", async () => {
+  const signed: string[] = [];
+  const page = await catalog.listUniversities(defaults, withPhotos(), async (id, key) => {
+    signed.push(`${id}:${key}`);
+    return `https://r2.test/${key}`;
+  });
+  assert.deepEqual(
+    page.rows.map((row) => [row.id, row.photoUrl]),
+    [
+      ["1", null],
+      ["2", `https://r2.test/${busanPhoto.photoKey}`],
+    ],
+  );
+  assert.deepEqual(signed, [`2:${busanPhoto.photoKey}`]);
+  assert.ok(page.rows.every((row) => !("photoKey" in row)));
+});
+
+test("a signing failure never fails a read: list photoUrl null, detail url null with the key kept; logged by id, name and code", async () => {
+  const logged: string[] = [];
+  const { createPhotoLink } = await import("./university-photos");
+  const broken = createPhotoLink(
+    () => {
+      throw new Error("R2_ACCOUNT_ID is required");
+    },
+    (line) => void logged.push(line),
+  );
+  const schemas = await import("@/features/universities/catalog-schemas");
+  const page = await catalog.listUniversities(defaults, withPhotos(), broken);
+  assert.deepEqual(page.rows.map((row) => row.photoUrl), [null, null]);
+  assert.deepEqual(schemas.catalogUniversityPageSchema.parse(page), page);
+  const university = await catalog.getUniversity("2", withPhotos(), broken);
+  assert.deepEqual(university?.photo, {
+    key: busanPhoto.photoKey,
+    url: null,
+    updatedAt: "2026-12-15T10:00:00.000Z",
+    updatedByName: "Aye",
+  });
+  assert.deepEqual(schemas.catalogUniversitySchema.parse(university), university);
+  assert.deepEqual(logged, [
+    "photo.link_failed university=2 name=Error code=-",
+    "photo.link_failed university=2 name=Error code=-",
+  ]);
+  assert.ok(logged.every((line) => !line.includes("https")));
+});
+
+test("the university reads select the photo columns; the edit save never writes them (29.1)", async () => {
+  const sqls: Sql[] = [];
+  await catalog.listUniversities(defaults, fakeReader([], sqls));
+  assert.match(sqls[0]?.text ?? "", /photo_key AS "photoKey"/);
+
+  const statements: string[] = [];
+  const writer = catalog.createEditWriter(async (query) => {
+    statements.push(query.text);
+    return [{ id: "7", version: 2, duplicate: false, current: 1 }];
+  });
+  const fields = {
+    ...busanPageData(),
+    name: "Busan University",
+    nameKo: null,
+    city: null,
+    region: null,
+    ownership: null,
+    regionalVisa: false,
+  };
+  await writer.saveUniversity({ id: BigInt(7), expectedVersion: 1, fields, userId: 5 });
+  await writer.saveUniversity({ id: null, expectedVersion: null, fields, userId: 5 });
+  assert.equal(statements.length, 2);
+  for (const text of statements) {
+    assert.match(text, /UPDATE universities|INSERT INTO universities/);
+    assert.doesNotMatch(text, /photo/);
+  }
 });

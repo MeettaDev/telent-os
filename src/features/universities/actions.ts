@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import {
   createCatalogEditActions,
   createRouteSettingsActions,
@@ -15,7 +16,13 @@ import {
   createImportActions,
   dbImportStore,
 } from "@/lib/server/catalog-import";
+import { defaultR2Writer } from "@/lib/server/r2";
 import { requireStaff } from "@/lib/server/staff";
+import {
+  createUniversityPhotoActions,
+  dbPhotoLink,
+  dbPhotoStore,
+} from "@/lib/server/university-photos";
 import type {
   CreateProgramTypeInput,
   CreateProgramTypeResult,
@@ -39,6 +46,8 @@ import type {
   SaveCurrencyRateResult,
   SaveRouteSettingsInput,
   SaveRouteSettingsResult,
+  RemoveUniversityPhotoInput,
+  UniversityPhotoResult,
 } from "./catalog-schemas";
 import type {
   ImportColumnsResult,
@@ -61,6 +70,14 @@ const types = createProgramTypeActions({
   requireStaff,
   writer: dbProgramTypeWriter,
   log: (line) => console.info(line),
+});
+const photos = createUniversityPhotoActions({
+  requireStaff,
+  store: dbPhotoStore,
+  r2: defaultR2Writer,
+  link: dbPhotoLink,
+  log: (line) => console.info(line),
+  later: (task) => after(task),
 });
 const edit = createCatalogEditActions({
   requireStaff,
@@ -177,4 +194,21 @@ export async function setRouteProgram(
   input: SetRouteProgramInput,
 ): Promise<SetRouteProgramResult> {
   return types.setRouteProgram(input);
+}
+
+/**
+ * Any staff member. 29.1 FormData: universityId, expectedKey (the key the panel saw; "" = no photo),
+ * file (a JPEG of at most 2 MB and 1600 px). Saves one campus photo; stale when the photo changed.
+ */
+export async function setUniversityPhoto(
+  formData: FormData,
+): Promise<UniversityPhotoResult> {
+  return photos.setUniversityPhoto(formData);
+}
+
+/** Any staff member. Removes the campus photo, only while it is still expectedKey. */
+export async function removeUniversityPhoto(
+  input: RemoveUniversityPhotoInput,
+): Promise<UniversityPhotoResult> {
+  return photos.removeUniversityPhoto(input);
 }

@@ -9,12 +9,18 @@ import { AwsClient, AwsV4Signer } from "aws4fetch";
 
 /** View links last 5 minutes (07.1 storage rules). */
 export const VIEW_LINK_SECONDS = 300;
+/** Campus photo links last 24 h (29.1; not personal data, same lifetime as mobile). */
+export const PHOTO_LINK_SECONDS = 86400;
 
 export type SignedLink = { url: string; expiresAt: string };
 
 export type R2Reader = {
-  /** Presigned GET served inline with the stored type and no file name. */
-  presignGet(key: string, contentType: string): Promise<SignedLink>;
+  /** Presigned GET served inline with the stored type and no file name; VIEW_LINK_SECONDS by default. */
+  presignGet(
+    key: string,
+    contentType: string,
+    seconds?: number,
+  ): Promise<SignedLink>;
   /** Whether the object exists (HEAD). */
   exists(key: string): Promise<boolean>;
 };
@@ -55,9 +61,9 @@ export function createR2Reader(
   const { accessKeyId, secretAccessKey, objectUrl, client } = connect(env);
 
   return {
-    async presignGet(key, contentType) {
+    async presignGet(key, contentType, seconds = VIEW_LINK_SECONDS) {
       const url = new URL(objectUrl(key));
-      url.searchParams.set("X-Amz-Expires", String(VIEW_LINK_SECONDS));
+      url.searchParams.set("X-Amz-Expires", String(seconds));
       url.searchParams.set("response-content-type", contentType);
       url.searchParams.set("response-content-disposition", "inline");
       const signed = await new AwsV4Signer({
@@ -72,7 +78,7 @@ export function createR2Reader(
       }).sign();
       return {
         url: signed.url.toString(),
-        expiresAt: new Date(now() + VIEW_LINK_SECONDS * 1000).toISOString(),
+        expiresAt: new Date(now() + seconds * 1000).toISOString(),
       };
     },
     async exists(key) {
@@ -101,10 +107,23 @@ export type R2Writer = {
   remove(key: string): Promise<void>;
 };
 
+/** 29.1 campus photos: the server uploads the whole object (content-type signed) and removes it. */
+export type R2PhotoWriter = Pick<R2Writer, "remove"> & {
+  put(
+    key: string,
+    bytes: Uint8Array<ArrayBuffer>,
+    contentType: string,
+  ): Promise<void>;
+};
+
+/** put and remove give up after this; the client's retries (up to 10 on 5xx/429) all count toward it. */
+export const WRITE_TIMEOUT_MS = 30_000;
+
 export function createR2Writer(
   env: Env = process.env,
   now: () => number = Date.now,
-): R2Writer {
+  timeoutMs = WRITE_TIMEOUT_MS,
+): R2Writer & R2PhotoWriter {
   const { accessKeyId, secretAccessKey, bucket, objectUrl, client } =
     connect(env);
   return {
@@ -152,14 +171,26 @@ export function createR2Writer(
       return response.ok;
     },
     async remove(key) {
-      const response = await client.fetch(objectUrl(key), { method: "DELETE" });
+      const response = await client.fetch(objectUrl(key), {
+        method: "DELETE",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
       if (!response.ok && response.status !== 404)
         throw new Error(`R2 DELETE failed: ${response.status}`);
+    },
+    async put(key, bytes, contentType) {
+      const response = await client.fetch(objectUrl(key), {
+        method: "PUT",
+        headers: { "content-type": contentType },
+        body: bytes,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) throw new Error(`R2 PUT failed: ${response.status}`);
     },
   };
 }
 
-let writer: R2Writer | undefined;
+let writer: (R2Writer & R2PhotoWriter) | undefined;
 /** The process's writer from env; throws while R2_* is missing. */
 export const defaultR2Writer = () => (writer ??= createR2Writer());
 

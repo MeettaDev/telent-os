@@ -76,6 +76,18 @@ export function historyLines(
   const d = t.detail;
   const { before, after } = row;
   if (!before) return [{ kind: "text", text: d.historyCreated }];
+  // Photo rows hold only {photo: key | null}; no version, no field lines.
+  if ("photo" in before || "photo" in after)
+    return [
+      {
+        kind: "text",
+        text: !before.photo
+          ? d.historyPhotoAdded
+          : !after.photo
+            ? d.historyPhotoRemoved
+            : d.historyPhotoReplaced,
+      },
+    ];
 
   const show = (
     entry: (typeof HISTORY_KEYS)[number],

@@ -135,3 +135,17 @@ test("route names: the stored name wins, then the dictionary, then the code", ()
   );
   assert.equal(bare.kind === "change" && bare.after, "unknown_code");
 });
+
+test("photo rows read added, replaced and removed", () => {
+  const photo = (b: unknown, a: unknown) =>
+    historyLines({ before: { photo: b }, after: { photo: a } }, dict);
+  assert.deepEqual(photo(null, "k1"), [
+    { kind: "text", text: d.historyPhotoAdded },
+  ]);
+  assert.deepEqual(photo("k1", "k2"), [
+    { kind: "text", text: d.historyPhotoReplaced },
+  ]);
+  assert.deepEqual(photo("k2", null), [
+    { kind: "text", text: d.historyPhotoRemoved },
+  ]);
+});
