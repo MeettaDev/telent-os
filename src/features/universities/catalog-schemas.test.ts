@@ -624,3 +624,208 @@ test("route detail: programType text may be null and program is an object or nul
   assert.equal(shape.program.parse(null), null);
   assert.equal(shape.program.safeParse(undefined).success, false);
 });
+
+// 26.5: the Departments page's query and write inputs.
+
+test("departmentPageQuerySchema: page, pageSize (5/10/25/100, default 5) and q; bad values fall back", async () => {
+  const { departmentPageQuerySchema } = await import("./catalog-schemas");
+  assert.deepEqual(departmentPageQuerySchema.parse({}), {
+    page: 1,
+    pageSize: 5,
+    q: "",
+  });
+  assert.deepEqual(
+    departmentPageQuerySchema.parse({ page: "3", pageSize: "25", q: "nurs" }),
+    { page: 3, pageSize: 25, q: "nurs" },
+  );
+  assert.deepEqual(
+    departmentPageQuerySchema.parse({
+      page: "0",
+      pageSize: "7",
+      q: "x".repeat(101),
+    }),
+    { page: 1, pageSize: 5, q: "" },
+  );
+});
+
+test("department names: trimmed and NFC, 1-160 characters, no line breaks or control characters", async () => {
+  const {
+    createDepartmentInputSchema,
+    renameDepartmentInputSchema,
+    deleteDepartmentInputSchema,
+  } = await import("./catalog-schemas");
+  assert.deepEqual(createDepartmentInputSchema.parse({ name: "  Nursing " }), {
+    name: "Nursing",
+  });
+  // "e" + combining acute becomes one "é".
+  assert.equal(
+    createDepartmentInputSchema.parse({ name: "Café" }).name,
+    "Café",
+  );
+  assert.equal(
+    createDepartmentInputSchema.safeParse({ name: "x".repeat(160) }).success,
+    true,
+  );
+  for (const name of [
+    "",
+    "   ",
+    "x".repeat(161),
+    "Line\nbreak",
+    "Car\rriage",
+    "Tab\there",
+    "Nul\u0000",
+    "Sep x",
+    "Para x",
+    "C1\u0085x",
+    // Unicode format characters (\p{Cf}): bidi overrides and isolates, zero-width space, BOM.
+    "A\u202Eb",
+    "A\u202Ab",
+    "A\u2066b",
+    "A\u2069b",
+    "A\u200Bb",
+    "A\u200Eb",
+    "A\uFEFFb",
+    "A\u00ADb",
+  ])
+    assert.equal(
+      createDepartmentInputSchema.safeParse({ name }).success,
+      false,
+      JSON.stringify(name),
+    );
+  // ZWNJ and ZWJ shape Myanmar text; they stay.
+  for (const name of ["\u1000\u200C\u1001", "\u1000\u200D\u1001"])
+    assert.equal(createDepartmentInputSchema.parse({ name }).name, name);
+  assert.equal(createDepartmentInputSchema.safeParse({}).success, false);
+  assert.equal(
+    createDepartmentInputSchema.safeParse({ name: 42 }).success,
+    false,
+  );
+
+  const rename = {
+    id: "dep-00dadcfc63909bea",
+    expectedName: "Nursing",
+    name: " nursing ",
+  };
+  assert.deepEqual(renameDepartmentInputSchema.parse(rename), {
+    ...rename,
+    name: "nursing",
+  });
+  for (const bad of [
+    { ...rename, id: "" },
+    { ...rename, id: "dep 1" },
+    { ...rename, id: "x".repeat(101) },
+    { ...rename, expectedName: "" },
+    { ...rename, name: "a\nb" },
+  ])
+    assert.equal(
+      renameDepartmentInputSchema.safeParse(bad).success,
+      false,
+      JSON.stringify(bad),
+    );
+  assert.deepEqual(
+    deleteDepartmentInputSchema.parse({
+      id: "dep-1",
+      expectedName: "Nursing",
+    }),
+    { id: "dep-1", expectedName: "Nursing" },
+  );
+  assert.equal(
+    deleteDepartmentInputSchema.safeParse({ id: "dep-1" }).success,
+    false,
+  );
+});
+
+test("link and unlink inputs: department id, offering id, expected version (and the name seen, to link)", async () => {
+  const {
+    linkDepartmentInputSchema,
+    unlinkDepartmentInputSchema,
+    departmentOfferingsQuerySchema,
+  } = await import("./catalog-schemas");
+  const link = {
+    departmentId: "dep-1",
+    expectedName: "Nursing",
+    offeringId: "a-care-caregiver-2",
+    expectedVersion: 3,
+  };
+  assert.deepEqual(linkDepartmentInputSchema.parse(link), link);
+  for (const bad of [
+    { ...link, departmentId: "dep 1" },
+    { ...link, expectedName: "" },
+    { ...link, offeringId: "" },
+    { ...link, offeringId: "x".repeat(101) },
+    { ...link, expectedVersion: 0 },
+    { ...link, expectedVersion: 1.5 },
+    { ...link, expectedVersion: "3" },
+  ])
+    assert.equal(
+      linkDepartmentInputSchema.safeParse(bad).success,
+      false,
+      JSON.stringify(bad),
+    );
+  const unlink = {
+    departmentId: "dep-1",
+    offeringId: "a-care-caregiver-2",
+    expectedVersion: 3,
+  };
+  assert.deepEqual(unlinkDepartmentInputSchema.parse(unlink), unlink);
+  assert.equal(
+    unlinkDepartmentInputSchema.safeParse({ ...unlink, expectedVersion: -1 })
+      .success,
+    false,
+  );
+  assert.deepEqual(
+    departmentOfferingsQuerySchema.parse({ universityId: "7" }),
+    {
+      universityId: "7",
+    },
+  );
+  for (const universityId of [
+    undefined,
+    "",
+    "0",
+    "7a",
+    "-1",
+    "99999999999999999999",
+  ])
+    assert.equal(
+      departmentOfferingsQuerySchema.safeParse({ universityId }).success,
+      false,
+      String(universityId),
+    );
+});
+
+test("saveProgramInputSchema departments: the Departments page's name rule (NFC, trim, 1-160, no control or format characters but ZWNJ/ZWJ), duplicates any case dropped", () => {
+  const program = {
+    routeId: "d4",
+    visaId: null,
+    degree: null,
+    departments: [] as string[],
+    fields: [],
+    topikRequirement: null,
+    minTopik: null,
+    bankProofKrw: null,
+    tuitionKrw: null,
+    applicationFeeKrw: null,
+    deadline: null,
+    rounds: null,
+    selection: null,
+    source: null,
+    note: null,
+    confirmed: false,
+    checkedAt: null,
+  };
+  const parse = (departments: string[]) =>
+    saveProgramInputSchema.safeParse({
+      universityId: "7",
+      program: { ...program, departments },
+    });
+  const ok = parse(["x".repeat(160), " Café ", "café", "က‌ခ"]);
+  assert.ok(ok.success);
+  assert.deepEqual(ok.data.program.departments, [
+    "x".repeat(160),
+    "Café",
+    "က‌ခ",
+  ]);
+  for (const bad of ["x".repeat(161), "", "a\nb", "A‮b", "A​b"])
+    assert.equal(parse([bad]).success, false, JSON.stringify(bad));
+});

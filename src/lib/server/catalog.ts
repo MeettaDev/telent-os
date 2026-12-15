@@ -190,13 +190,13 @@ const universityListRowSchema = catalogUniversityRowSchema.extend({
 });
 
 /** 26.3: the university_program_departments row aliased pd is used by a student plan or an employer. */
-const pdLinkInUse = sql`(EXISTS (SELECT 1 FROM university_assignments a
+export const pdLinkInUse = sql`(EXISTS (SELECT 1 FROM university_assignments a
       WHERE a.university_program_department_id = pd.id)
     OR EXISTS (SELECT 1 FROM employer_departments ed
       WHERE ed.university_program_department_id = pd.id))`;
 
 /** The route's program from a LEFT JOIN program_types p, or NULL. */
-const programOf = sql`CASE WHEN p.id IS NULL THEN NULL
+export const programOf = sql`CASE WHEN p.id IS NULL THEN NULL
   ELSE json_build_object('id', p.id, 'nameEn', p.name_en, 'nameMm', p.name_mm) END`;
 
 /** The university page and Programs page rows: one university's programs, or every one (no id). */
@@ -1402,9 +1402,9 @@ async function saveProgramInTx(
  * thrown as ForeignKeyRefusal), or when a create or a move (route or degree changed) lands on a
  * live offering's university, route and degree (26.4, DUPLICATE_OFFERING). The programs name is
  * set on create and rewritten only on a move. A listed name keeps the department the offering
- * already links in that case, so a case-only change is not a removal. Department and link ids
- * follow the import's scheme (meetta-v3 catalog-import-plan.ts): dep-<sha256(name)>,
- * upd-<sha256(program id \0 name)>, 16 hex chars.
+ * already links in that case, so a case-only change is not a removal. 26.5: new department and
+ * link ids are random (dep-/upd- + 16 hex), never built from a name, since a department can be
+ * renamed while its id stays.
  */
 async function saveProgramRow(
   run: RunSql,
@@ -1493,8 +1493,9 @@ async function saveProgramRow(
     ), ${inUse}, ${save}, wanted AS (
       SELECT * FROM resolved WHERE EXISTS (SELECT 1 FROM saved)
     ), created AS (
+      -- 26.5: a random id, not one from the name: a renamed department keeps the id made from its old name.
       INSERT INTO departments (id, name)
-      SELECT 'dep-' || left(encode(sha256(convert_to(name, 'UTF8')), 'hex'), 16), name
+      SELECT 'dep-' || left(md5(gen_random_uuid()::text), 16), name
       FROM wanted WHERE existing IS NULL
       RETURNING id, name
     ), linked_departments AS (
@@ -1506,11 +1507,11 @@ async function saveProgramRow(
         AND department_id NOT IN (SELECT id FROM linked_departments)
       RETURNING department_id
     ), linked AS (
+      -- 26.5: a random id; only the (offering, department) pair may already be linked.
       INSERT INTO university_program_departments (id, university_program_id, department_id)
-      SELECT 'upd-' || left(encode(sha256(convert_to(s.id, 'UTF8') || '\\x00'::bytea
-          || convert_to(d.name, 'UTF8')), 'hex'), 16), s.id, d.id
+      SELECT 'upd-' || left(md5(gen_random_uuid()::text), 16), s.id, d.id
       FROM saved s, linked_departments d
-      ON CONFLICT DO NOTHING
+      ON CONFLICT (university_program_id, department_id) DO NOTHING
     ), unfielded AS (
       DELETE FROM university_program_fields
       WHERE university_program_id IN (SELECT id FROM saved)
@@ -1763,7 +1764,7 @@ export type ProgramTypeWriter = {
 };
 
 /** SQLSTATE 23503, from the adapter or a plain driver. */
-function isForeignKeyViolation(error: unknown): boolean {
+export function isForeignKeyViolation(error: unknown): boolean {
   const cause = prop(prop(prop(error, "meta"), "driverAdapterError"), "cause");
   return (
     prop(error, "code") === "23503" ||

@@ -1,7 +1,14 @@
 import "server-only";
 import type { ProgramTypeDetail, ProgramTypeList } from "@/lib/server/catalog";
+import type {
+  DepartmentDetail,
+  DepartmentListPage,
+  DepartmentOfferings,
+} from "@/lib/server/departments";
 import { staffJson } from "@/lib/server/staff-json";
 import {
+  departmentOfferingsQuerySchema,
+  departmentPageQuerySchema,
   historyQuerySchema,
   programListQuerySchema,
   routeListQuerySchema,
@@ -13,6 +20,7 @@ import {
   type CatalogUniversityPage,
   type HistoryQuery,
   type CurrencyRate,
+  type DepartmentPageQuery,
   type ProgramListQuery,
   type RouteListQuery,
   type RouteNames,
@@ -109,12 +117,64 @@ export async function currencyRateResponse(deps: {
   return Response.json(await deps.getCurrencyRate(), { headers });
 }
 
-/** GET /api/universities/departments: every department name, for suggestions. */
-export function departmentsResponse(deps: {
-  getStaff: GetStaff;
-  listDepartments: () => Promise<string[]>;
-}): Promise<Response> {
-  return staffJson(deps.getStaff, deps.listDepartments);
+/**
+ * GET /api/universities/departments: without page or pageSize, every department name (the offering
+ * dialog's picker; q is ignored). 26.5: with either, one page of the Departments table
+ * (?page&pageSize&q; bad values fall back to the defaults).
+ */
+export function departmentsResponse(
+  params: URLSearchParams,
+  deps: {
+    getStaff: GetStaff;
+    listDepartments: () => Promise<string[]>;
+    listDepartmentPage: (
+      query: DepartmentPageQuery,
+    ) => Promise<DepartmentListPage>;
+  },
+): Promise<Response> {
+  if (!params.has("page") && !params.has("pageSize"))
+    return staffJson(deps.getStaff, deps.listDepartments);
+  return staffJson(deps.getStaff, () =>
+    deps.listDepartmentPage(
+      departmentPageQuerySchema.parse(Object.fromEntries(params)),
+    ),
+  );
+}
+
+/** GET /api/universities/departments/[departmentId]: the department and its offering links; 404 for a bad or unknown id. */
+export function departmentResponse(
+  id: string,
+  deps: {
+    getStaff: GetStaff;
+    getDepartment: (id: string) => Promise<DepartmentDetail | null>;
+  },
+): Promise<Response> {
+  return staffJson(deps.getStaff, () => deps.getDepartment(id));
+}
+
+/**
+ * GET /api/universities/departments/[departmentId]/offerings?universityId: the link picker, one
+ * university's live offerings with whether this department is linked. 404 for a missing or bad
+ * universityId, or an unknown department or university.
+ */
+export function departmentOfferingsResponse(
+  id: string,
+  params: URLSearchParams,
+  deps: {
+    getStaff: GetStaff;
+    listDepartmentOfferings: (
+      departmentId: string,
+      universityId: bigint,
+    ) => Promise<DepartmentOfferings | null>;
+  },
+): Promise<Response> {
+  return staffJson(deps.getStaff, async () => {
+    const query = departmentOfferingsQuerySchema.safeParse(
+      Object.fromEntries(params),
+    );
+    if (!query.success) return null;
+    return deps.listDepartmentOfferings(id, BigInt(query.data.universityId));
+  });
 }
 
 /** GET /api/universities/[universityId]/history?page: 10 rows a page; a bad page → 1; 404 for a bad or unknown id. */

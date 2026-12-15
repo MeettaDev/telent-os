@@ -410,6 +410,7 @@ function ProgramForm({
         name={key}
         render={({ field }) => (
           <SelectDropdown
+            wrap
             id={prefix + key}
             value={field.value ?? ""}
             onValueChange={field.onChange}
@@ -501,12 +502,12 @@ function ProgramForm({
   return (
     <form
       noValidate
-      className="mt-5 flex min-h-0 flex-1 flex-col"
+      className="mt-3 flex min-h-0 flex-1 flex-col"
       onSubmit={(event) => handleSubmit(onSubmit)(event)}
     >
       {/* A div scrolls: a fieldset ignores min-height and overflow in flex layouts. */}
-      <div className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6 pb-4">
-        <fieldset disabled={isPending} className="min-w-0 space-y-4">
+      <div className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6 pb-3">
+        <fieldset disabled={isPending} className="min-w-0 space-y-3">
           {!givenId && (
             <Section>
               <div ref={pickerRef}>
@@ -516,6 +517,7 @@ function ProgramForm({
                   error={pickError ? e.required : undefined}
                 >
                   <SelectDropdown
+                    wrap
                     id={prefix + "university"}
                     value={pickedId}
                     onValueChange={(next) => {
@@ -547,7 +549,7 @@ function ProgramForm({
             </Section>
           )}
           <Section title={p.sectionProgram}>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1.6fr_0.9fr_0.9fr]">
+            <div className="grid gap-3 sm:grid-cols-[1fr_1.6fr]">
               {lockedRouteId ? (
                 <>
                   <ProgramTypeField
@@ -557,10 +559,9 @@ function ProgramForm({
                   <FormField id={prefix + "routeId"} label={p.route}>
                     <div
                       id={prefix + "routeId"}
-                      className="flex min-h-10 items-center rounded-xl bg-muted px-4 text-base text-foreground"
-                      title={lockedRouteLabel}
+                      className="flex h-auto min-h-10 items-center rounded-xl bg-muted px-4 py-2 text-left text-base whitespace-normal text-foreground wrap-anywhere"
                     >
-                      <span className="truncate">{lockedRouteLabel}</span>
+                      {lockedRouteLabel}
                     </div>
                   </FormField>
                 </>
@@ -568,6 +569,7 @@ function ProgramForm({
                 <>
                   <FormField id={prefix + "program"} label={p.programType}>
                     <SelectDropdown
+                      wrap
                       id={prefix + "program"}
                       value={programValue}
                       onValueChange={(next) => {
@@ -599,6 +601,8 @@ function ProgramForm({
                   )}
                 </>
               )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1.2fr]">
               {select(
                 "degree",
                 p.degree,
@@ -611,6 +615,8 @@ function ProgramForm({
                 visas.map((v) => [v.id, v.code]),
                 p.noVisa,
               )}
+              {input("minTopik", p.minTopik, { inputMode: "decimal" })}
+              {datePicker("deadline", p.deadline)}
             </div>
           </Section>
           <Section>
@@ -682,16 +688,12 @@ function ProgramForm({
             />
           </Section>
           <Section title={`${p.sectionRequirements} · ${p.sectionApplication}`}>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-3 lg:grid-cols-3">
               {input("topikRequirement", p.topikRequirement, {
                 maxLength: 200,
               })}
-              {input("minTopik", p.minTopik, { inputMode: "decimal" })}
-              {datePicker("deadline", p.deadline)}
               {input("rounds", p.rounds, { maxLength: 200 })}
-              <div className="sm:col-span-2 lg:col-span-4">
-                {input("selection", p.selection, { maxLength: 200 })}
-              </div>
+              {input("selection", p.selection, { maxLength: 200 })}
             </div>
           </Section>
           <Section title={p.sectionCosts}>
@@ -721,7 +723,7 @@ function ProgramForm({
             <p className="text-xs text-muted-foreground">{p.bankProofHelp}</p>
           </Section>
           <Section title={p.sectionCheck}>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="sm:col-span-2">
                 <FormField
                   id={prefix + "source"}
@@ -733,21 +735,6 @@ function ProgramForm({
                     autoComplete="off"
                     maxLength={500}
                     {...register("source")}
-                  />
-                </FormField>
-              </div>
-              <div className="sm:col-span-2">
-                <FormField
-                  id={prefix + "note"}
-                  label={t.note}
-                  error={message(errors.note?.message)}
-                >
-                  <Textarea
-                    id={prefix + "note"}
-                    rows={2}
-                    className="min-h-16 py-2"
-                    maxLength={2000}
-                    {...register("note")}
                   />
                 </FormField>
               </div>
@@ -766,6 +753,21 @@ function ProgramForm({
                 />
                 {t.confirmed}
               </label>
+              <div className="col-span-full order-last">
+                <FormField
+                  id={prefix + "note"}
+                  label={t.note}
+                  error={message(errors.note?.message)}
+                >
+                  <Textarea
+                    id={prefix + "note"}
+                    rows={2}
+                    className="min-h-16 py-2"
+                    maxLength={2000}
+                    {...register("note")}
+                  />
+                </FormField>
+              </div>
             </div>
           </Section>
         </fieldset>
@@ -789,7 +791,7 @@ function ProgramTypeField({ id, routeId }: { id: string; routeId: string }) {
     <FormField id={id} label={t.program.programType}>
       <div
         id={id}
-        className="flex min-h-10 items-center rounded-xl bg-muted px-4 text-base text-foreground wrap-anywhere"
+        className="flex h-auto min-h-10 items-center rounded-xl bg-muted px-4 py-2 text-left text-base whitespace-normal text-foreground wrap-anywhere"
       >
         {routeId ? <RouteProgramName routeId={routeId} /> : "—"}
       </div>
@@ -819,9 +821,9 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className={cn("space-y-2.5", className)}>
+    <section className={cn("space-y-2", className)}>
       {title && (
-        <h3 className="border-b pb-1.5 text-xs font-semibold tracking-wide text-muted-foreground">
+        <h3 className="border-b pb-1 text-xs font-semibold tracking-wide text-muted-foreground">
           {title}
         </h3>
       )}

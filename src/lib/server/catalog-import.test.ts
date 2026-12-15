@@ -341,6 +341,9 @@ type Fake = {
   /** Names taken by others as seen after the transaction (default: takenNames). */
   takenLater?: string[];
   fieldsLanding?: number;
+  /** The departments INSERT's SQL text, as last run. */
+  departmentsSql?: string;
+  linksSql?: string;
 };
 
 const list = (value: unknown) =>
@@ -377,10 +380,12 @@ function fakeDb(fake: Fake) {
         return [];
       }
       if (text.includes("INSERT INTO departments")) {
+        fake.departmentsSql = text;
         pending.push(`departments:${list(v[0])}`);
         return [];
       }
       if (text.includes("INSERT INTO university_program_departments")) {
+        fake.linksSql = text;
         pending.push(`links:${list(v[0])} / ${list(v[1])}`);
         return [{ n: Array.isArray(v[1]) ? v[1].length : 0 }];
       }
@@ -473,6 +478,30 @@ test("store.write: 8 set-based statements write everything in one transaction, i
     "fields:care|care|care|care",
     "program history:a-care-caregiver-2|a-care-second|b-care-caregiver|b-care-second",
   ]);
+});
+
+test("store.write: a new department gets a random id, never one from its name (26.5: a renamed department keeps its old id)", async () => {
+  const fake: Fake = { committed: [] };
+  await mod.createImportStore(fakeDb(fake)).write([uni("A")], 5);
+  assert.match(
+    fake.departmentsSql ?? "",
+    /SELECT 'dep-' \|\| left\(md5\(gen_random_uuid\(\)::text\), 16\), w\.name/,
+  );
+  assert.doesNotMatch(fake.departmentsSql ?? "", /sha256/);
+});
+
+test("store.write: a link gets a random id, never one from the department name; only the (offering, department) pair conflicts", async () => {
+  const fake: Fake = { committed: [] };
+  await mod.createImportStore(fakeDb(fake)).write([uni("A")], 5);
+  assert.match(
+    fake.linksSql ?? "",
+    /SELECT 'upd-' \|\| left\(md5\(gen_random_uuid\(\)::text\), 16\), w\.program_id, d\.id/,
+  );
+  assert.match(
+    fake.linksSql ?? "",
+    /ON CONFLICT \(university_program_id, department_id\) DO NOTHING/,
+  );
+  assert.doesNotMatch(fake.linksSql ?? "", /sha256/);
 });
 
 test("store.write: a taken name, a missing field or a failed statement leaves nothing behind", async () => {

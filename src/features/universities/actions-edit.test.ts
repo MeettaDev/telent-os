@@ -627,7 +627,7 @@ test("invalid program input is INVALID and nothing is written", async () => {
     { checkedAt: "30/11/2026" },
     { departments: Array.from({ length: 21 }, (_, i) => `D${i}`) },
     { departments: [""] },
-    { departments: ["x".repeat(121)] },
+    { departments: ["x".repeat(161)] },
     { note: "x".repeat(2001) },
     { source: "x".repeat(501) },
     { rounds: "x".repeat(201) },

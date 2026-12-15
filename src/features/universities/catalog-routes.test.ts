@@ -28,6 +28,7 @@ let routes: typeof import("./catalog-routes");
 let getStaff: () => Promise<{ userId: number } | null>;
 let catalog: typeof import("@/lib/server/catalog");
 let history: typeof import("@/lib/server/catalog-history");
+let departments: typeof import("@/lib/server/departments");
 
 // One university with one program on one route, as the reader's SQL returns them.
 const reader: CatalogReader = {
@@ -155,6 +156,7 @@ beforeEach(async () => {
   const { createStaffGuards } = await import("@/lib/server/staff");
   catalog = await import("@/lib/server/catalog");
   history = await import("@/lib/server/catalog-history");
+  departments = await import("@/lib/server/departments");
   routes = await import("./catalog-routes");
   ({ getStaff } = createStaffGuards(() =>
     t.auth.api.getSession({ headers: requestHeaders }),
@@ -520,7 +522,7 @@ test("staff get 404 for an unknown route", async () => {
 test("departments: 401 before any read for signed-out and student sessions; staff get the names, no-store", async () => {
   const reads: string[] = [];
   const get = () =>
-    routes.departmentsResponse({
+    routes.departmentsResponse(new URLSearchParams(), {
       getStaff,
       listDepartments: () => {
         reads.push("departments");
@@ -528,6 +530,9 @@ test("departments: 401 before any read for signed-out and student sessions; staf
           { name: "IT" },
           { name: "korean" },
         ]);
+      },
+      listDepartmentPage: async () => {
+        throw new Error("the picker never pages");
       },
     });
   const signedOut = await get();
@@ -547,6 +552,178 @@ test("departments: 401 before any read for signed-out and student sessions; staf
     "IT",
     "korean",
   ]);
+});
+
+// 26.5: the Departments page. Without page or pageSize the route answers the picker's plain list.
+const departmentRow = {
+  id: "dep-1",
+  name: "Nursing",
+  universityCount: 2,
+  routeCount: 1,
+  inUseCount: 1,
+  linkCount: 3,
+};
+const pagedDepartments = (params: string, reads: unknown[]) =>
+  routes.departmentsResponse(new URLSearchParams(params), {
+    getStaff,
+    listDepartments: async () => {
+      reads.push("plain");
+      return ["IT", "Nursing"];
+    },
+    listDepartmentPage: async (query) => {
+      reads.push(query);
+      return {
+        rows: [departmentRow],
+        total: 11,
+        page: query.page,
+        pageSize: query.pageSize,
+      };
+    },
+  });
+
+test("departments: q alone still answers the plain name list (the offering dialog's picker)", async () => {
+  await signInAs("admin@meetta.test");
+  const reads: unknown[] = [];
+  const response = await pagedDepartments("q=nur", reads);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), ["IT", "Nursing"]);
+  assert.deepEqual(reads, ["plain"]);
+});
+
+test("departments?page&pageSize&q: one page with counts; bad values fall back to page 1, size 5", async () => {
+  await signInAs("admin@meetta.test");
+  const reads: unknown[] = [];
+  const ok = await pagedDepartments("page=2&pageSize=25&q=nur", reads);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await ok.json(), {
+    rows: [departmentRow],
+    total: 11,
+    page: 2,
+    pageSize: 25,
+  });
+  await pagedDepartments("pageSize=7", reads);
+  await pagedDepartments("page=-1", reads);
+  assert.deepEqual(reads, [
+    { page: 2, pageSize: 25, q: "nur" },
+    { page: 1, pageSize: 5, q: "" },
+    { page: 1, pageSize: 5, q: "" },
+  ]);
+});
+
+test("departments (paged) and departments/[id]: 401 before any read for signed-out and student sessions", async () => {
+  const reads: unknown[] = [];
+  const detail = () =>
+    routes.departmentResponse("dep-1", {
+      getStaff,
+      getDepartment: async (id) => {
+        reads.push(id);
+        return null;
+      },
+    });
+  for (const response of [
+    await pagedDepartments("page=1", reads),
+    await detail(),
+  ])
+    assert.equal(response.status, 401);
+  await signInAs("admin@meetta.test");
+  const row = t.store.user.find((u) => u.email === "admin@meetta.test");
+  assert.ok(row);
+  row.role = "student";
+  for (const response of [
+    await pagedDepartments("page=1", reads),
+    await detail(),
+  ]) {
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "unauthorized" });
+  }
+  assert.deepEqual(reads, []);
+});
+
+test("departments/[id]: the department and its links; 404 for a bad or unknown id", async () => {
+  await signInAs("admin@meetta.test");
+  const body = {
+    department: { id: "dep-1", name: "Nursing" },
+    links: [
+      {
+        offeringId: "up-1",
+        universityId: "7",
+        universityName: "Busan University",
+        routeId: "d4",
+        routeName: "D-4 Language",
+        degree: "bachelor",
+        programType: { id: "caregiver", nameEn: "Caregiver", nameMm: null },
+        version: 4,
+        retired: false,
+        inUse: true,
+      },
+    ],
+  };
+  const get = (id: string) =>
+    routes.departmentResponse(id, {
+      getStaff,
+      getDepartment: (departmentId) =>
+        departmentId === "dep-1"
+          ? Promise.resolve(body)
+          : departments.getDepartment(departmentId, async () => []),
+    });
+  const ok = await get("dep-1");
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), body);
+  for (const id of ["dep-9", "dep 1", ""]) {
+    const missing = await get(id);
+    assert.equal(missing.status, 404, id);
+    assert.deepEqual(await missing.json(), { error: "not_found" });
+  }
+});
+
+test("departments/[id]/offerings?universityId: staff only (401 before any read); the picker's offerings; 404 for a missing, bad or unknown id", async () => {
+  const reads: unknown[] = [];
+  const offering = {
+    offeringId: "a-care-caregiver",
+    routeId: "d4",
+    routeName: "D-4 Language",
+    degree: null,
+    programType: null,
+    version: 3,
+    departmentCount: 2,
+    linked: false,
+  };
+  const get = (id: string, params: string) =>
+    routes.departmentOfferingsResponse(id, new URLSearchParams(params), {
+      getStaff,
+      listDepartmentOfferings: async (departmentId, universityId) => {
+        reads.push([departmentId, universityId]);
+        return departmentId === "dep-1" && universityId === BigInt(7)
+          ? { offerings: [offering] }
+          : null;
+      },
+    });
+  assert.equal((await get("dep-1", "universityId=7")).status, 401);
+  await signInAs("admin@meetta.test");
+  const row = t.store.user.find((u) => u.email === "admin@meetta.test");
+  assert.ok(row);
+  row.role = "student";
+  assert.equal((await get("dep-1", "universityId=7")).status, 401);
+  assert.deepEqual(reads, []);
+  row.role = "admin";
+  const ok = await get("dep-1", "universityId=7");
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await ok.json(), { offerings: [offering] });
+  for (const [id, params] of [
+    ["dep-1", ""],
+    ["dep-1", "universityId=abc"],
+    ["dep-1", "universityId=0"],
+    ["dep-9", "universityId=7"],
+    ["dep-1", "universityId=8"],
+  ]) {
+    const missing = await get(id, params);
+    assert.equal(missing.status, 404, `${id} ${params}`);
+    assert.deepEqual(await missing.json(), { error: "not_found" });
+  }
+  // A bad university id never reaches the read.
+  assert.equal(reads.length, 3);
 });
 
 // 17.4: GET /api/universities/[universityId]/history?page=

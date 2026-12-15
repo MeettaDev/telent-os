@@ -21,6 +21,7 @@ export function SelectDropdown({
   describedBy,
   ariaLabel,
   className,
+  wrap,
 }: {
   id?: string;
   value: string;
@@ -34,6 +35,8 @@ export function SelectDropdown({
   ariaLabel?: string;
   /** Extra classes for the input, e.g. a compact height. */
   className?: string;
+  /** Show a long picked label wrapped instead of clipped (see ComboboxDropdown). */
+  wrap?: boolean;
 }) {
   const t = useLocale().dictionary.select;
   return (
@@ -48,6 +51,7 @@ export function SelectDropdown({
       describedBy={describedBy}
       ariaLabel={ariaLabel}
       inputClassName={className}
+      wrap={wrap}
       listLabel={t.listLabel}
       noMatchesLabel={t.noMatches}
       onChange={(next) => {

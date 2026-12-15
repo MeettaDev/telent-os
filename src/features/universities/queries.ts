@@ -109,7 +109,11 @@ export function invalidateUniversity(queryClient: QueryClient, id: string) {
   void queryClient.invalidateQueries({
     queryKey: taskTemplateKeys.catalogOptions(),
   });
-  // A program save may add department names.
+  // A program save may add department names; a closed where-used list drops its old copy.
+  queryClient.removeQueries({
+    queryKey: universityKeys.departments(),
+    type: "inactive",
+  });
   void queryClient.invalidateQueries({
     queryKey: universityKeys.departments(),
   });
@@ -294,11 +298,7 @@ export function useRouteNameRows() {
     refetchOnWindowFocus: true,
     queryKey: universityKeys.routeNames(),
     queryFn: () =>
-      getJson(
-        queryClient,
-        "/api/universities/route-names",
-        routeNamesSchema,
-      ),
+      getJson(queryClient, "/api/universities/route-names", routeNamesSchema),
   });
 }
 

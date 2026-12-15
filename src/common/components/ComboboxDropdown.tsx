@@ -27,6 +27,7 @@ export function ComboboxDropdown({
   listLabel,
   noMatchesLabel,
   inputClassName,
+  wrap,
 }: {
   id: string;
   value: string | undefined;
@@ -43,17 +44,26 @@ export function ComboboxDropdown({
   noMatchesLabel: string;
   /** Extra classes for the input, e.g. a compact height. */
   inputClassName?: string;
+  /**
+   * Opt-in: while the field is idle and has a value, show the whole label wrapped over as many
+   * lines as it needs; the input (label, aria, focus) stays underneath and takes over on focus.
+   */
+  wrap?: boolean;
 }) {
   // null = not typing: the input shows the picked entry.
   const [query, setQuery] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(-1);
   const picked = value ? options.find((o) => o.id === value) : undefined;
-  const shown = query ?? (value ? (picked?.label ?? fallbackLabel) : "");
+  const pickedLabel = value ? (picked?.label ?? fallbackLabel) : "";
+  const shown = query ?? pickedLabel;
   const needle = (query ?? "").trim().toLowerCase();
   const matches = options.filter((o) => o.label.toLowerCase().includes(needle));
   const showList = open && !disabled;
   const listId = `${id}-list`;
+  const showWrapped =
+    !!wrap && !focused && !showList && query === null && !!shown;
 
   function pick(index: number) {
     onChange(matches[index].id);
@@ -85,6 +95,10 @@ export function ComboboxDropdown({
             // Same look as the export button: outline field, chevron on the right.
             className={cn(
               "cursor-pointer rounded-xl border-border pr-10 font-semibold text-primary-hover placeholder:font-normal hover:bg-primary-tint focus:bg-card",
+              // The wrapped label below is the visible text; the input fills the same box.
+              wrap && "absolute inset-0 h-full",
+              showWrapped &&
+                "text-transparent caret-foreground forced-colors:text-foreground",
               inputClassName,
             )}
             value={shown}
@@ -94,8 +108,12 @@ export function ComboboxDropdown({
               setActive(-1);
               if (event.target.value === "") onChange(undefined);
             }}
-            onFocus={() => setOpen(true)}
+            onFocus={() => {
+              setFocused(true);
+              setOpen(true);
+            }}
             onBlur={() => {
+              setFocused(false);
               setQuery(null);
               setOpen(false);
               setActive(-1);
@@ -122,6 +140,20 @@ export function ComboboxDropdown({
               }
             }}
           />
+          {wrap && (
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none relative min-h-10 border border-transparent px-4 py-2 pr-10 text-base font-semibold whitespace-normal text-primary-hover wrap-anywhere",
+                // Keeps the height when hidden; forced colors show the real input text instead.
+                !showWrapped && "invisible",
+                "forced-colors:invisible",
+                disabled && "opacity-50",
+              )}
+            >
+              {pickedLabel || placeholder}
+            </div>
+          )}
           <ChevronDown
             aria-hidden="true"
             className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"

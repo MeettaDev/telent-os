@@ -17,6 +17,7 @@ import {
   PanelLeftOpen,
   Route,
   Settings,
+  Shapes,
   ShieldCheck,
   UsersRound,
   X,
@@ -57,6 +58,7 @@ const items = [
     href: "/universities",
     icon: Landmark,
   },
+  { key: "departments", href: "/departments", icon: Shapes },
   { key: "employers", href: "/employers", icon: Building2 },
   { key: "topikCalendar", href: "/topik-calendar", icon: CalendarRange },
   {

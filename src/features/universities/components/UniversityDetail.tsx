@@ -3,7 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, MoreHorizontal, Plus } from "lucide-react";
+import { ExternalLink, Lock, MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
@@ -380,13 +380,15 @@ export function UniversityDetail({ id }: { id: string }) {
   const { programs } = university;
   const live = programs.filter((p) => !p.retiredAt);
   // "Route · Degree" (degree left out when unset): offerings of one route stay apart.
-  const offeringTitle = (program: CatalogProgram) =>
-    [
-      routeName(program.routeId),
-      program.degree ? label(t.degrees, program.degree) : null,
-    ]
+  const offeringTitle = (program: CatalogProgram) => {
+    const route = routeName(program.routeId);
+    const degree = program.degree ? label(t.degrees, program.degree) : null;
+    // A route named "… associate degree" already says its degree.
+    const named = degree && route.toLowerCase().includes(degree.toLowerCase());
+    return [route, degree && !named ? degree : null]
       .filter(Boolean)
       .join(" · ");
+  };
   const programTypeName = (type: CatalogProgram["programType"]) =>
     type ? programName(type, locale) : null;
   const visaCode = (program: CatalogProgram) =>
@@ -508,7 +510,12 @@ export function UniversityDetail({ id }: { id: string }) {
   }
 
   const programDetails = (program: CatalogProgram) => [
-    [t.program.departments, program.departments.join(", ")],
+    [d.lengthLabel, program.length ?? ""],
+    [d.seatsLabel, program.seats === null ? "" : String(program.seats)],
+    [
+      d.studentsLabel,
+      program.studentCount === 0 ? "" : String(program.studentCount),
+    ],
     [
       t.program.fields,
       program.fields
@@ -612,106 +619,133 @@ export function UniversityDetail({ id }: { id: string }) {
                     <li
                       key={program.id}
                       className={cn(
-                        "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 py-4 first:pt-2 last:pb-1 md:grid-cols-[minmax(0,1fr)_7rem_6rem_7rem_auto]",
+                        "space-y-2 py-4 first:pt-2 last:pb-1",
                         retired && "text-muted-foreground",
                       )}
                     >
-                      <div className="min-w-0">
-                        <p className="font-semibold leading-5 text-foreground wrap-anywhere">
-                          {offeringTitle(program)}
-                        </p>
-                        <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
-                          {[programTypeName(program.programType), visa]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
-                          {retired && (
-                            <Badge variant="secondary" className="text-xs">
-                              {t.retired}
-                            </Badge>
-                          )}
-                          {!program.confirmed && (
-                            <Badge variant="destructive" className="text-xs">
-                              {t.needsCheck}
-                            </Badge>
-                          )}
-                          {program.fields.length === 0 && (
-                            <Badge variant="warning" className="text-xs">
-                              {t.allFields}
-                            </Badge>
-                          )}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold leading-5 text-foreground wrap-anywhere">
+                            {offeringTitle(program)}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                            {[programTypeName(program.programType), visa].some(
+                              Boolean,
+                            ) && (
+                              <span className="text-sm text-muted-foreground wrap-anywhere">
+                                {[programTypeName(program.programType), visa]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            )}
+                            {retired && (
+                              <Badge variant="secondary" className="text-xs">
+                                {t.retired}
+                              </Badge>
+                            )}
+                            {!program.confirmed && (
+                              <Badge variant="destructive" className="text-xs">
+                                {t.needsCheck}
+                              </Badge>
+                            )}
+                            {program.fields.length === 0 && (
+                              <Badge variant="warning" className="text-xs">
+                                {t.allFields}
+                              </Badge>
+                            )}
+                          </div>
                         </div>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`${t.programColumns.actions}: ${offeringTitle(program)}`}
+                              className="shrink-0"
+                            >
+                              <MoreHorizontal aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                setEditing(program);
+                                setProgramOpen(true);
+                              }}
+                            >
+                              {t.edit}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={busyId !== null}
+                              onSelect={() =>
+                                retired
+                                  ? void setRetired(program, false)
+                                  : (setRetiring(program), setRetireOpen(true))
+                              }
+                            >
+                              {retired ? t.retire.restore : t.retire.action}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`${t.programColumns.actions}: ${offeringTitle(program)}`}
-                            className="md:order-last"
-                          >
-                            <MoreHorizontal aria-hidden="true" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setEditing(program);
-                              setProgramOpen(true);
-                            }}
-                          >
-                            {t.edit}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={busyId !== null}
-                            onSelect={() =>
-                              retired
-                                ? void setRetired(program, false)
-                                : (setRetiring(program), setRetireOpen(true))
-                            }
-                          >
-                            {retired ? t.retire.restore : t.retire.action}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      <div className="col-span-2 flex flex-wrap gap-x-5 gap-y-1 text-sm font-medium md:contents">
-                        <span className="md:self-center">
-                          {[visa, program.length].filter(Boolean).join(" · ") ||
-                            "—"}
-                        </span>
-                        <span className="md:self-center">
-                          {program.seats === null
-                            ? "—"
-                            : d.seats.replace("{n}", String(program.seats))}
-                        </span>
-                        <span className="md:self-center md:text-end">
-                          {program.studentCount === 0
-                            ? "—"
-                            : (program.studentCount === 1
-                                ? d.oneStudent
-                                : d.students
-                              ).replace("{n}", String(program.studentCount))}
-                        </span>
-                      </div>
-                      <details className="group col-span-full text-sm">
-                        <summary className="inline-flex cursor-pointer select-none rounded-sm text-xs font-semibold text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                          {d.details}
-                        </summary>
-                        <dl className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-                          {programDetails(program).map(([name, value]) => (
-                            <div key={name} className="min-w-0">
-                              <dt className="text-xs font-semibold text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {program.departments.length === 0 ? (
+                          <span className="text-sm text-muted-foreground">
+                            {d.noDepartments}
+                          </span>
+                        ) : (
+                          program.departments.map((name) => {
+                            const inUse = program.departmentsInUse.some(
+                              (n) =>
+                                n.trim().toLowerCase() ===
+                                name.trim().toLowerCase(),
+                            );
+                            return (
+                              <Badge
+                                key={name}
+                                variant="secondary"
+                                className="max-w-full gap-1 text-xs font-medium wrap-anywhere whitespace-normal"
+                                title={
+                                  inUse ? t.departmentPicker.locked : undefined
+                                }
+                              >
+                                {inUse && (
+                                  <Lock
+                                    aria-hidden="true"
+                                    className="size-3 shrink-0"
+                                  />
+                                )}
                                 {name}
-                              </dt>
-                              <dd className="wrap-anywhere text-foreground">
-                                {value || "—"}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </details>
+                                {inUse && (
+                                  <span className="sr-only">
+                                    {t.departmentPicker.locked}
+                                  </span>
+                                )}
+                              </Badge>
+                            );
+                          })
+                        )}
+                      </div>
+                      <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+                        {programDetails(program).map(([name, value]) => (
+                          <div key={name} className="min-w-0">
+                            <dt className="text-xs font-semibold text-muted-foreground">
+                              {name}
+                            </dt>
+                            <dd
+                              className={cn(
+                                "wrap-anywhere",
+                                value
+                                  ? "text-foreground"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              {value || "—"}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
                     </li>
                   );
                 })}

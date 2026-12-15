@@ -253,13 +253,14 @@ async function writePlan(run: RunSql, plan: ImportPlan, userId: number) {
       for (const name of p.departments)
         if (!departmentNames.has(name.toLowerCase()))
           departmentNames.set(name.toLowerCase(), name);
+    // 26.5: a random id, not one from the name: a renamed department keeps its old name's id.
     await run(sql`
       INSERT INTO departments (id, name)
-      SELECT 'dep-' || left(encode(sha256(convert_to(w.name, 'UTF8')), 'hex'), 16), w.name
+      SELECT 'dep-' || left(md5(gen_random_uuid()::text), 16), w.name
       FROM unnest(${[...departmentNames.values()]}::text[]) AS w(name)
       WHERE NOT EXISTS (SELECT 1 FROM departments d WHERE lower(d.name) = lower(w.name))`);
 
-    // 6. Department links, ids as the import makes them; every pair must land.
+    // 6. Department links (random ids); every pair must land.
     const linkPrograms = programs.flatMap((p, i) =>
       p.departments.map(() => ids[i]),
     );
@@ -268,11 +269,12 @@ async function writePlan(run: RunSql, plan: ImportPlan, userId: number) {
       await run(sql`
         WITH linked AS (
           INSERT INTO university_program_departments (id, university_program_id, department_id)
-          SELECT 'upd-' || left(encode(sha256(convert_to(w.program_id, 'UTF8') || '\\x00'::bytea
-              || convert_to(d.name, 'UTF8')), 'hex'), 16), w.program_id, d.id
+          -- 26.5: a random id, not one from the name; only the (offering, department) pair conflicts.
+          SELECT 'upd-' || left(md5(gen_random_uuid()::text), 16), w.program_id, d.id
           FROM unnest(${linkPrograms}::text[], ${linkNames}::text[]) AS w(program_id, name)
             CROSS JOIN LATERAL (SELECT d.id, d.name FROM departments d
               WHERE lower(d.name) = lower(w.name) ORDER BY d.id LIMIT 1) d
+          ON CONFLICT (university_program_id, department_id) DO NOTHING
           RETURNING 1
         )
         SELECT count(*)::int AS n FROM linked`),

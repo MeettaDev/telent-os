@@ -1109,6 +1109,22 @@ test("every save, retire and restore statement writes its history row in the sam
   assert.match(statements[2], /pg_advisory_xact_lock/);
   assert.doesNotMatch(statements[2], /INSERT|UPDATE|DELETE/);
   statements.splice(2, 1);
+  // 26.5: a renamed department keeps its id, so a new department's id never derives from its name.
+  assert.match(
+    statements[2],
+    /INSERT INTO departments \(id, name\)\s+SELECT 'dep-' \|\| left\(md5\(gen_random_uuid\(\)::text\), 16\), name/,
+  );
+  // 26.5: link ids are random too, and only the real (offering, department) pair is a conflict, so
+  // a renamed department's old-name link id can never swallow a new link to another department.
+  assert.match(
+    statements[2],
+    /INSERT INTO university_program_departments \(id, university_program_id, department_id\)\s+SELECT 'upd-' \|\| left\(md5\(gen_random_uuid\(\)::text\), 16\), s\.id, d\.id/,
+  );
+  assert.match(
+    statements[2],
+    /ON CONFLICT \(university_program_id, department_id\) DO NOTHING/,
+  );
+  assert.doesNotMatch(statements[2], /sha256/);
   for (const text of statements) {
     assert.equal(
       text.match(/INSERT INTO university_histories/g)?.length,

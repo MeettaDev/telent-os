@@ -111,7 +111,7 @@ export const DepartmentCombobox = forwardRef<HTMLInputElement, Props>(
             aria-invalid={invalid}
             aria-describedby={describedBy}
             autoComplete="off"
-            maxLength={120}
+            maxLength={160}
             placeholder={placeholder}
             value={value}
             onChange={(event) => {

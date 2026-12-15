@@ -577,6 +577,64 @@ export type SetRouteProgramResult =
   | { ok: false; code: "ROUTE_CHANGED"; current: ProgramRef | null }
   | { ok: false; code: "PROGRAM_INACTIVE" | "NOT_FOUND" | "INVALID" };
 
+// 26.5 Departments page. departments is (id text, name varchar(160) UNIQUE), no version: rename and
+// delete compare on the name the client saw. Response shapes live in src/lib/server/departments.ts.
+/** GET /api/universities/departments?page&pageSize&q: bad values fall back to the defaults. */
+export const departmentPageQuerySchema = z.object({
+  ...pageQuery,
+  q: z.string().max(100).catch(""),
+});
+/** departments.id ("dep-" + hex today); anything else is not a department. */
+export const DEPARTMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
+const departmentId = z.string().regex(DEPARTMENT_ID_PATTERN);
+/**
+ * Control characters (CR/LF and tab included), the Unicode line and paragraph separators, and format
+ * characters (\p{Cf}: bidi overrides and isolates, zero-width space, BOM, soft hyphen) except ZWNJ
+ * U+200C and ZWJ U+200D, which Myanmar text needs. No g flag.
+ */
+const DEPARTMENT_NAME_FORBIDDEN =
+  /[\p{Cc}\u2028\u2029]|(?![\u200C\u200D])\p{Cf}/u;
+const departmentName = z
+  .string()
+  .transform((value) => value.normalize("NFC").trim())
+  .pipe(
+    z
+      .string()
+      .min(1)
+      .max(160)
+      .refine((value) => !DEPARTMENT_NAME_FORBIDDEN.test(value)),
+  );
+/** The stored name the client saw, compared exactly. */
+const expectedDepartmentName = z.string().min(1).max(160);
+export const createDepartmentInputSchema = z.object({ name: departmentName });
+export const renameDepartmentInputSchema = z.object({
+  id: departmentId,
+  expectedName: expectedDepartmentName,
+  name: departmentName,
+});
+export const deleteDepartmentInputSchema = z.object({
+  id: departmentId,
+  expectedName: expectedDepartmentName,
+});
+export type DepartmentPageQuery = z.infer<typeof departmentPageQuerySchema>;
+export type CreateDepartmentInput = z.input<typeof createDepartmentInputSchema>;
+export type RenameDepartmentInput = z.input<typeof renameDepartmentInputSchema>;
+export type DeleteDepartmentInput = z.input<typeof deleteDepartmentInputSchema>;
+export type DepartmentRef = { id: string; name: string };
+/** STALE: the department's name is no longer expectedName; current is what it is now. */
+type DepartmentStale = { ok: false; code: "STALE"; current: DepartmentRef };
+export type CreateDepartmentResult =
+  | { ok: true; department: DepartmentRef }
+  | { ok: false; code: "DUPLICATE_NAME" | "INVALID" };
+export type RenameDepartmentResult =
+  | { ok: true; department: DepartmentRef }
+  | DepartmentStale
+  | { ok: false; code: "DUPLICATE_NAME" | "NOT_FOUND" | "INVALID" };
+export type DeleteDepartmentResult =
+  | { ok: true }
+  | DepartmentStale
+  | { ok: false; code: "IN_USE" | "NOT_FOUND" | "INVALID" };
+
 // 17.3 university and program editing. Names are trimmed; other text is stored as typed,
 // and text that is only spaces counts as empty (null).
 
@@ -672,7 +730,8 @@ export const programInputSchema = z.object({
   degree: z.enum(degreeCodes).nullable(),
   /** Free text; each links to a departments row by name (any case) or creates one. */
   departments: z
-    .array(name(120))
+    // 26.5: the Departments page's rule (departments.name is varchar(160)).
+    .array(departmentName)
     .max(20)
     .transform((list) =>
       list.filter(
@@ -726,6 +785,35 @@ export const retireProgramInputSchema = z.object({
   id: idText,
   expectedVersion: version,
 });
+
+// 26.5: link or unlink one department and one offering from the Departments page, at the offering's
+// version (the same version the offering dialog saves at).
+export const linkDepartmentInputSchema = z.object({
+  departmentId,
+  /** The department's name as the client saw it; STALE when it changed. */
+  expectedName: expectedDepartmentName,
+  offeringId: idText,
+  expectedVersion: version,
+});
+export const unlinkDepartmentInputSchema = z.object({
+  departmentId,
+  offeringId: idText,
+  expectedVersion: version,
+});
+/** GET /api/universities/departments/[id]/offerings?universityId: required; anything else is a 404. */
+export const departmentOfferingsQuerySchema = z.object({ universityId });
+export type LinkDepartmentInput = z.input<typeof linkDepartmentInputSchema>;
+export type UnlinkDepartmentInput = z.input<typeof unlinkDepartmentInputSchema>;
+/** STALE: the offering's version or the department's name changed; refetch and try again. */
+export type LinkDepartmentResult =
+  | { ok: true; version: number }
+  | {
+      ok: false;
+      code: "STALE" | "NOT_FOUND" | "ALREADY_LINKED" | "LIMIT" | "INVALID";
+    };
+export type UnlinkDepartmentResult =
+  | { ok: true; version: number }
+  | { ok: false; code: "STALE" | "NOT_FOUND" | "IN_USE" | "INVALID" };
 
 /** GET /api/universities/[universityId]/history?page: 10 rows a page, bad page → 1. */
 export const HISTORY_PAGE_SIZE = 10;
