@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Sidebar: items in titled groups
+
+- `AppSidebar.tsx`: nav items in four flat groups (no dropdowns): the daily pages untitled (Today, Students, Inbox, Consultations, Announcements), then Catalog (Programs, Routes, Universities, Departments, Employers, TOPIK calendar), Content (Task templates, Guides, Templates) and Team (Staffs). Each title is small muted text with a line under it; collapsed, a plain line separates the groups. Titles in `sidebar.groups` (en, my); each titled group is a labelled `role="group"`.
+- Checks: typecheck, lint, common tests 2/2. Signed in at 1280×900 (expanded and collapsed, all items fit), Myanmar dark, and the 375 drawer.
+
 ## 2026-12-15 — 29.1 University campus photo (admin)
 
 - Schema (SQL applied by hand, meetta-v3 `docs/sql/29.1-university-photo.sql`): `universities.photo_key`, `photo_updated_at`, `photo_updated_by` with CHECKs on the key format and the stamps; `prisma/schema.prisma` pulled (University and users photo lines only in this commit).

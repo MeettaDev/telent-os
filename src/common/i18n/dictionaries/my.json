@@ -83,6 +83,11 @@
     }
   },
   "sidebar": {
+    "groups": {
+      "catalog": "ပရိုဂရမ်နှင့် ကျောင်းများ",
+      "content": "အကြောင်းအရာများ",
+      "team": "အဖွဲ့"
+    },
     "workspace": "အကြံပေး Workspace",
     "students": "ကျောင်းသားများ",
     "consultations": "တိုင်ပင်ဆွေးနွေးမှုများ",

@@ -41,34 +41,41 @@ import { cn } from "@/lib/utils";
 import type { Dashboard } from "@/features/dashboard/types";
 import { useDashboard } from "@/features/dashboard/queries";
 
-const items = [
-  { key: "today", href: "/", icon: CalendarDays },
-  { key: "students", href: "/students", icon: UsersRound },
-  { key: "inbox", href: "/inbox", icon: MessageCircle },
-  { key: "announcements", href: "/announcements", icon: Megaphone },
+// Groups show a small title and a line, never a dropdown; the first group has no title.
+const groups = [
   {
-    key: "consultations",
-    href: "/consultations",
-    icon: CalendarCheck,
+    title: null,
+    items: [
+      { key: "today", href: "/", icon: CalendarDays },
+      { key: "students", href: "/students", icon: UsersRound },
+      { key: "inbox", href: "/inbox", icon: MessageCircle },
+      { key: "consultations", href: "/consultations", icon: CalendarCheck },
+      { key: "announcements", href: "/announcements", icon: Megaphone },
+    ],
   },
-  { key: "programs", href: "/programs", icon: GraduationCap },
-  { key: "routes", href: "/routes", icon: Route },
   {
-    key: "universities",
-    href: "/universities",
-    icon: Landmark,
+    title: "catalog",
+    items: [
+      { key: "programs", href: "/programs", icon: GraduationCap },
+      { key: "routes", href: "/routes", icon: Route },
+      { key: "universities", href: "/universities", icon: Landmark },
+      { key: "departments", href: "/departments", icon: Shapes },
+      { key: "employers", href: "/employers", icon: Building2 },
+      { key: "topikCalendar", href: "/topik-calendar", icon: CalendarRange },
+    ],
   },
-  { key: "departments", href: "/departments", icon: Shapes },
-  { key: "employers", href: "/employers", icon: Building2 },
-  { key: "topikCalendar", href: "/topik-calendar", icon: CalendarRange },
   {
-    key: "taskTemplates",
-    href: "/task-templates",
-    icon: ListChecks,
+    title: "content",
+    items: [
+      { key: "taskTemplates", href: "/task-templates", icon: ListChecks },
+      { key: "guides", href: "/guides", icon: BookOpen },
+      { key: "templates", href: "/templates", icon: FileText },
+    ],
   },
-  { key: "guides", href: "/guides", icon: BookOpen },
-  { key: "templates", href: "/templates", icon: FileText },
-  { key: "staff", href: "/staffs", icon: ShieldCheck },
+  {
+    title: "team",
+    items: [{ key: "staff", href: "/staffs", icon: ShieldCheck }],
+  },
 ] as const;
 
 const countKeys = {
@@ -159,66 +166,86 @@ function SidebarContent({
       </div>
       <nav
         aria-label={dictionary.sidebar.workspace}
-        className="mt-3 flex-1 space-y-0.5 overflow-y-auto"
+        className="mt-3 flex-1 overflow-y-auto"
       >
-        {items.map(({ key, href, icon: Icon }) => {
-          const active =
-            pathname === href ||
-            (href !== "/" && pathname.startsWith(`${href}/`)) ||
-            (key === "inbox" && pathname === "/messages");
-          const countKey =
-            key in countKeys ? countKeys[key as keyof typeof countKeys] : null;
-          const count = (countKey && counts?.[countKey]) || 0;
-          const label = dictionary.sidebar[key];
-          const labelWithCount = count > 0 ? `${label} · ${count}` : label;
-          return (
-            <Link
-              key={key}
-              href={href}
-              onClick={closeMobileSidebar}
-              aria-current={active ? "page" : undefined}
-              aria-label={collapsed || count > 0 ? labelWithCount : undefined}
-              title={collapsed ? labelWithCount : undefined}
-              className={cn(
-                "relative flex min-h-9 items-center gap-2.5 rounded-full py-2 text-sm font-medium transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                "px-[13px]",
-                active
-                  ? "bg-primary-tint font-semibold text-primary-hover"
-                  : "text-foreground/80 hover:bg-muted",
-              )}
-            >
-              <Icon
+        {groups.map((group) => (
+          <div
+            key={group.title ?? "main"}
+            role={group.title ? "group" : undefined}
+            aria-label={group.title ? dictionary.sidebar.groups[group.title] : undefined}
+            className={cn("space-y-0.5", group.title && "mt-2.5", group.title && collapsed && "mx-2 border-t pt-2.5")}
+          >
+            {group.title && !collapsed && (
+              <p
                 aria-hidden="true"
                 className={cn(
-                  "size-[18px] shrink-0",
-                  !active && "text-muted-foreground",
+                  "mx-[13px] mb-1 border-b pb-1 text-[11px] font-semibold leading-4 text-muted-foreground",
+                  locale !== "my" && "uppercase tracking-wider",
                 )}
-                strokeWidth={1.8}
-              />
-              {!collapsed && (
-                <span
-                  className={cn("min-w-0 flex-1", locale === "my" && "text-sm")}
+              >
+                {dictionary.sidebar.groups[group.title]}
+              </p>
+            )}
+            {group.items.map(({ key, href, icon: Icon }) => {
+              const active =
+                pathname === href ||
+                (href !== "/" && pathname.startsWith(`${href}/`)) ||
+                (key === "inbox" && pathname === "/messages");
+              const countKey =
+                key in countKeys ? countKeys[key as keyof typeof countKeys] : null;
+              const count = (countKey && counts?.[countKey]) || 0;
+              const label = dictionary.sidebar[key];
+              const labelWithCount = count > 0 ? `${label} · ${count}` : label;
+              return (
+                <Link
+                  key={key}
+                  href={href}
+                  onClick={closeMobileSidebar}
+                  aria-current={active ? "page" : undefined}
+                  aria-label={collapsed || count > 0 ? labelWithCount : undefined}
+                  title={collapsed ? labelWithCount : undefined}
+                  className={cn(
+                    "relative flex min-h-9 items-center gap-2.5 rounded-full py-2 text-sm font-medium transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "px-[13px]",
+                    active
+                      ? "bg-primary-tint font-semibold text-primary-hover"
+                      : "text-foreground/80 hover:bg-muted",
+                  )}
                 >
-                  {label}
-                </span>
-              )}
-              {count > 0 &&
-                (collapsed ? (
-                  <span
+                  <Icon
                     aria-hidden="true"
-                    className="absolute right-2.5 top-2 size-2 rounded-full bg-primary ring-2 ring-card"
+                    className={cn(
+                      "size-[18px] shrink-0",
+                      !active && "text-muted-foreground",
+                    )}
+                    strokeWidth={1.8}
                   />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="ml-auto min-w-5 shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-primary-foreground"
-                  >
-                    {count > 99 ? "99+" : count}
-                  </span>
-                ))}
-            </Link>
-          );
-        })}
+                  {!collapsed && (
+                    <span
+                      className={cn("min-w-0 flex-1", locale === "my" && "text-sm")}
+                    >
+                      {label}
+                    </span>
+                  )}
+                  {count > 0 &&
+                    (collapsed ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-2.5 top-2 size-2 rounded-full bg-primary ring-2 ring-card"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="ml-auto min-w-5 shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums text-primary-foreground"
+                      >
+                        {count > 99 ? "99+" : count}
+                      </span>
+                    ))}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </nav>
       <div className="space-y-2 pt-3">
         <NotificationBell collapsed={collapsed} mobile={mobile} onNavigate={closeMobileSidebar} />

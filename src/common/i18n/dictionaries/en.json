@@ -83,6 +83,11 @@
     }
   },
   "sidebar": {
+    "groups": {
+      "catalog": "Catalog",
+      "content": "Content",
+      "team": "Team"
+    },
     "workspace": "Counselor workspace",
     "students": "Students",
     "consultations": "Consultations",
