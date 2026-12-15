@@ -7,12 +7,18 @@ Add one short entry after each completed feature: where it changed, what works, 
 - User: reacting to a waiting student's message should take the thread out of Waiting. The thread read now carries each message's reactions (Stream's latest 10, who and when; every user's, so safe in the shared 30 s cache), and a staff reaction made after the student's newest message answers it, like a staff-caused event. The student's own reaction, a reaction made before the newest message, or one on a deleted message does not. Staff reaction events (new, updated, deleted) refresh the thread list live. Same rule feeds the bell and Today's Chat replies.
 - Files: `chat-model.ts`, `inbox.ts`, `thread-list-events.ts` and their tests. Checks: typecheck, lint on the files, inbox and thread-list tests pass (full suite: 5 area 27.1 failures from another session's uncommitted work). Not checked signed in. No data changed.
 
+## 2026-12-15 — Checklist page: long-term progress (small fix)
+
+- User: the student's Documents checklist showed TOPIK and Bank balance only as "Current". `ChecklistTaskList.tsx` now shows "{done} of {total} done · <current step>" under the status of a long-term task (same `taskGroup` rule and `stepsDone` copy as the stage card).
+- Checked signed in on student 1285 (TOPIK 3 of 5 · Get your score; Bank balance 0 of 5 · Make a savings plan). Lint clean; typecheck's one error is in `inbox.test.ts`, another session's uncommitted edit. No data changed.
+- Next (user's ask, needs a grill): staff enter long-term data for a student, and a "Skip for now" status so University application opens while TOPIK and Bank balance stay open.
+
 ## 2026-12-15 — Area 26 UAT
 
 - uat agent, signed in, on records it created (program `uat26`, route `uat26_route`, two offerings at Ajou Motor College, departments "UAT 26 Dept …"): 8 of 9 steps passed (programs and route connection, grouped route universities, offering create and duplicate refusal, Program select, department add/rename/duplicate/link/unlink/delete, the in-use lock, the stale save after a rename, Myanmar dark at 375). Failed: `/departments` had no sidebar (its folder lacked the workspace `layout.tsx`); fixed and rechecked in en and my, 1280 and the 375 drawer. Also renamed the Routes list's offering count from "Programs" to "Offerings" (en, my).
 - Linked universities modal (user's asks during UAT): renamed from "Where it's used"; small "Link to a university" button on the right; search plus Program, Route and Status filters, Program and Route connected; capped to the viewport.
 - Test data: all UAT rows deleted (2 offerings with their history, link and program-name rows; the department; the route; the program type). 9 routes and 6 program types remain.
-- Found: the real `metro` route has no program (cleared 2026-12-14 09:45 by a staff edit); the 26.1 apply had connected it to Regional visa. Left for the user.
+- Found: the real `metro` route had no program (cleared 2026-12-14 09:45 by a staff edit). Reconnected to program `metro` (Regional visa) per the data sheet's "12 Routes & money" tab (user's call); every route now matches the sheet.
 
 ## 2026-12-15 — Area 26 review fixes
 

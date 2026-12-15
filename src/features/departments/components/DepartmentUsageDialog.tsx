@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { LoaderCircle, Lock, Plus, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -113,6 +114,8 @@ export function DepartmentUsageDialog({
     setRoute("");
     setStatus("");
   };
+  // Toolbar stays in place but is off while loading and when there is nothing to filter.
+  const off = !data || links.length === 0;
   const searching = input.trim().normalize("NFC") !== q;
   const departmentName = data?.department.name ?? name;
   const where = (link: DepartmentLink) =>
@@ -128,9 +131,10 @@ export function DepartmentUsageDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         closeLabel={t.close}
-        className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-5xl flex-col overflow-hidden"
+        // A fixed frame: loading, empty, filtered and the link form all render inside it, so it never resizes.
+        className="flex h-[90dvh] w-[calc(100vw-2rem)] max-w-5xl flex-col overflow-hidden p-5 sm:h-[min(40rem,90dvh)]"
       >
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 pe-8">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 pe-8">
           <div className="min-w-0 flex-1 basis-60">
             <DialogTitle>{linking ? t.linkTitle : t.usageTitle}</DialogTitle>
             <DialogDescription>
@@ -140,12 +144,13 @@ export function DepartmentUsageDialog({
               )}
             </DialogDescription>
           </div>
-          {data && !linking && (
+          {!linking && !error && (
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="shrink-0"
+              disabled={!data}
               onClick={() => setLinking(true)}
             >
               <Plus aria-hidden="true" />
@@ -153,8 +158,8 @@ export function DepartmentUsageDialog({
             </Button>
           )}
         </div>
-        {data && !linking && links.length > 0 && (
-          <div className="mt-4 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        {!linking && !error && (
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
             <div className="relative min-w-0 sm:w-80">
               <Search
                 aria-hidden="true"
@@ -169,6 +174,7 @@ export function DepartmentUsageDialog({
                 maxLength={100}
                 className="pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
                 placeholder={f.search}
+                disabled={off}
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 aria-busy={searching}
@@ -203,6 +209,7 @@ export function DepartmentUsageDialog({
               <SelectDropdown
                 ariaLabel={f.program}
                 value={program}
+                disabled={off}
                 emptyLabel={f.allPrograms}
                 options={programOptions}
                 onValueChange={(next) => {
@@ -216,6 +223,7 @@ export function DepartmentUsageDialog({
               <SelectDropdown
                 ariaLabel={f.route}
                 value={route}
+                disabled={off}
                 emptyLabel={f.allRoutes}
                 options={routeChoices}
                 onValueChange={(next) => {
@@ -229,6 +237,7 @@ export function DepartmentUsageDialog({
               <SelectDropdown
                 ariaLabel={f.status}
                 value={status}
+                disabled={off}
                 emptyLabel={f.allStatuses}
                 options={statusOptions}
                 onValueChange={setStatus}
@@ -248,7 +257,7 @@ export function DepartmentUsageDialog({
           </div>
         )}
         <div
-          className="-mx-6 mt-5 min-h-0 flex-1 overflow-auto px-6 pb-6"
+          className="-mx-5 mt-3 min-h-0 flex-1 overflow-auto px-5 pb-1"
           aria-busy={!data && !error}
         >
           {data && linking ? (
@@ -257,7 +266,10 @@ export function DepartmentUsageDialog({
               onDone={() => setLinking(false)}
             />
           ) : error ? (
-            <div role="alert" className="space-y-3 text-sm">
+            <div
+              role="alert"
+              className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm"
+            >
               <p className="text-destructive">
                 {gone ? t.errors.gone : t.loadFailed}
               </p>
@@ -273,27 +285,64 @@ export function DepartmentUsageDialog({
               )}
             </div>
           ) : !data ? (
-            <div className="space-y-3" role="status">
-              <span className="sr-only">{t.loadingUsage}</span>
-              {[0, 1, 2].map((row) => (
-                <div
-                  key={row}
-                  className="h-12 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
-                />
-              ))}
+            <div className="overflow-hidden rounded-xl border">
+              <TableSkeleton
+                label={t.loadingUsage}
+                rows={5}
+                compact
+                className="min-w-3xl text-sm [&>thead>tr>th]:px-3 [&>tbody>tr>td]:px-3"
+                columns={[
+                  {
+                    label: t.usageColumns.university,
+                    placeholder: "text",
+                    width: "w-32",
+                  },
+                  {
+                    label: t.usageColumns.route,
+                    placeholder: "text",
+                    width: "w-36",
+                  },
+                  {
+                    label: t.usageColumns.degree,
+                    placeholder: "text",
+                    width: "w-16",
+                  },
+                  {
+                    label: t.usageColumns.visa,
+                    placeholder: "text",
+                    width: "w-10",
+                  },
+                  {
+                    label: t.usageColumns.program,
+                    placeholder: "badge",
+                    width: "w-20",
+                  },
+                  {
+                    label: t.usageColumns.status,
+                    placeholder: "badge",
+                    width: "w-14",
+                  },
+                  {
+                    label: t.usageColumns.actions,
+                    srOnlyLabel: true,
+                    placeholder: "text",
+                    width: "w-10",
+                  },
+                ]}
+              />
             </div>
           ) : links.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
+            <p className="flex h-full items-center justify-center text-center text-sm text-muted-foreground">
               {t.usageEmpty}
             </p>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
+            <p className="flex h-full items-center justify-center text-center text-sm text-muted-foreground">
               {f.noMatch}
             </p>
           ) : (
             <div className="overflow-hidden rounded-xl border">
               <Table
-                className="min-w-3xl text-sm"
+                className="min-w-3xl text-sm [&>thead>tr>th]:px-3 [&>tbody>tr>td]:px-3"
                 aria-label={t.usageTitle}
                 compact
               >
