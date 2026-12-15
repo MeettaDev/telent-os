@@ -6,6 +6,7 @@ import type {
   WorkflowStatus,
 } from "../types/checklist";
 import {
+  canRemind,
   groupStageTasks,
   hasLongTermStep,
   stageDueDates,
@@ -219,5 +220,28 @@ describe("stageDueDates", () => {
   });
   it("is empty without due dates", () => {
     assert.deepEqual(stageDueDates([task("a", "current")]), {});
+  });
+});
+
+describe("canRemind", () => {
+  const sent = {
+    stepKey: "passport-copy:upload",
+    documentId: "passport",
+    attempt: 1,
+    submittedAt: "2026-12-02T10:00:00.000Z",
+    status: "changes_requested" as const,
+    decidedBy: null,
+    decidedAt: null,
+  };
+  it("a To do task with no attempt yet", () => {
+    assert.equal(canRemind(task("a", "current")), true);
+    assert.equal(canRemind(task("a", "changes_requested")), true);
+  });
+  it("not once an attempt exists, nor outside To do", () => {
+    assert.equal(canRemind(task("a", "current", { latestAttempt: sent })), false);
+    assert.equal(canRemind(task("a", "submitted")), false);
+    assert.equal(canRemind(task("a", "locked")), false);
+    assert.equal(canRemind(task("a", "completed")), false);
+    assert.equal(canRemind(task("topik", "current")), false);
   });
 });

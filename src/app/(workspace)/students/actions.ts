@@ -41,6 +41,13 @@ import { createDetailActions, dbDetailStore } from "@/lib/server/student-detail"
 import { createPlanActions } from "@/lib/server/student-plan";
 import { createIntakeActions } from "@/lib/server/student-intake-actions";
 import { getStaff, requireStaff } from "@/lib/server/staff";
+import {
+  createTaskReminderActions,
+  type RemindTaskInput,
+  type RemindTaskResult,
+  type TaskReminderInfoInput,
+  type TaskReminderInfoResult,
+} from "@/lib/server/task-reminders";
 import { chat } from "@/lib/server/chat";
 import {
   setStudentAccountDeactivated,
@@ -49,12 +56,14 @@ import {
 } from "@/lib/server/student-accounts";
 
 export type { DeactivateStudentResult, ReactivateStudentInput, StudentAccountInput };
+export type { RemindTaskInput, RemindTaskResult, TaskReminderInfoInput, TaskReminderInfoResult };
 
 // No staff session returns FORBIDDEN (no redirect); each action re-checks the role.
 const actions = createIntakeActions({ getStaff, studentCreated: (studentId) => chat.studentCreated(studentId) });
 const detailActions = createDetailActions({ getStaff });
 const planActions = createPlanActions({ getStaff });
 const outcomeActions = createOutcomeActions({ getStaff });
+const reminderActions = createTaskReminderActions({ getStaff });
 const runChangeOwner = changeOwnerWith({
   getStaff,
   changeOwner: dbDetailStore.changeOwner,
@@ -149,4 +158,14 @@ export async function declineChangeRequest(
 /** 09.0: withdraw a replacement plan; `{ studentId, expectedPlanVersion }`, staff from the session. */
 export async function withdrawPlanReplacement(input: unknown): Promise<WithdrawPlanReplacementResult> {
   return planActions.withdrawPlanReplacement(input);
+}
+
+/** 27.2: the task's last reminder and the student's Task updates switch, for the Remind dialog. */
+export async function taskReminderInfo(input: TaskReminderInfoInput): Promise<TaskReminderInfoResult> {
+  return reminderActions.taskReminderInfo(input);
+}
+
+/** 27.2: remind the student of a To do task; one requestKey per opened dialog (a retry is one row). */
+export async function remindTask(input: RemindTaskInput): Promise<RemindTaskResult> {
+  return reminderActions.remindTask(input);
 }

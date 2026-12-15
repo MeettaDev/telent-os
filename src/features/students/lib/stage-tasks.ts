@@ -74,6 +74,10 @@ export function taskGroup(task: ChecklistTask): TaskGroup {
   }
 }
 
+/** 27.2: the one To do rule for Remind (the pill and the remindTask action): To do with no attempt yet. */
+export const canRemind = (task: ChecklistTask): boolean =>
+  taskGroup(task) === "todo" && task.latestAttempt === null;
+
 /** The selected stage's tasks as ordered, non-empty groups. */
 export function groupStageTasks(
   tasks: ChecklistTask[],

@@ -1,13 +1,16 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
 import { Check } from "lucide-react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { stageSubtitle, staffTurn } from "@/features/students/components/detail/stage-task-subtitle";
+import { RemindTaskDialog } from "@/features/students/components/detail/RemindTaskDialog";
 import { stageKey } from "@/features/students/lib/detail-labels";
 import {
+  canRemind,
   groupStageTasks,
   type StageTaskGroup,
   type StageTaskRow,
@@ -16,7 +19,6 @@ import {
 import { useStudentChecklist } from "@/features/students/queries";
 import type {
   ChecklistTask,
-  LatestAttempt,
   WorkflowStatus,
 } from "@/features/students/types/checklist";
 import type { JourneyStage } from "@/features/students/types/list";
@@ -109,6 +111,7 @@ function TaskRow({
   task,
   group,
   studentId,
+  studentName,
   stage,
   withAction,
   readOnly,
@@ -117,12 +120,14 @@ function TaskRow({
   task: ChecklistTask | undefined;
   group: TaskGroup;
   studentId: number;
+  studentName: string;
   stage: JourneyStage;
   withAction: boolean;
   readOnly: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const d = dictionary.detailLayout.stage;
+  const [reminding, setReminding] = useState(false);
   const date = (iso: string) =>
     new Intl.DateTimeFormat("en-GB", {
       day: "numeric",
@@ -133,7 +138,7 @@ function TaskRow({
   const attempt = task?.latestAttempt ?? null;
   // The server feeds latestAttempt only from registry review steps, and names the page to open.
   const reviewHref = `/students/${studentId}/review/${attempt?.documentId ?? ""}`;
-  const action = actionFor(group, attempt, readOnly);
+  const action = actionFor(task, readOnly);
   const opensOn = task?.steps.find((step) => step.opensOn)?.opensOn;
   const opensText = opensOn
     ? d.opensOn.replace(
@@ -213,15 +218,25 @@ function TaskRow({
       <p className="order-1 text-sm tabular-nums @xl:order-none">{due}</p>
       {withAction &&
         (action === "remind" ? (
-          <Button
-            type="button"
-            variant="outline"
-            className={actionPill}
-            // Placeholder until reminders exist (user's call): no server call, no toast.
-            onClick={() => console.log("remind clicked", task?.taskKey)}
-          >
-            {d.remind}
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className={actionPill}
+              onClick={() => setReminding(true)}
+            >
+              {d.remind}
+            </Button>
+            {reminding && (
+              <RemindTaskDialog
+                studentId={studentId}
+                studentName={studentName}
+                taskId={row.id}
+                taskTitle={title}
+                onClose={() => setReminding(false)}
+              />
+            )}
+          </>
         ) : action ? (
           <Link
             href={reviewHref}
@@ -250,20 +265,21 @@ function TaskRow({
 
 /** The action pill: Open review (latest attempt sent or sent back), View (approved), Remind (to do, not sent yet). */
 function actionFor(
-  group: TaskGroup,
-  attempt: LatestAttempt | null,
+  task: ChecklistTask | undefined,
   readOnly: boolean,
 ): Action | null {
+  const attempt = task?.latestAttempt ?? null;
   if (attempt)
     return attempt.status === "approved" ? "view" : "openReview";
   // 16.2: Remind is an action on the student; a deactivated student gets none.
-  return group === "todo" && !readOnly ? "remind" : null;
+  return task && canRemind(task) && !readOnly ? "remind" : null;
 }
 
 function Group({
   item,
   taskOf,
   studentId,
+  studentName,
   stage,
   withAction,
   readOnly,
@@ -271,6 +287,7 @@ function Group({
   item: StageTaskGroup;
   taskOf: (row: StageTaskRow) => ChecklistTask | undefined;
   studentId: number;
+  studentName: string;
   stage: JourneyStage;
   withAction: boolean;
   readOnly: boolean;
@@ -291,6 +308,7 @@ function Group({
             task={taskOf(row)}
             group={item.group}
             studentId={studentId}
+            studentName={studentName}
             stage={stage}
             withAction={withAction}
             readOnly={readOnly}
@@ -325,11 +343,7 @@ export function StageTasksCard({
     item.rows.some((row) => {
       const task = taskOf(row);
       return (
-        actionFor(
-          item.group,
-          task?.latestAttempt ?? null,
-          readOnly,
-        ) !== null
+        actionFor(task, readOnly) !== null
       );
     }),
   );
@@ -374,6 +388,7 @@ export function StageTasksCard({
                 item={item}
                 taskOf={taskOf}
                 studentId={studentId}
+                studentName={studentName}
                 stage={stage}
                 withAction={withAction}
                 readOnly={readOnly}

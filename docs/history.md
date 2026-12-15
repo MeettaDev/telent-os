@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — 27.2 Remind (admin)
+
+- The Remind pill on a student's To do task opens `RemindTaskDialog.tsx` (built like Deactivate student): the reminder text with the task title and the student's full name, the last reminder ("Last reminded … by …", Yangon time), a note when the student has Task updates off, Cancel / Send reminder (a `requestKey` per opened dialog, double-click guard). Toasts for sent and each refusal; `NOT_TODO`, `NOT_FOUND` and `STUDENT_DEACTIVATED` reload that student's checklist and detail.
+- Server: `src/lib/server/task-reminders.ts` with the Server Actions `taskReminderInfo` and `remindTask` (`src/app/(workspace)/students/actions.ts`): staff only, strict zod (uuids lowercased), replay first, the task read through the page's active-checklist loader and the shared `canRemind` (also used by the pill), deactivation checked first, title and target from the database (titles cut to 200 with "…"), `INSERT … RETURNING id`, push through the 27.1 sender only for a new row, database errors as `FAILED` with code-only logs.
+- Checks: typecheck, lint (one old warning), 1949 tests (1794 pass, 0 fail), db tests 3/3 rolled back; build passed on a clean copy of HEAD plus these files. Security and edge-cases nothing blocking (small fixes folded in), ui nothing. Signed-in check on student 1286 opened and cancelled only: no reminder was sent during the build (rows can't be deleted). Sent, last-reminder and notifications-off states are checked in the area UAT on UAT 27.
+- Next: area 27 review, then the area UAT.
+
 ## 2026-12-15 — 27.1 Direct pushes (sender)
 
 - New `src/lib/server/student-push.ts` (`pushStudentNotification({ studentId, notificationId, actorId })`, `deferPush`, `storedForPush`), `student-push-text.ts` (English push text per event, Yangon times; `task_reminder` ready for 27.2) and `fcm-send.ts` (batching, limits and code logging shared with announcements, which behave as before). One read: the row by id, student, actor, audience and `notified`, an active student with Task updates on, only that student's live phones; dead tokens deleted; capped at 8 s, scheduled with `after()`, never throws, logs codes and counts only.

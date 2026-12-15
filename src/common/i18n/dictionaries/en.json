@@ -3590,6 +3590,25 @@
       "approvedNoName": "v{n} · approved",
       "notSentYet": "Not sent yet",
       "remind": "Remind",
+      "remindDialog": {
+        "title": "Send a reminder?",
+        "description": "{name} gets a notification: “Reminder: {task} is waiting for you”.",
+        "lastReminder": "Last reminded {date} by {staff}.",
+        "unknownStaff": "a staff member",
+        "notifyOff": "{name} has task notifications off: this adds it to their list without a phone alert.",
+        "cancel": "Cancel",
+        "send": "Send reminder",
+        "sending": "Sending…",
+        "close": "Close",
+        "success": "Reminder sent",
+        "errors": {
+          "NOT_TODO": "{task} isn't waiting on {name} any more.",
+          "NOT_FOUND": "This task is no longer on {name}'s checklist.",
+          "STUDENT_DEACTIVATED": "This student is deactivated.",
+          "FORBIDDEN": "Your session ended. Sign in again.",
+          "failed": "Couldn't send the reminder. Try again."
+        }
+      },
       "view": "View",
       "opensOn": "Opens {date}"
     },

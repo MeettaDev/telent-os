@@ -56,7 +56,9 @@ The step list, the push message, the SQL, the student side and the decisions liv
 
 ### 27.2 Remind
 
-**Base commits:** set when 27.1 commits.
+**Status:** committed 2026-12-15. Security, edge-cases and ui nothing blocking. Live sends, the last-reminder line and the notifications-off note wait for the area UAT on UAT 27.
+
+**Base commits:** meetta-v3 `465111e`, telent-os `3101f38` (`dev`, 2026-12-15). SQL applied 2026-12-15.
 
 #### Who
 
@@ -67,25 +69,25 @@ Active staff (`admin`, `super_admin`) on an active student's page. Every read an
 Built like `DeactivateStudentDialog` (`Dialog`, title, description, `pillActionClass` buttons; same density, both themes, phone width). Opening it creates a `requestKey` (uuid) and reads the task's reminder info.
 
 - **Title:** "Send a reminder?"
-- **Description:** "{first name} gets a notification: “Reminder: {task title} is waiting for you”."
+- **Description:** "{student name} gets a notification: “Reminder: {task title} is waiting for you”."
 - **Last reminder** (only when one exists): "Last reminded {date, time} by {staff name}." (Yangon time, the admin's date format; "by a staff member" when the name can't be read.) No limit: staff can still send.
-- **Task updates off:** "{first name} has task notifications off: this adds it to their list without a phone alert."
+- **Task updates off:** "{student name} has task notifications off: this adds it to their list without a phone alert."
 - **Buttons:** **Cancel**, **Send reminder** (disabled and showing the pending state while sending).
 - **Loading:** the info line shows a skeleton line; **Send reminder** works without it. **Info failed:** the lines are left out; sending still works.
 - **After send:** dialog closes, `toast.success("Reminder sent")`.
-- **Errors (toast.error, dialog closes, the checklist reloads):** `NOT_TODO` "{task title} isn't waiting on {first name} any more."; `NOT_FOUND` "This task is no longer on {first name}'s checklist."; `STUDENT_DEACTIVATED` (the existing code) "This student is deactivated."; `FORBIDDEN` "Your session ended. Sign in again."; anything else "Couldn't send the reminder. Try again." (dialog stays open).
+- **Errors (toast.error, dialog closes; the student's checklist and detail reload on `NOT_TODO`, `NOT_FOUND` and `STUDENT_DEACTIVATED`):** `NOT_TODO` "{task title} isn't waiting on {student name} any more."; `NOT_FOUND` "This task is no longer on {student name}'s checklist."; `STUDENT_DEACTIVATED` (the existing code) "This student is deactivated."; `FORBIDDEN` "Your session ended. Sign in again."; anything else "Couldn't send the reminder. Try again." (dialog stays open).
 - Copy in `en.json` and `my.json` under `detailLayout.stage.remindDialog.*` (ux).
 
 #### Server (`src/lib/server/task-reminders.ts`, Server Actions in `src/features/students/actions`)
 
-- `taskReminderInfo({ studentId, taskId })` → `{ lastAt: string | null, lastByName: string | null, notifyTasks: boolean }`. The latest `task_reminder` row of that student with `payload->>'taskId' = taskId`; staff name read live.
-- `remindTask({ studentId, taskId, requestKey })` (zod `.strict()`: positive int, uuid, uuid) → `{ ok: true } | { ok: false, error: 'NOT_TODO' | 'NOT_FOUND' | 'STUDENT_DEACTIVATED' | 'FORBIDDEN' | 'INVALID' }`.
+- `taskReminderInfo({ studentId, taskId })` → `{ ok: true, lastAt: string | null, lastByName: string | null, notifyTasks: boolean } | { ok: false, error: 'FORBIDDEN' | 'INVALID' | 'FAILED' }` (the wrapper refuses without redirecting). The latest `task_reminder` row of that student with `payload->>'taskId' = taskId`; staff name read live.
+- `remindTask({ studentId, taskId, requestKey })` (zod `.strict()`: positive int, uuid, uuid) → `{ ok: true } | { ok: false, error: 'NOT_TODO' | 'NOT_FOUND' | 'STUDENT_DEACTIVATED' | 'FORBIDDEN' | 'INVALID' | 'FAILED' }` (`FAILED` = any database error).
   - **Replay first:** look up `remind-<requestKey>` for this student. Found with the same `taskId` → `ok`, no push; with another `taskId` → `INVALID`.
   - **One To do rule:** a pure `canRemind(task)` (`taskGroup(task) === 'todo'` and `latestAttempt === null`) in `src/features/students/lib/stage-tasks.ts`, used by both `actionFor` and `remindTask`. The action loads the task through the `student-checklist.ts` loader of the student's **active** checklist (same read as the page), so the server answer matches the pill. Not on the active checklist → `NOT_FOUND`; `canRemind` false → `NOT_TODO`; student deactivated → `STUDENT_DEACTIVATED`.
   - Then `INSERT … ON CONFLICT (student_id, audience, dedupe_key) DO NOTHING RETURNING id`; after commit, push only when a row came back: `pushStudentNotification({ studentId, notificationId, actorId })`.
   - Target: `stageKey` = the task's stage; `stepKey` = its first step that isn't approved, else its first step; left out when the task has no steps (the app opens the stage page).
   - Remind and the student's send landing in the same second can remind a task already sent: accepted (the tap opens the task, shown as Checking).
-  - Title and target come from the database, never from the client.
+  - Title and target come from the database, never from the client. The title is the `{ en, mm }` the page shows (placeholders filled), each cut to 200 characters with "…" so the payload CHECK always passes.
   - Both actions return a refusal result (not `redirect`) when `getStaff()` is null. Every database error becomes the generic "Couldn't send the reminder" result; no database message reaches the client or the log text.
   - A task on an archived journey or an old checklist gives `NOT_FOUND` (db test; the SQL trigger accepts any journey of the student, the action enforces the active checklist).
 

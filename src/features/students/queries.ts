@@ -1,4 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { remindTask, taskReminderInfo } from "@/app/(workspace)/students/actions";
 import type { reviewDocuments, ReviewDocumentId } from "./review-documents";
 import type { Actor } from "./types/student";
 import { staffOptionsSchema } from "./types/create";
@@ -392,5 +393,38 @@ export function useLegalizedReview(
             (fetchStage ? `?stage=${encodeURIComponent(fetchStage)}` : ""),
         ),
       ),
+  });
+}
+
+/** 27.2 Remind: the dialog's reads and send. Server Actions, so no fetch and no `signInAgain`. */
+const remindInfoKey = (id: number, taskId: string) =>
+  [...studentKeys.all, "remindInfo", id, taskId] as const;
+
+/** Last reminder and Task updates state, read each time the dialog opens (`enabled`). */
+export function useTaskReminderInfo(id: number, taskId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: remindInfoKey(id, taskId),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    queryFn: () => taskReminderInfo({ studentId: id, taskId }),
+  });
+}
+
+/** The send; a stale task (NOT_TODO, NOT_FOUND, STUDENT_DEACTIVATED) reloads the checklist. */
+export function useRemindTask(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { taskId: string; requestKey: string }) =>
+      remindTask({ studentId: id, ...input }),
+    onSuccess: (result) => {
+      if (
+        !result.ok &&
+        ["NOT_TODO", "NOT_FOUND", "STUDENT_DEACTIVATED"].includes(result.error)
+      )
+        for (const queryKey of [studentKeys.checklist(id, "active"), studentKeys.detail(id)])
+          void queryClient.invalidateQueries({ queryKey, refetchType: "all" });
+    },
   });
 }
