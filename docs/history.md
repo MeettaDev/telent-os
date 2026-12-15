@@ -20,6 +20,13 @@ Add one short entry after each completed feature: where it changed, what works, 
 - Checked signed in on student 1285 (TOPIK 3 of 5 · Get your score; Bank balance 0 of 5 · Make a savings plan). Lint clean; typecheck's one error is in `inbox.test.ts`, another session's uncommitted edit. No data changed.
 - Next (user's ask, needs a grill): staff enter long-term data for a student, and a "Skip for now" status so University application opens while TOPIK and Bank balance stay open.
 
+## 2026-12-15 — Area 26 accepted, retro
+
+- The user accepted area 26 (Program hierarchy) after the walkthrough.
+- What happened: edge-cases found every blocking finding (3 in 26.5, 1 in the area review: the department-name limit, 120 in the dialog vs 160 on the server); security and ui found none. UAT failed 1 of 9 steps: the new Departments page lacked the workspace `layout.tsx`, which the user had already reported before UAT. The Linked universities modal took 5 rounds of user changes after the build (table, name, link button, search and connected filters, fixed size). A link test wrote to real Bucheon offerings (restored; one `updated_by/at` lost). A production build next to `next dev` crashed `/universities`. The real `metro` route had lost its program (reconnected per the data sheet).
+- Kept: scratchpad clean-copy builds (now the only way to build), rolled-back Postgres tests for risky SQL kept in the repo behind an env flag, UAT writing only to records it creates. Team unchanged.
+- Changed: `docs/grill-checklist.md` adds a block for each new list, modal or page (name, columns, search and connected filters, main action, size and loading, sidebar, with a quick mock); `/build-feature` builds only on a scratchpad copy, adds the rolled-back DB tests, the UAT and build test-record rule, the workspace-shell check on new pages, and "open the screen before asking the user about it"; the `ux` agent checks the shell on every new admin page.
+
 ## 2026-12-15 — Area 26 UAT
 
 - uat agent, signed in, on records it created (program `uat26`, route `uat26_route`, two offerings at Ajou Motor College, departments "UAT 26 Dept …"): 8 of 9 steps passed (programs and route connection, grouped route universities, offering create and duplicate refusal, Program select, department add/rename/duplicate/link/unlink/delete, the in-use lock, the stale save after a rename, Myanmar dark at 375). Failed: `/departments` had no sidebar (its folder lacked the workspace `layout.tsx`); fixed and rechecked in en and my, 1280 and the 375 drawer. Also renamed the Routes list's offering count from "Programs" to "Offerings" (en, my).
