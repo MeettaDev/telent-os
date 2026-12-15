@@ -2583,6 +2583,7 @@
         "NAME_EXISTS_NO_VALUE": "Row {row}: this university already exists. Upload only adds new universities.",
         "DUPLICATE_ROW_NO_VALUE": "Row {row}: a department appears twice for the same university, route and program.",
         "DUPLICATE_PROGRAM": "Row {row}: this program appears twice for the same university and route.",
+        "DUPLICATE_OFFERING": "Row {row}: another program of this university already has this route and degree.",
         "deadlineHint": "Use YYYY-MM-DD, for example 2027-01-15.",
         "NEW_DEPARTMENT": "Row {row}: \"{value}\" is a new department and will be created."
       },

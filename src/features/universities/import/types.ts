@@ -61,6 +61,8 @@ export type ImportIssueCode =
   | "DUPLICATE_ROW"
   /** The same program (university + route + program) again on a row with no department; value: the program. */
   | "DUPLICATE_PROGRAM"
+  /** 26: another program of the same university already has this route and degree; value: the program. */
+  | "DUPLICATE_OFFERING"
   /** The university's facts differ from an earlier row; column: which fact. */
   | "CONFLICTING_FACTS"
   /** A program's own values differ from an earlier row of the same program; column: which value. */

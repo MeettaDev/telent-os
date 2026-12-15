@@ -580,6 +580,28 @@ export function checkImport(
       ),
   );
 
+  // 26.4: one live offering per university, route and degree (no degree counts as one degree), the
+  // rule the offering dialog enforces as DUPLICATE_OFFERING. The import only creates universities,
+  // so a clash can only come from two programs in the file.
+  const offerings = new Set<string>();
+  for (const line of output) {
+    const p = line.first.program;
+    if (!p || line.universityKey === null) continue;
+    const key = [
+      line.universityKey,
+      p.routeId || lower(p.routeText),
+      p.degree ?? "",
+    ].join("\u0000");
+    if (offerings.has(key))
+      line.errors.push({
+        row: line.rows[0],
+        column: "degree",
+        code: "DUPLICATE_OFFERING",
+        value: p.name,
+      });
+    offerings.add(key);
+  }
+
   const plans = new Map<string, ImportPlan[number]>();
   for (const line of output) {
     // The merged program passes the 17.3 rules too (e.g. at most 20 departments); parsed once,

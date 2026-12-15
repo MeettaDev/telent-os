@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Area 26 follow-up: duplicate offerings in the sheet import
+
+- The university sheet import (17.5) refuses two programs of one university on the same route and degree (no degree counts as one degree) with `DUPLICATE_OFFERING` on the second program's first row, column Degree, the same rule the offering dialog enforces (26.4). The import only creates new universities, so a clash can only come from inside the file. Copy in en and my.
+- Tests: new check test; two older tests gave their second program another degree. Typecheck, lint, 1795 tests and the build pass on a clean copy (HEAD plus these paths; other sessions' inbox files were mid-edit).
+
 ## 2026-12-15 — 27.2 Remind (admin)
 
 - The Remind pill on a student's To do task opens `RemindTaskDialog.tsx` (built like Deactivate student): the reminder text with the task title and the student's full name, the last reminder ("Last reminded … by …", Yangon time), a note when the student has Task updates off, Cancel / Send reminder (a `requestKey` per opened dialog, double-click guard). Toasts for sent and each refusal; `NOT_TODO`, `NOT_FOUND` and `STUDENT_DEACTIVATED` reload that student's checklist and detail.

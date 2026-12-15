@@ -231,12 +231,41 @@ test("the same university + route + program + department twice blocks; a repeate
   );
 });
 
+test("26: two programs of one university on the same route and degree block as DUPLICATE_OFFERING", () => {
+  assert.deepEqual(
+    codes(
+      sheet([
+        { ...base, Degree: "associate" },
+        { ...base, Program: "Care Plus", Route: "CARE", Degree: "associate" },
+        { ...base, Program: "Care Bachelor", Degree: "bachelor" },
+      ]),
+    ),
+    [[3, "degree", "DUPLICATE_OFFERING", "Care Plus", null]],
+  );
+  // No degree on both counts as the same degree, as in the offering dialog.
+  assert.deepEqual(
+    codes(sheet([base, { ...base, Program: "Care Plus" }])),
+    [[3, "degree", "DUPLICATE_OFFERING", "Care Plus", null]],
+  );
+  // Another university or another route is fine.
+  assert.deepEqual(
+    codes(
+      sheet([
+        base,
+        { ...base, "University name": "Dasol College", Program: "Care Plus" },
+        { ...base, Program: "Care Plus", Route: "e7m" },
+      ]),
+    ),
+    [],
+  );
+});
+
 test("different university facts on two rows block; different program values block", () => {
   assert.deepEqual(
     codes(
       sheet([
         { ...base, City: "Gwangju" },
-        { ...base, Program: "Other", City: "Busan" },
+        { ...base, Program: "Other", City: "Busan", Degree: "bachelor" },
       ]),
     ),
     [[3, "city", "CONFLICTING_FACTS", "Busan", null]],
@@ -446,7 +475,12 @@ test("names: spaces are collapsed; program names merge any case (first spelling 
     codes(
       sheet([
         base,
-        { ...base, "University name": "HANBIT UNIVERSITY", Program: "Other" },
+        {
+          ...base,
+          "University name": "HANBIT UNIVERSITY",
+          Program: "Other",
+          Degree: "bachelor",
+        },
       ]),
     ),
     [[3, "universityName", "CONFLICTING_FACTS", "HANBIT UNIVERSITY", null]],
