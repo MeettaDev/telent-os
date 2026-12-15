@@ -53,4 +53,4 @@ export function programName(
   return (locale === "my" && program.nameMm?.trim()) || program.nameEn;
 }
 
-export const PROGRAM_CODE_PATTERN = /^[A-Za-z0-9_-]{1,30}$/;
+/** The one program-code pattern lives in catalog-schemas (PROGRAM_TYPE_CODE_PATTERN); this name stays for the form. */

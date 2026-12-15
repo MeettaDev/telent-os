@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { PageSize } from "@/common/components/Pagination";
-import { departmentPageQuerySchema } from "@/features/universities/catalog-schemas";
+import {
+  DEPARTMENT_NAME_FORBIDDEN,
+  MAX_DEPARTMENT_NAME,
+  departmentPageQuerySchema,
+  programRefSchema,
+} from "@/features/universities/catalog-schemas";
 
 /** 26.5 response shapes of GET /api/universities/departments (paged) and /[id] (the contract in docs/features/26). */
 export const departmentRowSchema = z.object({
@@ -32,14 +37,9 @@ export const departmentLinksSchema = z.object({
       universityName: z.string(),
       routeId: z.coerce.string().nullable(),
       routeName: z.string().nullable(),
-      programType: z
-        .object({
-          id: z.string(),
-          nameEn: z.string(),
-          nameMm: z.string().nullable(),
-        })
-        .nullable(),
+      programType: programRefSchema,
       degree: z.string().nullable(),
+      visaId: z.string().nullable(),
       version: z.number().int(),
       retired: z.boolean(),
       inUse: z.boolean(),
@@ -56,15 +56,9 @@ export const departmentOfferingsSchema = z.object({
       routeId: z.coerce.string().nullable(),
       routeName: z.string().nullable(),
       degree: z.string().nullable(),
-      programType: z
-        .object({
-          id: z.string(),
-          nameEn: z.string(),
-          nameMm: z.string().nullable(),
-        })
-        .nullable(),
+      programType: programRefSchema,
       version: z.number().int(),
-      /** How many departments the offering links (the limit is 20). */
+      /** How many departments the offering links (the limit is MAX_OFFERING_DEPARTMENTS). */
       departmentCount: z.number().int(),
       linked: z.boolean(),
     }),
@@ -73,10 +67,6 @@ export const departmentOfferingsSchema = z.object({
 export type DepartmentOffering = z.infer<
   typeof departmentOfferingsSchema
 >["offerings"][number];
-export const MAX_OFFERING_DEPARTMENTS = 20;
-
-export const MAX_DEPARTMENT_NAME = 160;
-
 // Table state in the URL: the same parsing as the list API (backend's departmentPageQuerySchema).
 export type DepartmentListParams = {
   page: number;
@@ -106,9 +96,6 @@ export function departmentListHref(
 
 export type NameError = "required" | "tooLong" | "lineBreak";
 
-/** Control (Cc), line and paragraph separators, and format (Cf) characters except the joiners U+200C and U+200D. */
-const FORBIDDEN = /[\p{Cc}\u2028\u2029]|(?![\u200C\u200D])\p{Cf}/u;
-
 /** Client check of a department name, in the server's order (NFC, then trim); the server repeats it. */
 export function checkDepartmentName(
   raw: string,
@@ -116,6 +103,7 @@ export function checkDepartmentName(
   const name = raw.normalize("NFC").trim();
   if (!name) return { ok: false, error: "required" };
   if (name.length > MAX_DEPARTMENT_NAME) return { ok: false, error: "tooLong" };
-  if (FORBIDDEN.test(name)) return { ok: false, error: "lineBreak" };
+  if (DEPARTMENT_NAME_FORBIDDEN.test(name))
+    return { ok: false, error: "lineBreak" };
   return { ok: true, name };
 }

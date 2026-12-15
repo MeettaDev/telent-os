@@ -24,6 +24,11 @@ const facts = {
   regionalVisa: z.boolean(),
 };
 
+/** 26.1: a program (program_types row) as reads carry it: a route's program, an offering's type; null = none. */
+export const programRefSchema = z
+  .object({ id: z.string(), nameEn: z.string(), nameMm: z.string().nullable() })
+  .nullable();
+
 /** Optimistic version and the last staff save (null until first edited). */
 const edited = {
   version: z.number().int(),
@@ -42,17 +47,13 @@ export const catalogUniversityRowSchema = z.object({
   noFieldsCount: z.number().int(),
 });
 
-/** 26.4: the route's program type (program_types); null when the route has none or is unknown. */
-const offeringProgramTypeSchema = z
-  .object({ id: z.string(), nameEn: z.string(), nameMm: z.string().nullable() })
-  .nullable();
-
 export const catalogProgramSchema = z.object({
   id: z.string(),
   /** programs.name: the server sets it on create (26.4); staff no longer see or type it. */
   name: z.string(),
   routeId: z.string().nullable(),
-  programType: offeringProgramTypeSchema,
+  /** 26.4: the route's program type; null when the route has none or is unknown. */
+  programType: programRefSchema,
   visaId: z.string().nullable(),
   degree: z.string().nullable(),
   departments: z.array(z.string()),
@@ -173,15 +174,10 @@ export const catalogUniversitySchema = z.object({
   ),
 });
 
-/** 26.1: a route's program (program_types row); null = no program. */
-export const routeProgramSchema = z
-  .object({ id: z.string(), nameEn: z.string(), nameMm: z.string().nullable() })
-  .nullable();
-
 export const catalogRouteSchema = z.object({
   id: z.string(),
   active: z.boolean(),
-  program: routeProgramSchema,
+  program: programRefSchema,
   educationLevels: z.array(z.string()),
   minTopik: z.number().nullable(),
   bankProofRegionalKrw: z.number().nullable(),
@@ -439,7 +435,7 @@ export const routeSettingsSchema = z.object({
   /** routes.program_type text, kept equal to the program's code (mobile import); null = no program. */
   programType: z.string().nullable(),
   /** 26.1: set from the Programs page only; the route save never changes it. */
-  program: routeProgramSchema,
+  program: programRefSchema,
   /** degreeCodes, in stored order. */
   degrees: z.array(z.string()),
   active: z.boolean(),
@@ -592,8 +588,12 @@ const departmentId = z.string().regex(DEPARTMENT_ID_PATTERN);
  * characters (\p{Cf}: bidi overrides and isolates, zero-width space, BOM, soft hyphen) except ZWNJ
  * U+200C and ZWJ U+200D, which Myanmar text needs. No g flag.
  */
-const DEPARTMENT_NAME_FORBIDDEN =
+export const DEPARTMENT_NAME_FORBIDDEN =
   /[\p{Cc}\u2028\u2029]|(?![\u200C\u200D])\p{Cf}/u;
+/** departments.name is varchar(160), counted in characters. */
+export const MAX_DEPARTMENT_NAME = 160;
+/** Most departments one offering may link (the offering dialog and the Departments page). */
+export const MAX_OFFERING_DEPARTMENTS = 20;
 const departmentName = z
   .string()
   .transform((value) => value.normalize("NFC").trim())
@@ -601,11 +601,11 @@ const departmentName = z
     z
       .string()
       .min(1)
-      .max(160)
+      .max(MAX_DEPARTMENT_NAME)
       .refine((value) => !DEPARTMENT_NAME_FORBIDDEN.test(value)),
   );
 /** The stored name the client saw, compared exactly. */
-const expectedDepartmentName = z.string().min(1).max(160);
+const expectedDepartmentName = z.string().min(1).max(MAX_DEPARTMENT_NAME);
 export const createDepartmentInputSchema = z.object({ name: departmentName });
 export const renameDepartmentInputSchema = z.object({
   id: departmentId,
@@ -732,7 +732,7 @@ export const programInputSchema = z.object({
   departments: z
     // 26.5: the Departments page's rule (departments.name is varchar(160)).
     .array(departmentName)
-    .max(20)
+    .max(MAX_OFFERING_DEPARTMENTS)
     .transform((list) =>
       list.filter(
         (dep, i) =>
@@ -764,7 +764,7 @@ export const programInputSchema = z.object({
  * 26.4: the offering dialog's input: a program row without a name. The server names a new
  * offering and an edit keeps the stored name; an old client's name is stripped.
  */
-export const offeringInputSchema = programInputSchema.omit({ name: true });
+const offeringInputSchema = programInputSchema.omit({ name: true });
 
 /** No id: a new program at universityId. With id: an edit at expectedVersion. */
 export const saveProgramInputSchema = z.union([

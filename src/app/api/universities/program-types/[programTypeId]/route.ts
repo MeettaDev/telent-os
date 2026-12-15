@@ -1,5 +1,5 @@
 import { programTypeResponse } from "@/features/universities/catalog-routes";
-import { getProgramType } from "@/lib/server/catalog";
+import { getProgramType } from "@/lib/server/program-types";
 import { getStaff } from "@/lib/server/staff";
 
 export async function GET(

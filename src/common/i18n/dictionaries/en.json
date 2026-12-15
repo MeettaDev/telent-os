@@ -1978,13 +1978,11 @@
       "retry": "Try again"
     },
     "programsPage": {
-      "description": "Every program across all universities. Search, filter, add, edit and retire programs here.",
+      "description": "The universities of this route. Search, filter, add, edit and retire offerings here.",
       "search": "Search by university or department",
       "clearSearch": "Clear search",
       "searching": "Updating search",
       "filterLabel": "Filter programs",
-      "routeFilter": "Route",
-      "allRoutes": "All routes",
       "visaFilter": "Visa",
       "allVisas": "All visas",
       "filters": { "all": "All", "needsCheck": "Needs check", "noFields": "No fields", "retired": "Retired" },
@@ -2002,9 +2000,6 @@
         "status": "Status",
         "checked": "Last checked",
         "actions": "Actions"
-      },
-      "types": {
-        "caregiver": "Caregiver", "E-7-M": "E-7-M", "root": "Root", "metro": "Regional visa", "general": "General", "GKS": "GKS scholarship"
       },
       "status": { "confirmed": "Confirmed", "needsCheck": "Needs check", "retired": "Retired" },
       "add": "Add program",
@@ -2047,7 +2042,6 @@
       "private": "Private"
     },
     "empty": "No universities match.",
-    "programsTitle": "Programs ({count})",
     "programsLabel": "Programs",
     "noProgramsList": "This university has no programs yet.",
     "facts": {
@@ -2121,7 +2115,6 @@
     "bankProofRegional": "Regional",
     "bankProofCapital": "Capital",
     "noProgramsHidden": "No programs, shows \"Schools coming soon\"",
-    "inactiveHidden": "Inactive, hidden on mobile",
     "routesEmpty": "No routes.",
     "routeEditor": {
       "cardTitle": "Route details",
@@ -2313,10 +2306,6 @@
       "lengthLabel": "Length",
       "seatsLabel": "Seats",
       "studentsLabel": "Students",
-      "seats": "{n} seats",
-      "students": "{n} students",
-      "oneStudent": "1 student",
-      "details": "Details",
       "intakeTitle": "Intake",
       "intakeEmpty": "Intake dates aren't recorded yet.",
       "intakeRows": {
@@ -2359,7 +2348,6 @@
       "historyRetry": "Try again",
       "showMore": "Show more",
       "historyCreated": "Created",
-      "historyCreatedProgram": "Created · {name}",
       "historyRetired": "Retired",
       "historyRestored": "Restored",
       "historyBy": "{name} · {date}",
@@ -2504,7 +2492,6 @@
       "saved": "Program saved.",
       "bankProofHelp": "Empty uses the route's regional amount. 0 means no bank proof is needed.",
       "sectionProgram": "Program",
-      "sectionDepartments": "Departments and fields",
       "sectionRequirements": "Requirements",
       "sectionCosts": "Costs",
       "sectionApplication": "Application",
@@ -4074,6 +4061,7 @@
     "usageDescription": "{name} is linked from these university offerings.",
     "loadingUsage": "Loading where it is used",
     "usageEmpty": "No offering links this department.",
+    "usageColumns": { "university": "University", "route": "Route", "degree": "Degree", "visa": "Visa", "program": "Program", "status": "Status", "actions": "Actions" },
     "noRoute": "No route",
     "noProgramType": "No program",
     "retired": "Retired",

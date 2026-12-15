@@ -22,6 +22,15 @@ export function isUniqueViolation(error: unknown): boolean {
   );
 }
 
+/** A Postgres foreign key violation (23503), from the adapter (P2003 or the adapter cause) or a plain driver. */
+export function isForeignKeyViolation(error: unknown): boolean {
+  return (
+    prop(error, "code") === "P2003" ||
+    prop(adapterCause(error), "kind") === "ForeignKeyConstraintViolation" ||
+    hasPgCode(error, "23503")
+  );
+}
+
 /** A Postgres CHECK violation (23514), from the adapter or a plain driver. */
 export function isCheckViolation(error: unknown): boolean {
   return hasPgCode(error, "23514");

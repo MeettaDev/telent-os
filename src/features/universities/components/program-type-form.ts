@@ -1,4 +1,4 @@
-import { PROGRAM_CODE_PATTERN } from "../program-types";
+import { PROGRAM_TYPE_CODE_PATTERN } from "../catalog-schemas";
 import { MAX_NAME, nameError } from "./route-form";
 
 /** The program type fields, as typed (the sort order is text until validated). */
@@ -24,7 +24,7 @@ export function checkProgram(draft: ProgramDraft, withCode: boolean) {
   const errors: ProgramErrors = {};
   if (withCode) {
     if (!draft.code) errors.code = "codeRequired";
-    else if (!PROGRAM_CODE_PATTERN.test(draft.code)) errors.code = "codeFormat";
+    else if (!PROGRAM_TYPE_CODE_PATTERN.test(draft.code)) errors.code = "codeFormat";
   }
   errors.nameEn = draft.nameEn.trim()
     ? nameError(draft.nameEn)

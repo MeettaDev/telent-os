@@ -4,10 +4,10 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
-import { employerKeys } from "@/features/employers/queries";
 import {
   CatalogNotFoundError,
   CatalogSessionError,
+  invalidateCatalog,
   universityKeys,
 } from "@/features/universities/queries";
 import {
@@ -22,26 +22,13 @@ export const departmentKeys = {
   all: universityKeys.departments(),
   list: (params: DepartmentListParams) =>
     [...departmentKeys.all, "page", params] as const,
-  /** Every page of the Departments list. */
-  lists: () => [...departmentKeys.all, "page"] as const,
   links: (id: string) => [...departmentKeys.all, "links", id] as const,
   offerings: (id: string, universityId: string) =>
     [...departmentKeys.all, "offerings", id, universityId] as const,
-  /** Every department's where-used list. */
-  linksAll: () => [...departmentKeys.all, "links"] as const,
 };
 
-/**
- * After a create, rename, delete, link or unlink. Every closed catalog query (the picker's department list,
- * university pages, route tables) is dropped, so it loads fresh on the next visit; the ones on screen are
- * refetched by one invalidation, which resolves once they are fresh. The employer offering picker shows
- * department names too.
- */
-export function invalidateDepartments(queryClient: QueryClient) {
-  queryClient.removeQueries({ queryKey: universityKeys.all, type: "inactive" });
-  void queryClient.invalidateQueries({ queryKey: employerKeys.departments() });
-  return queryClient.invalidateQueries({ queryKey: universityKeys.all });
-}
+/** After a create, rename, delete, link or unlink (the shared catalog refresh). */
+export const invalidateDepartments = invalidateCatalog;
 
 const retry = (count: number, error: Error) =>
   !(

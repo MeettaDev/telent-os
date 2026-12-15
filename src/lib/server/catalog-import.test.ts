@@ -504,6 +504,15 @@ test("store.write: a link gets a random id, never one from the department name; 
   assert.doesNotMatch(fake.linksSql ?? "", /sha256/);
 });
 
+test("store.write: a name with several case variants links the exact-case department first, else the lowest id (as the offering save)", async () => {
+  const fake: Fake = { committed: [] };
+  await mod.createImportStore(fakeDb(fake)).write([uni("A")], 5);
+  assert.match(
+    fake.linksSql ?? "",
+    /WHERE lower\(d\.name\) = lower\(w\.name\)\s+ORDER BY d\.name = w\.name DESC, d\.id LIMIT 1/,
+  );
+});
+
 test("store.write: a taken name, a missing field or a failed statement leaves nothing behind", async () => {
   const taken: Fake = { committed: [], takenNames: ["taken university"] };
   assert.deepEqual(

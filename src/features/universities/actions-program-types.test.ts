@@ -8,9 +8,9 @@ import {
 import type {
   ProgramTypeActions,
   ProgramTypeWriter,
-} from "@/lib/server/catalog";
+} from "@/lib/server/program-types";
 
-// 26.1: the program type actions from src/lib/server/catalog.ts, bound to a real Better Auth session
+// 26.1: the program type actions from src/lib/server/program-types.ts, bound to a real Better Auth session
 // and an in-memory store whose writer keeps the database's rules (version check, unique code and
 // name in any case, delete only when empty, compare-and-set of the route's program).
 
@@ -146,7 +146,8 @@ beforeEach(async () => {
   logged = [];
   writes = 0;
   const { createStaffGuards } = await import("@/lib/server/staff");
-  const { createProgramTypeActions } = await import("@/lib/server/catalog");
+  const { createProgramTypeActions } =
+    await import("@/lib/server/program-types");
   actions = createProgramTypeActions({
     requireStaff: createStaffGuards(() =>
       t.auth.api.getSession({ headers: requestHeaders }),

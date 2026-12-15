@@ -4,6 +4,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
+import { employerKeys } from "@/features/employers/queries";
 import { taskTemplateKeys } from "@/features/task-templates/queries";
 import {
   catalogRoutePageSchema,
@@ -80,23 +81,20 @@ export function invalidateRoute(queryClient: QueryClient, id: string) {
 }
 
 /**
- * After any program type write (save, create, delete, connect, move, remove): the list, the program's detail,
- * every route list and route detail (their program changed) and the route names. Resolves once the list and
- * the detail are refetched, so an immediate re-edit carries the new version.
+ * After a write that changes what the catalog shows: a program (type) save, rename, deactivation, delete or
+ * route move, a department write, a link or unlink. Every closed catalog query (route tables, university
+ * pages, the where-used lists, the pickers) is dropped, so it loads fresh on the next visit; the ones on
+ * screen are refetched by one invalidation, which resolves once they are fresh, so an immediate re-edit
+ * carries the new version. The employer offering picker shows department names too.
  */
-export function invalidateProgramTypes(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: universityKeys.routesAll() });
-  void queryClient.invalidateQueries({
-    queryKey: universityKeys.routeDetails(),
-  });
-  void queryClient.invalidateQueries({ queryKey: universityKeys.routeNames() });
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: universityKeys.programTypes() }),
-    queryClient.invalidateQueries({
-      queryKey: universityKeys.programTypeAll(),
-    }),
-  ]);
+export function invalidateCatalog(queryClient: QueryClient) {
+  queryClient.removeQueries({ queryKey: universityKeys.all, type: "inactive" });
+  void queryClient.invalidateQueries({ queryKey: employerKeys.departments() });
+  return queryClient.invalidateQueries({ queryKey: universityKeys.all });
 }
+
+/** After any program type write (save, create, delete, connect, move, remove). */
+export const invalidateProgramTypes = invalidateCatalog;
 
 /** After a university or program save: the page (awaitable), every list page and the route counts. */
 export function invalidateUniversity(queryClient: QueryClient, id: string) {

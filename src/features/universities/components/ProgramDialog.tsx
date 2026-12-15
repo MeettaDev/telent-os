@@ -26,7 +26,12 @@ import { fieldCodes } from "@/shared/matching/answer-codes";
 import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { saveProgram } from "../actions";
 import { useCatalogOptions } from "@/features/task-templates/queries";
-import type { CatalogProgram, CatalogUniversity } from "../catalog-schemas";
+import {
+  MAX_DEPARTMENT_NAME,
+  MAX_OFFERING_DEPARTMENTS,
+  type CatalogProgram,
+  type CatalogUniversity,
+} from "../catalog-schemas";
 import {
   invalidateUniversity,
   reloadUniversity,
@@ -35,11 +40,11 @@ import {
   useProgramTypes,
   useRouteSettings,
 } from "../queries";
-import { programName } from "../program-types";
 import { useRouteOptions } from "../route-names";
 import { CheckboxGroup } from "./CheckboxGroup";
 import { DepartmentCombobox } from "./DepartmentCombobox";
 import { EditorActions } from "./EditorActions";
+import { programOptions } from "./program-options";
 
 // Client checks mirror the server's; the messages are dictionary keys under editor.errors.
 const text = (max: number) => z.string().trim().max(max, "tooLong");
@@ -57,8 +62,17 @@ const schema = z
     visaId: z.string(),
     degree: z.string(),
     departments: z
-      .array(z.object({ value: text(120), locked: z.boolean().optional() }))
-      .refine((list) => list.filter((d) => d.value).length <= 20, "tooMany"),
+      .array(
+        z.object({
+          value: text(MAX_DEPARTMENT_NAME),
+          locked: z.boolean().optional(),
+        }),
+      )
+      .refine(
+        (list) =>
+          list.filter((d) => d.value).length <= MAX_OFFERING_DEPARTMENTS,
+        "tooMany",
+      ),
     fields: z.array(z.string()),
     topikRequirement: text(200),
     minTopik: z
@@ -146,8 +160,8 @@ const toForm = (p?: CatalogProgram | null): FormIn => ({
 });
 
 /**
- * Add (`program` null) or edit one program of the university `universityId`. With no
- * `universityId` (the Programs page) the form starts with a University picker. `visas` lists
+ * Add (`program` null) or edit one offering of the university `universityId`. With no
+ * `universityId` (an offering added from a route's Universities section) the form starts with a University picker. `visas` lists
  * the visas a program can carry.
  */
 export function ProgramDialog({
@@ -299,29 +313,13 @@ function ProgramForm({
     routeOptions.find((o) => o.value === lockedRouteId)?.label ??
     lockedRouteId ??
     "";
-  // Names by program id, from the types list and from the routes (an inactive type still names its route).
-  const programNames = new Map<string, string>();
-  for (const r of catalogRoutes.data?.rows ?? [])
-    if (r.program)
-      programNames.set(r.program.id, programName(r.program, locale));
-  for (const row of programTypes.data?.rows ?? [])
-    programNames.set(row.id, programName(row, locale));
-  // Offer a program only when a route has it; the offering's own program stays even if inactive.
-  const withRoutes = new Set(routeProgram.values());
-  const programOptions = [
-    ...(programTypes.data?.rows ?? [])
-      .filter((row) => row.active && withRoutes.has(row.id))
-      .map((row) => ({ value: row.id, label: programName(row, locale) })),
-    ...(programValue &&
-    programValue !== "none" &&
-    !(programTypes.data?.rows ?? []).some(
-      (row) => row.id === programValue && row.active && withRoutes.has(row.id),
-    ) &&
-    programNames.has(programValue)
-      ? [{ value: programValue, label: programNames.get(programValue)! }]
-      : []),
-    ...(withRoutes.has("none") ? [{ value: "none", label: p.noProgram }] : []),
-  ];
+  const programChoices = programOptions(
+    catalogRoutes.data?.rows ?? [],
+    programTypes.data?.rows ?? [],
+    programValue,
+    locale,
+    p.noProgram,
+  );
   const programLoading = programTypes.isPending || catalogRoutes.isPending;
   const visibleRoutes = programValue
     ? routeOptions.filter((o) => routeProgram.get(o.value) === programValue)
@@ -587,7 +585,7 @@ function ProgramForm({
                           : p.chooseProgram
                       }
                       disabled={programLoading}
-                      options={programOptions}
+                      options={programChoices}
                     />
                   </FormField>
                   {select(

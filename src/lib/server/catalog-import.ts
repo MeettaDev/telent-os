@@ -21,7 +21,7 @@ import {
   type ImportUniversitiesResult,
   type PreviewUniversityImportResult,
 } from "@/features/universities/import/types";
-import { freeProgramId, programIdBase } from "./catalog";
+import { freeProgramId, programIdBase } from "./offerings";
 import {
   programSnapshot,
   runDb,
@@ -273,7 +273,7 @@ async function writePlan(run: RunSql, plan: ImportPlan, userId: number) {
           SELECT 'upd-' || left(md5(gen_random_uuid()::text), 16), w.program_id, d.id
           FROM unnest(${linkPrograms}::text[], ${linkNames}::text[]) AS w(program_id, name)
             CROSS JOIN LATERAL (SELECT d.id, d.name FROM departments d
-              WHERE lower(d.name) = lower(w.name) ORDER BY d.id LIMIT 1) d
+              WHERE lower(d.name) = lower(w.name) ORDER BY d.name = w.name DESC, d.id LIMIT 1) d
           ON CONFLICT (university_program_id, department_id) DO NOTHING
           RETURNING 1
         )

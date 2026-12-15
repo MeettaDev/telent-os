@@ -1,5 +1,8 @@
 import "server-only";
-import type { ProgramTypeDetail, ProgramTypeList } from "@/lib/server/catalog";
+import type {
+  ProgramTypeDetail,
+  ProgramTypeList,
+} from "@/lib/server/program-types";
 import type {
   DepartmentDetail,
   DepartmentListPage,

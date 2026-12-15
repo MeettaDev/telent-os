@@ -2,6 +2,8 @@ import "server-only";
 import { z } from "zod";
 import {
   DEPARTMENT_ID_PATTERN,
+  MAX_OFFERING_DEPARTMENTS,
+  programRefSchema,
   createDepartmentInputSchema,
   deleteDepartmentInputSchema,
   linkDepartmentInputSchema,
@@ -20,10 +22,15 @@ import {
   type RenameDepartmentInput,
   type RenameDepartmentResult,
 } from "@/features/universities/catalog-schemas";
-import { isForeignKeyViolation, pdLinkInUse, programOf } from "./catalog";
+import { programOf } from "./catalog";
 import { oneRow, programSnapshot, storedProgram } from "./catalog-history";
 import { Prisma } from "./generated/prisma/client";
-import { isDeadlock, isUniqueViolation } from "./pg-errors";
+import { pdLinkInUse } from "./offerings";
+import {
+  isDeadlock,
+  isForeignKeyViolation,
+  isUniqueViolation,
+} from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
 
 const sql = Prisma.sql;
@@ -52,14 +59,10 @@ const departmentLink = z.object({
   routeName: z.string().nullable(),
   /** The offering's degree code (university_programs.degree); null when none. */
   degree: z.string().nullable(),
+  /** The offering's visa (university_programs.visa_id); null when none. */
+  visaId: z.string().nullable(),
   /** The route's program type; null when it has none. */
-  programType: z
-    .object({
-      id: z.string(),
-      nameEn: z.string(),
-      nameMm: z.string().nullable(),
-    })
-    .nullable(),
+  programType: programRefSchema,
   /** university_programs.version: link and unlink send it back. */
   version: z.number().int(),
   retired: z.boolean(),
@@ -130,7 +133,7 @@ export async function getDepartment(
       SELECT o.id AS "offeringId", o.university_id::text AS "universityId",
         u.university_name::text AS "universityName", o.route_id AS "routeId",
         COALESCE(r.name_en, r.code::text) AS "routeName", o.degree::text AS degree,
-        ${programOf} AS "programType", o.version,
+        o.visa_id AS "visaId", ${programOf} AS "programType", o.version,
         o.retired_at IS NOT NULL AS retired, ${pdLinkInUse} AS "inUse"
       FROM university_program_departments pd
         JOIN university_programs o ON o.id = pd.university_program_id
@@ -144,9 +147,6 @@ export async function getDepartment(
   if (!row) return null;
   return { department: row, links: z.array(departmentLink).parse(links) };
 }
-
-/** Most departments one offering may link (the offering dialog's limit). */
-export const MAX_OFFERING_DEPARTMENTS = 20;
 
 const departmentOffering = z.object({
   offeringId: z.string(),
@@ -288,7 +288,7 @@ export function createDepartmentWriter(run: RunSql): DepartmentWriter {
     async create({ name }) {
       let rows: unknown[];
       try {
-        // Not the sha256-of-name id saveProgram uses: after a rename that id may be taken.
+        // A random id, never one built from the name: a renamed department keeps its old id.
         rows = await run(sql`
           INSERT INTO departments (id, name)
           SELECT 'dep-' || left(md5(gen_random_uuid()::text), 16), ${name}::text

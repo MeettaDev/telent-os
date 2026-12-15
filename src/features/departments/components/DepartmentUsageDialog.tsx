@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Link2, Lock } from "lucide-react";
+import { Link2, Lock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +11,15 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useCatalogOptions } from "@/features/task-templates/queries";
 import { useLocale } from "@/providers/locale-provider";
 import { CatalogNotFoundError } from "@/features/universities/queries";
 import { label } from "@/features/universities/format";
@@ -23,7 +32,7 @@ import { DepartmentUnlinkDialog } from "./DepartmentUnlinkDialog";
 const linkClass =
   "rounded-sm font-semibold wrap-anywhere hover:text-primary-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-/** "Where it's used": every offering that links the department, as university to route (program type). */
+/** "Where it's used": every offering that links the department, as a table of university, route, degree, visa, program and status. */
 export function DepartmentUsageDialog({
   id,
   name,
@@ -40,6 +49,7 @@ export function DepartmentUsageDialog({
   const gone = error instanceof CatalogNotFoundError;
   const [linking, setLinking] = useState(false);
   const [unlinking, setUnlinking] = useState<DepartmentLink | null>(null);
+  const visas = useCatalogOptions().data?.visas ?? [];
   const departmentName = data?.department.name ?? name;
   const where = (link: DepartmentLink) =>
     [
@@ -54,7 +64,7 @@ export function DepartmentUsageDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         closeLabel={t.close}
-        className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto"
+        className="max-h-[calc(100dvh-2rem)] max-w-5xl overflow-y-auto"
       >
         <DialogTitle>{linking ? t.linkTitle : t.usageTitle}</DialogTitle>
         <DialogDescription>
@@ -110,89 +120,116 @@ export function DepartmentUsageDialog({
                   {t.usageEmpty}
                 </p>
               ) : (
-                <ul className="divide-y rounded-xl border">
-                  {data.links.map((link) => (
-                    <li
-                      key={`${link.offeringId}`}
-                      className="flex items-start gap-3 px-4 py-3 text-sm"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <Link
-                            href={`/universities/${encodeURIComponent(link.universityId)}`}
-                            className={linkClass}
-                          >
-                            {link.universityName}
-                          </Link>
-                          <ArrowRight
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
-                          />
-                        </div>
-                        <p className="mt-0.5 wrap-anywhere">
-                          {link.routeId ? (
+                <div className="overflow-hidden rounded-xl border">
+                  <Table
+                    className="min-w-3xl text-sm"
+                    aria-label={t.usageTitle}
+                    compact
+                  >
+                    <TableHeader>
+                      <TableRow>
+                        {(
+                          [
+                            "university",
+                            "route",
+                            "degree",
+                            "visa",
+                            "program",
+                            "status",
+                          ] as const
+                        ).map((key) => (
+                          <TableHead key={key}>{t.usageColumns[key]}</TableHead>
+                        ))}
+                        <TableHead className="w-20">
+                          <span className="sr-only">
+                            {t.usageColumns.actions}
+                          </span>
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {data.links.map((link) => (
+                        <TableRow key={link.offeringId}>
+                          <TableCell className="min-w-32">
                             <Link
-                              href={`/routes/${encodeURIComponent(link.routeId)}`}
+                              href={`/universities/${encodeURIComponent(link.universityId)}`}
                               className={linkClass}
                             >
-                              {link.routeName ?? link.routeId}
+                              {link.universityName}
                             </Link>
-                          ) : (
-                            <span className="text-muted-foreground">
-                              {t.noRoute}
-                            </span>
-                          )}
-                          {link.degree && (
-                            // The separator trails the route name (no-break space), so it never starts a line.
-                            <>
+                          </TableCell>
+                          <TableCell className="min-w-32">
+                            {link.routeId ? (
+                              <Link
+                                href={`/routes/${encodeURIComponent(link.routeId)}`}
+                                className={linkClass}
+                              >
+                                {link.routeName ?? link.routeId}
+                              </Link>
+                            ) : (
                               <span className="text-muted-foreground">
-                                {"\u00a0·"}
-                              </span>{" "}
-                              <span className="whitespace-nowrap text-muted-foreground">
-                                {label(
+                                {t.noRoute}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {link.degree
+                              ? label(
                                   dictionary.universityWorkspace.degrees,
                                   link.degree,
+                                )
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {link.visaId
+                              ? (visas.find((v) => v.id === link.visaId)
+                                  ?.code ?? link.visaId)
+                              : "—"}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="secondary" className="text-xs">
+                              {link.programType
+                                ? programName(link.programType, locale)
+                                : t.noProgramType}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1.5">
+                              {link.retired && (
+                                <Badge variant="warning" className="text-xs">
+                                  {t.retired}
+                                </Badge>
+                              )}
+                              {link.inUse && (
+                                <Badge variant="tint" className="gap-1 text-xs">
+                                  <Lock aria-hidden="true" className="size-3" />
+                                  {t.inUseBadge}
+                                </Badge>
+                              )}
+                              {!link.retired && !link.inUse && "—"}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {!link.inUse && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="h-7 px-2 text-xs"
+                                aria-label={t.unlinkLabel.replace(
+                                  "{where}",
+                                  where(link),
                                 )}
-                              </span>
-                            </>
-                          )}
-                        </p>
-                      </div>
-                      <span className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
-                        <Badge variant="secondary" className="text-xs">
-                          {link.programType
-                            ? programName(link.programType, locale)
-                            : t.noProgramType}
-                        </Badge>
-                        {link.retired && (
-                          <Badge variant="warning" className="text-xs">
-                            {t.retired}
-                          </Badge>
-                        )}
-                        {link.inUse && (
-                          <Badge variant="tint" className="gap-1 text-xs">
-                            <Lock aria-hidden="true" className="size-3" />
-                            {t.inUseBadge}
-                          </Badge>
-                        )}
-                        {!link.inUse && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            className="h-7 px-2 text-xs"
-                            aria-label={t.unlinkLabel.replace(
-                              "{where}",
-                              where(link),
+                                onClick={() => setUnlinking(link)}
+                              >
+                                {t.unlink}
+                              </Button>
                             )}
-                            onClick={() => setUnlinking(link)}
-                          >
-                            {t.unlink}
-                          </Button>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               )}
             </div>
           )}

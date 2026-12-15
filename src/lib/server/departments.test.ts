@@ -77,7 +77,7 @@ test("getDepartment: a bad id reads nothing; an unknown id is null", async () =>
   assert.equal(await departments.getDepartment("dep-9", unknown.run), null);
 });
 
-test("getDepartment: the department and each offering link with its university, route, degree, program type, retired and in use", async () => {
+test("getDepartment: the department and each offering link with its university, route, degree, visa, program type, retired and in use", async () => {
   const link = {
     offeringId: "up-1",
     universityId: "7",
@@ -85,6 +85,7 @@ test("getDepartment: the department and each offering link with its university, 
     routeId: "d4",
     routeName: "D-4 Language",
     degree: "bachelor",
+    visaId: "D-4-1",
     programType: { id: "caregiver", nameEn: "Caregiver", nameMm: null },
     version: 4,
     retired: false,
@@ -98,6 +99,7 @@ test("getDepartment: the department and each offering link with its university, 
         ...link,
         offeringId: "up-2",
         degree: null,
+        visaId: null,
         programType: null,
         retired: true,
         inUse: false,
@@ -112,6 +114,7 @@ test("getDepartment: the department and each offering link with its university, 
         ...link,
         offeringId: "up-2",
         degree: null,
+        visaId: null,
         programType: null,
         retired: true,
         inUse: false,
@@ -121,6 +124,7 @@ test("getDepartment: the department and each offering link with its university, 
   assert.ok(queries.every((query) => query.values.includes("dep-1")));
   assert.match(queries[1].text, /pd\.department_id = \$\d+/);
   assert.match(queries[1].text, /o\.degree\b/);
+  assert.match(queries[1].text, /o\.visa_id AS "visaId"/);
   assert.match(queries[1].text, /o\.version\b/);
 });
 

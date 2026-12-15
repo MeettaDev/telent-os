@@ -17,7 +17,8 @@ import { Input } from "@/components/ui/input";
 import { useLocale } from "@/providers/locale-provider";
 import { createDepartment, renameDepartment } from "../actions";
 import { invalidateDepartments } from "../queries";
-import { MAX_DEPARTMENT_NAME, checkDepartmentName } from "../schemas";
+import { MAX_DEPARTMENT_NAME } from "@/features/universities/catalog-schemas";
+import { checkDepartmentName } from "../schemas";
 
 export type DepartmentNameTarget =
   { kind: "add" } | { kind: "rename"; id: string; name: string };

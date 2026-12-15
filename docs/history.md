@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Area 26 review fixes
+
+- Area review (edge-cases, whole area diff `d152472..cfc228b` plus meetta-v3 `1556778`): 1 blocking — the offering dialog still capped department names at 120 while the server and Departments page allow 160 — fixed with shared constants and rechecked.
+- In-area fixes: one set of shared rules in `catalog-schemas.ts` (`MAX_DEPARTMENT_NAME`, `MAX_OFFERING_DEPARTMENTS`, `DEPARTMENT_NAME_FORBIDDEN`, `programRefSchema`, `PROGRAM_TYPE_CODE_PATTERN`); `catalog.ts` split into `program-types.ts` and `offerings.ts` (tests split the same way, none dropped); the offering save retries a foreign-key race with a department delete and deadlocks; `invalidateCatalog` refreshes everything carrying a program name after a program change; ProgramTypeDialog remounts by version instead of setting state during render; `program-options.ts`, `OfferingCard`, `OfferingRows` extracted; orphaned dictionary keys and dead exports removed; the sheet import picks an exact-case department first. New rolled-back Postgres tests (`offerings`, `departments`, `program-types` `.db.test.ts`, run with `REVIEW_DB_TEST=1`): 6/6, no leftover rows.
+- User request: the "Where it's used" modal is a table (University, Route, Degree, Visa, Program, Status, Unlink); links carry `visaId`.
+- Checks: typecheck, lint (0 errors), 1748 tests pass; build on a scratchpad copy.
+- Follow-ups (ROADMAP): indexes on `university_assignments(university_program_department_id)` and `university_program_departments(department_id)`; duplicate-offering check in the sheet import; meetta-v3 catalog import ids and case; `lower(name)` unique index on departments.
+
 ## 2026-12-15 — 26.5 Departments page, university linking, dialog and card tidy-up
 
 - Where: new `/departments` page (sidebar after Universities): server-paged list with search, Universities / Routes / In use counts, Add, Rename (changes the name everywhere, students included), Delete only when unlinked. Clicking a row opens "Where it's used": each link as University → Route · Degree with program type, retired and in-use markers. From there staff link the department to a university's live offering and unlink any link no plan or employer uses, retired offerings included (user's added scope). The offering dialog is more compact and shows full names (opt-in `wrap` on the shared picker; its 21 other users are unchanged). University-page offering cards keep "…" on the title line, show department chips and an always-visible details grid (user's call).

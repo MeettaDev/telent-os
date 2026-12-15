@@ -2,13 +2,15 @@
 
 import {
   createCatalogEditActions,
-  createProgramTypeActions,
   createRouteSettingsActions,
   dbEditWriter,
-  dbProgramTypeWriter,
   dbWriter,
   loadMatchingCatalog,
 } from "@/lib/server/catalog";
+import {
+  createProgramTypeActions,
+  dbProgramTypeWriter,
+} from "@/lib/server/program-types";
 import {
   createImportActions,
   dbImportStore,

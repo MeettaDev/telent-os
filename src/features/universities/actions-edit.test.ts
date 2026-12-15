@@ -47,6 +47,7 @@ let inUse: Map<string, Set<string>>;
 let logged: string[];
 let actions: CatalogEditActions;
 let catalog: typeof import("@/lib/server/catalog");
+let offerings: typeof import("@/lib/server/offerings");
 
 const ROUTES = new Set(["d4", "d2", "gks_u"]);
 const ROUTE_NAMES: Record<string, string> = { d4: "D-4 Language Program" };
@@ -162,15 +163,15 @@ const writer: CatalogEditWriter = {
     if (blocked.length > 0) return { departmentsInUse: blocked };
     const newId =
       id ??
-      catalog.freeProgramId(
-        catalog.programIdBase(university.name, p.routeId, p.degree),
+      offerings.freeProgramId(
+        offerings.programIdBase(university.name, p.routeId, p.degree),
         programs.keys(),
       );
     const saved: Program = {
       ...p,
       id: newId,
       name: moved
-        ? catalog.programDisplayName(
+        ? offerings.programDisplayName(
             ROUTE_NAMES[p.routeId] ?? p.routeId,
             p.degree,
           )
@@ -205,6 +206,7 @@ beforeEach(async () => {
   t = await createTestAuth();
   requestHeaders = new Headers();
   catalog = await import("@/lib/server/catalog");
+  offerings = await import("@/lib/server/offerings");
   universities = new Map([
     [
       "7",

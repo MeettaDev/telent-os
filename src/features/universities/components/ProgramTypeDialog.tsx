@@ -77,7 +77,9 @@ export function ProgramTypeDialog({
         closeLabel={t.close}
         className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col overflow-hidden"
       >
-        <DialogTitle>{data ? programName(data.program, locale) : t.detailTitle}</DialogTitle>
+        <DialogTitle>
+          {data ? programName(data.program, locale) : t.detailTitle}
+        </DialogTitle>
         <DialogDescription className={data ? "sr-only" : undefined}>
           {data ? t.detailDescription : t.loadingDescription}
         </DialogDescription>
@@ -142,12 +144,18 @@ function Body({
   const queryClient = useQueryClient();
   const id = data.program.id;
   const [resetKey, setResetKey] = useState(0);
+  // The version an edited form started from. While the form is untouched it follows the data, so a newer
+  // version (another tab, or this form's own save) remounts the form with the fresh values.
+  const [editedFrom, setEditedFrom] = useState<number | null>(null);
 
   return (
     <div className="space-y-6">
       <Details
-        key={resetKey}
+        key={`${resetKey}:${editedFrom ?? data.program.version}`}
         program={data.program}
+        onDirty={(dirty) =>
+          setEditedFrom(dirty ? (editedFrom ?? data.program.version) : null)
+        }
         hasRoutes={data.routes.length > 0}
         busyRef={busyRef}
         onClose={onClose}
@@ -165,8 +173,12 @@ function Body({
         }
         onReload={async () => {
           await invalidateProgramTypes(queryClient);
-          if (queryClient.getQueryState(universityKeys.programType(id))?.status === "error")
+          if (
+            queryClient.getQueryState(universityKeys.programType(id))
+              ?.status === "error"
+          )
             return false;
+          setEditedFrom(null);
           setResetKey((key) => key + 1);
           return true;
         }}
@@ -177,6 +189,7 @@ function Body({
 
 function Details({
   program,
+  onDirty,
   hasRoutes,
   busyRef,
   onClose,
@@ -186,6 +199,8 @@ function Details({
 }: {
   routes: React.ReactNode;
   program: ProgramTypeRow;
+  /** The form now differs from, or is back at, the values it started from. */
+  onDirty: (dirty: boolean) => void;
   hasRoutes: boolean;
   busyRef: { current: boolean };
   onClose: () => void;
@@ -198,17 +213,13 @@ function Details({
   const prefix = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<ProgramDraft>(draftOf(program));
-  const [version, setVersion] = useState(program.version);
-  // The values the form started from (or last saved): tells an untouched form from an edited one.
-  const [base, setBase] = useState<ProgramDraft>(draftOf(program));
-  // Another tab saved a newer version: adopt it silently while the form is untouched, else ask to reload.
+  // What the form started from: the version it saves against and the values that mean "untouched".
+  const [{ version, initial }] = useState({
+    version: program.version,
+    initial: JSON.stringify(draftOf(program)),
+  });
+  // Another tab saved a newer version while the form is edited: ask to reload (an untouched form remounts).
   const outdated = program.version > version;
-  const pristine = JSON.stringify(draft) === JSON.stringify(base);
-  if (outdated && pristine) {
-    setDraft(draftOf(program));
-    setBase(draftOf(program));
-    setVersion(program.version);
-  }
   const [showErrors, setShowErrors] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [stale, setStale] = useState(false);
@@ -219,7 +230,7 @@ function Details({
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteNote, setDeleteNote] = useState("");
-  const showStale = stale || (outdated && !pristine);
+  const showStale = stale || outdated;
   const check = checkProgram(draft, false);
   const nameKey = draft.nameEn.trim().toLowerCase();
 
@@ -249,10 +260,10 @@ function Details({
         active: draft.active,
       });
       if (result.ok) {
-        setVersion(result.version);
-        setBase(draft);
-        void invalidateProgramTypes(queryClient);
         toast.success(t.saved);
+        // The form stays disabled until the new version is loaded, then remounts on it.
+        onDirty(false);
+        await invalidateProgramTypes(queryClient);
       } else if (result.code === "STALE_VERSION") {
         setStale(true);
       } else if (result.code === "DUPLICATE_NAME") {
@@ -319,7 +330,11 @@ function Details({
         <fieldset disabled={isPending} className="min-w-0 space-y-5">
           <ProgramTypeFields
             draft={draft}
-            edit={(patch) => setDraft({ ...draft, ...patch })}
+            edit={(patch) => {
+              const next = { ...draft, ...patch };
+              setDraft(next);
+              onDirty(JSON.stringify(next) !== initial);
+            }}
             errors={check.errors}
             showErrors={showErrors}
             idPrefix={prefix}

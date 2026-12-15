@@ -27,6 +27,7 @@ let requestHeaders: Headers;
 let routes: typeof import("./catalog-routes");
 let getStaff: () => Promise<{ userId: number } | null>;
 let catalog: typeof import("@/lib/server/catalog");
+let programTypes: typeof import("@/lib/server/program-types");
 let history: typeof import("@/lib/server/catalog-history");
 let departments: typeof import("@/lib/server/departments");
 
@@ -155,6 +156,7 @@ beforeEach(async () => {
   programQueries = [];
   const { createStaffGuards } = await import("@/lib/server/staff");
   catalog = await import("@/lib/server/catalog");
+  programTypes = await import("@/lib/server/program-types");
   history = await import("@/lib/server/catalog-history");
   departments = await import("@/lib/server/departments");
   routes = await import("./catalog-routes");
@@ -652,6 +654,7 @@ test("departments/[id]: the department and its links; 404 for a bad or unknown i
         routeId: "d4",
         routeName: "D-4 Language",
         degree: "bachelor",
+        visaId: "D-4-1",
         programType: { id: "caregiver", nameEn: "Caregiver", nameMm: null },
         version: 4,
         retired: false,
@@ -986,7 +989,7 @@ const listTypes = () =>
     getStaff,
     listProgramTypes: () => {
       typeReads.push("list");
-      return catalog.listProgramTypes(async () => [typeRow]);
+      return programTypes.listProgramTypes(async () => [typeRow]);
     },
   });
 const getType = (id: string) =>
@@ -994,7 +997,7 @@ const getType = (id: string) =>
     getStaff,
     getProgramType: (value) => {
       typeReads.push(value);
-      return catalog.getProgramType(value, typeRun(value));
+      return programTypes.getProgramType(value, typeRun(value));
     },
   });
 

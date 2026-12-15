@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { isExistingDepartment, matchDepartments } from "../department-match";
 import { useDepartments } from "../queries";
+import { MAX_DEPARTMENT_NAME } from "../catalog-schemas";
 
 type Props = {
   id: string;
@@ -111,7 +112,7 @@ export const DepartmentCombobox = forwardRef<HTMLInputElement, Props>(
             aria-invalid={invalid}
             aria-describedby={describedBy}
             autoComplete="off"
-            maxLength={160}
+            maxLength={MAX_DEPARTMENT_NAME}
             placeholder={placeholder}
             value={value}
             onChange={(event) => {

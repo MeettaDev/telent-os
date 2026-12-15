@@ -14,7 +14,7 @@ import { programName } from "@/features/universities/program-types";
 import { useUniversities } from "@/features/universities/queries";
 import { linkDepartment } from "../actions";
 import { invalidateDepartments, useDepartmentOfferings } from "../queries";
-import { MAX_OFFERING_DEPARTMENTS } from "../schemas";
+import { MAX_OFFERING_DEPARTMENTS } from "@/features/universities/catalog-schemas";
 
 /** "Link to a university": pick a university, then one of its live offerings, and save the link. */
 export function DepartmentLinkForm({
