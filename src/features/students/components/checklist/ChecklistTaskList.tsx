@@ -18,6 +18,7 @@ import {
   requirementVariant,
   useTemplateLabels,
 } from "@/features/task-templates/labels";
+import { taskGroup } from "@/features/students/lib/stage-tasks";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import type {
@@ -101,6 +102,7 @@ function ItemRows({
   const kind = "kind" in item ? item.kind : null;
   const Icon = kind ? kindIcon[kind] : null;
   const subCount = item.steps.length;
+  const current = item.steps.find((s) => s.status !== "completed");
   const due = item.dueAt
     ? m.due.replace("{date}", () => formatTimestamp(item.dueAt))
     : null;
@@ -171,6 +173,19 @@ function ItemRows({
           {item.status === "completed" && item.completedAt && (
             <span className="text-xs whitespace-nowrap text-muted-foreground">
               {formatTimestamp(item.completedAt)}
+            </span>
+          )}
+          {"taskKey" in item && taskGroup(item) === "longTerm" && (
+            // Long-term tasks stay "Current" for months: show how far the student is, as the stage card does.
+            <span className="text-xs text-muted-foreground">
+              {[
+                dictionary.detailLayout.stage.stepsDone
+                  .replace("{done}", String(item.steps.filter((s) => s.status === "completed").length))
+                  .replace("{total}", String(subCount)),
+                current && localized(current.content.title, locale),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           )}
         </div>
