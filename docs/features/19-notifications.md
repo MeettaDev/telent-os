@@ -12,6 +12,8 @@ A real staff bell, and a confirm modal with **Notify the student** on the staff 
 
 ## Steps
 
+> **Changed by 27.1 (2026-12-15):** staff-action pushes go through `src/lib/server/student-push.ts` (our Firebase sender) after commit; `postChatEvent` lines are always silent. See [27](27-direct-pushes-remind.md).
+
 The ordered step list, the events table, the push rule, the SQL and the decisions live in [mobile 19](../../../meetta-v3/docs/features/19-notifications.md#steps). This doc details the admin side of step 19.1.
 
 ### 19.1 Notifications

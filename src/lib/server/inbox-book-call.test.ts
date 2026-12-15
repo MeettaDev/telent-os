@@ -3,6 +3,7 @@ import { before, beforeEach, test } from "node:test";
 import { testEnv } from "./auth-test-utils";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import type { BookCallStore, BookedCall, StudentBooking } from "./inbox-book-call";
+import type { StudentPush } from "./student-push";
 
 // Book a call (13.4): the slots read and bookCallForStudent, same rules as the student booking
 // (meetta-v3 server/consultation). The SQL store is a fake; its SQL is checked against Neon.
@@ -22,11 +23,16 @@ let staff: { userId: number } | null;
 let students: Map<number, StudentBooking>;
 let held: Set<number>;
 let inserts: { studentId: number; mode: string; startsAt: string }[];
-let bookResult: (studentId: number, startsAt: string, mode: "online" | "office") => BookedCall | "CONFLICT" | null;
+let bookResult: (
+  studentId: number,
+  startsAt: string,
+  mode: "online" | "office",
+) => (BookedCall & { notificationId: string | null }) | "CONFLICT" | null;
 let events: { studentId: number; event: ChatEvent }[];
-/** 19.1: the actor each insert got (its row's actor), and each post's push. */
+/** 19.1: the actor each insert got (its row's actor); 27.1: the pushes scheduled, and the stored booked row. */
 let actors: (number | undefined)[];
-let pushes: (boolean | undefined)[];
+let pushed: StudentPush[];
+let storedBooked: { id: string; actorId: number; notified: boolean } | null;
 
 const fresh = (): StudentBooking => ({ active: true, journeyId: "j-7", openBooking: null, completed: false });
 
@@ -37,11 +43,12 @@ beforeEach(() => {
   inserts = [];
   events = [];
   actors = [];
-  pushes = [];
+  pushed = [];
+  storedBooked = null;
   bookResult = (studentId, startsAt, mode) => {
     const booking: BookedCall = { id: BOOKING, startsAt, mode, status: "scheduled" };
     students.set(studentId, { ...students.get(studentId)!, openBooking: { ...booking, purpose: "consultation" } });
-    return booking;
+    return { ...booking, notificationId: "n-1" };
   };
 });
 
@@ -53,16 +60,18 @@ const store: BookCallStore = {
     actors.push(actorId);
     return bookResult(studentId, startsAt.toISOString(), mode);
   },
+  storedBooked: async () => storedBooked,
 };
 const deps = () => ({
   getStaff: async () => staff,
   store,
   now: () => NOW,
-  postChatEvent: async (studentId: number, event: ChatEvent, options?: { push?: boolean }) => {
+  postChatEvent: async (studentId: number, event: ChatEvent) => {
     events.push({ studentId, event });
-    pushes.push(options?.push);
     return "sent" as const;
   },
+  defer: (task: () => Promise<unknown>) => void task(),
+  pushStudent: async (p: StudentPush) => void pushed.push(p),
 });
 
 test("GET booking-slots: 401 without staff, 404 bad id or non-student, else 5 days × 12 times", async () => {
@@ -127,9 +136,33 @@ test("a double click returns the same open booking and re-posts the event (fixed
   const run = mod.createBookCallForStudent(deps());
   const first = await run(book());
   bookResult = () => "CONFLICT";
+  storedBooked = { id: "n-1", actorId: 12, notified: true };
   assert.deepEqual(await run(book()), first);
   assert.equal(events.length, 2);
   assert.deepEqual(events[0], events[1]);
+  // 27.1: the own replay pushes its stored row again.
+  assert.deepEqual(pushed, [
+    { studentId: 7, notificationId: "n-1", actorId: 12 },
+    { studentId: 7, notificationId: "n-1", actorId: 12 },
+  ]);
+});
+
+test("27.1 a retry that finds a booking another staff member booked, or with no stored row, pushes nothing", async () => {
+  const run = mod.createBookCallForStudent(deps());
+  await run(book());
+  pushed = [];
+  bookResult = () => "CONFLICT";
+  storedBooked = { id: "n-1", actorId: 99, notified: true };
+  assert.equal((await run(book())).ok, true);
+  storedBooked = null;
+  assert.equal((await run(book())).ok, true);
+  assert.deepEqual(pushed, []);
+});
+
+test("27.1 the booking returned to the client never carries the notification id", async () => {
+  const result = await mod.createBookCallForStudent(deps())(book());
+  assert.ok(result.ok);
+  assert.equal("notificationId" in result.booking, false);
 });
 
 test("another open booking is BOOKING_EXISTS with it; a taken slot is SLOT_TAKEN", async () => {
@@ -172,16 +205,19 @@ test("16.1: sqlBookCallStore.book locks the journeys, then refuses a deactivated
   assert.match(seen[1], /FROM users WHERE id = \?::int FOR SHARE/);
 });
 
-test("19.1 Book a call: the row is written with the booking by the session staff, and the line always pushes", async () => {
+test("19.1 Book a call: the row is written with the booking by the session staff, and always pushes (27.1: the inserted row)", async () => {
   await mod.createBookCallForStudent(deps())(book());
   assert.deepEqual(actors, [12]);
-  assert.deepEqual(pushes, [true]);
+  assert.deepEqual(pushed, [{ studentId: 7, notificationId: "n-1", actorId: 12 }]);
+  bookResult = (studentId, startsAt, mode) => ({ id: BOOKING, startsAt, mode, status: "scheduled", notificationId: null });
+  await mod.createBookCallForStudent(deps())(book());
+  assert.equal(pushed.length, 1);
 });
 
 test("19.1 sqlBookCallStore.book with an actor writes the booked row in the booking's transaction, after the insert", async () => {
   const seen: string[] = [];
   const inserted = { id: BOOKING, startsAt: new Date(NOW + 86_400_000), mode: "online", status: "scheduled" };
-  const answers: unknown[][] = [[{ id: "j-7" }], [{ deactivated: false }], [inserted], []];
+  const answers: unknown[][] = [[{ id: "j-7" }], [{ deactivated: false }], [inserted], [{ id: "77" }]];
   const run = async (query: { sql: string; values: unknown[] }) => {
     seen.push(`${query.sql.replace(/\s+/g, " ")} ${query.values.join(" ")}`);
     return answers.shift() ?? [];
@@ -191,9 +227,25 @@ test("19.1 sqlBookCallStore.book with an actor writes the booked row in the book
     transactions++;
     return fn(run);
   });
-  assert.equal((await store.book(7, "online", new Date(NOW + 86_400_000), 12)) !== null, true);
+  const booked = await store.book(7, "online", new Date(NOW + 86_400_000), 12);
+  assert.ok(booked && booked !== "CONFLICT");
+  // 27.1: the row's id, taken inside the booking's transaction.
+  assert.equal(booked.notificationId, "77");
   assert.equal(transactions, 1);
   assert.match(seen[2], /INSERT INTO booking/);
   assert.match(seen[3], /INSERT INTO notifications .*booking_staff_booked/);
   assert.match(seen[3], /"deactivatedAt" IS NULL/);
+});
+
+test("27.1 a failing stored-row lookup on a retry keeps the retry ok and skips the push", async () => {
+  const run = mod.createBookCallForStudent({
+    ...deps(),
+    store: { ...store, storedBooked: async () => Promise.reject(Object.assign(new Error("db down"), { code: "P1001" })) },
+  });
+  const first = await run(book());
+  pushed = [];
+  bookResult = () => "CONFLICT";
+  assert.deepEqual(await run(book()), first);
+  assert.equal(events.length, 2);
+  assert.deepEqual(pushed, []);
 });

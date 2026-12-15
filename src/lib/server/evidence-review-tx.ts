@@ -140,9 +140,11 @@ export type DecideTx = {
   /**
    * 19.1: the student's notification row for this attempt, inside the transaction. The student,
    * taskId, stepId, submissionId and the step target come from the attempt's rows; a repeat of the
-   * dedupe key writes nothing.
+   * dedupe key writes nothing. 27.1: the id of the row this call inserted, or null.
    */
-  notify(row: ReviewNotification): Promise<void>;
+  notify(row: ReviewNotification): Promise<string | null>;
+  /** 27.1: the id of the attempt's student row stored under `dedupeKey` (a replay pushes it again), or null. */
+  notificationId(attemptId: string, dedupeKey: string): Promise<string | null>;
 };
 
 export type ReviewNotification = {
@@ -197,6 +199,12 @@ const checklistRow = z.object({
 });
 
 /** The SQL for one transaction. To prove it by hand, run it on Neon and throw at the end. */
+/** The one `id` of a RETURNING / lookup row, or null. */
+const insertedId = (rows: unknown[]) => {
+  const parsed = z.object({ id: z.string() }).safeParse(rows[0]);
+  return parsed.success ? parsed.data.id : null;
+};
+
 export function sqlDecideTx(run: RunSql): DecideTx {
   return {
     async lockJourney(studentId) {
@@ -365,7 +373,7 @@ export function sqlDecideTx(run: RunSql): DecideTx {
       // The title is clipped as the SQL allowlist takes it (chat_bilingual_ok, 200 per language).
       const { title } = n.payload;
       const payload = { ...n.payload, title: { en: title.en.slice(0, 200), mm: title.mm.slice(0, 200) } };
-      await run(sql`
+      const rows = await run(sql`
         INSERT INTO notifications (student_id, actor_id, audience, event_code, payload, target, dedupe_key, notified)
         SELECT j.student_id, ${n.actorId}::int, 'student', ${n.eventCode},
           jsonb_build_object('taskId', t.id::text, 'stepId', s.id::text, 'submissionId', a.id::text) || ${json(payload)},
@@ -376,7 +384,16 @@ export function sqlDecideTx(run: RunSql): DecideTx {
           JOIN tasks t ON t.id = a.task_id
           JOIN student_journeys j ON j.id = t.journey_id
         WHERE a.id = ${n.attemptId}::uuid
-        ON CONFLICT DO NOTHING`);
+        ON CONFLICT DO NOTHING
+        RETURNING id::text AS id`);
+      return insertedId(rows);
+    },
+    async notificationId(attemptId, dedupeKey) {
+      return insertedId(await run(sql`
+        SELECT n.id::text AS id FROM notifications n
+        WHERE n.student_id = (SELECT j.student_id FROM submission a JOIN tasks t ON t.id = a.task_id
+            JOIN student_journeys j ON j.id = t.journey_id WHERE a.id = ${attemptId}::uuid)
+          AND n.audience = 'student' AND n.dedupe_key = ${dedupeKey.toLowerCase()}`));
     },
     async write(w) {
       const r = w.review;

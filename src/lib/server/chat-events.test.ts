@@ -33,15 +33,12 @@ let logged: string[];
 let failWith: { name: string; code: number } | null;
 let hang: boolean;
 let secret: () => string;
-/** 19.1: students whose notify_tasks is off (no row = on). */
-let tasksOff: Set<number>;
-/** 19.3: ms each Neon read (activeStudent, notifyTasks) and each Stream send take. */
+/** 19.3: ms the Neon read (activeStudent) and each Stream send take. */
 let readDelay: number;
 let sendDelay: number;
 const wait = (ms: number) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
 
 beforeEach(() => {
-  tasksOff = new Set();
   readDelay = 0;
   sendDelay = 0;
   sent = [];
@@ -90,17 +87,12 @@ const events = () => {
       return "sent";
     },
     secret: () => secret(),
-    notifyTasks: async (id) => {
-      await wait(readDelay);
-      return !tasksOff.has(id);
-    },
     timeoutMs: 20,
     readTimeoutMs: 500,
     log: (line) => void logged.push(line),
   });
 };
-const post = (studentId: number, event: unknown, options?: { push?: boolean }) =>
-  events().postChatEvent(studentId, event as ChatEvent, options);
+const post = (studentId: number, event: unknown) => events().postChatEvent(studentId, event as ChatEvent);
 
 test("message ids match meetta-v3's test vectors exactly", () => {
   const id = (event: ChatEvent) => mod.chatEventMessageId(event, SECRET);
@@ -268,30 +260,22 @@ test("channel missing and deactivated by the recheck: skipped, never ensured", a
   assert.deepEqual(ensured, []);
 });
 
-// 19.1 push rule: the writer passes push (tick or always-push action) after commit; postChatEvent
-// sends non-silent only when the student is active and notify_tasks is on.
-test("19.1: push with notify_tasks on posts non-silent, mentioning the student", async () => {
-  const [[event, text]] = staffEvents;
-  assert.equal(await post(7, event, { push: true }), "sent");
-  assert.deepEqual(sent, [
-    { channelId: "student-7", message: { id: mod.chatEventMessageId(event, SECRET), text, silent: false, mentionedUsers: ["7"], custom: { meetta_event: event } } },
-  ]);
+// 27.1: staff-action pushes come from our own FCM sender (student-push.ts); every staff-action line
+// is silent with skip_push (no mentioned_users), so it never pushes or counts as unread in Stream.
+test("27.1: every staff-action line is silent with no mention (skip_push), whatever the action", async () => {
+  for (const [event] of staffEvents) assert.equal(await post(7, event), "sent");
+  assert.ok(sent.length > 0);
+  for (const { message } of sent) {
+    assert.equal(message.silent, true);
+  }
 });
 
-test("19.1: push with notify_tasks off, or no push, stays silent with no mention", async () => {
-  const [[event]] = staffEvents;
-  tasksOff.add(7);
-  assert.equal(await post(7, event, { push: true }), "sent");
-  assert.equal(await post(8, { ...event, bookingId: journeyId }, { push: false }), "sent");
-  assert.deepEqual(sent.map((s) => [s.message.silent, s.message.mentionedUsers]), [[true, undefined], [true, undefined]]);
-});
-
-test("19.1: the introduction never pushes, even when the booked line does", async () => {
+test("27.1: the booked line is silent and the introduction stays non-silent, neither mentions the student", async () => {
   const booked: ChatEvent = { kind: "consultation_booked", bookingId, startsAt, mode: "online", actorId: 1 };
-  assert.equal(await post(7, booked, { push: true }), "sent");
-  assert.deepEqual(sent.map((s) => [s.message.custom.meetta_event.kind, s.message.mentionedUsers]), [
-    ["consultation_booked", ["7"]],
-    ["introduction", undefined],
+  assert.equal(await post(7, booked), "sent");
+  assert.deepEqual(sent.map((s) => [s.message.custom.meetta_event.kind, s.message.silent]), [
+    ["consultation_booked", true],
+    ["introduction", false],
   ]);
 });
 
@@ -310,13 +294,13 @@ test("19.1: change_request_declined has its own id and fallback; a move's id is 
 });
 
 // 19.3: the limit covers Stream only; a slow Neon start must not eat it.
-test("19.3: slow Neon reads before a slow Stream post still land: the limit covers Stream only", async () => {
-  // Scaled down from 3 s: reads 30 ms + 30 ms, Stream 15 ms, limit 20 ms.
+test("19.3: a slow Neon read before a slow Stream post still lands: the limit covers Stream only", async () => {
+  // Scaled down from 3 s: read 30 ms, Stream 15 ms, limit 20 ms.
   readDelay = 30;
   sendDelay = 15;
   const [[event]] = staffEvents;
-  assert.equal(await post(7, event, { push: true }), "sent");
-  assert.deepEqual(sent.map((s) => [s.message.silent, s.message.mentionedUsers]), [[false, ["7"]]]);
+  assert.equal(await post(7, event), "sent");
+  assert.deepEqual(sent.map((s) => s.message.silent), [true]);
   assert.deepEqual(logged, []);
 });
 
@@ -327,13 +311,12 @@ test("19.3: a hung Neon read hits its own looser cap: logged as a timeout, never
     unfreeze: async () => {},
     send: async () => "sent",
     secret: () => SECRET,
-    notifyTasks: async () => true,
     timeoutMs: 20,
     readTimeoutMs: 40,
     log: (line) => void logged.push(line),
   });
   const started = Date.now();
-  assert.equal(await hung.postChatEvent(7, staffEvents[0][0], { push: true }), "failed");
+  assert.equal(await hung.postChatEvent(7, staffEvents[0][0]), "failed");
   assert.ok(Date.now() - started < 1000);
   assert.deepEqual(logged, [`chat.event_failed student=7 kind=consultation_completed base=event-booking-${bookingId}-completed error=Timeout code=none`]);
 });
@@ -351,11 +334,10 @@ test("19.3: a failing Neon read is logged and never thrown", async () => {
     unfreeze: async () => {},
     send: async () => "sent",
     secret: () => SECRET,
-    notifyTasks: async () => true,
     timeoutMs: 20,
     log: (line) => void logged.push(line),
   });
-  assert.equal(await failing.postChatEvent(7, staffEvents[0][0], { push: true }), "failed");
+  assert.equal(await failing.postChatEvent(7, staffEvents[0][0]), "failed");
   assert.equal(logged.length, 1);
   assert.match(logged[0], /^chat\.event_failed student=7 kind=consultation_completed base=event-booking-\S+-completed error=PrismaClientKnownRequestError code=/);
   assert.doesNotMatch(logged[0], /Nang Mya/);

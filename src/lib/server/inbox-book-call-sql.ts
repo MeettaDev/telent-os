@@ -5,7 +5,7 @@ import type { BookCallStore } from "./inbox-book-call";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import type { RunSql, Transact } from "./sql";
-import { bookingNotification } from "./notifications";
+import { bookingNotification, insertedNotificationId, storedBookingNotification } from "./notifications";
 import { isStudentDeactivated, lockStudentThenCheck } from "./student-active";
 
 // Book a call (13.4): the SQL behind BookCallStore.
@@ -69,6 +69,7 @@ export const sqlBookCallStore = (run: RunSql, transact: Transact = (fn) => fn(ru
         OR ${blockOverlaps(sql`s`)}`);
     return z.array(z.object({ startsAt: z.date() })).parse(rows).map((r) => r.startsAt.getTime());
   },
+  storedBooked: (bookingId) => storedBookingNotification(run, bookingId, "booking_staff_booked"),
   async book(studentId, mode, startsAt, actorId) {
     // Re-checks the Yangon grid (09:00-20:00 on the hour), today + 4 days, the 2-hour lead, blocks,
     // a completed consultation and an active student account.
@@ -94,11 +95,15 @@ export const sqlBookCallStore = (run: RunSql, transact: Transact = (fn) => fn(ru
           AND NOT EXISTS (SELECT 1 FROM booking c WHERE c.journey_id = j.id AND c.status = 'completed' AND c.purpose = 'consultation')
         RETURNING b.id::text AS id, b.starts_at AS "startsAt", b.mode, b.status::text AS status`);
         const id = z.object({ id: z.string() }).safeParse(inserted);
-        if (id.success)
-          await tx(bookingNotification(sql`${id.data.id}::uuid`, { event: "booking_staff_booked", actorId, notified: true }));
-        return inserted;
+        // 27.1: the row's id, taken inside this transaction.
+        const notificationId = id.success
+          ? insertedNotificationId(
+              await tx(bookingNotification(sql`${id.data.id}::uuid`, { event: "booking_staff_booked", actorId, notified: true })),
+            )
+          : null;
+        return inserted ? { inserted, notificationId } : null;
       });
-      return row ? bookedRow.parse(row) : null;
+      return row ? { ...bookedRow.parse(row.inserted), notificationId: row.notificationId } : null;
     } catch (error) {
       // Either partial unique index (per slot, per journey); the Neon adapter drops the name, so the caller re-reads.
       if (isUniqueViolation(error)) return "CONFLICT";

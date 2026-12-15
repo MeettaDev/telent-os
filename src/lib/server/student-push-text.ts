@@ -1,0 +1,60 @@
+import "server-only";
+import { prop } from "./pg-errors";
+
+// 27.1 push text (meetta-v3 docs/features/27-direct-pushes-remind.md, Push message): English on both
+// platforms, built from the row's event_code and payload. The Notifications row keeps the student's
+// language; these strings mirror the app's en.json notifications.events.
+
+/** "Mon, Dec 14, 3:30 PM" on the Asia/Yangon clock (the app's formatStartsAt), or null. */
+function yangonStart(iso: unknown) {
+  const date = typeof iso === "string" ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Yangon",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+const count = (value: unknown) => (typeof value === "number" && Number.isInteger(value) ? value : 0);
+
+/** The push body for a student row, or null when the event has no push text. */
+export function studentPushBody(eventCode: string, payload: unknown): string | null {
+  const en = prop(prop(payload, "title"), "en");
+  const title = typeof en === "string" && en ? en : "Your document";
+  switch (eventCode) {
+    case "plan_sent":
+      return count(prop(payload, "planVersion")) > 1
+        ? "Your counselor sent an updated plan"
+        : "Your counselor sent your plan";
+    case "review_approved":
+      return `${title} was approved`;
+    case "review_fix":
+      return `${title} needs a fix`;
+    case "papers_closed": {
+      const fix = count(prop(payload, "fix"));
+      return fix === 0
+        ? `${title}: all papers approved`
+        : `${title}: ${count(prop(payload, "approved"))} approved, ${fix} need a fix`;
+    }
+    case "change_request_declined":
+      return "Your plan change request was declined";
+    case "booking_staff_booked":
+    case "booking_staff_moved": {
+      const at = yangonStart(prop(payload, "startsAt"));
+      if (!at) return null;
+      return eventCode === "booking_staff_booked" ? `Your call is booked for ${at}` : `Your call moved to ${at}`;
+    }
+    case "booking_completed":
+      return "Your call is marked as completed";
+    case "booking_no_show":
+      return "Your call was marked as missed";
+    case "task_reminder":
+      return `Reminder: ${title} is waiting for you`;
+    default:
+      return null;
+  }
+}

@@ -47,16 +47,15 @@ test("errorTag: name and code as before, plus the HTTP status and the cause's co
   assert.equal(mod.errorTag(null), "error=unknown code=none");
 });
 
-// 19.1: a line pushes only with mentionedUsers; otherwise silent with skip_push, as before.
-test("systemMessageRequest: push sends mentioned_users and no skip_push; a silent line keeps skip_push", () => {
-  const custom = { meetta_event: { kind: "plan_sent" as const, journeyId: "j1", version: 1 } };
-  assert.deepEqual(mod.systemMessageRequest({ id: "a", text: "t", silent: false, mentionedUsers: ["7"], custom }), {
-    message: { id: "a", text: "t", silent: false, user_id: "meetta", mentioned_users: ["7"], custom },
-  });
-  assert.deepEqual(mod.systemMessageRequest({ id: "a", text: "t", silent: true, custom }), {
-    message: { id: "a", text: "t", silent: true, user_id: "meetta", custom },
-    skip_push: true,
-  });
+// 27.1: a system line never pushes (staff-action pushes come from our own FCM sender): always
+// skip_push and no mentioned_users; `silent` passes through (the introduction counts as unread).
+test("systemMessageRequest: every system line has skip_push and no mentioned_users", () => {
+  const custom = { meetta_event: { kind: "plan_sent" as const, journeyId: "j1", version: 1, actorId: 1 } };
+  for (const silent of [true, false])
+    assert.deepEqual(mod.systemMessageRequest({ id: "a", text: "t", silent, custom }), {
+      message: { id: "a", text: "t", silent, user_id: "meetta", custom },
+      skip_push: true,
+    });
 });
 
 test("removeDevices: deletes every Stream device of the user, by id and user; none is a no-op", async () => {

@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — 27.1 Direct pushes (sender)
+
+- New `src/lib/server/student-push.ts` (`pushStudentNotification({ studentId, notificationId, actorId })`, `deferPush`, `storedForPush`), `student-push-text.ts` (English push text per event, Yangon times; `task_reminder` ready for 27.2) and `fcm-send.ts` (batching, limits and code logging shared with announcements, which behave as before). One read: the row by id, student, actor, audience and `notified`, an active student with Task updates on, only that student's live phones; dead tokens deleted; capped at 8 s, scheduled with `after()`, never throws, logs codes and counts only.
+- Writers (`student-plan.ts`, `evidence-review-actions.ts`/`-tx.ts`, `consultation-outcome.ts`, `consultation-actions.ts`, `inbox-book-call.ts`/`-sql.ts`, `notifications.ts`) take the notification id with `RETURNING` inside the transaction and push only for a row this call inserted or their own replay; a failed replay lookup skips the push without failing the retry. `postChatEvent` lines are always silent with `skip_push`; `mentionedUsers` removed (`chat-model.ts`, `stream-gateway.ts`).
+- Checks: typecheck, lint (one old warning), 1932 tests (1786 pass, 0 fail), db tests 23/23 rolled back; build passed on a clean copy of HEAD plus these files (other sessions' uncommitted edits in the checkout). Security nothing blocking; edge-cases fixes folded in. No live push yet: the phone loop is in the area UAT (UAT 27).
+- Next: 27.2 Remind.
+
 ## 2026-12-15 — Inbox: a staff reaction ends Waiting (small fix)
 
 - User: reacting to a waiting student's message should take the thread out of Waiting. The thread read now carries each message's reactions (Stream's latest 10, who and when; every user's, so safe in the shared 30 s cache), and a staff reaction made after the student's newest message answers it, like a staff-caused event. The student's own reaction, a reaction made before the newest message, or one on a deleted message does not. Staff reaction events (new, updated, deleted) refresh the thread list live. Same rule feeds the bell and Today's Chat replies.

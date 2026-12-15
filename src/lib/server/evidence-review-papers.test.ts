@@ -70,9 +70,14 @@ let visaFacts: VisaFacts | null;
 let outcomeKeys: Map<string, string>;
 /** N6: issue dates already set on a paper's files, by paper id. */
 let filesIssued = new Map<string, string[]>();
-const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts" | "notify"> = {
-  // 19.1 student rows: covered in evidence-review-actions.test.ts.
-  async notify() {},
+const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts" | "notify" | "notificationId"> = {
+  // 19.1 student rows and 27.1 pushes: covered in evidence-review-actions.test.ts.
+  async notify() {
+    return null;
+  },
+  async notificationId() {
+    return null;
+  },
   async outcomes() {
     return (key) => outcomeKeys.get(key) ?? null;
   },

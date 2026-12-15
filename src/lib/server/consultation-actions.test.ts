@@ -62,13 +62,13 @@ const store: BookingStore = {
     return storedRow;
   },
 };
-/** 19.3: the booking's stored completed / no-show row (actor and notified), or null. */
-let storedRow: { actorId: number; notified: boolean } | null = null;
+/** 19.3: the booking's stored completed / no-show row (id, actor and notified), or null. */
+let storedRow: { id: string; actorId: number; notified: boolean } | null = null;
 let practiceDone: unknown = null;
 let posted: [number, ChatEvent][] = [];
-/** 19.1: the notify flag each update got, and the push of each post. */
+/** 19.1: the notify flag each update got; 27.1: the pushes scheduled after the write. */
 let notifies: (boolean | undefined)[] = [];
-let pushes: (boolean | undefined)[] = [];
+let pushed: { studentId: number; notificationId: string; actorId: number }[] = [];
 let postResult: "sent" | "failed" = "sent";
 
 beforeEach(async () => {
@@ -81,7 +81,7 @@ beforeEach(async () => {
   practiceDone = null;
   posted = [];
   notifies = [];
-  pushes = [];
+  pushed = [];
   postResult = "sent";
   closed = false;
   storedRow = null;
@@ -113,12 +113,14 @@ const actions = () =>
   mod.createBookingActions({
     getStaff,
     store,
-    postEvent: async (studentId, event, options) => {
+    postEvent: async (studentId, event) => {
       posted.push([studentId, event]);
-      pushes.push(options?.push);
       return postResult;
     },
+    defer: (task) => void task(),
+    pushStudent: async (p) => void pushed.push(p),
   });
+const myId = () => Number(t.store.user.find((r) => r.email === "admin@meetta.test")?.id);
 
 const byAction: Array<
   [
@@ -467,14 +469,15 @@ test("sqlStore: Complete on a consultation doesn't wait for the start time; No-s
   assert.match(seen.find((q) => /UPDATE booking/.test(q)) ?? "", /b\.starts_at <= now\(\) AND/);
 });
 
-test("19.1 Complete and No-show: the tickbox reaches the write (its row's notified) and the post (push); unticked by default", async () => {
+test("19.1 Complete and No-show: the tickbox reaches the write (its row's notified); 27.1: only a ticked inserted row pushes", async () => {
   await signInAs("admin@meetta.test");
-  updated = written({ status: "completed" });
+  updated = written({ status: "completed", notificationId: "n-1" });
   await actions().completeBooking({ bookingId: ID, notifyStudent: true });
-  updated = written({ status: "no_show" });
+  updated = written({ status: "no_show", notificationId: "n-2" });
   await actions().markNoShow({ bookingId: ID });
   assert.deepEqual(notifies, [true, false]);
-  assert.deepEqual(pushes, [true, false]);
+  assert.equal(posted.length, 2);
+  assert.deepEqual(pushed, [{ studentId: 13, notificationId: "n-1", actorId: myId() }]);
   assert.deepEqual(await actions().completeBooking({ bookingId: ID, notifyStudent: "yes" }), { ok: false, code: "INVALID" });
 });
 
@@ -483,6 +486,15 @@ test("19.1 a replay (state already reached) writes nothing; with no stored row i
   current = { ...written({ status: "completed" }), started: true };
   assert.equal(((await actions().completeBooking({ bookingId: ID, notifyStudent: true })) as { ok: boolean }).ok, true);
   assert.deepEqual(posted, []);
+  assert.deepEqual(pushed, []);
+});
+
+test("27.1 a ticked write whose row was already there (no inserted id) pushes nothing", async () => {
+  await signInAs("admin@meetta.test");
+  updated = written({ status: "completed", notificationId: null });
+  await actions().completeBooking({ bookingId: ID, notifyStudent: true });
+  assert.equal(posted.length, 1);
+  assert.deepEqual(pushed, []);
 });
 
 // 19.3: the same staff member's Complete / No-show already committed re-posts its line (fixed id)
@@ -492,32 +504,34 @@ test("19.3 a replayed Complete / No-show re-posts its line once with the stored 
   const me = Number(t.store.user.find((r) => r.email === "admin@meetta.test")?.id);
   const base = { bookingId: ID, startsAt: "2026-10-05T03:30:00.000Z", mode: "online" as const, actorId: me };
   current = { ...written({ status: "completed" }), started: true };
-  storedRow = { actorId: me, notified: true };
+  storedRow = { id: "s-1", actorId: me, notified: true };
   assert.equal(((await actions().completeBooking({ bookingId: ID, notifyStudent: false })) as { ok: boolean }).ok, true);
   current = { ...written({ status: "no_show" }), started: true };
-  storedRow = { actorId: me, notified: false };
+  storedRow = { id: "s-2", actorId: me, notified: false };
   await actions().markNoShow({ bookingId: ID, notifyStudent: true });
   assert.deepEqual(posted, [
     [13, { kind: "consultation_completed", ...base }],
     [13, { kind: "consultation_no_show", ...base }],
   ]);
-  assert.deepEqual(pushes, [true, false]);
+  // 27.1: an own replay pushes its stored row again, only when it was notified.
+  assert.deepEqual(pushed, [{ studentId: 13, notificationId: "s-1", actorId: me }]);
   assert.ok(calls.some((c) => c[0] === "notification" && c[2] === "booking_no_show"));
 });
 
 test("19.3 another staff member's earlier action, a practice, Delayed or a refusal re-posts nothing", async () => {
   await signInAs("admin@meetta.test");
   current = { ...written({ status: "completed" }), started: true };
-  storedRow = { actorId: 99999, notified: true };
+  storedRow = { id: "s-1", actorId: 99999, notified: true };
   await actions().completeBooking({ bookingId: ID });
   current = { ...written({ status: "delayed" }), started: true };
   await actions().markDelayed({ bookingId: ID });
   current = { ...written({ status: "cancelled" }), started: true };
   await actions().completeBooking({ bookingId: ID });
   current = { ...written({ status: "no_show", purpose: "interview_practice" }), started: true };
-  storedRow = { actorId: 1, notified: true };
+  storedRow = { id: "s-2", actorId: 1, notified: true };
   await actions().markNoShow({ bookingId: ID });
   assert.deepEqual(posted, []);
+  assert.deepEqual(pushed, []);
 });
 
 test("19.1 sqlStore: Complete and No-show write the student row in the same statement (consultation, active student only); Delayed and the link don't", async () => {
@@ -546,11 +560,30 @@ test("19.1 sqlStore: Complete and No-show write the student row in the same stat
     assert.ok(seen[0].includes(code), code);
     assert.match(seen[0], /purpose = 'consultation'/);
     assert.match(seen[0], /"deactivatedAt" IS NULL/);
-    assert.match(seen[0], /ON CONFLICT DO NOTHING/);
+    assert.match(seen[0], /ON CONFLICT DO NOTHING RETURNING id/);
+    // 27.1: the inserted row's id comes back with the booking row.
+    assert.match(seen[0], /SELECT id::text FROM note\) AS "notificationId"/);
   }
   for (const action of ["delayed", "link"] as const) {
     seen.length = 0;
     await mod.sqlStore(client).update(action, ID, 7, null);
     assert.ok(!seen.some((q) => /INSERT INTO notifications/.test(q)), action);
   }
+});
+
+test("27.1 a failing stored-row lookup on a replay keeps the replay ok and skips the push", async () => {
+  await signInAs("admin@meetta.test");
+  current = { ...written({ status: "completed" }), started: true };
+  const failing: BookingStore = { ...store, notification: async () => Promise.reject(Object.assign(new Error("db down"), { code: "P1001" })) };
+  const result = await mod
+    .createBookingActions({
+      getStaff,
+      store: failing,
+      postEvent: async () => "sent" as const,
+      defer: (task) => void task(),
+      pushStudent: async (p) => void pushed.push(p),
+    })
+    .completeBooking({ bookingId: ID });
+  assert.equal((result as { ok: boolean }).ok, true);
+  assert.deepEqual(pushed, []);
 });

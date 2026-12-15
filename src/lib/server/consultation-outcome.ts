@@ -18,12 +18,20 @@ import {
 } from "@/features/students/lib/consultation-outcome";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { postChatEvent } from "./chat-events";
-import { bookingNotification, storedBookingNotification, type BookingNotification } from "./notifications";
+import {
+  bookingNotification,
+  insertedNotificationId,
+  storedBookingNotification,
+  type BookingNotification,
+  type StoredBookingNotification,
+} from "./notifications";
 import { Prisma } from "./generated/prisma/client";
 import { isUniqueViolation } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
 import { withOwnerHistory } from "./owner-history";
 import { isStudentDeactivated, lockStudentThenCheck } from "./student-active";
+import { after } from "next/server";
+import { deferPush, pushStudentNotification, storedForPush, type Defer, type PushStudent } from "./student-push";
 
 // Consultation outcome, reschedule and walk-in (feature doc 02.7; walk-in keeps 04.1's rules).
 // Each write is one transaction that locks first: the booking row for record, change and reschedule,
@@ -106,8 +114,11 @@ export type OutcomeTx = {
   insertWalkIn(row: { journeyId: string; mode: string; startsAt: string; staffId: number }): Promise<string>;
   /** Returns the row id (a move's id keys its 19.1 row and chat line). */
   insertOutcome(row: OutcomeRow): Promise<string>;
-  /** 19.1: the student's booking row in this transaction (consultation, active student only; deduped). */
-  notify(row: BookingNotification & { bookingId: string }): Promise<void>;
+  /**
+   * 19.1: the student's booking row in this transaction (consultation, active student only; deduped).
+   * 27.1: the id of the row this call inserted, or null (another entry point or a replay wrote it).
+   */
+  notify(row: BookingNotification & { bookingId: string }): Promise<string | null>;
   /** null clears the next action. False when the journey is no longer active (nothing updated). */
   setNextAction(journeyId: string, staffId: number, next: { text: string; due: string } | null): Promise<boolean>;
   /**
@@ -116,11 +127,12 @@ export type OutcomeTx = {
    * the owner fill.
    */
   studentClosed(journeyId: string): Promise<boolean>;
-  /** 19.3: the booking's stored completed / no-show student row (who wrote it, its notified), or null. */
+  /** 19.3: the booking's stored student row (id, who wrote it, its notified), or null; a move's by its outcome row. */
   notification(
     bookingId: string,
-    event: "booking_completed" | "booking_no_show",
-  ): Promise<{ actorId: number; notified: boolean } | null>;
+    event: "booking_completed" | "booking_no_show" | "booking_staff_moved",
+    moveId?: string,
+  ): Promise<StoredBookingNotification | null>;
 };
 
 export type OutcomeStore = { transact<T>(fn: (tx: OutcomeTx) => Promise<T>): Promise<T> };
@@ -261,7 +273,7 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
       return z.object({ id: z.string() }).parse(row).id;
     },
     async notify({ bookingId, ...row }) {
-      await run(bookingNotification(sql`${bookingId}::uuid`, row));
+      return insertedNotificationId(await run(bookingNotification(sql`${bookingId}::uuid`, row)));
     },
     async setNextAction(journeyId, staffId, next) {
       // revision + 1 makes a Set next action dialog left open stale (02.3). The recorder becomes the
@@ -292,7 +304,7 @@ export function sqlOutcomeTx(run: RunSql): OutcomeTx {
         FROM student_journeys j JOIN users u ON u.id = j.student_id WHERE j.id = ${journeyId}`);
       return Reflect.get(Object(row), "deactivated") === true;
     },
-    notification: (bookingId, event) => storedBookingNotification(run, bookingId, event),
+    notification: (bookingId, event, moveId) => storedBookingNotification(run, bookingId, event, moveId),
   };
 }
 
@@ -311,8 +323,12 @@ type Saved = { result: "completed" | "no_show"; notes: string | null } & Partial
 /** The journey closed under the save: thrown to roll the whole transaction back. */
 class JourneyChanged extends Error {}
 
-/** What a transaction decided, the log line when it wrote something, and its chat event (13.3). */
-type Done = { result: OutcomeResult; logLine?: string; chat?: { studentId: number; event: ChatEvent; push?: boolean } };
+/**
+ * What a transaction decided, the log line when it wrote something, and its chat event (13.3, always
+ * silent). 27.1 `notificationId`: the student row to push after the commit (inserted by this call
+ * and ticked, or an own replay's notified row).
+ */
+type Done = { result: OutcomeResult; logLine?: string; chat?: { studentId: number; event: ChatEvent; notificationId?: string } };
 const fail = (code: Exclude<OutcomeResult, { ok: true }>["code"]): Done => ({ result: { ok: false, code } });
 
 export function createOutcomeActions({
@@ -321,18 +337,27 @@ export function createOutcomeActions({
   log = (line) => console.info(line),
   now = () => Date.now(),
   postEvent = postChatEvent,
+  defer = after,
+  pushStudent = pushStudentNotification,
 }: {
   getStaff: GetStaff;
   store?: OutcomeStore;
   log?: (line: string) => void;
   now?: () => number;
   postEvent?: typeof postChatEvent;
+  /** 27.1: schedules the push after the response (`after`; tests run it themselves). */
+  defer?: Defer;
+  pushStudent?: PushStudent;
 }) {
+  const push = deferPush(defer, pushStudent);
+  /** 27.1: an own replay pushes the stored row only when this staff member wrote it and it was notified. */
+  const ownNotified = (stored: StoredBookingNotification | null, staffId: number) =>
+    stored?.actorId === staffId && stored.notified ? stored.id : undefined;
   /**
    * One transaction; logs its line and posts its chat event after commit (postEvent never throws).
    * A journey that closed meanwhile rolls back as BOOKING_CHANGED.
    */
-  async function transact(fn: (tx: OutcomeTx) => Promise<Done>): Promise<OutcomeResult> {
+  async function transact(fn: (tx: OutcomeTx) => Promise<Done>, staffId: number): Promise<OutcomeResult> {
     let done: Done;
     try {
       done = await store.transact(fn);
@@ -342,7 +367,11 @@ export function createOutcomeActions({
       throw error;
     }
     if (done.logLine) log(done.logLine);
-    if (done.chat) await postEvent(done.chat.studentId, done.chat.event, { push: done.chat.push ?? false });
+    if (done.chat) {
+      const { studentId, event, notificationId } = done.chat;
+      await postEvent(studentId, event);
+      if (notificationId) push({ studentId, notificationId, actorId: staffId });
+    }
     return done.result;
   }
 
@@ -420,9 +449,9 @@ export function createOutcomeActions({
       // A practice completes on the Consultations page; it never takes a consultation outcome.
       if (!b || b.purpose !== "consultation") return fail("NOT_FOUND");
       if (isRetry(b.latest, saved, staffId)) {
-        // 19.3: the same save by the same staff, already committed: re-post its line (same id) with
-        // the push the original stored (a Change outcome never pushes). Only while the booking still
-        // shows that result.
+        // 19.3: the same save by the same staff, already committed: re-post its line (same id); 27.1:
+        // its stored row pushes again when it was notified (a Change outcome never pushes). Only
+        // while the booking still shows that result.
         if (b.status !== saved.result) return { result: success(saved, b.planSent) };
         const kind = saved.result === "completed" ? "consultation_completed" : "consultation_no_show";
         // Only the row this staff member wrote is their original tick (the Consultations page may have
@@ -430,11 +459,16 @@ export function createOutcomeActions({
         const stored =
           expectedStartsAt === null
             ? null
-            : await tx.notification(bookingId, saved.result === "completed" ? "booking_completed" : "booking_no_show");
-        const push = stored?.actorId === staffId && stored.notified;
+            : await storedForPush(() =>
+                tx.notification(bookingId, saved.result === "completed" ? "booking_completed" : "booking_no_show"),
+              );
         return {
           result: success(saved, b.planSent),
-          chat: { studentId, event: { kind, bookingId, startsAt: b.startsAt, mode: b.mode, actorId: staffId }, push },
+          chat: {
+            studentId,
+            event: { kind, bookingId, startsAt: b.startsAt, mode: b.mode, actorId: staffId },
+            notificationId: ownNotified(stored, staffId),
+          },
         };
       }
       const open = isOpen(b.status);
@@ -454,15 +488,16 @@ export function createOutcomeActions({
         );
       const result = await save(tx, b, saved, staffId);
       // 19.1: not on Change outcome (the student was told when it completed); the dedupe key makes the
-      // second entry point (Consultations page, then the outcome) a no-op.
+      // second entry point (Consultations page, then the outcome) a no-op, so it pushes nothing (27.1).
       const change = expectedStartsAt === null;
-      if (!change)
-        await tx.notify({
-          bookingId,
-          event: saved.result === "completed" ? "booking_completed" : "booking_no_show",
-          actorId: staffId,
-          notified: notifyStudent,
-        });
+      const noteId = change
+        ? null
+        : await tx.notify({
+            bookingId,
+            event: saved.result === "completed" ? "booking_completed" : "booking_no_show",
+            actorId: staffId,
+            notified: notifyStudent,
+          });
       return {
         result,
         logLine: `consultation.outcome_recorded student=${studentId} booking=${bookingId} result=${saved.result} by=${staffId}`,
@@ -476,10 +511,10 @@ export function createOutcomeActions({
             mode: b.mode,
             actorId: staffId,
           },
-          push: !change && notifyStudent,
+          notificationId: noteId && notifyStudent ? noteId : undefined,
         },
       };
-    });
+    }, staffId);
   }
 
   async function reschedule(input: z.output<typeof rescheduleInputSchema>, staffId: number): Promise<OutcomeResult> {
@@ -500,7 +535,7 @@ export function createOutcomeActions({
         ? { id: m.id, previousStartsAt: m.previousStartsAt }
         : null;
     };
-    const replay = (b: LockedBooking, m: { id: string; previousStartsAt: string }): Done => ({
+    const replay = async (tx: OutcomeTx, b: LockedBooking, m: { id: string; previousStartsAt: string }): Promise<Done> => ({
       result: kept,
       chat: {
         studentId,
@@ -508,8 +543,11 @@ export function createOutcomeActions({
           kind: "consultation_rescheduled", bookingId, startsAt: newStartsAt, previousStartsAt: m.previousStartsAt,
           mode: b.mode, moveId: m.id, actorId: staffId,
         },
-        // Move always pushes.
-        push: true,
+        // Move always pushes: 27.1, the move's stored row again.
+        notificationId: ownNotified(
+          await storedForPush(() => tx.notification(bookingId, "booking_staff_moved", m.id)),
+          staffId,
+        ),
       },
     });
     try {
@@ -518,7 +556,7 @@ export function createOutcomeActions({
           // Read-only: only the replay of a landed move succeeds; nothing is written.
           const b = await tx.lockBooking(studentId, bookingId);
           const m = b && b.purpose === "consultation" && isOpen(b.status) ? landedMove(b) : null;
-          return b && m ? replay(b, m) : fail("INVALID");
+          return b && m ? replay(tx, b, m) : fail("INVALID");
         }
         // 16.1: a move puts a booking in the future: refused for a deactivated student.
         await tx.guardStudent(studentId);
@@ -529,7 +567,7 @@ export function createOutcomeActions({
         if (sameInstant(b.startsAt, newStartsAt)) {
           // A retry that already landed. 19.3: this staff member's move re-posts its line (same move id).
           const m = landedMove(b);
-          return m ? replay(b, m) : { result: kept };
+          return m ? replay(tx, b, m) : { result: kept };
         }
         if (!sameInstant(b.startsAt, expectedStartsAt)) return fail("BOOKING_CHANGED");
         const slot = await tx.slot(newStartsAt, bookingId);
@@ -547,8 +585,8 @@ export function createOutcomeActions({
           newStartsAt,
           recordedBy: staffId,
         });
-        // 19.1: Move always pushes; A→B→A→B is three moves, three rows.
-        await tx.notify({
+        // 19.1: Move always pushes (27.1: the row this call inserted); A→B→A→B is three moves, three rows.
+        const noteId = await tx.notify({
           bookingId,
           event: "booking_staff_moved",
           actorId: staffId,
@@ -569,10 +607,10 @@ export function createOutcomeActions({
               moveId,
               actorId: staffId,
             },
-            push: true,
+            notificationId: noteId ?? undefined,
           },
         };
-      });
+      }, staffId);
     } catch (error) {
       // The only unique index the move can hit is one open booking per time (the Neon adapter drops
       // the constraint name, so it is known by elimination): another booking took the slot meanwhile.
@@ -606,7 +644,7 @@ export function createOutcomeActions({
           event: { kind: "consultation_completed", bookingId, startsAt, mode: input.mode, actorId: staffId },
         },
       };
-    });
+    }, staffId);
   }
   /** Staff first, then the schema; INVALID on any bad input. */
   const guarded =

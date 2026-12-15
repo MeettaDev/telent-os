@@ -4,6 +4,7 @@ import { planPageSchema, whyLines } from "@/features/students/types/plan";
 import { testEnv } from "./auth-test-utils";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import type { ConfirmInput, ConfirmResult } from "./plan-confirmation";
+import type { StudentPush } from "./student-push";
 import type { DeclineOutcome, DeclineRow, PlanStore, SendOutcome, SendRow, WithdrawOutcome } from "./student-plan";
 
 let mod: typeof import("./student-plan");
@@ -31,6 +32,8 @@ const passing: SendOutcome = {
   planVersion: null,
   planSentBy: null,
   planSame: false,
+  notificationId: null,
+  storedNotificationId: null,
 };
 
 const store: PlanStore = {
@@ -95,20 +98,24 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 
 // Chat events the actions posted (13.3), as [studentId, event].
 let events: [number, ChatEvent][] = [];
-// 19.1: the push argument of each post, in order.
-let pushes: (boolean | undefined)[] = [];
-const postEvent = async (studentId: number, event: ChatEvent, options?: { push?: boolean }) => {
+// 27.1: the pushes the actions scheduled (defer runs the task at once), in order.
+let pushed: StudentPush[] = [];
+const pushDeps = {
+  defer: (task: () => Promise<unknown>) => void task(),
+  pushStudent: async (p: StudentPush) => void pushed.push(p),
+};
+const postEvent = async (studentId: number, event: ChatEvent) => {
   events.push([studentId, event]);
-  pushes.push(options?.push);
   return "sent" as const;
 };
-const actions = () => mod.createPlanActions({ getStaff: async () => staff, store, log: (l) => logged.push(l), postEvent });
+const actions = () =>
+  mod.createPlanActions({ getStaff: async () => staff, store, log: (l) => logged.push(l), postEvent, ...pushDeps });
 const page = (id = "21") => mod.planPageResponse(id, { getStaff: async () => staff, store });
 
 beforeEach(() => {
   staff = { userId: 3 };
   events = [];
-  pushes = [];
+  pushed = [];
   found = null;
   options = rawOptions;
   outcome = { ...passing, version: 1 };
@@ -368,11 +375,17 @@ test("sendPlan: first send writes v1 with trimmed text, '' optional text, staff 
 });
 
 test("sendPlan (13.3): a written send posts one plan_sent event after the statement, with the staff id", async () => {
-  outcome = { ...passing, version: 3, planStatus: "sent", planVersion: 2 };
+  outcome = { ...passing, version: 3, planStatus: "sent", planVersion: 2, notificationId: "501" };
   await actions().sendPlan(input({ expectedPlanVersion: 2 }));
   assert.deepEqual(events, [[21, { kind: "plan_sent", journeyId: "j-1", version: 3, actorId: 3 }]]);
-  // 19.1: plan sent always pushes (no tickbox).
-  assert.deepEqual(pushes, [true]);
+  // 27.1: plan sent always pushes: the row this call inserted, scheduled for after the response.
+  assert.deepEqual(pushed, [{ studentId: 21, notificationId: "501", actorId: 3 }]);
+});
+
+test("sendPlan (27.1): a written send whose row was not inserted by this call pushes nothing", async () => {
+  outcome = { ...passing, version: 1, notificationId: null };
+  assert.deepEqual(await actions().sendPlan(input()), { ok: true, version: 1 });
+  assert.deepEqual(pushed, []);
 });
 
 test("sendPlan (13.3): a refused, stale or failed send posts nothing; a chat failure never fails the send", async () => {
@@ -393,7 +406,7 @@ test("sendPlan (13.3): a refused, stale or failed send posts nothing; a chat fai
 // them, with the same content) is ok and re-posts plan_sent for it; plan sent always pushes. An
 // edited resend is a different send: STALE_PLAN, nothing posted.
 const landed = (planVersion: number, over: Partial<SendOutcome> = {}): SendOutcome => ({
-  ...passing, version: null, planStatus: "sent", planVersion, planSentBy: 3, planSame: true, ...over,
+  ...passing, version: null, planStatus: "sent", planVersion, planSentBy: 3, planSame: true, storedNotificationId: `n${planVersion}`, ...over,
 });
 
 test("sendPlan (19.3): an identical resend after this staff member's send landed is ok and re-posts its line once, pushing", async () => {
@@ -405,7 +418,11 @@ test("sendPlan (19.3): an identical resend after this staff member's send landed
     [21, { kind: "plan_sent", journeyId: "j-1", version: 3, actorId: 3 }],
     [21, { kind: "plan_sent", journeyId: "j-1", version: 1, actorId: 3 }],
   ]);
-  assert.deepEqual(pushes, [true, true]);
+  // 27.1: an own replay pushes the stored row again (the sender checks its actor and notified).
+  assert.deepEqual(pushed, [
+    { studentId: 21, notificationId: "n3", actorId: 3 },
+    { studentId: 21, notificationId: "n1", actorId: 3 },
+  ]);
   assert.deepEqual(logged, []);
 });
 
@@ -420,6 +437,7 @@ test("sendPlan (19.3): an edited resend, another staff member's send, a confirme
     assert.deepEqual(await actions().sendPlan(input({ expectedPlanVersion: 2 })), { ok: false, code }, JSON.stringify(seen));
   }
   assert.deepEqual(events, []);
+  assert.deepEqual(pushed, []);
   assert.deepEqual(logged, []);
 });
 
@@ -647,14 +665,14 @@ const declineStore: PlanStore = {
   },
 };
 const declineActions = () =>
-  mod.createPlanActions({ getStaff: async () => staff, store: declineStore, log: (l) => logged.push(l), logError: () => {}, postEvent });
+  mod.createPlanActions({ getStaff: async () => staff, store: declineStore, log: (l) => logged.push(l), logError: () => {}, postEvent, ...pushDeps });
 const declineInput = (over: Record<string, unknown> = {}) => ({
   studentId: 21, requestId: REQUEST, messageToStudent: "  Hanyang still fits your TOPIK plan.  ", ...over,
 });
 
 beforeEach(() => {
   declined = [];
-  declineAnswer = async () => ({ declined: true, status: "pending", journeyId: "j-1", replay: null });
+  declineAnswer = async () => ({ declined: true, status: "pending", journeyId: "j-1", notificationId: "601", replay: null });
 });
 
 test("declineChangeRequest: declines as the session staff with the trimmed message and logs ids only", async () => {
@@ -696,7 +714,7 @@ test("declineChangeRequest: 500 characters after trimming is allowed", async () 
 });
 
 test("declineChangeRequest: not on the student's active journey is NOT_FOUND", async () => {
-  declineAnswer = async () => ({ declined: false, status: null, journeyId: null, replay: null });
+  declineAnswer = async () => ({ declined: false, status: null, journeyId: null, notificationId: null, replay: null });
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "NOT_FOUND" });
   assert.deepEqual(logged, []);
 });
@@ -704,7 +722,7 @@ test("declineChangeRequest: not on the student's active journey is NOT_FOUND", a
 test("declineChangeRequest: no longer pending (a retry, or a replacement got there first) is ALREADY_RESOLVED", async () => {
   for (const status of ["declined", "approved", "superseded", "pending"] as const) {
     // "pending" here: the statement saw it pending, but another resolution won the row lock.
-    declineAnswer = async () => ({ declined: false, status, journeyId: null, replay: null });
+    declineAnswer = async () => ({ declined: false, status, journeyId: null, notificationId: null, replay: null });
     assert.deepEqual(await declineActions().declineChangeRequest(declineInput()), { ok: false, code: "ALREADY_RESOLVED" });
   }
   assert.deepEqual(logged, []);
@@ -715,27 +733,30 @@ test("declineChangeRequest (19.1): a decline posts change_request_declined, push
   await declineActions().declineChangeRequest(declineInput());
   const event = { kind: "change_request_declined", requestId: REQUEST, journeyId: "j-1", actorId: 3 };
   assert.deepEqual(events, [[21, event], [21, event]]);
-  assert.deepEqual(pushes, [true, false]);
+  // 27.1: only the ticked decline's inserted row is pushed.
+  assert.deepEqual(pushed, [{ studentId: 21, notificationId: "601", actorId: 3 }]);
   assert.deepEqual(declined.map((d) => d.notifyStudent), [true, false]);
 });
 
 test("declineChangeRequest (19.1): a decline by someone else, a refusal or a bad tickbox posts nothing", async () => {
-  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, replay: null });
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, notificationId: null, replay: null });
   await declineActions().declineChangeRequest(declineInput({ notifyStudent: true }));
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput({ notifyStudent: "yes" })), { ok: false, code: "INVALID" });
   assert.deepEqual(events, []);
+  assert.deepEqual(pushed, []);
 });
 
 // 19.3: this staff member's decline already committed (its stored row says who): re-post the line
 // (fixed id) with the stored tick, never the retry's. The result stays ALREADY_RESOLVED.
 test("declineChangeRequest (19.3): a replayed decline re-posts its line once with the stored tick", async () => {
-  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, replay: { journeyId: "j-1", notified: true } });
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, notificationId: null, replay: { journeyId: "j-1", notificationId: "602", notified: true } });
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput({ notifyStudent: false })), { ok: false, code: "ALREADY_RESOLVED" });
-  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, replay: { journeyId: "j-1", notified: false } });
+  declineAnswer = async () => ({ declined: false, status: "declined", journeyId: null, notificationId: null, replay: { journeyId: "j-1", notificationId: "603", notified: false } });
   await declineActions().declineChangeRequest(declineInput({ notifyStudent: true }));
   const event = { kind: "change_request_declined", requestId: REQUEST, journeyId: "j-1", actorId: 3 };
   assert.deepEqual(events, [[21, event], [21, event]]);
-  assert.deepEqual(pushes, [true, false]);
+  // 27.1: an own replay pushes its stored row only when that row was notified.
+  assert.deepEqual(pushed, [{ studentId: 21, notificationId: "602", actorId: 3 }]);
   assert.deepEqual(logged, []);
 });
 
@@ -805,6 +826,7 @@ test("16.1: send, confirm, decline and withdraw on a deactivated student are STU
     logError: (line) => void errors.push(line),
     confirm: closed,
     postEvent,
+    ...pushDeps,
   });
   const refused = { ok: false, code: "STUDENT_DEACTIVATED" };
   assert.deepEqual(await refusing.sendPlan(input()), refused);
@@ -812,6 +834,7 @@ test("16.1: send, confirm, decline and withdraw on a deactivated student are STU
   assert.deepEqual(await refusing.declineChangeRequest(declineInput()), refused);
   assert.deepEqual(await refusing.withdrawPlanReplacement({ studentId: 13, expectedPlanVersion: 3 }), refused);
   assert.deepEqual(events, []);
+  assert.deepEqual(pushed, []);
   assert.deepEqual(logged, []);
   assert.deepEqual(errors, [], "a refusal is not a failure");
 });

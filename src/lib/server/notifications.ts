@@ -68,25 +68,39 @@ export const bookingNotification = (ids: Prisma.Sql, { event, actorId, notified,
     FROM booking nb JOIN student_journeys nj ON nj.id = nb.journey_id
       JOIN users nu ON nu.id = nj.student_id AND nu.role = 'student' AND nu."deactivatedAt" IS NULL
     WHERE nb.id IN (${ids}) AND nb.purpose = 'consultation'
-    ON CONFLICT DO NOTHING`;
+    ON CONFLICT DO NOTHING
+    RETURNING id::text AS id`;
 };
 
-const storedRow = z.object({ actorId: z.number().int(), notified: z.boolean() });
+/** 27.1: the id a bookingNotification insert returned (its statement's rows), or null on a conflict. */
+export const insertedNotificationId = (rows: unknown[]) => {
+  const parsed = z.object({ id: z.string() }).safeParse(rows[0]);
+  return parsed.success ? parsed.data.id : null;
+};
+
+const storedRow = z.object({ id: z.string(), actorId: z.number().int(), notified: z.boolean() });
+export type StoredBookingNotification = z.infer<typeof storedRow>;
 
 /**
- * 19.3: a booking's stored Complete / No-show student row (who wrote it, its notified), or null: a
- * replay re-posts with the tick the original stored, and only for the staff member who wrote it.
+ * 19.3: a booking's stored student row (its id, who wrote it, its notified), or null: a replay
+ * re-posts and pushes (27.1) only for the staff member who wrote it, with the tick it stored.
+ * `moveId`: booking_staff_moved rows are keyed by the moved consultation_outcomes row.
  */
 export async function storedBookingNotification(
   run: RunSql,
   bookingId: string,
-  event: "booking_completed" | "booking_no_show",
-): Promise<z.infer<typeof storedRow> | null> {
+  event: BookingNotification["event"],
+  moveId?: string,
+): Promise<StoredBookingNotification | null> {
+  const key =
+    event === "booking_staff_moved"
+      ? `move-${(moveId ?? "").toLowerCase()}`
+      : `booking-${bookingId.toLowerCase()}-${bookingSuffix[event]}`;
   const [row] = await run(sql`
-    SELECT n.actor_id AS "actorId", n.notified FROM notifications n
+    SELECT n.id::text AS id, n.actor_id AS "actorId", n.notified FROM notifications n
     WHERE n.student_id = (SELECT j.student_id FROM booking b JOIN student_journeys j ON j.id = b.journey_id
         WHERE b.id = ${bookingId}::uuid AND b.purpose = 'consultation')
-      AND n.audience = 'student' AND n.dedupe_key = ${`booking-${bookingId.toLowerCase()}-${bookingSuffix[event]}`}`);
+      AND n.audience = 'student' AND n.dedupe_key = ${key}`);
   const parsed = storedRow.safeParse(row);
   return parsed.success ? parsed.data : null;
 }

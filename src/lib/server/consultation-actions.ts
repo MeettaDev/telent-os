@@ -7,7 +7,7 @@ import {
   type BookingActionResult,
 } from "@/features/consultations/types";
 import { postChatEvent } from "./chat-events";
-import { bookingNotification, storedBookingNotification } from "./notifications";
+import { bookingNotification, storedBookingNotification, type StoredBookingNotification } from "./notifications";
 import { bookingRow, bookingSelect, gridHours } from "./consultations";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
@@ -15,6 +15,8 @@ import { Prisma } from "./generated/prisma/client";
 import { dbTransact, type RunSql } from "./sql";
 import { applicationStartSql, latestRecord, recordInTx, sqlStepRecordTx } from "./step-records";
 import { guardedWrite, isStudentDeactivated } from "./student-active";
+import { after } from "next/server";
+import { deferPush, pushStudentNotification, storedForPush, type Defer, type PushStudent } from "./student-push";
 
 // Staff actions on a booking and the My Work tile count (feature doc 03.5). Both purposes take the
 // actions; Complete on an interview practice (09.0, 10 Q9) runs completePractice instead.
@@ -23,7 +25,11 @@ type GetStaff = () => Promise<{ userId: number } | null>;
 export type BookingAction = "complete" | "no_show" | "delayed";
 
 export type BookingStore = {
-  /** One conditional UPDATE ... RETURNING; the booking row, or null when no row matched. */
+  /**
+   * One conditional UPDATE ... RETURNING; the booking row, or null when no row matched. 27.1: on
+   * Complete / No-show the row carries `notificationId`, the student row this statement inserted (null
+   * when its key already existed).
+   */
   update(
     action: BookingAction | "link",
     bookingId: string,
@@ -41,11 +47,11 @@ export type BookingStore = {
    * practice_done when it counts (practiceCounts); the booking row, or null when none matched.
    */
   completePractice(bookingId: string, userId: number): Promise<unknown>;
-  /** 19.3: the booking's stored student row for Complete / No-show (who wrote it, its notified), or null. */
+  /** 19.3: the booking's stored student row for Complete / No-show (id, who wrote it, its notified), or null. */
   notification(
     bookingId: string,
     event: "booking_completed" | "booking_no_show",
-  ): Promise<{ actorId: number; notified: boolean } | null>;
+  ): Promise<StoredBookingNotification | null>;
 };
 
 const YANGON = "Asia/Yangon";
@@ -90,7 +96,7 @@ export const sqlStore = (
             AND ${ANY_PURPOSE}
           RETURNING b.*)
           ${event ? sql`, note AS (${bookingNotification(sql`SELECT id FROM b`, { event, actorId: userId, notified: notify })})` : Prisma.empty}
-        ${bookingSelect(sql`b`, STARTED)}`;
+        ${bookingSelect(sql`b`, event ? sql`${STARTED}, (SELECT id::text FROM note) AS "notificationId"` : STARTED)}`;
       return rows[0] ?? null;
     };
     // 16.1: Delayed and the meeting link serve a call still to come, so a deactivated student
@@ -235,25 +241,33 @@ function explain(
   return { ok: false, code };
 }
 
-// The booking a write returned, as the chat event needs it.
+// The booking a write returned, as the chat event needs it (27.1: and the student row it inserted).
 const eventRow = bookingRow.pick({ id: true, studentId: true, mode: true, purpose: true }).extend({
   startsAt: z.coerce.date().transform((at) => at.toISOString()),
+  notificationId: z.string().nullish(),
 });
 
 export function createBookingActions({
   getStaff,
   store = dbStore,
   postEvent = postChatEvent,
+  defer = after,
+  pushStudent = pushStudentNotification,
 }: {
   getStaff: GetStaff;
   store?: BookingStore;
   postEvent?: typeof postChatEvent;
+  /** 27.1: schedules the push after the response (`after`; tests run it themselves). */
+  defer?: Defer;
+  pushStudent?: PushStudent;
 }) {
+  const push = deferPush(defer, pushStudent);
   /**
    * 13.3: after a Complete or No-show write resolved, on consultations only (a practice posts no
-   * line). The student is the booking's journey owner. Never throws.
+   * line). The student is the booking's journey owner. The line is silent; 27.1: `notificationId`
+   * (the row this call inserted and ticked, or an own replay's notified row) is pushed. Never throws.
    */
-  async function postOutcome(action: BookingAction | "link", written: unknown, staffId: number, push: boolean) {
+  async function postOutcome(action: BookingAction | "link", written: unknown, staffId: number, notificationId: string | null) {
     if (action !== "complete" && action !== "no_show") return;
     // safeParse: the write already committed, so a bad row must never turn it into an error.
     const parsed = eventRow.safeParse(written);
@@ -265,7 +279,8 @@ export function createBookingActions({
       startsAt: b.startsAt,
       mode: b.mode,
       actorId: staffId,
-    }, { push });
+    });
+    if (notificationId) push({ studentId: b.studentId, notificationId, actorId: staffId });
   }
 
   async function run(
@@ -299,16 +314,22 @@ export function createBookingActions({
         if (done) return { ok: true, booking: bookingRow.parse(done) };
       }
       const result = explain(action, found);
-      // 19.3: already done by this staff member (its stored row says so): re-post the line (same id)
-      // with the notified that row stored, never this retry's tick. Someone else's action posts nothing.
+      // 19.3: already done by this staff member (its stored row says so): re-post the line (same id);
+      // 27.1: its stored row pushes again when notified, never by this retry's tick. Someone else's
+      // action posts nothing.
       if (result.ok && (action === "complete" || action === "no_show")) {
-        const stored = await store.notification(bookingId, action === "complete" ? "booking_completed" : "booking_no_show");
-        if (stored?.actorId === staff.userId) await postOutcome(action, found, staff.userId, stored.notified);
+        const stored = await storedForPush(() =>
+          store.notification(bookingId, action === "complete" ? "booking_completed" : "booking_no_show"),
+        );
+        if (stored?.actorId === staff.userId)
+          await postOutcome(action, found, staff.userId, stored.notified ? stored.id : null);
       }
       return result;
     }
     const booking = bookingRow.parse(updated);
-    await postOutcome(action, updated, staff.userId, notifyStudent);
+    const inserted = eventRow.safeParse(updated);
+    const noteId = inserted.success && notifyStudent ? (inserted.data.notificationId ?? null) : null;
+    await postOutcome(action, updated, staff.userId, noteId);
     return { ok: true, booking };
   }
   return {

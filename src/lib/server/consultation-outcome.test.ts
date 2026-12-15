@@ -11,6 +11,7 @@ import type {
   OutcomeTx,
   WalkInState,
 } from "./consultation-outcome";
+import type { StudentPush } from "./student-push";
 
 let mod: typeof import("./consultation-outcome");
 
@@ -38,13 +39,15 @@ let journeyActive: boolean;
 let logged: string[];
 let posted: [number, ChatEvent][];
 let postResult: "sent" | "failed";
-/** 19.1: student rows written in the transaction, and each post's push. */
+/** 19.1: student rows written in the transaction; 27.1: the pushes scheduled after the commit. */
 let notes: Parameters<OutcomeTx["notify"]>[0][];
-let pushes: (boolean | undefined)[];
+let pushed: StudentPush[];
+/** 27.1: the row's key already exists (another entry point wrote it): notify inserts nothing. */
+let noteExists: boolean;
 /** 16.1: the student carries the deactivated marker. */
 let closed: boolean;
-/** 19.3: the stored student rows by `${bookingId}:${event}`: who wrote each and its notified. */
-let stored: Map<string, { actorId: number; notified: boolean }>;
+/** 19.3: the stored student rows by `${bookingId}:${event}` (a move: `move:${moveId}`): id, who wrote it, its notified. */
+let stored: Map<string, { id: string; actorId: number; notified: boolean }>;
 let nowAt: number;
 
 const store: OutcomeStore = {
@@ -91,6 +94,7 @@ const store: OutcomeStore = {
         // Inside the transaction (the fake logs "commit" after fn returns).
         assert.notEqual(events.at(-1), "commit");
         notes.push(row);
+        return noteExists ? null : `n-${notes.length}`;
       },
       async setNextAction(journeyId, staffId, next) {
         nextActions.push({ journeyId, staffId, next });
@@ -99,8 +103,8 @@ const store: OutcomeStore = {
       async studentClosed() {
         return closed;
       },
-      async notification(bookingId, event) {
-        return stored.get(`${bookingId}:${event}`) ?? null;
+      async notification(bookingId, event, moveId) {
+        return stored.get(moveId ? `move:${moveId}` : `${bookingId}:${event}`) ?? null;
       },
     });
     events.push("commit");
@@ -135,7 +139,8 @@ beforeEach(() => {
   postResult = "sent";
   closed = false;
   notes = [];
-  pushes = [];
+  pushed = [];
+  noteExists = false;
   stored = new Map();
   nowAt = NOW;
 });
@@ -146,14 +151,19 @@ const actions = () =>
     store,
     log: (line) => logged.push(line),
     now: () => nowAt,
-    postEvent: async (studentId, event, options) => {
+    postEvent: async (studentId, event) => {
       // Never inside the transaction: the fake store has already logged "commit".
       assert.equal(events.at(-1), "commit");
       posted.push([studentId, event]);
-      pushes.push(options?.push);
       return postResult;
     },
+    defer: (task) => {
+      assert.equal(events.at(-1), "commit");
+      void task();
+    },
+    pushStudent: async (p) => void pushed.push(p),
   });
+const pushOf = (notificationId: string): StudentPush => ({ studentId: 21, notificationId, actorId: STAFF });
 
 const completed = (over: Record<string, unknown> = {}) => ({
   studentId: 21,
@@ -738,7 +748,17 @@ test("19.1 Completed / No-show: the row is written in the transaction with the t
     { bookingId: BOOKING, event: "booking_completed", actorId: STAFF, notified: true },
     { bookingId: BOOKING, event: "booking_no_show", actorId: STAFF, notified: false },
   ]);
-  assert.deepEqual(pushes, [true, false]);
+  // 27.1: only the ticked row this call inserted is pushed; the lines are silent.
+  assert.deepEqual(pushed, [pushOf("n-1")]);
+});
+
+test("27.1 a second entry point that finds the row already written (Complete on the Consultations page, then record) pushes nothing", async () => {
+  noteExists = true;
+  booking = { ...booking!, status: "no_show", latest: null };
+  await actions().recordOutcome(noShow({ notifyStudent: true }));
+  assert.equal(notes.length, 1);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(pushed, []);
 });
 
 test("19.1 Move always pushes; its row and line are keyed on the moved outcome row", async () => {
@@ -746,7 +766,7 @@ test("19.1 Move always pushes; its row and line are keyed on the moved outcome r
   assert.deepEqual(notes, [
     { bookingId: BOOKING, event: "booking_staff_moved", actorId: STAFF, notified: true, move: { id: "o-1", fromStartsAt: STARTS } },
   ]);
-  assert.deepEqual(pushes, [true]);
+  assert.deepEqual(pushed, [pushOf("n-1")]);
 });
 
 test("19.1 Change outcome and walk-in write no row, never push and take no tickbox; a bad tickbox is INVALID", async () => {
@@ -754,7 +774,8 @@ test("19.1 Change outcome and walk-in write no row, never push and take no tickb
   await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now", routeId: null, notes: null });
   await actions().recordWalkIn(walk());
   assert.deepEqual(notes, []);
-  assert.deepEqual(pushes, [false, false]);
+  assert.equal(posted.length, 2);
+  assert.deepEqual(pushed, []);
   assert.deepEqual(
     await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now", routeId: null, notes: null, notifyStudent: true }),
     { ok: false, code: "INVALID" },
@@ -826,10 +847,11 @@ test("Completed with a date and hour saves that Yangon time on the booking", asy
 
 test("19.3 a double tap of Completed re-posts its line once with the stored tick, not the retry's", async () => {
   booking = { ...booking!, status: "completed", latest: fresh() };
-  stored.set(`${BOOKING}:booking_completed`, { actorId: STAFF, notified: true });
+  stored.set(`${BOOKING}:booking_completed`, { id: "s-1", actorId: STAFF, notified: true });
   await actions().recordOutcome(completed({ notifyStudent: false }));
   assert.deepEqual(posted, [[21, { kind: "consultation_completed", bookingId: BOOKING, startsAt: STARTS, mode: "online", actorId: STAFF }]]);
-  assert.deepEqual(pushes, [true]);
+  // 27.1: an own replay pushes its stored row again.
+  assert.deepEqual(pushed, [pushOf("s-1")]);
   assert.deepEqual(outcomes, []);
   assert.deepEqual(notes, []);
 });
@@ -838,24 +860,24 @@ test("19.3 a No-show retry re-posts silent when the original was unticked, whate
   booking = { ...booking!, status: "no_show", latest: fresh({ result: "no_show", outcome: null, routeId: null, notes: null }) };
   await actions().recordOutcome(noShow({ notifyStudent: true }));
   assert.deepEqual(posted.map(([, e]) => e.kind), ["consultation_no_show"]);
-  assert.deepEqual(pushes, [false]);
+  assert.deepEqual(pushed, []);
 });
 
 test("19.3 a Change outcome retry re-posts silent (a change never pushes)", async () => {
   booking = { ...booking!, status: "completed", latest: fresh({ outcome: "not_now", routeId: null, notes: null }) };
-  stored.set(`${BOOKING}:booking_completed`, { actorId: STAFF, notified: true });
+  stored.set(`${BOOKING}:booking_completed`, { id: "s-1", actorId: STAFF, notified: true });
   await actions().changeOutcome({ studentId: 21, bookingId: BOOKING, outcome: "not_now", routeId: null, notes: null });
-  assert.deepEqual(pushes, [false]);
+  assert.deepEqual(pushed, []);
   assert.equal(posted.length, 1);
 });
 
 test("19.3 another staff member's save or a stale one is not a replay: nothing re-posted", async () => {
   booking = { ...booking!, status: "completed", latest: fresh({ recordedBy: 9 }) };
-  stored.set(`${BOOKING}:booking_completed`, { actorId: STAFF, notified: true });
+  stored.set(`${BOOKING}:booking_completed`, { id: "s-1", actorId: STAFF, notified: true });
   // Another staff member completed it: this is a new row (Change outcome rules), posted with this tick.
   await actions().recordOutcome(completed({ notifyStudent: false }));
   assert.equal(outcomes.length, 1);
-  assert.deepEqual(pushes, [false]);
+  assert.deepEqual(pushed, []);
   posted = [];
   booking = { ...booking!, status: "cancelled", latest: fresh({ result: "no_show", outcome: null, routeId: null, notes: null }) };
   await actions().recordOutcome(noShow());
@@ -867,11 +889,13 @@ const moved = (over: Partial<NonNullable<LockedBooking["latest"]>> = {}) =>
 
 test("19.3 a reschedule retry re-posts the move's line (its own move id) and always pushes", async () => {
   booking = { ...booking!, startsAt: NEW, latest: moved() };
+  stored.set("move:o-9", { id: "s-9", actorId: STAFF, notified: true });
   assert.deepEqual(await actions().rescheduleBooking(move()), { ok: true, next: null, kept: true });
   assert.deepEqual(posted, [
     [21, { kind: "consultation_rescheduled", bookingId: BOOKING, startsAt: NEW, previousStartsAt: STARTS, mode: "online", moveId: "o-9", actorId: STAFF }],
   ]);
-  assert.deepEqual(pushes, [true]);
+  // 27.1: the move's stored row pushes again.
+  assert.deepEqual(pushed, [pushOf("s-9")]);
   assert.deepEqual(outcomes, []);
   assert.deepEqual(notes, []);
 });
@@ -904,8 +928,31 @@ test("19.3 a move retry after the new time has passed is still ok and re-posts; 
 
 test("19.3 security: a stored row written by another staff member never pushes this staff member's replay", async () => {
   booking = { ...booking!, status: "completed", latest: fresh() };
-  stored.set(`${BOOKING}:booking_completed`, { actorId: 9, notified: true });
+  stored.set(`${BOOKING}:booking_completed`, { id: "s-1", actorId: 9, notified: true });
   await actions().recordOutcome(completed());
   assert.equal(posted.length, 1);
-  assert.deepEqual(pushes, [false]);
+  assert.deepEqual(pushed, []);
+});
+
+test("27.1 a failing stored-row lookup on a Completed retry or a move retry keeps the replay ok and skips the push", async () => {
+  const failing: OutcomeStore = {
+    transact: (fn) =>
+      store.transact((tx) => fn({ ...tx, notification: async () => Promise.reject(Object.assign(new Error("db down"), { code: "P1001" })) })),
+  };
+  const run = () =>
+    mod.createOutcomeActions({
+      getStaff: async () => staff,
+      store: failing,
+      log: (line) => logged.push(line),
+      now: () => nowAt,
+      postEvent: async (studentId, event) => (posted.push([studentId, event]), "sent" as const),
+      defer: (task) => void task(),
+      pushStudent: async (p) => void pushed.push(p),
+    });
+  booking = { ...booking!, status: "completed", latest: fresh() };
+  assert.equal((await run().recordOutcome(completed())).ok, true);
+  booking = { ...booking!, status: "scheduled", startsAt: NEW, latest: moved() };
+  assert.deepEqual(await run().rescheduleBooking(move()), { ok: true, next: null, kept: true });
+  assert.equal(posted.length, 2);
+  assert.deepEqual(pushed, []);
 });

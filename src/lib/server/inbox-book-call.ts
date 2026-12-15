@@ -5,6 +5,9 @@ import { postChatEvent, type PostResult } from "./chat-events";
 import { sqlBookCallStore } from "./inbox-book-call-sql";
 import { consultationDates, consultationTimes, isSlotInWindow, toStartsAt, yangonDate } from "./consultation-slots";
 import { dbTransact, runDb } from "./sql";
+import { after } from "next/server";
+import type { StoredBookingNotification } from "./notifications";
+import { deferPush, pushStudentNotification, storedForPush, type Defer, type PushStudent } from "./student-push";
 
 // Book a call (13.4): staff book a consultation for a student from the same open slots the student
 // sees, under the same rules as meetta-v3 server/consultation (handler-factory.ts bookings, and
@@ -56,16 +59,27 @@ export type BookCallStore = {
   unavailable(starts: Date[]): Promise<number[]>;
   /**
    * One guarded insert: the booking, 'CONFLICT' on a unique index, null when the re-check fails.
-   * 19.1: `actorId` (the session staff); the student's booking_staff_booked row goes in the same transaction.
+   * 19.1: `actorId` (the session staff); the student's booking_staff_booked row goes in the same
+   * transaction. 27.1: `notificationId`, that row's id taken in the transaction (null when not written).
    */
-  book(studentId: number, mode: Mode, startsAt: Date, actorId: number): Promise<BookedCall | "CONFLICT" | null>;
+  book(
+    studentId: number,
+    mode: Mode,
+    startsAt: Date,
+    actorId: number,
+  ): Promise<(BookedCall & { notificationId: string | null }) | "CONFLICT" | null>;
+  /** 27.1: the booking's stored booking_staff_booked row (id, who wrote it, its notified), or null. */
+  storedBooked(bookingId: string): Promise<StoredBookingNotification | null>;
 };
 
 type Deps = {
   getStaff: GetStaff;
   store: BookCallStore;
   now: () => number;
-  postChatEvent: (studentId: number, event: ChatEvent, options?: { push?: boolean }) => Promise<PostResult>;
+  postChatEvent: (studentId: number, event: ChatEvent) => Promise<PostResult>;
+  /** 27.1: schedules the push after the response (`after`; tests run it themselves). */
+  defer: Defer;
+  pushStudent: PushStudent;
 };
 
 const headers = { "Cache-Control": "no-store" };
@@ -129,11 +143,14 @@ export function createBookCallForStudent(deps: Deps) {
     if (!before.active) return { ok: false, code: "STUDENT_DEACTIVATED" };
     if (!isSlotInWindow(date, time, deps.now())) return { ok: false, code: "SLOT_UNAVAILABLE" };
     const startsAt = toStartsAt(date, time);
+    const push = deferPush(deps.defer, deps.pushStudent);
     const result = await deps.store.book(studentId, mode, startsAt, staff.userId);
     if (result !== null && result !== "CONFLICT") {
-      // 19.1: Book a call always pushes.
-      await deps.postChatEvent(studentId, booked(result, staff.userId), { push: true });
-      return { ok: true, booking: result };
+      const { notificationId, ...booking } = result;
+      // 19.1: Book a call always pushes; 27.1: the row this transaction inserted, the line silent.
+      await deps.postChatEvent(studentId, booked(booking, staff.userId));
+      if (notificationId) push({ studentId, notificationId, actorId: staff.userId });
+      return { ok: true, booking };
     }
     const current = await deps.store.student(studentId);
     if (!current?.journeyId) return { ok: false, code: "NO_JOURNEY" };
@@ -143,8 +160,12 @@ export function createBookCallForStudent(deps: Deps) {
       if (own && own.purpose === "consultation" && own.mode === mode && Date.parse(own.startsAt) === startsAt.getTime()) {
         // A retry of a booking that went through: re-post (fixed id) in case the first post was lost.
         const booking: BookedCall = { id: own.id, startsAt: own.startsAt, mode: own.mode, status: own.status };
-        // The fixed id: a lost first post goes out now (pushing); a delivered one is a duplicate.
-        await deps.postChatEvent(studentId, booked(booking, staff.userId), { push: true });
+        // The fixed id: a lost first post goes out now; a delivered one is a duplicate. 27.1: an own
+        // replay (the stored row is this staff member's) pushes that row again.
+        await deps.postChatEvent(studentId, booked(booking, staff.userId));
+        const stored = await storedForPush(() => deps.store.storedBooked(own.id));
+        if (stored?.actorId === staff.userId && stored.notified)
+          push({ studentId, notificationId: stored.id, actorId: staff.userId });
         return { ok: true, booking };
       }
       return own ? { ok: false, code: "BOOKING_EXISTS", openBooking: own } : { ok: false, code: "SLOT_TAKEN" };
@@ -159,5 +180,7 @@ export const bookCallDeps = (getStaff: GetStaff): Deps => ({
   store: sqlBookCallStore(runDb, dbTransact),
   now: Date.now,
   postChatEvent,
+  defer: after,
+  pushStudent: pushStudentNotification,
 });
 

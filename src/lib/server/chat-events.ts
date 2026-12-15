@@ -24,13 +24,12 @@ import { errorTag, isFrozen, isNotFound, secret } from "./stream-gateway";
 //   when the action changed something or is a replay of it (never on a refused/stale call).
 // - `studentId` comes from the record the action loaded or wrote (journey.student_id), never
 //   from form input alone.
-// - 19.1: silent unless push. `{ push: true }` = the staff ticked Notify the student, or an
-//   always-push action (plan sent, Book a call, Move). The line then pushes only when the student is
-//   active and notify_tasks is on (re-read here; no row = on): no silent/skip_push, mentioned_users
-//   [student]. Otherwise silent + skip_push. The introduction and student-caused lines never push.
-//   One id per event: whether it pushes is fixed by its first post (Stream drops a later duplicate).
-// - It never throws and never fails the action. 19.3: the student and notify_tasks reads run first;
-//   the 3 s limit covers the Stream calls only (the reads have their own 8 s cap). Result: 'sent' | 'duplicate'
+// - 27.1: always silent. Every staff-action line is silent with skip_push (no mentioned_users): the
+//   push for a staff action comes from our own FCM sender (student-push.ts, scheduled by the writer
+//   for the notifications row it inserted). The introduction counts as unread but never pushes.
+//   One id per event (Stream drops a later duplicate).
+// - It never throws and never fails the action. 19.3: the student read runs first under its own
+//   8 s cap; the 3 s limit covers the Stream calls only. Result: 'sent' | 'duplicate'
 //   (a retry; counts as sent) | 'skipped' (no active student) | 'invalid' | 'failed'.
 // - `actorId` = the signed-in staff user's users.id (`staff.userId`); never a name or email. The
 //   Inbox shows the current name from Neon ("A staff member" when the row is gone).
@@ -47,20 +46,16 @@ import { errorTag, isFrozen, isNotFound, secret } from "./stream-gateway";
 // | plan_confirmed           | DONE 13.3: student-plan.ts confirmForStudent (created and replayed) | confirm transaction resolved | { journeyId, version, actorId }
 // | paper_approved           | evidence-review decision, one per review row       | review transaction resolved     | { reviewId, attemptId, title: { en, mm }, version, actorId }
 // | paper_fix_requested      | evidence-review decision, one per review row       | review transaction resolved     | { reviewId, attemptId, title: { en, mm }, version, actorId }
-// 19.1 push: plan_sent, consultation_booked and consultation_rescheduled always pass { push: true };
-// consultation_completed / _no_show (record, Consultations page), paper_* (attempt decide; on a paper
-// close only the closing paper's line) and change_request_declined pass the Notify the student tick.
-// 19.3: a replay (same actor, same decision, already committed) posts the same event again with the
-// push the ORIGINAL action stored (notifications.notified / submission_reviews.notify_student; plan
-// sent, Book and Move always true), never the retry's tickbox: the fixed id drops it if the first post
-// landed and heals it if that was lost. Refused, stale or rolled-back calls post nothing.
+// 19.3: a replay (same actor, same decision, already committed) posts the same event again: the
+// fixed id drops it if the first post landed and heals it if that was lost. Refused, stale or
+// rolled-back calls post nothing.
 
 type Ensure = (studentId: number) => Promise<{ channelId: string } | null>;
 type Send = (channelId: string, message: SystemMessage) => Promise<"sent" | "duplicate">;
 export type PostResult = "sent" | "duplicate" | "invalid" | "skipped" | "failed";
 
 export const POST_TIMEOUT_MS = 3000;
-/** 19.3: the student and notify_tasks reads get their own looser cap (a cold Neon start fits; a hung socket doesn't block the action). */
+/** 19.3: the student read gets its own looser cap (a cold Neon start fits; a hung socket doesn't block the action). */
 export const READ_TIMEOUT_MS = 8000;
 
 /** Rejects with a `Timeout` error after `ms`; the timer is always cleared. */
@@ -95,7 +90,6 @@ export function createChatEvents({
   unfreeze,
   send,
   secret,
-  notifyTasks,
   timeoutMs = POST_TIMEOUT_MS,
   readTimeoutMs = READ_TIMEOUT_MS,
   log = (line) => console.error(line),
@@ -108,8 +102,6 @@ export function createChatEvents({
   send: Send;
   /** STREAM_API_SECRET; keys the message ids. */
   secret: () => string;
-  /** 19.1: user_preferences.notify_tasks, true without a row. */
-  notifyTasks: (studentId: number) => Promise<boolean>;
   timeoutMs?: number;
   readTimeoutMs?: number;
   log?: (line: string) => void;
@@ -117,13 +109,12 @@ export function createChatEvents({
   const failed = (studentId: number, event: ChatEvent, error: unknown) =>
     log(`chat.event_failed student=${studentId} kind=${event.kind} base=${chatEventBaseId(event)} ${errorTag(error)}`);
 
-  async function sendOne(studentId: number, event: ChatEvent, key: string, push = false): Promise<PostResult> {
+  async function sendOne(studentId: number, event: ChatEvent, key: string): Promise<PostResult> {
+    // Out of Stream's unread counts; the introduction counts as unread, like the welcome. Never pushes.
     const message: SystemMessage = {
       id: chatEventMessageId(event, key),
       text: chatEventFallbackText(event),
-      // Out of Stream's unread counts unless it pushes; the introduction counts as unread, like the welcome.
-      silent: !push && event.kind !== "introduction",
-      ...(push ? { mentionedUsers: [String(studentId)] as [string] } : {}),
+      silent: event.kind !== "introduction",
       custom: { [chatEventField]: event },
     };
     const channelId = channelIdOf(studentId);
@@ -145,8 +136,8 @@ export function createChatEvents({
     return send(channel.channelId, message);
   }
 
-  async function post(studentId: number, event: ChatEvent, key: string, push: boolean): Promise<PostResult> {
-    const result = await sendOne(studentId, event, key, push);
+  async function post(studentId: number, event: ChatEvent, key: string): Promise<PostResult> {
+    const result = await sendOne(studentId, event, key);
     if (event.kind === "consultation_booked" && result !== "skipped") {
       const { bookingId, startsAt, mode } = event;
       const intro: ChatEvent = { kind: "introduction", studentId, bookingId, startsAt, mode };
@@ -159,25 +150,20 @@ export function createChatEvents({
   return {
     /**
      * Validates, sends as `meetta` to student-<id> (a missing channel is ensured and the send
-     * retried once); `consultation_booked` also tries the introduction. 19.3: the Neon reads run
-     * first under their own 8 s cap, so the 3 s limit covers Stream only; logs kind, base id and
+     * retried once); `consultation_booked` also tries the introduction. 19.3: the Neon read runs
+     * first under its own 8 s cap, so the 3 s limit covers Stream only; logs kind, base id and
      * Stream code only; never throws.
      */
-    async postChatEvent(studentId: number, event: ChatEvent, { push = false }: { push?: boolean } = {}): Promise<PostResult> {
+    async postChatEvent(studentId: number, event: ChatEvent): Promise<PostResult> {
       const parsed = chatEventSchema.safeParse(event);
       if (!parsed.success || !studentIdSchema.safeParse(studentId).success) {
         log(`chat.event_invalid kind=${kindOf(event)}`);
         return "invalid";
       }
       try {
-        const reads = async () => {
-          // 16.1: nothing goes to a deactivated student's (frozen) channel.
-          if (!(await activeStudent(studentId))) return null;
-          return { pushes: push && (await notifyTasks(studentId)) };
-        };
-        const read = await capped(reads(), readTimeoutMs);
-        if (!read) return "skipped";
-        return await capped(post(studentId, parsed.data, secret(), read.pushes), timeoutMs);
+        // 16.1: nothing goes to a deactivated student's (frozen) channel.
+        if (!(await capped(activeStudent(studentId), readTimeoutMs))) return "skipped";
+        return await capped(post(studentId, parsed.data, secret()), timeoutMs);
       } catch (error) {
         failed(studentId, parsed.data, error);
         return "failed";
@@ -196,9 +182,4 @@ export const { postChatEvent } = createChatEvents({
   unfreeze: (channelId) => chat.unfreezeChannel(channelId),
   send: (channelId, message) => chat.sendSystemMessage(channelId, message),
   secret,
-  notifyTasks: async (studentId) => {
-    const rows = await db.$queryRaw<{ on: boolean }[]>`
-      SELECT notify_tasks AS on FROM user_preferences WHERE user_id = ${studentId}`;
-    return rows[0]?.on ?? true;
-  },
 });

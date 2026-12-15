@@ -35,9 +35,8 @@ export type ChannelThread = { channelId: string; messages: ChatMessage[]; reads:
 export type SystemMessage = {
   id: string;
   text: string;
+  /** Out of Stream's unread counts; every system line is skip_push (27.1). */
   silent: boolean;
-  /** 19.1: set only on a line that pushes (the student's id); without it Stream skips push. */
-  mentionedUsers?: [string];
   custom: { [chatEventField]: ChatEvent };
 };
 export type MintedToken = { apiKey: string; userId: string; token: string; expiresAt: string };

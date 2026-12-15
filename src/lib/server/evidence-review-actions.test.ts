@@ -11,6 +11,7 @@ import type {
   LockedJourney,
   ReviewAt,
 } from "./evidence-review-actions";
+import type { StudentPush } from "./student-push";
 
 let mod: typeof import("./evidence-review-actions");
 
@@ -56,10 +57,17 @@ let records: Set<string>;
 let attemptCounts: Map<string, number>;
 /** 19.1: student rows written in the transaction. */
 let notes: Parameters<DecideTx["notify"]>[0][] = [];
-const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts" | "notify"> = {
+/** 27.1: what notify answers (the inserted id; null = the key already existed), and stored rows by key. */
+let noteId: string | null;
+let stored: Map<string, string>;
+const extras: Pick<DecideTx, "outcomes" | "hasRecord" | "attemptCount" | "visaFacts" | "today" | "filesIssuedOn" | "chatFacts" | "notify" | "notificationId"> = {
   async notify(row) {
     events.push("notify");
     notes.push(row);
+    return noteId;
+  },
+  async notificationId(_attemptId, key) {
+    return stored.get(key) ?? null;
   },
   async outcomes() {
     return () => null;
@@ -154,6 +162,8 @@ beforeEach(() => {
   writes = [];
   events = [];
   notes = [];
+  noteId = "note-1";
+  stored = new Map();
   const task = (
     id: string,
     key: string,
@@ -643,21 +653,27 @@ test("LATER_STEP_STARTED: Request a new copy of TB once visa papers has an attem
 // --- chat events (13.3 contract in chat-events.ts) ----------------------------------------------
 
 let posted: [number, unknown][];
-let pushes: (boolean | undefined)[];
+/** 27.1: the pushes scheduled after the commit (defer runs the task at once). */
+let pushed: StudentPush[];
+const pushDeps = (sink: StudentPush[]) => ({
+  defer: (task: () => Promise<unknown>) => void task(),
+  pushStudent: async (p: StudentPush) => void sink.push(p),
+});
 const chatDeps = () => {
   posted = [];
-  pushes = [];
+  pushed = [];
   return {
     getStaff: async () => ({ userId: 42 }),
     store,
-    postEvent: async (studentId: number, event: unknown, options?: { push?: boolean }) => {
+    postEvent: async (studentId: number, event: unknown) => {
       events.push("post");
       posted.push([studentId, event]);
-      pushes.push(options?.push);
       return "sent" as const;
     },
+    ...pushDeps(pushed),
   };
 };
+const pushOf = (notificationId: string): StudentPush => ({ studentId: 77, notificationId, actorId: 42 });
 
 test("chat: an approval posts paper_approved after the commit, to the loaded journey's student", async () => {
   const deps = chatDeps();
@@ -682,12 +698,14 @@ test("chat: a fix request posts paper_fix_requested", async () => {
 test("19.3 chat: a replayed decision re-posts its line once, with the original tick, not the retry's", async () => {
   attempt = { ...attempt!, status: "changes_requested", stepStatus: "changes_requested", reviewCount: 1 };
   reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "changes_requested", reviewedAt: "2026-12-02T04:00:00.000Z", notifyStudent: true });
+  stored.set("review-r1", "note-r1");
   const deps = chatDeps();
   assert.deepEqual(await mod.decideSubmission(fix({ notifyStudent: false }), deps), { ok: true, reviewId: "r1", sequence: 1 });
   assert.deepEqual(posted, [
     [77, { kind: "paper_fix_requested", reviewId: "r1", attemptId: SUB, title: { en: "Passport copy", mm: "" }, version: 2, actorId: 42 }],
   ]);
-  assert.deepEqual(pushes, [true]);
+  // 27.1: an own replay pushes its stored row again.
+  assert.deepEqual(pushed, [pushOf("note-r1")]);
   assert.deepEqual(writes, []);
   assert.deepEqual(notes, []);
 });
@@ -698,7 +716,7 @@ test("19.3 chat: an unticked original replayed with the tick stays silent", asyn
   const deps = chatDeps();
   assert.equal((await mod.decideSubmission(approve({ notifyStudent: true }), deps)).ok, true);
   assert.equal(posted.length, 1);
-  assert.deepEqual(pushes, [false]);
+  assert.deepEqual(pushed, []);
 });
 
 test("19.3 chat: a replay on an attempt no longer active or latest (plan replaced, a newer upload) re-posts nothing", async () => {
@@ -748,6 +766,12 @@ const PP = {
 };
 const TITLES: Record<string, string> = { [PP.a]: "Paper A", [PP.b]: "Paper B", [PP.c]: "Paper C" };
 
+/** 27.1: the paper world's stored-row lookup fails (a replay's push is skipped). */
+let failLookup = false;
+beforeEach(() => {
+  failLookup = false;
+});
+
 /** A stateful paper-scope store: each write lands in the attempt's reviews and the paper's own list. */
 function paperWorld(stepKey: string, codes: [string, string, string]) {
   const papers = [
@@ -763,8 +787,7 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
   const own = new Map<string, ReviewAt[]>();
   const sent: [number, unknown][] = [];
   const order: string[] = [];
-  const pushed: (boolean | undefined)[] = [];
-  const posts: string[] = [];
+  const pushed: StudentPush[] = [];
   const notes: Parameters<DecideTx["notify"]>[0][] = [];
   const paperStore: DecideStore = {
     async transact(fn) {
@@ -803,6 +826,12 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
         },
         async notify(row) {
           notes.push(row);
+          return `note-${notes.length}`;
+        },
+        async notificationId(_attemptId, key) {
+          if (failLookup) throw Object.assign(new Error("db down"), { code: "P1001" });
+          const i = notes.findIndex((n) => n.dedupeKey === key);
+          return i < 0 ? null : `note-${i + 1}`;
         },
         async write(w) {
           const id = `rev-${w.review.sequence}`;
@@ -831,19 +860,16 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
       {
         getStaff: async () => ({ userId }),
         store: paperStore,
-        postEvent: async (studentId: number, event: unknown, options?: { push?: boolean }) => {
+        postEvent: async (studentId: number, event: unknown) => {
           order.push("post");
           sent.push([studentId, event]);
-          pushed.push(options?.push);
-          posts.push(`start:${options?.push}`);
-          await new Promise((r) => setImmediate(r));
-          posts.push(`end:${options?.push}`);
           return "sent" as const;
         },
+        ...pushDeps(pushed),
       },
     );
   const fixOf = { decision: "changes_requested", reasons: ["other"], feedback: "Blurry" };
-  return { run, sent, order, fixOf, pushed, posts, notes, state };
+  return { run, sent, order, fixOf, pushed, notes, state };
 }
 const line = (kind: string, reviewId: string, title: string, actorId = 42) => [
   77,
@@ -944,7 +970,16 @@ test("19.1 attempt Approve (ticked): stores the tick, writes one review_approved
     payload: { reviewId: "review-new", title: { en: "Passport copy", mm: "" }, attempt: 2 },
   }]);
   assert.ok(events.indexOf("notify") < events.indexOf("commit"));
-  assert.deepEqual(pushes, [true]);
+  // 27.1: the row this transaction inserted is pushed after the commit; the line stays silent.
+  assert.deepEqual(pushed, [pushOf("note-1")]);
+});
+
+test("27.1 a ticked decision whose row this call did not insert (key already there) pushes nothing", async () => {
+  noteId = null;
+  const deps = chatDeps();
+  assert.equal((await mod.decideSubmission(approve({ notifyStudent: true }), deps)).ok, true);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(pushed, []);
 });
 
 test("19.1 attempt Fix (unticked by default): review_fix with the reason ids, a row but a silent line", async () => {
@@ -955,7 +990,7 @@ test("19.1 attempt Fix (unticked by default): review_fix with the reason ids, a 
   assert.equal(notes[0].eventCode, "review_fix");
   assert.equal(notes[0].notified, false);
   assert.deepEqual(notes[0].payload.reasonIds, ["guidance-3"]);
-  assert.deepEqual(pushes, [false]);
+  assert.deepEqual(pushed, []);
 });
 
 test("19.1 a replayed or refused decision writes no row; a bad tickbox is INVALID", async () => {
@@ -965,8 +1000,9 @@ test("19.1 a replayed or refused decision writes no row; a bad tickbox is INVALI
   assert.equal((await mod.decideSubmission(fix({ notifyStudent: true }), deps)).ok, true);
   assert.deepEqual(await mod.decideSubmission(fix({ notifyStudent: "yes" }), deps), { ok: false, code: "INVALID" });
   assert.deepEqual(notes, []);
-  // 19.3: the replay re-posts its line (silent: no stored tick); the INVALID call posts nothing.
-  assert.deepEqual(pushes, [false]);
+  // 19.3: the replay re-posts its line (no stored tick: no push); the INVALID call posts nothing.
+  assert.equal(posted.length, 1);
+  assert.deepEqual(pushed, []);
 });
 
 test("19.1 paper scope: decisions before the close write no row; the close writes one papers_closed and pushes one line if any paper was ticked", async () => {
@@ -979,10 +1015,9 @@ test("19.1 paper scope: decisions before the close write no row; the close write
     attemptId: PA, eventCode: "papers_closed", actorId: 42, notified: true, dedupeKey: `attempt-${PA}-close-3`,
     payload: { title: { en: "Legalized papers", mm: "" }, attempt: 1, approved: 2, fix: 1 },
   }]);
-  // Three lines; only the closing paper's pushes, and it is posted first, alone; the rest together.
+  // Three silent lines; 27.1: one push, for the papers_closed row taken in the transaction.
   assert.equal(w.sent.length, 3);
-  assert.deepEqual(w.pushed, [true, false, false]);
-  assert.deepEqual(w.posts, ["start:true", "end:true", "start:false", "start:false", "end:false", "end:false"]);
+  assert.deepEqual(w.pushed, [pushOf("note-1")]);
 });
 
 test("19.1 paper scope: nothing ticked → the row is not notified and every line is silent", async () => {
@@ -992,7 +1027,7 @@ test("19.1 paper scope: nothing ticked → the row is not notified and every lin
   await w.run(PP.c);
   assert.equal(w.notes.length, 1);
   assert.equal(w.notes[0].notified, false);
-  assert.deepEqual(w.pushed, [false, false, false]);
+  assert.deepEqual(w.pushed, []);
 });
 
 test("19.1 paper scope: a tick changed away before the close doesn't count (the paper's final review decides)", async () => {
@@ -1014,7 +1049,8 @@ test("19.3 paper scope: a replayed closing decision re-posts each paper's line, 
   const first = structuredClone(w.sent);
   assert.deepEqual(await w.run(PP.c, { expectedPaperCount: 0, notifyStudent: false }), { ok: true, reviewId: "rev-3", sequence: 3 });
   assert.deepEqual(w.sent.slice(3), first);
-  assert.deepEqual(w.pushed, [true, false, false, true, false, false]);
+  // 27.1: the replay pushes the stored papers_closed row again.
+  assert.deepEqual(w.pushed, [pushOf("note-1"), pushOf("note-1")]);
   assert.equal(w.notes.length, 1);
 });
 
@@ -1024,7 +1060,7 @@ test("19.3 paper scope: an unticked close replayed with the tick stays silent", 
   await w.run(PP.b);
   await w.run(PP.c);
   assert.equal((await w.run(PP.c, { expectedPaperCount: 0, notifyStudent: true })).ok, true);
-  assert.deepEqual(w.pushed, [false, false, false, false, false, false]);
+  assert.deepEqual(w.pushed, []);
 });
 
 test("19.3 paper scope: replaying a decision that didn't close, or another reviewer's close, posts nothing", async () => {
@@ -1038,6 +1074,7 @@ test("19.3 paper scope: replaying a decision that didn't close, or another revie
   // Reviewer 43 retrying with the page's old count: 42 closed it, so it is refused and nothing is re-posted.
   assert.equal((await w.run(PP.c, { expectedPaperCount: 0 }, 43)).ok, false);
   assert.equal(w.sent.length, 3);
+  assert.deepEqual(w.pushed, [pushOf("note-1")]);
 });
 
 test("19.3 paper scope: a replayed close re-posts nothing once a newer attempt holds the step", async () => {
@@ -1048,4 +1085,29 @@ test("19.3 paper scope: a replayed close re-posts nothing once a newer attempt h
   w.state.latest = false;
   assert.equal((await w.run(PP.c, { expectedPaperCount: 0 })).ok, true);
   assert.equal(w.sent.length, 3);
+  assert.equal(w.pushed.length, 1);
+});
+
+test("27.1 a failing stored-row lookup on an attempt replay keeps the replay ok and skips the push", async () => {
+  attempt = { ...attempt!, status: "changes_requested", stepStatus: "changes_requested", reviewCount: 1 };
+  reviews.set(1, { id: "r1", sequence: 1, reviewerId: 42, reviewerName: "Staff Su", status: "changes_requested", reviewedAt: "2026-12-02T04:00:00.000Z", notifyStudent: true });
+  const failing: DecideStore = {
+    transact: (fn) =>
+      store.transact((tx) => fn({ ...tx, notificationId: async () => Promise.reject(Object.assign(new Error("db down"), { code: "P1001" })) })),
+  };
+  const deps = { ...chatDeps(), store: failing };
+  assert.deepEqual(await mod.decideSubmission(fix(), deps), { ok: true, reviewId: "r1", sequence: 1 });
+  assert.equal(posted.length, 1);
+  assert.deepEqual(pushed, []);
+});
+
+test("27.1 a failing stored-row lookup on a papers-close replay keeps the replay ok and skips the push", async () => {
+  const w = paperWorld("legalized-papers:stage-originals", ["your-nrc", "fathers-nrc", "employment-letter"]);
+  await w.run(PP.a, { notifyStudent: true });
+  await w.run(PP.b);
+  await w.run(PP.c);
+  failLookup = true;
+  assert.deepEqual(await w.run(PP.c, { expectedPaperCount: 0 }), { ok: true, reviewId: "rev-3", sequence: 3 });
+  assert.equal(w.sent.length, 6);
+  assert.deepEqual(w.pushed, [pushOf("note-1")]);
 });

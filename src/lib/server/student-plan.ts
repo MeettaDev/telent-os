@@ -26,6 +26,8 @@ import {
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { guardedWrite, isStudentDeactivated, STUDENT_DEACTIVATED } from "./student-active";
+import { after } from "next/server";
+import { deferPush, pushStudentNotification, type Defer, type PushStudent } from "./student-push";
 
 // Plan form read and send (feature doc 04.2). Any staff member may do both. Sending never
 // touches student_checklists or tasks (area 05 copies the checklist on confirmation).
@@ -53,6 +55,10 @@ export type SendOutcome = {
   planSentBy: number | null;
   /** 19.3: the current plan holds exactly what this request would write (a resend that already landed). */
   planSame: boolean;
+  /** 27.1: the plan_sent row this statement inserted, or null. */
+  notificationId: string | null;
+  /** 27.1: the stored plan_sent row of the current plan version (a replay pushes it again), or null. */
+  storedNotificationId: string | null;
 };
 
 export type DeclineRow = z.output<typeof declineChangeRequestInputSchema> & { staffId: number };
@@ -63,8 +69,10 @@ export type DeclineOutcome = {
   status: "pending" | "approved" | "declined" | "superseded" | null;
   /** The request's journey when this call declined it (19.1 chat line). */
   journeyId: string | null;
-  /** 19.3: it was already declined by this staff member: its journey and the stored row's notified. */
-  replay: { journeyId: string; notified: boolean } | null;
+  /** 27.1: the student row this call inserted, or null. */
+  notificationId: string | null;
+  /** 19.3: it was already declined by this staff member: its journey and the stored row (id, notified). */
+  replay: { journeyId: string; notificationId: string; notified: boolean } | null;
 };
 
 export type WithdrawRow = z.output<typeof withdrawPlanReplacementInputSchema>;
@@ -247,14 +255,20 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
           jsonb_build_object('planVersion', w.version), jsonb_build_object('kind', 'plan', 'id', w.journey_id),
           'plan-' || lower(w.journey_id) || '-v' || w.version, true
         FROM (SELECT journey_id, version FROM ins UNION ALL SELECT journey_id, version FROM upd) w
-        ON CONFLICT DO NOTHING)
+        ON CONFLICT DO NOTHING
+        RETURNING id)
       SELECT COALESCE((SELECT version FROM ins), (SELECT version FROM upd)) AS version,
         EXISTS (SELECT 1 FROM j) AS journey, EXISTS (SELECT 1 FROM b) AS consultation,
         EXISTS (SELECT 1 FROM m) AS program,
         (SELECT count(*) FROM bk) = cardinality(${ids}::text[]) AS backups,
         EXISTS (SELECT 1 FROM v) AS visa,
         (SELECT status FROM cur) AS "planStatus", (SELECT version FROM cur) AS "planVersion",
-        (SELECT sent_by FROM cur) AS "planSentBy", COALESCE((SELECT same FROM cur), false) AS "planSame"`);
+        (SELECT sent_by FROM cur) AS "planSentBy", COALESCE((SELECT same FROM cur), false) AS "planSame",
+        (SELECT id::text FROM note) AS "notificationId",
+        -- 27.1: the current version's stored row (a replay's), as the snapshot saw it.
+        (SELECT n.id::text FROM notifications n, j, cur WHERE n.student_id = ${r.studentId}::int
+          AND n.audience = 'student' AND n.dedupe_key = 'plan-' || lower(j.id) || '-v' || cur.version)
+          AS "storedNotificationId"`);
     return row;
   },
   async decline(r) {
@@ -275,12 +289,13 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
           SELECT ${r.studentId}::int, ${r.staffId}::int, 'student', 'change_request_declined',
             jsonb_build_object('requestId', upd.id::text), jsonb_build_object('kind', 'plan', 'id', upd.journey_id),
             'cr-' || upd.id::text || '-declined', ${r.notifyStudent}::boolean
-          FROM upd ON CONFLICT DO NOTHING)
+          FROM upd ON CONFLICT DO NOTHING
+          RETURNING id)
       SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status,
-        (SELECT journey_id FROM upd) AS "journeyId",
+        (SELECT journey_id FROM upd) AS "journeyId", (SELECT id::text FROM note) AS "notificationId",
         -- 19.3: declined before this call by this staff member (its stored row's actor) and still the
         -- newest state (no later request, no newer plan version on the journey): a replay.
-        (SELECT json_build_object('journeyId', rc.journey_id, 'notified', n.notified) FROM rc
+        (SELECT json_build_object('journeyId', rc.journey_id, 'notificationId', n.id::text, 'notified', n.notified) FROM rc
           JOIN notifications n ON n.student_id = ${r.studentId}::int AND n.audience = 'student'
             AND n.dedupe_key = 'cr-' || rc.id::text || '-declined'
           WHERE rc.status = 'declined' AND n.actor_id = ${r.staffId}::int
@@ -450,6 +465,8 @@ export function createPlanActions({
   logError = defaultLogError,
   confirm = confirmPlan,
   postEvent = postChatEvent,
+  defer = after,
+  pushStudent = pushStudentNotification,
 }: {
   getStaff: GetStaff;
   store?: PlanStore;
@@ -457,7 +474,11 @@ export function createPlanActions({
   logError?: LogError;
   confirm?: (input: ConfirmInput) => Promise<ConfirmResult>;
   postEvent?: typeof postChatEvent;
+  /** 27.1: schedules the push after the response (`after`; tests run it themselves). */
+  defer?: Defer;
+  pushStudent?: PushStudent;
 }) {
+  const push = deferPush(defer, pushStudent);
   async function sendPlan(input: unknown): Promise<SendPlanResult> {
     const staff = await getStaff();
     if (!staff) return { ok: false, code: "FORBIDDEN" };
@@ -476,24 +497,21 @@ export function createPlanActions({
       log(`plan.sent student=${row.studentId} journey=${row.journeyId} version=${seen.version} by=${row.staffId}`);
       // 13.3: after the one-statement write committed. The write only lands on this student's
       // active journey, so the student id is the loaded record's, not just the form's. Never throws.
-      // 19.1: plan sent always pushes.
-      await postEvent(
-        row.studentId,
-        { kind: "plan_sent", journeyId: row.journeyId, version: seen.version, actorId: staff.userId },
-        { push: true },
-      );
+      // 27.1: plan sent always pushes, for the row this statement inserted; the line is silent.
+      await postEvent(row.studentId, { kind: "plan_sent", journeyId: row.journeyId, version: seen.version, actorId: staff.userId });
+      if (seen.notificationId)
+        push({ studentId: row.studentId, notificationId: seen.notificationId, actorId: staff.userId });
       return { ok: true, version: seen.version };
     }
     // 19.3: this staff member's identical send of expected + 1 already landed (a resend after a
     // timeout): ok, like Withdraw's retry, and re-post its line (fixed id; Stream drops it if the
-    // first landed). Plan sent always pushes. An edited resend falls through to STALE_PLAN.
+    // first landed). 27.1: its stored row pushes again (the sender checks actor and notified). An
+    // edited resend falls through to STALE_PLAN.
     const replayed = (row.expectedPlanVersion ?? 0) + 1;
     if (seen.planVersion === replayed && seen.planStatus === "sent" && seen.planSentBy === staff.userId && seen.planSame) {
-      await postEvent(
-        row.studentId,
-        { kind: "plan_sent", journeyId: row.journeyId, version: replayed, actorId: staff.userId },
-        { push: true },
-      );
+      await postEvent(row.studentId, { kind: "plan_sent", journeyId: row.journeyId, version: replayed, actorId: staff.userId });
+      if (seen.storedNotificationId)
+        push({ studentId: row.studentId, notificationId: seen.storedNotificationId, actorId: staff.userId });
       return { ok: true, version: replayed };
     }
     if (!seen.journey) return { ok: false, code: "INVALID" };
@@ -557,22 +575,25 @@ export function createPlanActions({
     }
     if (seen.declined) {
       log(`plan.change_declined student=${row.studentId} request=${row.requestId} by=${row.staffId}`);
-      // 19.1: after the statement committed, only when this call declined it; push = the tickbox.
+      // 19.1: after the statement committed, only when this call declined it. 27.1: the row this
+      // call inserted pushes when ticked.
       if (seen.journeyId)
-        await postEvent(
-          row.studentId,
-          { kind: "change_request_declined", requestId: row.requestId, journeyId: seen.journeyId, actorId: staff.userId },
-          { push: row.notifyStudent },
-        );
+        await postEvent(row.studentId, {
+          kind: "change_request_declined", requestId: row.requestId, journeyId: seen.journeyId, actorId: staff.userId,
+        });
+      if (seen.notificationId && row.notifyStudent)
+        push({ studentId: row.studentId, notificationId: seen.notificationId, actorId: staff.userId });
       return { ok: true };
     }
-    // 19.3: this staff member's decline already committed: re-post its line with the stored tick.
-    if (seen.replay)
-      await postEvent(
-        row.studentId,
-        { kind: "change_request_declined", requestId: row.requestId, journeyId: seen.replay.journeyId, actorId: staff.userId },
-        { push: seen.replay.notified },
-      );
+    // 19.3: this staff member's decline already committed: re-post its line; its stored row pushes
+    // again when that row was notified (never this retry's tick).
+    if (seen.replay) {
+      await postEvent(row.studentId, {
+        kind: "change_request_declined", requestId: row.requestId, journeyId: seen.replay.journeyId, actorId: staff.userId,
+      });
+      if (seen.replay.notified)
+        push({ studentId: row.studentId, notificationId: seen.replay.notificationId, actorId: staff.userId });
+    }
     return { ok: false, code: seen.status === null ? "NOT_FOUND" : "ALREADY_RESOLVED" };
   }
   /** Withdraw a replacement plan (09.0): the student's plan is the active checklist's again. */

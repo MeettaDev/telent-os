@@ -37,6 +37,7 @@ Read the doc that matches the feature you touch. Each doc lists its area's order
 | Employers: partner companies, jobs, linked departments and routes | [21-employers](docs/features/21-employers.md) |
 | Announcements: send news to every student | [22-announcements](docs/features/22-announcements.md) |
 | Program hierarchy: programs (types), routes, universities, departments | [26-program-hierarchy](docs/features/26-program-hierarchy.md) |
+| Direct pushes and the Remind pill on a student's To do task | [27-direct-pushes-remind](docs/features/27-direct-pushes-remind.md) |
 
 Other docs:
 

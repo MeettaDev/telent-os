@@ -67,7 +67,7 @@ export const isDuplicateId = (error: unknown) =>
 const channelOf = (client: StreamClient, channelId: string) => client.chat.channel(CHANNEL_TYPE, channelId);
 
 type SendRequest = {
-  message: { id: string; text: string; user_id: string; silent?: boolean; mentioned_users?: string[]; custom: Record<string, unknown> };
+  message: { id: string; text: string; user_id: string; silent?: boolean; custom: Record<string, unknown> };
   skip_push?: true;
 };
 
@@ -93,12 +93,9 @@ async function getMessage(client: StreamClient, id: string) {
   }
 }
 
-/** 19.1: a line pushes only when it mentions the student (chat-events.ts decides); otherwise skip_push. */
-export function systemMessageRequest({ id, text, silent, mentionedUsers, custom }: SystemMessage): SendRequest {
-  const message = { id, text, silent, user_id: SYSTEM_USER_ID };
-  return mentionedUsers
-    ? { message: { ...message, mentioned_users: [...mentionedUsers], custom } }
-    : { message: { ...message, custom }, skip_push: true };
+/** 27.1: a system line never pushes (staff-action pushes come from our own FCM sender, student-push.ts). */
+export function systemMessageRequest({ id, text, silent, custom }: SystemMessage): SendRequest {
+  return { message: { id, text, silent, user_id: SYSTEM_USER_ID, custom }, skip_push: true };
 }
 
 type DeviceApi = {

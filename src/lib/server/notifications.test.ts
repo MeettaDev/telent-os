@@ -233,12 +233,12 @@ test("the admin composer never sets mentioned_users", async () => {
 test("storedBookingNotification: reads the student row by its dedupe key on the booking's student; null without one", async () => {
   const BOOKING = "7330B90E-A655-4607-A528-403EE4E66C63";
   const seen: PrismaNs.Sql[] = [];
-  let answer: unknown[] = [{ actorId: 7, notified: true }];
+  let answer: unknown[] = [{ id: "55", actorId: 7, notified: true }];
   const run = async (query: PrismaNs.Sql) => {
     seen.push(query);
     return answer;
   };
-  assert.deepEqual(await mod.storedBookingNotification(run, BOOKING, "booking_no_show"), { actorId: 7, notified: true });
+  assert.deepEqual(await mod.storedBookingNotification(run, BOOKING, "booking_no_show"), { id: "55", actorId: 7, notified: true });
   const text = seen[0].sql.replace(/\s+/g, " ");
   assert.match(text, /FROM notifications n/);
   assert.match(text, /n\.audience = 'student'/);
@@ -247,8 +247,20 @@ test("storedBookingNotification: reads the student row by its dedupe key on the 
   answer = [];
   assert.equal(await mod.storedBookingNotification(run, BOOKING, "booking_completed"), null);
   // A row whose actor is gone (NULL) can't be anyone's replay.
-  answer = [{ actorId: null, notified: true }];
+  answer = [{ id: "55", actorId: null, notified: true }];
   assert.equal(await mod.storedBookingNotification(run, BOOKING, "booking_completed"), null);
+  // 27.1: Book a call's row and a move's row (keyed by the moved outcome row) for their replays.
+  answer = [{ id: "56", actorId: 7, notified: true }];
+  await mod.storedBookingNotification(run, BOOKING, "booking_staff_booked");
+  await mod.storedBookingNotification(run, BOOKING, "booking_staff_moved", "AB12CD34-0000-4000-8000-000000000001");
+  assert.ok(seen.at(-2)!.values.includes("booking-7330b90e-a655-4607-a528-403ee4e66c63-booked"));
+  assert.ok(seen.at(-1)!.values.includes("move-ab12cd34-0000-4000-8000-000000000001"));
+});
+
+// 27.1: the writer takes the inserted row's id inside its transaction (none on a dedupe conflict).
+test("bookingNotification returns the inserted row's id", () => {
+  const q = mod.bookingNotification(Prisma.sql`'x'::uuid`, { event: "booking_completed", actorId: 7, notified: true });
+  assert.match(q.sql.replace(/\s+/g, " "), /ON CONFLICT DO NOTHING RETURNING id::text AS id$/);
 });
 
 // 13.6: a message row needs the thread Waiting and unread student messages for this staff member.
