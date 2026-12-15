@@ -7,12 +7,21 @@ import { chatEventAuthorId, isMeettaEvent, type ChatEventMessageLike } from "./c
 // Which Stream events refresh the Inbox thread list (13.1): a new, edited or deleted message by a
 // student or a staff member (a staff reply takes the thread out of Waiting for every signed-in
 // staff member). Never the `meetta` user: its events and welcome would refetch on every staff action.
+// A staff reaction also ends Waiting, so staff reaction events refresh it too.
 
 const listEvents = new Set(["message.new", "message.updated", "message.deleted", "notification.message_new"]);
 
-type EventLike = { type: string; message?: (ChatEventMessageLike & { user?: { id?: string; role?: string } | null }) | null };
+const reactionEvents = new Set(["reaction.new", "reaction.updated", "reaction.deleted"]);
+
+type EventLike = {
+  type: string;
+  user?: { id?: string; role?: string } | null;
+  message?: (ChatEventMessageLike & { user?: { id?: string; role?: string } | null }) | null;
+};
 
 export function refreshesThreadList(event: EventLike): boolean {
+  // The reactor is the event's user (the message's user is its author).
+  if (reactionEvents.has(event.type)) return event.user?.role === "staff";
   if (!listEvents.has(event.type) || !event.message) return false;
   // A student's Stream role is `user`; staff are `staff`; the system user `meetta` posts events and the welcome.
   const author = event.message.user;

@@ -21,6 +21,8 @@ export type ChatMessage = {
   event: boolean;
   /** An event a staff member caused (a valid payload with `actorId`): it answers the student, so it ends Waiting. */
   staffEvent?: boolean;
+  /** Who reacted and when (Stream's latest 10, every user's, so viewer-independent). A staff reaction ends Waiting. */
+  reactions?: { userId: string; at: number }[];
   /** A staff action card's thread preview (chatActionOf): "📎 <paper>" (13.4) or "📘 <guide>" (13.5), English titles. */
   actionPreview?: string;
 };
@@ -81,6 +83,7 @@ export type ChatDirectory = {
 
 /** The node-sdk message fields the Inbox reads. */
 type StreamMessage = Pick<MessageResponse, "id" | "text" | "type" | "attachments" | "custom"> & {
+  latest_reactions?: { user_id: string; created_at: number }[];
   user: { id: string; role?: string };
   /** Wire timestamps (epoch ns). */
   created_at: number;
@@ -103,6 +106,9 @@ export function chatMessageOf(m: StreamMessage): ChatMessage {
     // The shared rule (author `meetta` + field present, parsed or not; never `silent`).
     event: isMeettaEvent(m),
     ...(staffEvent ? { staffEvent: true } : {}),
+    ...(m.latest_reactions?.length
+      ? { reactions: m.latest_reactions.map((r) => ({ userId: r.user_id, at: nsToMs(r.created_at) })) }
+      : {}),
     ...(action ? { actionPreview: `${action.kind === "guide" ? "📘" : "📎"} ${action.title.en}` } : {}),
   };
 }

@@ -10,7 +10,10 @@ test("a student's or a staff member's new, edited or deleted message refreshes t
     assert.equal(refreshesThreadList({ type, message: { user: student } }), true, type);
   // Another staff member's reply ends Waiting for everyone.
   assert.equal(refreshesThreadList({ type: "message.new", message: { user: { id: "12", role: "staff" } } }), true);
-  assert.equal(refreshesThreadList({ type: "reaction.new", message: { user: student } }), false);
+  // A student's reaction never changes Waiting; a staff member's ends it.
+  assert.equal(refreshesThreadList({ type: "reaction.new", user: student, message: { user: student } }), false);
+  for (const type of ["reaction.new", "reaction.updated", "reaction.deleted"])
+    assert.equal(refreshesThreadList({ type, user: { id: "12", role: "staff" }, message: { user: student } }), true, type);
   assert.equal(refreshesThreadList({ type: "message.new" }), false);
 });
 

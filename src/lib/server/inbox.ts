@@ -52,7 +52,8 @@ function compare(a: Key, b: Key) {
  * The newest non-deleted message decides the row; system and staff authors are never the student.
  * 13.3 events and cards are skipped, so they never become the preview. An event a staff member
  * caused (booked, plan sent, paper approved...) newer than the student's message answers it, so the
- * thread is no longer Waiting; events the student or the system caused never change Waiting.
+ * thread is no longer Waiting; events the student or the system caused never change Waiting. So
+ * does a staff reaction made after it (any message: reacting means they saw it).
  */
 // Decided by user id: the student's Stream id is their users.id; `meetta` and staff ids never match it.
 const byStudent = (m: ChatMessage, studentId: number) => m.userId === String(studentId) && m.userId !== SYSTEM_USER_ID;
@@ -82,8 +83,16 @@ function threadOf(student: InboxStudent, channel: ChannelThread | undefined, vie
       fromStudent,
       attachments: last.attachments,
     },
-    // The newest message that is not an event, or a staff-caused event, decides: only the first is a student.
-    waiting: fromStudent && last !== null && !channel?.messages.some((m) => !m.deleted && m.staffEvent && m.at > last.at),
+    // The newest message that is not an event, or a staff-caused event or staff reaction, decides: only the first is a student.
+    waiting:
+      fromStudent &&
+      last !== null &&
+      !channel?.messages.some(
+        (m) =>
+          !m.deleted &&
+          ((m.staffEvent && m.at > last.at) ||
+            m.reactions?.some((r) => r.at > last.at && r.userId !== String(student.id) && r.userId !== SYSTEM_USER_ID)),
+      ),
     ownerId: student.ownerId,
     unread: unreadOf(student.id, channel, viewerId),
   };

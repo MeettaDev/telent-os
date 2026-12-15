@@ -258,6 +258,23 @@ test("events: a staff-caused event newer than the student's message ends Waiting
   assert.equal(body.threads.find((r: { studentId: number }) => r.studentId === 10).lastMessage.text, "Question");
 });
 
+test("reactions: a staff reaction after the student's message ends Waiting; the student's own or an older one does not", async () => {
+  const reacted = (m: ChatMessage, userId: string, minutes: number): ChatMessage => ({
+    ...m,
+    reactions: [{ userId, at: t0 + minutes * 60_000 }],
+  });
+  channels = [
+    channel(10, reacted(msg("10", 1, "Question"), "2", 2)), // staff reacted to it: answered
+    channel(11, reacted(msg("11", 1, "Question"), "11", 2)), // the student's own reaction: still Waiting
+    channel(12, reacted(msg("12", 1, "Old"), "2", 2), msg("12", 3, "New")), // reacted before the newest message: Waiting
+    channel(13, reacted(msg("13", 1, "First"), "2", 4), msg("13", 3, "Second")), // reacted after it, on an older message: answered
+    channel(14, reacted(msg("14", 1, "Question", true), "2", 2), msg("14", 0, "Earlier")), // a reaction on a deleted message answers nothing
+  ];
+  const { body } = await get("filter=all");
+  const waiting = (id: number) => body.threads.find((r: { studentId: number }) => r.studentId === id).waiting;
+  assert.deepEqual([10, 11, 12, 13, 14].map(waiting), [false, true, true, false, true]);
+});
+
 test("events (13.3): a meetta event never becomes the preview nor changes Waiting; the welcome still does", async () => {
   const event = (minutes: number, text: string): ChatMessage => ({ ...msg("meetta", minutes, text), event: true });
   channels = [
@@ -451,7 +468,7 @@ test("the cached ChannelThread carries only viewer-independent fields", () => {
   // `reads` is every member's last_read (13.6): the same for every viewer; each viewer picks its own.
   const threadFields: Record<keyof ChannelThread, true> = { channelId: true, messages: true, reads: true };
   const messageFields: Record<keyof ChatMessage, true> = {
-    id: true, userId: true, text: true, at: true, deleted: true, attachments: true, event: true, staffEvent: true, actionPreview: true,
+    id: true, userId: true, text: true, at: true, deleted: true, attachments: true, event: true, staffEvent: true, reactions: true, actionPreview: true,
   };
   const thread = channel(7, msg("7", 1));
   assert.deepEqual(Object.keys(thread).sort(), Object.keys(threadFields).sort());

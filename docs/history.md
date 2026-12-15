@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Inbox: a staff reaction ends Waiting (small fix)
+
+- User: reacting to a waiting student's message should take the thread out of Waiting. The thread read now carries each message's reactions (Stream's latest 10, who and when; every user's, so safe in the shared 30 s cache), and a staff reaction made after the student's newest message answers it, like a staff-caused event. The student's own reaction, a reaction made before the newest message, or one on a deleted message does not. Staff reaction events (new, updated, deleted) refresh the thread list live. Same rule feeds the bell and Today's Chat replies.
+- Files: `chat-model.ts`, `inbox.ts`, `thread-list-events.ts` and their tests. Checks: typecheck, lint on the files, inbox and thread-list tests pass (full suite: 5 area 27.1 failures from another session's uncommitted work). Not checked signed in. No data changed.
+
 ## 2026-12-15 — Area 26 UAT
 
 - uat agent, signed in, on records it created (program `uat26`, route `uat26_route`, two offerings at Ajou Motor College, departments "UAT 26 Dept …"): 8 of 9 steps passed (programs and route connection, grouped route universities, offering create and duplicate refusal, Program select, department add/rename/duplicate/link/unlink/delete, the in-use lock, the stale save after a rename, Myanmar dark at 375). Failed: `/departments` had no sidebar (its folder lacked the workspace `layout.tsx`); fixed and rechecked in en and my, 1280 and the 375 drawer. Also renamed the Routes list's offering count from "Programs" to "Offerings" (en, my).
