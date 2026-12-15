@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-15 — Inbox: header with sidebar button on phones and tablets
+
+- `InboxView.tsx`: below `lg` the Inbox gets a header row (menu button that opens the app sidebar, "Inbox" title), like `WorkspacePageHeader` on other pages. From `lg` up it stays screen-reader only (the sidebar is always shown).
+- Checks: lint, inbox tests 80/80; full typecheck only fails in another session's uncommitted `university-photos.ts`. Signed in at 375, 768 and 1280: header shows below 1024 and the menu opens the sidebar over an open chat; desktop unchanged.
+
 ## 2026-12-15 — Area 27 retro (before UAT; UAT paused)
 
 - Keep: security and edge-cases reviewing the SQL and status table during the grill. It caught 5 blocking issues while they were still doc lines; the code then had 1 blocking finding in all (the overlapping preference saves).

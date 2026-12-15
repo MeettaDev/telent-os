@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { LoadingStatus, SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { ParamSearchInput } from "@/common/components/ParamSearchInput";
 import { cn } from "@/lib/utils";
+import { useAppShellStore } from "@/common/stores/app-shell-store";
 import { useLocale } from "@/providers/locale-provider";
 import { dateLabel } from "@/features/students/lib/student-workflow";
 import { attachmentLabel } from "../lib/attachment-label";
@@ -56,6 +57,7 @@ export function InboxView() {
   const t = dictionary.inboxWorkspace;
   const s = dictionary.studentWorkspace;
   const queryClient = useQueryClient();
+  const toggleSidebar = useAppShellStore((state) => state.toggleMobileSidebar);
   const { filter, urlFilter, q, studentId, update } = useInboxParams();
   const list = useInboxThreads({ filter, q });
   const detail = useInboxThread(studentId);
@@ -174,8 +176,21 @@ export function InboxView() {
         "flex h-[var(--inbox-vh,100dvh)] min-w-0 flex-col overflow-hidden bg-muted/60",
       )}
     >
-      <h1 className="sr-only">{dictionary.sidebar.inbox}</h1>
-      <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 p-4 md:grid-cols-5 md:px-6 xl:grid-cols-12 xl:px-8">
+      {/* Below lg the app sidebar is hidden: this row opens it, as WorkspacePageHeader does on other pages. */}
+      <header className="flex shrink-0 items-center gap-3 px-4 pt-4 md:px-6 lg:sr-only">
+        <Button
+          variant="outline"
+          size="icon"
+          type="button"
+          aria-label={dictionary.sidebar.open}
+          className="shrink-0 pointer-coarse:size-11 lg:hidden"
+          onClick={toggleSidebar}
+        >
+          <Menu aria-hidden="true" />
+        </Button>
+        <h1 className="workspace-title-size font-bold leading-tight tracking-tight text-foreground">{dictionary.sidebar.inbox}</h1>
+      </header>
+      <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 p-4 max-lg:pt-3 md:grid-cols-5 md:px-6 xl:grid-cols-12 xl:px-8">
         <Card className={cn("min-h-0 min-w-0 overflow-hidden rounded-3xl border-0 p-3 shadow-none md:col-span-2 md:flex xl:col-span-3", open && "max-md:hidden")}>
           {threadList}
         </Card>
