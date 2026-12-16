@@ -371,8 +371,11 @@
   },
   "sidebar": {
     "groups": {
+      "overview": "Overview",
+      "students": "Students",
+      "outreach": "Outreach",
       "catalog": "Catalog",
-      "content": "Content",
+      "templates": "Templates",
       "team": "Team"
     },
     "workspace": "Counselor workspace",

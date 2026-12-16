@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Small fix: sidebar in six titled groups
+
+- User: more categories, and every item in a titled group. Overview (Today, Inbox), Students (Students, Consultations, TOPIK calendar), Outreach (Announcements, Content), Catalog (Programs, Routes, Universities, Departments, Employers), Templates (Task templates, Guides, Templates), Team (Staffs); Myanmar titles reuse the existing Students, Templates, Catalog and Team words. To keep the 800 px fit (user's choice): titles lose their underline, rows are 28 px on mouse screens (touch keeps 44 px), Notifications and Settings match. Collapsed, groups are split by a line. `AppSidebar.tsx`, `NotificationBell.tsx`, `en.json`/`my.json` (`sidebar.groups`).
+- Checked signed in (UAT admin, Today, 1280 wide): no scroll at 800 px (35 px spare) and 768 px (3 px) in English and Myanmar; collapsed view fits. Not checked in dark mode (spacing only). Lint, typecheck, 2038 tests pass. No data changed.
+
 ## 2026-12-16 — Small fix: the sidebar fits an 800 px-tall window
 
 - User: Staffs had to be scrolled to below 900 px. Group headings are tighter (8 px above, 2 px around the line), menu rows sit with no gap between them, the menu starts 8 px lower than before, and Notifications and Settings use the same 32 px rows as the menu (touch keeps 44 px). The profile block is unchanged. `AppSidebar.tsx`, `NotificationBell.tsx`.

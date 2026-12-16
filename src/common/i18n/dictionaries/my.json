@@ -371,8 +371,11 @@
   },
   "sidebar": {
     "groups": {
+      "overview": "ခြုံငုံသုံးသပ်ချက်",
+      "students": "ကျောင်းသားများ",
+      "outreach": "ဆက်သွယ်ရေး",
       "catalog": "ပရိုဂရမ်နှင့် ကျောင်းများ",
-      "content": "အကြောင်းအရာများ",
+      "templates": "နမူနာပုံစံများ",
       "team": "အဖွဲ့"
     },
     "workspace": "အကြံပေး Workspace",

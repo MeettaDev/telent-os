@@ -42,15 +42,26 @@ import { cn } from "@/lib/utils";
 import type { Dashboard } from "@/features/dashboard/types";
 import { useDashboard } from "@/features/dashboard/queries";
 
-// Groups show a small title and a line, never a dropdown; the first group has no title.
+// Every group has a small title (no line, never a dropdown); collapsed, groups split by a line.
 const groups = [
   {
-    title: null,
+    title: "overview",
     items: [
       { key: "today", href: "/", icon: CalendarDays },
-      { key: "students", href: "/students", icon: UsersRound },
       { key: "inbox", href: "/inbox", icon: MessageCircle },
+    ],
+  },
+  {
+    title: "students",
+    items: [
+      { key: "students", href: "/students", icon: UsersRound },
       { key: "consultations", href: "/consultations", icon: CalendarCheck },
+      { key: "topikCalendar", href: "/topik-calendar", icon: CalendarRange },
+    ],
+  },
+  {
+    title: "outreach",
+    items: [
       { key: "announcements", href: "/announcements", icon: Megaphone },
       { key: "content", href: "/content", icon: Clapperboard },
     ],
@@ -63,11 +74,10 @@ const groups = [
       { key: "universities", href: "/universities", icon: Landmark },
       { key: "departments", href: "/departments", icon: Shapes },
       { key: "employers", href: "/employers", icon: Building2 },
-      { key: "topikCalendar", href: "/topik-calendar", icon: CalendarRange },
     ],
   },
   {
-    title: "content",
+    title: "templates",
     items: [
       { key: "taskTemplates", href: "/task-templates", icon: ListChecks },
       { key: "guides", href: "/guides", icon: BookOpen },
@@ -168,20 +178,20 @@ function SidebarContent({
       </div>
       <nav
         aria-label={dictionary.sidebar.workspace}
-        className="mt-2 flex-1 overflow-y-auto"
+        className="mt-1 flex-1 overflow-y-auto"
       >
-        {groups.map((group) => (
+        {groups.map((group, index) => (
           <div
-            key={group.title ?? "main"}
-            role={group.title ? "group" : undefined}
-            aria-label={group.title ? dictionary.sidebar.groups[group.title] : undefined}
-            className={cn(group.title && "mt-2", group.title && collapsed && "mx-2 border-t pt-2")}
+            key={group.title}
+            role="group"
+            aria-label={dictionary.sidebar.groups[group.title]}
+            className={cn(index > 0 && "mt-1.5", index > 0 && collapsed && "mx-2 border-t pt-1.5")}
           >
-            {group.title && !collapsed && (
+            {!collapsed && (
               <p
                 aria-hidden="true"
                 className={cn(
-                  "mx-[13px] mb-0.5 border-b pb-0.5 text-[11px] font-semibold leading-4 text-muted-foreground",
+                  "mx-[13px] mb-0.5 text-[11px] font-semibold leading-4 text-muted-foreground",
                   locale !== "my" && "uppercase tracking-wider",
                 )}
               >
@@ -207,7 +217,7 @@ function SidebarContent({
                   aria-label={collapsed || count > 0 ? labelWithCount : undefined}
                   title={collapsed ? labelWithCount : undefined}
                   className={cn(
-                    "relative flex min-h-8 items-center gap-2.5 rounded-full py-1.5 text-sm font-medium transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative flex min-h-7 items-center gap-2.5 rounded-full py-1 text-sm font-medium transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     "px-[13px]",
                     active
                       ? "bg-primary-tint font-semibold text-primary-hover"
@@ -258,7 +268,7 @@ function SidebarContent({
           aria-label={collapsed ? dictionary.sidebar.settings : undefined}
           title={collapsed ? dictionary.sidebar.settings : undefined}
           className={cn(
-            "flex min-h-8 items-center gap-2.5 rounded-full py-1.5 text-sm font-medium pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "flex min-h-7 items-center gap-2.5 rounded-full py-1 text-sm font-medium pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             "px-[13px]",
             pathname === "/settings"
               ? "bg-primary-tint font-semibold text-primary-hover"

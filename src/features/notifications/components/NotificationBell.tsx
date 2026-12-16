@@ -37,7 +37,7 @@ export function NotificationBell({ collapsed = false, onNavigate }: { collapsed?
       aria-current={active ? "page" : undefined}
       aria-label={label}
       className={cn(
-        "relative flex min-h-8 w-full items-center gap-2.5 rounded-full px-[13px] py-1.5 text-sm font-medium pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "relative flex min-h-7 w-full items-center gap-2.5 rounded-full px-[13px] py-1 text-sm font-medium pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active ? "bg-primary-tint font-semibold text-primary-hover" : "text-foreground/80 hover:bg-muted",
       )}
       href="/notifications"
