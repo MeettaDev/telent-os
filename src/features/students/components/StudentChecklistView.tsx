@@ -18,10 +18,8 @@ import {
   useStudent,
   useStudentChecklist,
 } from "@/features/students/queries";
-import {
-  journeyStages,
-  type JourneyStage,
-} from "@/features/students/types/list";
+import type { JourneyStage } from "@/features/students/types/list";
+import { visibleStages } from "@/shared/checklist/status";
 
 /** The student's checklist page: header, stage nav and Active / Previous switch around the read-only task tree. */
 export function StudentChecklistView({ studentId }: { studentId: string }) {
@@ -135,13 +133,12 @@ export function StudentChecklistView({ studentId }: { studentId: string }) {
     );
   }
 
-  // An absent or unknown ?stage= opens the first stage that has tasks.
+  // A stage with no tasks is not listed. An absent, unknown or hidden ?stage= opens the first stage that has tasks.
+  const navStages: JourneyStage[] = visibleStages(checklist.tasks);
   const stage: JourneyStage =
-    journeyStages.find((s) => s === stageParam) ??
-    journeyStages.find((s) =>
-      checklist.tasks.some((task) => task.stage === s),
-    ) ??
-    journeyStages[0];
+    navStages.find((s) => s === stageParam) ??
+    navStages.find((s) => checklist.tasks.some((task) => task.stage === s)) ??
+    navStages[0];
   const tasks = checklist.tasks.filter((task) => task.stage === stage);
   const meta = [
     t.header.planVersion.replace("{version}", String(checklist.planVersion)),
@@ -163,7 +160,7 @@ export function StudentChecklistView({ studentId }: { studentId: string }) {
       <div className="grid gap-5 px-4 pb-10 md:px-6 lg:grid-cols-[14rem_minmax(0,1fr)] xl:px-8">
         <nav aria-label={t.stages.label} className="min-w-0 content-start">
           <ul className="flex gap-1 overflow-x-auto lg:block lg:space-y-0.5 lg:overflow-visible">
-            {journeyStages.map((s, i) => (
+            {navStages.map((s, i) => (
               <li key={s}>
                 <Link
                   href={hrefFor({ view: checklist.view, stage: s })}

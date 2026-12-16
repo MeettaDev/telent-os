@@ -2,6 +2,10 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 35.1 Template stages: student checklist page hides empty stages
+
+- `StudentChecklistView.tsx`: the stage tabs use `visibleStages(checklist.tasks)` and number by visible position; a hidden, unknown or missing `?stage=` opens the first stage with tasks. Checks: typecheck, lint, `npm test` 2042 pass; build passed on a clean copy. Signed in (read-only) on students 13 and 1286: six stages, English/Myanmar, light/dark, 1280/375.
+
 ## 2026-12-16 — Area 28 UAT fixes and acceptance (admin)
 
 - Agent UAT on UAT Student 4 (1868) passed after two fixes: Upload anyway couldn't be clicked (a confirm modal stacked on the form; the waiting warning is now a step inside `UploadDialog.tsx`, focus on Upload anyway), and the paper-scope history showed a replaced send as "Fix requested" (`LegalizedHistory.tsx` skips `replacement` reviews and shows the Replaced / Uploaded-by badges; `ReviewDecisionPanel.tsx` ignores them for the last message). Rerun on TOPIK passed with a real click; Skip dialog in my/dark and the stale toast checked. iOS simulator smoke as another student (screens load, light and dark); labels checked on Expo web on 1868. Real file picker not checked (no open upload step left). Commit `2ba0865`.
