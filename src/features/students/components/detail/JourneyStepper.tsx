@@ -59,10 +59,10 @@ export function JourneyStepper({
         <div
           role="tablist"
           aria-label={d.stepperLabel}
-          className="grid gap-1.5"
+          className="grid gap-1"
           style={{
             gridTemplateColumns: `repeat(${order.length}, minmax(0, 1fr))`,
-            minWidth: `${order.length * 8}rem`,
+            minWidth: `${order.length * 9}rem`,
           }}
         >
           {order.map((item, index) => {
@@ -128,14 +128,16 @@ export function JourneyStepper({
                 <span className="min-w-0">
                   <span
                     className={cn(
-                      "block text-xs leading-4 sm:text-sm sm:leading-5",
+                      "block text-xs leading-4 sm:text-[13px] sm:leading-5",
                       now || isSelected
                         ? "font-bold"
                         : "font-medium text-muted-foreground",
                     )}
                   >
-                    <StageGlyph stages={stages} stage={item} className="me-1 inline size-3.5 align-[-2px]" />
-                    {stageName(item)}
+                    <span className="flex items-start gap-1.5">
+                      <StageGlyph stages={stages} stage={item} className="mt-0.5 size-3.5 shrink-0" />
+                      <span className="min-w-0">{stageName(item)}</span>
+                    </span>
                   </span>
                   {now && currentLabel && !date && (
                     <span className="block text-xs font-medium leading-4 text-primary-hover">

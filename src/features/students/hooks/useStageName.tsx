@@ -1,6 +1,6 @@
 "use client";
 import type { StageInfo } from "@/shared/checklist/status";
-import { stageIcons } from "@/features/task-templates/components/stage-icons";
+import { builtInStageIcons, stageIcons } from "@/features/task-templates/components/stage-icons";
 import { useLocale } from "@/providers/locale-provider";
 
 /**
@@ -17,10 +17,10 @@ export function useStageName(stages: readonly StageInfo[] | undefined, names?: o
   };
 }
 
-/** A staff stage's icon, or nothing for a built-in. */
+/** A stage's icon: a staff stage's own, else the built-in's (matching the app). */
 export function StageGlyph({ stages, stage, className }: { stages: readonly StageInfo[] | undefined; stage: string; className?: string }) {
   const icon = stages?.find((item) => item.key === stage)?.icon;
-  if (!icon) return null;
-  const Icon = stageIcons[icon];
+  const Icon = icon ? stageIcons[icon] : builtInStageIcons[stage];
+  if (!Icon) return null;
   return <Icon aria-hidden="true" className={className ?? "size-4 shrink-0"} />;
 }

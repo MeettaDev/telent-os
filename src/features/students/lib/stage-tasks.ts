@@ -49,6 +49,22 @@ const longTermKeys = ["topik", "bank-balance"];
 const isLongTermKey = (taskKey: string) =>
   longTermKeys.some((key) => taskKey === key || taskKey.startsWith(key + "-"));
 
+/** Staff-added steps (they carry `item`, 35.4) at any depth. */
+const staffItemSteps = (steps: ChecklistStep[]): ChecklistStep[] =>
+  steps.flatMap((step) => [...(step.item ? [step] : []), ...staffItemSteps(step.steps)]);
+
+/**
+ * What a task row shows (35.5): a staff-added item (every top-level step is staff-added, one staff step in all)
+ * reads as that step's status, as the app does, since its task stays "current" while no step is required.
+ * A built-in task, even one with a staff-added sub-step, keeps its own status.
+ */
+export function taskStatus(task: ChecklistTask): WorkflowStatus {
+  const items = staffItemSteps(task.steps);
+  return items.length === 1 && task.steps.every((step) => step.item)
+    ? items[0].status
+    : task.status;
+}
+
 /**
  * completed: Done. locked: Later. Otherwise Long-term when the task is TOPIK or Bank balance or any
  * step is a goal check-in (Long-term wins over Checking and To do; Application and Visa are not
@@ -56,7 +72,8 @@ const isLongTermKey = (taskKey: string) =>
  * submitted: Checking, current or changes_requested: To do.
  */
 export function taskGroup(task: ChecklistTask): TaskGroup {
-  switch (task.status) {
+  const status = taskStatus(task);
+  switch (status) {
     case "completed":
       return "done";
     case "locked":
@@ -67,7 +84,7 @@ export function taskGroup(task: ChecklistTask): TaskGroup {
       if (isLongTermKey(task.taskKey) || hasLongTermStep(task.steps))
         return "longTerm";
       // A multi-stage task stays current while one of its steps is with staff.
-      return task.status === "submitted" ||
+      return status === "submitted" ||
         task.latestAttempt?.status === "submitted"
         ? "checking"
         : "todo";
@@ -126,7 +143,7 @@ export function groupStageTasks(
     rows.push({
       id: task.id,
       title: task.content.title,
-      status: task.status,
+      status: taskStatus(task),
       dueAt: task.dueAt,
       stepsDone: task.steps.filter((step) => step.status === "completed")
         .length,

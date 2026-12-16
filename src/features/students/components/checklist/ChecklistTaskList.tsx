@@ -18,7 +18,7 @@ import {
   requirementVariant,
   useTemplateLabels,
 } from "@/features/task-templates/labels";
-import { taskGroup } from "@/features/students/lib/stage-tasks";
+import { taskGroup, taskStatus } from "@/features/students/lib/stage-tasks";
 import { cn } from "@/lib/utils";
 import { ItemRowActions } from "./ItemRowActions";
 import { useLocale } from "@/providers/locale-provider";
@@ -112,6 +112,7 @@ function ItemRows({
   const kind = "kind" in item ? item.kind : null;
   const Icon = kind ? kindIcon[kind] : null;
   const subCount = item.steps.length;
+  const status = "taskKey" in item ? taskStatus(item) : item.status;
   const current = item.steps.find((s) => s.status !== "completed");
   const due = item.dueAt
     ? m.due.replace("{date}", () => formatTimestamp(item.dueAt))
@@ -194,9 +195,9 @@ function ItemRows({
           {kind === "information" ? (
             <span aria-hidden="true">—</span>
           ) : (
-            <StatusBadge status={item.status} />
+            <StatusBadge status={status} />
           )}
-          {kind !== "information" && item.status === "completed" && item.completedAt && (
+          {kind !== "information" && status === "completed" && item.completedAt && (
             <span className="text-xs whitespace-nowrap text-muted-foreground">
               {formatTimestamp(item.completedAt)}
             </span>

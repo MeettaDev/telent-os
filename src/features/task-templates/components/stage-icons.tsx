@@ -6,6 +6,9 @@ import {
   GraduationCap,
   HeartHandshake,
   House,
+  IdCard,
+  Landmark,
+  MessageCircle,
   Plane,
   type LucideIcon,
 } from "lucide-react";
@@ -21,4 +24,14 @@ export const stageIcons: Record<StageIcon, LucideIcon> = {
   "file-text": FileText,
   calendar: CalendarDays,
   "heart-handshake": HeartHandshake,
+};
+
+/** The built-in stages' icons, matching the app's roadmap (chat, document, building, ID card, plane, cap). */
+export const builtInStageIcons: Record<string, LucideIcon> = {
+  consultation: MessageCircle,
+  documents: FileText,
+  application: Landmark,
+  visa: IdCard,
+  arrival: Plane,
+  study: GraduationCap,
 };

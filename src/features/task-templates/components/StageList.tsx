@@ -27,7 +27,7 @@ import { usedInText } from "../used-in";
 import { useTemplateLabels } from "../labels";
 import type { PageItem, TemplatePage } from "../schemas";
 import { DRAG_TYPE, dragStore, finalIndex, useDragged } from "./drag";
-import { stageIcons } from "./stage-icons";
+import { builtInStageIcons, stageIcons } from "./stage-icons";
 
 type PageStage = TemplatePage["stages"][number];
 
@@ -102,7 +102,7 @@ export function StageList({
         {stages.map((s, i) => {
           const pinned = s.stage === "consultation";
           const name = l.stageTitle(s);
-          const Icon = s.custom ? stageIcons[s.custom.icon] : null;
+          const Icon = s.custom ? stageIcons[s.custom.icon] : (builtInStageIcons[s.stage] ?? null);
           const active = s.stage === selected;
           return (
             <li

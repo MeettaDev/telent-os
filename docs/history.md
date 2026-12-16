@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 35 Template stages: UAT fixes, built-in stage icons (admin)
+
+- Area 35 UAT (own servers, telent-os `8f7dae7`, meetta-v3 `e2fc6ff`): checks 1–5 passed (used-in lines, Sample plan numbering, stage and item drags on the draft and put back, staff-item actions on UAT Student 4, app and admin stage order and numbering). Fix: a staff-added item with one step shows that step's status in the stage tab and the checklist row (`taskStatus` in `stage-tasks.ts`), as the app does; its task stays "current" because no step is required.
+- User's ask: the built-in stages show the app's icons in the admin too (`builtInStageIcons`: chat, document, landmark, ID card, plane, graduation cap) in the stepper, checklist nav, Board headings and the master template stage list. The stepper keeps the icon beside the title's first line; a 7-stage student scrolls sideways at 1280.
+- Checks on a clean copy of HEAD plus these files: typecheck, lint, 2145 tests (0 fail), build; signed in read-only at 1280, 1440 and 375, light and dark, English and Myanmar.
+
 ## 2026-12-16 — Areas 30 and 31 accepted; retro
 
 - Accepted by the user after a joint UAT in two rounds (one failure: post bodies with H2, link or image couldn't save, because ProseMirror's null-prototype attrs reach a Server Action as `"$T"`; fixed in telent-os `9f66a9d` with `toPlainDoc`).
