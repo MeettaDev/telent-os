@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
-import type { ContentFieldsInput } from "@/features/content/schemas";
+import { contentFieldsSchema, type ContentFieldsInput } from "@/features/content/schemas";
 import { testEnv } from "./auth-test-utils";
 import type { RunSql, Transact } from "./sql";
 
@@ -64,6 +64,9 @@ const fields: ContentFieldsInput = {
   deadlineOn: null,
   studentShown: null,
   consentSignedOn: null,
+  showInPaths: false,
+  pathBefore: null,
+  pathAfter: null,
 };
 const imageDoc = (src: string) => ({ type: "doc", content: [{ type: "image", attrs: { src, alt: null } }] });
 const post = { ...fields, kind: "post" as const, videoUrl: null, videoMinutes: null };
@@ -304,6 +307,91 @@ test("save: an ever-published item can't switch to or from a post; video <-> sho
     [ROUTES_ACTIVE, [{ id: "gks_u" }]],
   ];
   assert.equal((await actions().saveContent({ id: "12", version: 3, fields: { ...fields, kind: "short" } })).ok, true);
+});
+
+test("31.1: a Paths CHECK maps to field errors (plain driver or adapter), with no SQL text", async () => {
+  const plain = (constraint: string) => Object.assign(new Error("secret"), { code: "23514", constraint });
+  const adapter = (constraint: string) =>
+    Object.assign(new Error("secret"), {
+      code: "P2010",
+      meta: {
+        driverAdapterError: {
+          cause: {
+            originalCode: "23514",
+            originalMessage: `new row for relation "content_items" violates check constraint "${constraint}"`,
+          },
+        },
+      },
+    });
+  // Past zod on purpose: the backstop flags only what the submitted values are missing.
+  const parsed = contentFieldsSchema.parse(fields);
+  const noSummary = { ...parsed, showInPaths: true, pathBefore: "Factory job", pathAfter: "GKS", summary: null };
+  const noAfter = { ...parsed, showInPaths: true, pathBefore: "Factory job", pathAfter: null, summary: "S" };
+  for (const [error, values, expected] of [
+    [plain("content_paths_ready"), noSummary, { summary: "requiredForPaths" }],
+    [adapter("content_paths_ready"), noAfter, { pathAfter: "required" }],
+    [plain("content_path_lines"), noSummary, { pathBefore: "invalid", pathAfter: "invalid" }],
+    [adapter("content_path_lines"), noSummary, { pathBefore: "invalid", pathAfter: "invalid" }],
+    // A constraint name that is a prototype key maps to nothing.
+    [plain("toString"), noSummary, undefined],
+  ] as const) {
+    logs = [];
+    rules = [
+      [LOCK, [locked()]],
+      [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+      [UPDATE, () => { throw error; }],
+      [INSERT, () => { throw error; }],
+    ];
+    const w = content.createContentWriter(transact, (line) => logs.push(line));
+    const want = expected ? { ok: false, error: "INVALID", fields: expected } : { ok: false, error: "INVALID" };
+    for (const out of [
+      await w.save({ id: "12", version: 3, values, userId: 7 }),
+      await w.publish({ id: "12", version: 3, values, checklist, userId: 7 }),
+      await w.sendToReview({ id: "12", version: 3, values, userId: 7 }),
+      await w.create({ createKey: CREATE_KEY, values, userId: 7 }),
+    ]) {
+      assert.deepEqual(out, want);
+      assert.ok(!JSON.stringify(out).includes("relation"));
+    }
+    assert.ok(logs.every((l) => !/secret|relation/.test(l)), logs.join());
+  }
+  // Without submitted values (publish from review) the CHECK answers plain INVALID.
+  rules = [
+    [LOCK, [locked({ status: "in_review" })]],
+    [UPDATE, () => { throw plain("content_paths_ready"); }],
+  ];
+  const w = content.createContentWriter(transact, () => {});
+  assert.deepEqual(await w.publish({ id: "12", version: 3, values: null, checklist, userId: 7 }), {
+    ok: false,
+    error: "INVALID",
+  });
+});
+
+test("31.1: the Paths fields are written on save, create and publish from a draft", async () => {
+  const ticked = { ...fields, summary: "Got a GKS place", showInPaths: true, pathBefore: "Factory job", pathAfter: "GKS" };
+  rules = [
+    [LOCK, [locked()]],
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+    [UPDATE, [{ version: 4 }]],
+    [INSERT, [{ id: "12", version: 1 }]],
+  ];
+  assert.equal((await actions().saveContent({ id: "12", version: 3, fields: ticked })).ok, true);
+  assert.equal((await actions().publishContent({ id: "12", version: 3, checklist, fields: ticked })).ok, true);
+  assert.equal((await actions().createContent({ createKey: CREATE_KEY, fields: ticked })).ok, true);
+  const writes = [...ran(UPDATE), ...ran(INSERT)];
+  assert.equal(writes.length, 3);
+  for (const w of writes) {
+    assert.match(w.text, /show_in_paths[\s\S]*path_before[\s\S]*path_after/);
+    assert.ok(w.values.includes("Factory job") && w.values.includes("GKS") && w.values.includes(true), w.text);
+  }
+});
+
+test("31.1: an item without the Paths fields is INVALID (a form from before the deploy)", async () => {
+  const old: Record<string, unknown> = { ...fields };
+  delete old.showInPaths;
+  const out = await actions().saveContent({ id: "12", version: 3, fields: old as ContentFieldsInput });
+  assert.deepEqual(out, { ok: false, error: "INVALID", fields: { showInPaths: "invalid" } });
+  assert.equal(statements.length, 0);
 });
 
 test("database refusals map to codes; the message never reaches the log", async () => {
@@ -584,7 +672,8 @@ test("detail: null for a bad id without SQL; cover URL from the public base; his
           title: "T", summary: null, coverKey: KEY, videoUrl: "https://youtu.be/a", videoMinutes: 4, body: null,
           universityId: null, routeIds: ["gks_u"], showForGoals: [], cta: null, featuredUntil: null,
           sourceUrl: null, applicationsOpenOn: null, deadlineOn: "2027-03-01", studentShown: null,
-          consentSignedOn: null, createdAt: new Date("2026-12-15T01:00:00Z"), createdByName: "A",
+          consentSignedOn: null, showInPaths: true, pathBefore: "Factory job", pathAfter: "GKS",
+          createdAt: new Date("2026-12-15T01:00:00Z"), createdByName: "A",
           updatedAt: new Date("2026-12-15T02:00:00Z"), updatedByName: "B", publishedAt: null,
           publishedByName: null, everPublished: false,
         },
@@ -599,6 +688,11 @@ test("detail: null for a bad id without SQL; cover URL from the public base; his
   assert.equal(detail?.item.coverUrl, `${BASE}/${KEY}`);
   assert.equal(detail?.item.canDelete, true);
   assert.equal(detail?.item.deadlineStatus, "open");
+  // 31.1: the Paths fields come back as stored.
+  assert.deepEqual(
+    [detail?.item.showInPaths, detail?.item.pathBefore, detail?.item.pathAfter],
+    [true, "Factory job", "GKS"],
+  );
   assert.equal(detail?.history[0]?.createdAt, "2026-12-15T01:00:00.000Z");
   assert.match(ran(/FROM content_item_events/)[0]?.text ?? "", /ORDER BY e\.id DESC/);
   assert.equal((await content.getContent("12", { run, imageBase: null, today: "2026-12-15" }))?.item.coverUrl, null);
@@ -743,7 +837,8 @@ const detailOf = (over: Record<string, unknown>) => ({
   title: "T", summary: null, coverKey: KEY, videoUrl: "https://youtu.be/a", videoMinutes: 4, body: null,
   universityId: null, routeIds: [], showForGoals: [], cta: "find_my_path", featuredUntil: null,
   sourceUrl: null, applicationsOpenOn: null, deadlineOn: null, studentShown: null,
-  consentSignedOn: null, createdAt: new Date("2026-12-15T01:00:00Z"), createdByName: "A",
+  consentSignedOn: null, showInPaths: false, pathBefore: null, pathAfter: null,
+  createdAt: new Date("2026-12-15T01:00:00Z"), createdByName: "A",
   updatedAt: new Date("2026-12-15T02:00:00Z"), updatedByName: "B", publishedAt: null,
   publishedByName: null, everPublished: false, ...over,
 });

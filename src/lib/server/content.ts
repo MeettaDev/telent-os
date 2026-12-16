@@ -14,6 +14,7 @@ import {
   CONTENT_STATUSES,
   contentFieldsSchema,
   contentIdSchema,
+  pathsProblems,
   contentListQuerySchema,
   contentVersionInputSchema,
   createContentInputSchema,
@@ -211,6 +212,9 @@ const detailRow = z.object({
   deadlineOn: dateText,
   studentShown: z.string().nullable(),
   consentSignedOn: dateText,
+  showInPaths: z.boolean(),
+  pathBefore: z.string().nullable(),
+  pathAfter: z.string().nullable(),
   createdAt: iso,
   createdByName: z.string(),
   updatedAt: iso,
@@ -255,6 +259,7 @@ export async function getContent(
           c.source_url AS "sourceUrl", c.applications_open_on::text AS "applicationsOpenOn",
           c.deadline_on::text AS "deadlineOn", c.student_shown AS "studentShown",
           c.consent_signed_on::text AS "consentSignedOn",
+          c.show_in_paths AS "showInPaths", c.path_before AS "pathBefore", c.path_after AS "pathAfter",
           c.created_at AS "createdAt", cu.name::text AS "createdByName",
           c.updated_at AS "updatedAt", uu.name::text AS "updatedByName",
           c.published_at AS "publishedAt", pu.name::text AS "publishedByName",
@@ -420,7 +425,8 @@ const setFields = (v: ContentFields) => sql`kind = ${v.kind}, language = ${v.lan
   university_id = ${v.universityId}::bigint, show_for_goals = ${v.showForGoals}::text[], cta = ${v.cta}::text,
   featured_until = ${v.featuredUntil}::date, source_url = ${v.sourceUrl}::text,
   applications_open_on = ${v.applicationsOpenOn}::date, deadline_on = ${v.deadlineOn}::date,
-  student_shown = ${v.studentShown}::text, consent_signed_on = ${v.consentSignedOn}::date`;
+  student_shown = ${v.studentShown}::text, consent_signed_on = ${v.consentSignedOn}::date,
+  show_in_paths = ${v.showInPaths}::boolean, path_before = ${v.pathBefore}::text, path_after = ${v.pathAfter}::text`;
 
 const bumped = z.array(z.object({ version: z.number().int() })).max(1);
 
@@ -436,6 +442,26 @@ function universityGone(error: unknown) {
   const constraint = prop(cause, "constraint");
   const named = [prop(error, "constraint"), prop(constraint, "index"), prop(constraint, "fields")].flat();
   return named.some((name) => typeof name === "string" && name.includes("university_id"));
+}
+
+/** 31.1: the CHECK a 23514 names: the plain driver's constraint, else the adapter's message (read for the name only;
+ * the message itself never leaves this function). */
+function checkName(error: unknown): string | null {
+  const plain = prop(error, "constraint");
+  if (typeof plain === "string") return plain;
+  const message = prop(prop(prop(prop(error, "meta"), "driverAdapterError"), "cause"), "originalMessage");
+  return typeof message === "string" ? (/check constraint "(\w+)"/.exec(message)?.[1] ?? null) : null;
+}
+
+/** 31.1 Paths CHECKs as field errors (zod refuses these first; this is the backstop). content_paths_ready flags only
+ * what the submitted values miss; without values (publish from review) it stays plain INVALID. Names are compared,
+ * never used as lookup keys. */
+function pathsCheckErrors(error: unknown, values: ContentFields | null): ContentFieldErrors | undefined {
+  const name = checkName(error);
+  if (name === "content_path_lines") return { pathBefore: "invalid", pathAfter: "invalid" };
+  if (name !== "content_paths_ready" || values === null) return undefined;
+  const problems = pathsProblems(values);
+  return Object.keys(problems).length > 0 ? problems : undefined;
 }
 
 /** Thrown (not returned) so the transaction rolls back work already done; mapped answers STALE. */
@@ -487,7 +513,10 @@ export function createContentWriter(
   log: (line: string) => void = (line) => console.warn(line),
 ): ContentWriter {
   /** Database refusals as codes; database text never reaches the browser or the log. */
-  async function mapped<T extends { ok: boolean }>(work: () => Promise<T | ContentFailure>) {
+  async function mapped<T extends { ok: boolean }>(
+    work: () => Promise<T | ContentFailure>,
+    values: ContentFields | null = null,
+  ) {
     try {
       return await work();
     } catch (error) {
@@ -497,7 +526,9 @@ export function createContentWriter(
       // route links are ON CONFLICT DO NOTHING.)
       if (isForeignKeyViolation(error) || isCheckViolation(error)) {
         log(`content.refused code=${code}`);
-        return universityGone(error) ? fail("INVALID", { universityId: "invalid" }) : fail("INVALID");
+        if (universityGone(error)) return fail("INVALID", { universityId: "invalid" });
+        const paths = isCheckViolation(error) ? pathsCheckErrors(error, values) : undefined;
+        return paths ? fail("INVALID", paths) : fail("INVALID");
       }
       // A trigger refusal (the state moved), a lock wait or a deadlock: nothing committed.
       if (isRaised(error) || isLockTimeout(error) || isDeadlock(error)) {
@@ -551,13 +582,15 @@ export function createContentWriter(
             .parse(
               await run(sql`INSERT INTO content_items (create_key, kind, language, category, title, summary, cover_key,
                   video_url, video_minutes, body, university_id, show_for_goals, cta, featured_until, source_url,
-                  applications_open_on, deadline_on, student_shown, consent_signed_on, created_by, updated_by)
+                  applications_open_on, deadline_on, student_shown, consent_signed_on, show_in_paths, path_before,
+                  path_after, created_by, updated_by)
                 VALUES (${createKey}::uuid, ${v.kind}, ${v.language}, ${v.category}, ${v.title}, ${v.summary}::text,
                   ${v.coverKey}::text, ${v.videoUrl}::text, ${v.videoMinutes}::smallint,
                   ${v.body === null ? null : JSON.stringify(v.body)}::jsonb, ${v.universityId}::bigint,
                   ${v.showForGoals}::text[], ${v.cta}::text, ${v.featuredUntil}::date, ${v.sourceUrl}::text,
                   ${v.applicationsOpenOn}::date, ${v.deadlineOn}::date, ${v.studentShown}::text,
-                  ${v.consentSignedOn}::date, ${userId}::int, ${userId}::int)
+                  ${v.consentSignedOn}::date, ${v.showInPaths}::boolean, ${v.pathBefore}::text, ${v.pathAfter}::text,
+                  ${userId}::int, ${userId}::int)
                 ON CONFLICT (create_key) DO NOTHING
                 RETURNING id::text AS id, version`),
             );
@@ -578,6 +611,7 @@ export function createContentWriter(
           await event(run, { id: inserted.id, action: "created", userId, version: inserted.version });
           return { ok: true, id: inserted.id, version: inserted.version, created: true };
         }),
+        v,
       ),
 
     save: ({ id, version, values, userId }) =>
@@ -597,6 +631,7 @@ export function createContentWriter(
           if (row.status === "published") await event(run, { id, action: "updated", userId, version: saved });
           return ok(id, saved);
         }),
+        values,
       ),
 
     publish: ({ id, version, values, checklist, userId }) =>
@@ -628,6 +663,7 @@ export function createContentWriter(
           await event(run, { id, action: "published", userId, version: next, checklist });
           return ok(id, next);
         }),
+        values,
       ),
 
     sendToReview: ({ id, version, values, userId }) =>
@@ -645,6 +681,7 @@ export function createContentWriter(
           await event(run, { id, action: "sent_to_review", userId, version: saved });
           return ok(id, saved);
         }),
+        values,
       ),
 
     // Any staff member, the sender included (review is optional, not two-person). Content stays as it was.

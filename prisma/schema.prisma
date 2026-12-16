@@ -1307,6 +1307,9 @@ model content_items {
   version                                 Int                   @default(1)
   published_at                            DateTime?             @db.Timestamptz(6)
   published_by                            Int?
+  show_in_paths                           Boolean               @default(false)
+  path_before                             String?
+  path_after                              String?
   content_item_events                     content_item_events[]
   content_item_routes                     content_item_routes[]
   users_content_items_created_byTousers   users                 @relation("content_items_created_byTousers", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)

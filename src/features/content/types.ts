@@ -78,6 +78,12 @@ export type ContentItem = {
   deadlineStatus: DeadlineStatus | null;
   studentShown: string | null;
   consentSignedOn: string | null;
+  /** 31.1: shown in the website's Paths cards while published; the lines are kept when unticked. */
+  showInPaths: boolean;
+  /** "Was considering", 1–80 characters, one line. */
+  pathBefore: string | null;
+  /** "Found with Meetta", 1–80 characters, one line. */
+  pathAfter: string | null;
   createdAt: string;
   createdByName: string;
   updatedAt: string;

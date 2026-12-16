@@ -169,7 +169,7 @@
       "closing_soon": "Closing soon",
       "closed": "Closed"
     },
-    "whereFeatured": "Featured · Home",
+    "whereFeatured": "Featured",
     "whereStories": "Stories & Guides",
     "whereResults": "Results · {names}",
     "trust": {
@@ -208,7 +208,7 @@
       "cta": "Next-step button",
       "ctaEmpty": "Choose a button",
       "featuredUntil": "Featured until",
-      "featuredHint": "Featured on Stories & Guides and Home until this date (Yangon).",
+      "featuredHint": "Featured on Stories & Guides until this date (Yangon); a featured video also shows on the home page.",
       "source": "Official source link",
       "applicationsOpen": "Applications open",
       "deadline": "Application deadline",
@@ -264,7 +264,15 @@
       "backToContent": "Back to Content",
       "failed": "Couldn't save. Try again.",
       "wrongStatus": "This item can't be changed that way. Reload to see the latest.",
-      "loadError": "Couldn't load this item."
+      "loadError": "Couldn't load this item.",
+      "paths": {
+        "section": "Home page",
+        "show": "Show in Paths",
+        "hint": "Shows this item in \"Paths students did not know they had\" on the website home page (the 4 most recently updated ticked items show). Don't name a student in these lines.",
+        "before": "Was considering",
+        "after": "Found with Meetta",
+        "counter": "{n} / {max}"
+      }
     },
     "buttons": {
       "saveDraft": "Save draft",
@@ -365,7 +373,8 @@
       "bodyRequired": "Write the post body to publish.",
       "sourceRequired": "Scholarship and study-guide items, and items with dates, need an official source link.",
       "consentRequired": "Add the consent date to publish.",
-      "routeInactive": "A route you added is no longer active. Remove it and save again."
+      "routeInactive": "A route you added is no longer active. Remove it and save again.",
+      "requiredForPaths": "Add a summary: it is the result line on the Paths card."
     }
   },
   "sidebar": {

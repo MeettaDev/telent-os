@@ -47,6 +47,9 @@ const base: ContentFieldsInput = {
   deadlineOn: "2027-03-01",
   studentShown: null,
   consentSignedOn: null,
+  showInPaths: false,
+  pathBefore: null,
+  pathAfter: null,
 };
 const values = (over: Partial<ContentFieldsInput> = {}) => contentFieldsSchema.parse({ ...base, ...over });
 const checklist = { consent: true, style: true, cta: true, facts: true, promises: true } as const;
@@ -361,5 +364,38 @@ test("30.2 review actions by a student or a deactivated staff member: STALE (tri
       await run(S`SELECT status, version FROM content_items WHERE id = ${id}::bigint`),
     );
     assert.deepEqual(left, [{ status: "in_review", version: 2 }]);
+  });
+});
+
+test("31.1 Paths: a tick without a summary maps the CHECK to summary: requiredForPaths; a published item edits a line", opts, async () => {
+  await rolledBack(async (run, tx) => {
+    const S = m.Prisma.sql;
+    const w = writerOn(run);
+    const created = await w.create({ createKey: randomUUID(), values: values(), userId: staffId });
+    assert.ok(created.ok);
+    const id = created.id;
+    // Past zod on purpose (zod refuses this first): the database CHECK content_paths_ready answers, mapped to
+    // only what is missing (both lines are there).
+    const noSummary = { ...values(), showInPaths: true, pathBefore: "Factory job", pathAfter: "GKS scholarship" };
+    // In a savepoint: the refusal aborts the statement, and this probe shares one transaction.
+    await tx.$executeRawUnsafe("SAVEPOINT probe");
+    assert.deepEqual(await w.save({ id, version: 1, values: noSummary, userId: staffId }), {
+      ok: false,
+      error: "INVALID",
+      fields: { summary: "requiredForPaths" },
+    });
+    await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT probe");
+    const ticked = values({ summary: "Got a GKS place", showInPaths: true, pathBefore: "Factory job", pathAfter: "GKS scholarship" });
+    // Publishing the draft saves its Paths fields in the same transaction.
+    assert.deepEqual(await w.publish({ id, version: 1, values: ticked, checklist, userId: staffId }), { ok: true, id, version: 2 });
+    const edited = values({ summary: "Got a GKS place", showInPaths: true, pathBefore: "Factory job", pathAfter: "GKS-U scholarship" });
+    assert.deepEqual(await w.save({ id, version: 2, values: edited, userId: staffId }), { ok: true, id, version: 3 });
+    const detail = await m.content.getContent(id, { run });
+    assert.deepEqual(
+      [detail?.item.status, detail?.item.showInPaths, detail?.item.pathBefore, detail?.item.pathAfter],
+      ["published", true, "Factory job", "GKS-U scholarship"],
+    );
+    const seen = await run(S`SELECT path_after FROM published_content WHERE id = ${id}::bigint`);
+    assert.deepEqual(seen, [{ path_after: "GKS-U scholarship" }]);
   });
 });

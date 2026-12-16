@@ -17,7 +17,7 @@ export type ContentTableRow = {
   title: string;
   /** "{Kind} · {Category} · {Language}" */
   titleMeta: string;
-  /** "Featured · Home" or "Stories & Guides" */
+  /** "Featured" or "Stories & Guides" */
   where: string;
   /** "Results · {routes}" or "—" */
   whereMeta: string;

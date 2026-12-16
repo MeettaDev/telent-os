@@ -55,6 +55,7 @@ import type { ContentDetail, ContentFieldErrors, ContentItem, ContentWriteResult
 import { BasicsSection } from "./editor/BasicsSection";
 import { BodySection } from "./editor/BodySection";
 import { ConsentSection } from "./editor/ConsentSection";
+import { PathsSection } from "./editor/PathsSection";
 import { TopicSection } from "./editor/TopicSection";
 import { TrustSection } from "./editor/TrustSection";
 import { WhereSection } from "./editor/WhereSection";
@@ -233,6 +234,9 @@ function EditorForm({
       deadlineOn: item?.deadlineOn ?? "",
       studentShown: item?.studentShown ?? "",
       consentSignedOn: item?.consentSignedOn ?? "",
+      showInPaths: item?.showInPaths ?? false,
+      pathBefore: item?.pathBefore ?? "",
+      pathAfter: item?.pathAfter ?? "",
     },
   });
 
@@ -323,6 +327,8 @@ function EditorForm({
     const visible = keys.filter((k) => k !== "kind");
     if (visible.length === 0)
       setBanner(fields.kind === "kindLocked" ? "kindLocked" : "status");
+    // A field error with no control on the page (an unknown field) is never silent: the status banner shows.
+    if (visible.some((k) => !document.getElementById(prefix + k))) setBanner("status");
     if (visible[0]) {
       try {
         setFocus(visible[0]);
@@ -650,6 +656,7 @@ function EditorForm({
                 />
                 <TopicSection {...sectionProps} options={options} />
                 <WhereSection {...sectionProps} />
+                <PathsSection {...sectionProps} />
                 <TrustSection
                   {...sectionProps}
                   needsSource={needsSource}

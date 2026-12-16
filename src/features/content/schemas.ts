@@ -59,6 +59,33 @@ const optionalText = (max: number) =>
     .transform((v) => (v === null ? null : v.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "") || null))
     .refine((v) => v === null || v.length <= max, "tooLong");
 
+/** 31.1: characters a Paths line refuses, the same class as the SQL CHECK content_path_lines (NUL, control characters
+ * and line breaks, zero-width space, direction marks and overrides, line separators, BOM; ZWNJ and ZWJ pass). */
+const PATH_LINE_REFUSED = /[\u0000-\u001f\u007f\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+/** Trimmed as the SQL btrim, blank is null; 1–80 code points (the SQL char_length); needs a letter or number (zod
+ * only, so a line of only NBSP, ZWNJ or ZWJ is refused). */
+const pathLine = z
+  .string({ error: "invalid" })
+  .nullable()
+  .transform((v) => (v === null ? null : v.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "") || null))
+  .refine((v) => v === null || Array.from(v).length <= 80, "tooLong")
+  .refine((v) => v === null || (!PATH_LINE_REFUSED.test(v) && /[\p{L}\p{N}]/u.test(v)), "invalid");
+
+/** 31.1: what a Paths tick is missing (SQL CHECK content_paths_ready): both lines and a summary. {} when unticked. */
+export function pathsProblems(v: {
+  showInPaths: boolean;
+  pathBefore: string | null;
+  pathAfter: string | null;
+  summary: string | null;
+}): Partial<Record<"pathBefore" | "pathAfter" | "summary", string>> {
+  if (!v.showInPaths) return {};
+  const out: Partial<Record<"pathBefore" | "pathAfter" | "summary", string>> = {};
+  if (v.pathBefore === null) out.pathBefore = "required";
+  if (v.pathAfter === null) out.pathAfter = "required";
+  if (v.summary === null) out.summary = "requiredForPaths";
+  return out;
+}
+
 const optionalDate = z
   .string({ error: "invalid" })
   .nullable()
@@ -126,6 +153,10 @@ export const contentFieldsSchema = z
     deadlineOn: optionalDate,
     studentShown: optionalText(80),
     consentSignedOn: optionalDate,
+    // 31.1 Paths: required in the input (no default), so a form from before the deploy can't silently untick.
+    showInPaths: z.boolean({ error: "invalid" }),
+    pathBefore: pathLine,
+    pathAfter: pathLine,
   })
   .superRefine((v, ctx) => {
     const fail = (field: string, message: string) => ctx.addIssue({ code: "custom", path: [field], message });
@@ -136,6 +167,8 @@ export const contentFieldsSchema = z
     if (v.applicationsOpenOn && v.deadlineOn && v.applicationsOpenOn > v.deadlineOn)
       fail("deadlineOn", "deadlineBeforeOpen");
     if (v.consentSignedOn !== null && v.studentShown === null) fail("consentSignedOn", "consentNeedsStudent");
+    // 31.1: the tick needs both lines and a summary (SQL CHECK content_paths_ready).
+    for (const [field, message] of Object.entries(pathsProblems(v))) fail(field, message);
   });
 
 /** A bigint id as text. */

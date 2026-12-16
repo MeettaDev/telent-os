@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   contentFieldsSchema,
+  pathsProblems,
   contentListQuerySchema,
   publishContentInputSchema,
   type ContentFieldsInput,
@@ -28,6 +29,9 @@ const validFields: ContentFieldsInput = {
   deadlineOn: "2027-03-01",
   studentShown: null,
   consentSignedOn: null,
+  showInPaths: false,
+  pathBefore: null,
+  pathAfter: null,
 };
 
 const errors = (input: Partial<ContentFieldsInput>) => {
@@ -154,4 +158,65 @@ test("list query: bad values fall back to defaults", () => {
     status: "in_review",
   });
   assert.equal(contentListQuerySchema.parse({ kind: "short" }).kind, "short");
+});
+
+// 31.1 Paths fields (meetta-landing/docs/features/31-website-shell.md, decision 4).
+test("paths: the three fields are required in the input (no default)", () => {
+  for (const key of ["showInPaths", "pathBefore", "pathAfter"] as const) {
+    const rest: Record<string, unknown> = { ...validFields };
+    delete rest[key];
+    const parsed = contentFieldsSchema.safeParse(rest);
+    assert.equal(parsed.success, false, key);
+  }
+});
+
+test("paths: lines are trimmed, blank is null, kept while unticked", () => {
+  const v = contentFieldsSchema.parse({ ...validFields, pathBefore: "  Factory job  ", pathAfter: "\t" });
+  assert.equal(v.showInPaths, false);
+  assert.equal(v.pathBefore, "Factory job");
+  assert.equal(v.pathAfter, null);
+});
+
+test("paths: 80 characters max, one line, no control or direction characters", () => {
+  assert.deepEqual(errors({ pathBefore: "x".repeat(81) }), { pathBefore: "tooLong" });
+  assert.deepEqual(errors({ pathBefore: "x".repeat(80) }), {});
+  assert.deepEqual(errors({ pathAfter: "a\nb" }), { pathAfter: "invalid" });
+  for (const ch of ["\t", "\u0001", "\u007f", "\u200b", "\u200e", "\u200f", "\u2028", "\u202e", "\u2066", "\u2069", "\ufeff"])
+    assert.deepEqual(errors({ pathAfter: `a${ch}b` }), { pathAfter: "invalid" }, JSON.stringify(ch));
+  // Burmese, Korean, ZWNJ and ZWJ pass.
+  assert.deepEqual(errors({ pathBefore: "မြန်မာ\u200c\u200dစာ", pathAfter: "한국 대학교" }), {});
+});
+
+test("paths: a tick needs both lines and a summary", () => {
+  assert.deepEqual(errors({ showInPaths: true }), {
+    pathBefore: "required",
+    pathAfter: "required",
+    summary: "requiredForPaths",
+  });
+  assert.deepEqual(errors({ showInPaths: true, summary: "Got a GKS place", pathBefore: "Factory job", pathAfter: " " }), {
+    pathAfter: "required",
+  });
+  assert.deepEqual(
+    errors({ showInPaths: true, summary: "Got a GKS place", pathBefore: "Factory job", pathAfter: "GKS scholarship" }),
+    {},
+  );
+  assert.equal(contentFieldsSchema.safeParse({ ...validFields, showInPaths: "yes" }).success, false);
+});
+
+test("paths (review): NUL is refused; a line needs a letter or number; length counts code points", () => {
+  assert.deepEqual(errors({ pathBefore: "a\u0000b" }), { pathBefore: "invalid" });
+  for (const line of ["\u00a0", "\u200c", "\u200d", "\u00a0\u200c\u200d", "-- !"])
+    assert.deepEqual(errors({ pathAfter: line }), { pathAfter: "invalid" }, JSON.stringify(line));
+  assert.deepEqual(errors({ pathBefore: "ကျောင်း\u200cသား", pathAfter: "N2" }), {});
+  // 80 emoji are 160 UTF-16 units but 80 code points, as the SQL char_length counts.
+  assert.deepEqual(errors({ pathBefore: "😀".repeat(79) + "a" }), {});
+  assert.deepEqual(errors({ pathBefore: "😀".repeat(80) + "a" }), { pathBefore: "tooLong" });
+});
+
+test("pathsProblems: only what a tick is missing", () => {
+  const v = { showInPaths: true, pathBefore: "Factory job", pathAfter: "GKS", summary: null };
+  assert.deepEqual(pathsProblems(v), { summary: "requiredForPaths" });
+  assert.deepEqual(pathsProblems({ ...v, pathAfter: null, summary: "S" }), { pathAfter: "required" });
+  assert.deepEqual(pathsProblems({ ...v, summary: "S" }), {});
+  assert.deepEqual(pathsProblems({ showInPaths: false, pathBefore: null, pathAfter: null, summary: null }), {});
 });

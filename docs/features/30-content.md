@@ -46,7 +46,7 @@ Any active staff member (`admin` or `super_admin`) reads, writes, publishes, arc
 | Column | Value |
 |---|---|
 | Title | title (bold, one line); muted line "{Kind} · {Category} · {Language}" |
-| Where it shows | "Featured · Home" while featured, else "Stories & Guides"; muted line: "Results · {route names or goals}" when it has routes or goals, else "—" |
+| Where it shows | "Featured" while featured, else "Stories & Guides"; muted line: "Results · {route names or goals}" when it has routes or goals, else "—" |
 | Trust | first that applies: "Source missing" (warning text, a dated, scholarship or study-guide item without `source_url`), "Consent ✓" (student shown and consent date), "Deadline {date}" (Yangon), "Closed" (deadline passed); else "—". Muted line: the last editor's name |
 | Status | badge Draft (grey) · In review (amber) · Published (green) · Archived (grey outline); muted line: last update date |
 | Action | **Edit →**; "★ Featured" label beside it while featured |
@@ -86,6 +86,7 @@ Header: "Create content" / "Edit content", kind switch **Video · Short · Post*
 - **Deadline status** (one shared function, Yangon dates; the website uses the same rules): Closed when today > deadline; Closing soon when deadline − 7 ≤ today ≤ deadline; Upcoming when today < applications open; Applications open when open ≤ today, or no open date and a deadline; none when no dates.
 - **Published** row: drafts (also a restored one) show "On publish"; an earlier publish stays in History.
 - **Uploads:** Save, Publish and Save changes are off while an image upload runs; an upload finishing after a save marks the form unsaved.
+- **Paths fields (area 31):** a "Home page" section under Featured with a **Show in Paths** tick and two one-line fields, "Was considering" (`pathBefore`) and "Found with Meetta" (`pathAfter`), 1–80 characters each. The tick needs both lines and a Summary (`required` / `requiredForPaths`). Rules, errors and the website side: [meetta-landing 31, 31.1](../../../meetta-landing/docs/features/31-website-shell.md#311-paths-fields).
 - **History** (below the card, collapsed on phones): one line per event, newest first: "{Action} by {name} · {date time}" and a requested-changes comment in a quote.
 - Leaving with unsaved changes asks "Leave without saving?". Only link clicks and closing the page are guarded; the browser Back button isn't (known gap, as on every other OS page).
 - `/content/new` shows **Save draft** only; **Publish** appears once the draft exists (lead decision, edge-cases N10).
@@ -216,7 +217,7 @@ Details in [web 30](../../../meetta-landing/docs/features/30-content.md). Base c
 12. Test items are titled "UAT 30 …"; after UAT the lead deletes them by id with their routes, history and images in one transaction (`SET LOCAL meetta.content_cleanup = 'on'`; the trigger lets it delete only rows whose title starts "UAT 30"), covered by the user's one OK (Q12 A).
 13. Steps 30.1 basics, 30.2 review, 30.3 website read layer (Q13 A).
 
-Lead decisions (low stakes): categories are a fixed list of seven; shorts show in "Quick answers", videos and posts in "Latest"; featured by date, the newest featured wins; deadline status computed from dates (Closing soon 7 days before); source required for Scholarships, Study guide and dated items; summary, length and applications-open fields added (the website design shows them); no scheduled publishing (Published shows "On publish"); no autosave; history shown on the edit page (the design's "Settings · SET-03" activity log doesn't exist); a published item can't switch to or from a post (video ↔ short is fine); body image `src` is checked against the current `R2_CONTENT_PUBLIC_URL` (if that URL ever changes, existing bodies need a one-off rewrite: noted, not built); website URLs use the id (`/stories/{id}-{ascii-slug}`, area 32), so no slug column; replaced images stay in the bucket.
+Lead decisions (low stakes): categories are a fixed list of seven; shorts show in "Quick answers", videos and posts in "Latest"; featured by date; the website shows the most recently updated featured video (`updated_at`, changed by area 31 decision 3: any save of a published item counts); deadline status computed from dates (Closing soon 7 days before); source required for Scholarships, Study guide and dated items; summary, length and applications-open fields added (the website design shows them); no scheduled publishing (Published shows "On publish"); no autosave; history shown on the edit page (the design's "Settings · SET-03" activity log doesn't exist); a published item can't switch to or from a post (video ↔ short is fine); body image `src` is checked against the current `R2_CONTENT_PUBLIC_URL` (if that URL ever changes, existing bodies need a one-off rewrite: noted, not built); website URLs use the id (`/stories/{id}-{ascii-slug}`, area 32), so no slug column; replaced images stay in the bucket.
 
 ## Links
 

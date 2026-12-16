@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 31.1 Paths fields (Content)
+
+- The content editor has a "Home page" section: **Show in Paths** with "Was considering" and "Found with Meetta" (1–80 characters, code points; no control, zero-width, line-separator or direction characters; a letter or number required). A tick needs both lines and a Summary. Save, send to review and publish carry the three fields (required in the input, so a stale form can't untick); the `content_paths_ready` / `content_path_lines` CHECKs map to field errors with no SQL text. List label "Featured · Home" is now "Featured"; the Featured until hint says only a featured video shows on the home page.
+- SQL `meetta-v3/docs/sql/31.1-content-paths.sql` applied 2026-12-16 with the user's OK; `prisma/schema.prisma` gains the three fields (only those lines committed).
+- Review: security and edge-cases, 0 blocking; NUL refused, the backstop flags only missing fields, blank-looking lines refused, an unknown field error shows the banner.
+- Checks: content tests, content DB test (rolled back), `npm test` 0 fail, typecheck, lint, build on a clean copy. Signed in on item 7 (put back). Next: 31.2 menu, home page and footer (meetta-landing).
+
 ## 2026-12-16 — Bank balance: Add report whenever the app allows it (admin)
 
 - Small fix (user's ask): the Add report button on a student's Bank balance page showed only while Save was current; it now shows on the Save row from Plan done until the bank task completes, the same window as the app (`long-term-document-screen.tsx` `canReport`) and the admin server (`addBankReport`). The rule moved to `src/features/students/components/long-term/step-actions.ts` with a test (`step-actions.test.ts`); `StepsCard.tsx` imports it. Doc 28 action table updated.
