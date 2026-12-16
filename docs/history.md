@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Small fix: more space in the sidebar
+
+- User: a gap under the logo and more gaps. 12 px under the logo row, groups 20 px apart (was 14), 4 px above and below each title's line, 12 px above Notifications. `AppSidebar.tsx`.
+- This gives up the 800 px fit: checked signed in (UAT admin, Today, 1280 wide), no scroll at 900 px (15 px spare) in English and Myanmar; at 800 px the menu scrolls by 85 px (fits from about 885 px tall). Lint and tests pass. No data changed.
+
 ## 2026-12-16 — Area 28 retro (Long-term tasks)
 
 - Kept: security and edge-cases review the docs before building (14 blocking found on paper; security found nothing blocking during the build). Changed: an area UAT runs on the lead's own servers from a clean copy of `HEAD` (shared :3005 ran out of memory, :3000 sign-in hung, another session's half-edited shared file broke Journey); grill item "Derived state vs a column"; ux dialog rules (freeze at open, one requestId, one modal, conflicts to "Someone already did this"), after the same dialog bug recurred in 28.1, 28.2 and 28.3. Next: 28.4 database clean-up.
