@@ -15,7 +15,7 @@ Staff open a TOPIK or Bank balance detail page for a student, see everything abo
 
 ## Steps
 
-Same split as mobile: 28.1 Skip for now · 28.2 detail pages + staff entries · 28.3 staff uploads. Base commits: 28.1 telent-os `f0d1ce7`, meetta-v3 `d992b66`; 28.2 telent-os `b00f403`, meetta-v3 `d8fc182`; 28.3 telent-os `0b36924`, meetta-v3 `39dbac3` (2026-12-15).
+Same split as mobile: 28.1 Skip for now · 28.2 detail pages + staff entries · 28.3 staff uploads · 28.4 database clean-up (replaced-by column, staff record-kind restriction; grill and SQL approval first). Base commits: 28.1 telent-os `f0d1ce7`, meetta-v3 `d992b66`; 28.2 telent-os `b00f403`, meetta-v3 `d8fc182`; 28.3 telent-os `0b36924`, meetta-v3 `39dbac3` (2026-12-15).
 
 ### 28.1 Skip for now (admin)
 

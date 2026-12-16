@@ -2,6 +2,10 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Area 28 retro (Long-term tasks)
+
+- Kept: security and edge-cases review the docs before building (14 blocking found on paper; security found nothing blocking during the build). Changed: an area UAT runs on the lead's own servers from a clean copy of `HEAD` (shared :3005 ran out of memory, :3000 sign-in hung, another session's half-edited shared file broke Journey); grill item "Derived state vs a column"; ux dialog rules (freeze at open, one requestId, one modal, conflicts to "Someone already did this"), after the same dialog bug recurred in 28.1, 28.2 and 28.3. Next: 28.4 database clean-up.
+
 ## 2026-12-16 — Small fix: sidebar groups 14 px apart
 
 - User: more gap; groups are now 14 px apart (was 10). To keep the 800 px fit: no gap under each title's line, and the menu sits right under the logo row and right above Notifications (were 4 px each). `AppSidebar.tsx`.
