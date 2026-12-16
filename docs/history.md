@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Area 30 UAT fix: post bodies with headings, links and images save
+
+- UAT found that a post body with an H2, a link or an image couldn't be saved: Tiptap's node attributes are null-prototype objects, which the Server Action call sent as `"$T"`, so the server refused the body. `ContentBodyEditor` now hands the form a plain JSON copy (`toPlainDoc`, with a test). `fieldErrors` passes only plain keys, so no raw zod text reaches a response. Myanmar: "Stories & Guides" in the list and the Featured hint now use the website's Myanmar term; the "★ Featured" label no longer truncates.
+- Checks: content tests, typecheck, lint, `npm test` (0 fail), build on a clean copy; saved H2, link and image on draft 278 and a heading on 281 in the browser.
+
 ## 2026-12-16 — Scheduled school interviews (admin)
 
 - Record school interview takes any day. A future date saves the record and keeps `school-interview` current (no `application-result`); Change it with a date up to today to complete the step. A completed step refuses a future date (`INVALID`). `recordInTx` takes the Yangon `today` (tests inject it). The row reads "Interview scheduled · date" for a future date. Doc 10 table row updated.

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLocale } from "@/providers/locale-provider";
 import { IMAGE_TYPES, uploadImage, uploadMessage } from "../image-upload";
+import { toPlainDoc } from "../plain-doc";
 import {
   contentEditorFrameClass,
   contentProseClass,
@@ -94,7 +95,7 @@ export function ContentBodyEditor({
       },
     },
     onUpdate: ({ editor: current }) =>
-      onChange(current.isEmpty ? null : current.getJSON()),
+      onChange(current.isEmpty ? null : toPlainDoc(current.getJSON())),
   });
 
   useEffect(() => {

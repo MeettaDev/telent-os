@@ -125,9 +125,9 @@ export function ContentTable({
                 </span>
               </TableCell>
               <TableCell className="text-right">
-                <div className="flex items-center justify-end gap-3">
+                <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-0.5">
                   {row.featured && (
-                    <span className="truncate text-xs text-muted-foreground">
+                    <span className="whitespace-nowrap text-xs text-muted-foreground">
                       {labels.featured}
                     </span>
                   )}

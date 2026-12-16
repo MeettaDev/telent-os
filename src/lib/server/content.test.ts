@@ -935,3 +935,18 @@ test("the stale backstop throws so the transaction rolls back the route change; 
   assert.equal(rolledBack, true);
   assert.equal(ran(EVENT).length, 0);
 });
+
+test("publish with partial fields maps zod's own messages to content.errors keys", async () => {
+  const { title: _omit, ...partial } = fields;
+  void _omit;
+  const out = await actions().publishContent({
+    id: "12",
+    version: 3,
+    checklist,
+    fields: partial as unknown as ContentFieldsInput,
+  });
+  assert.equal(out.ok, false);
+  const map = (out as { fields?: Record<string, string> }).fields ?? {};
+  for (const value of Object.values(map)) assert.match(value, /^[A-Za-z]+$/);
+  assert.ok(Object.keys(map).length > 0);
+});

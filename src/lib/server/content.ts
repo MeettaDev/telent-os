@@ -712,14 +712,17 @@ export const dbContentWriter: ContentWriter = createContentWriter(dbTransact);
 export const isFieldKey = (key: unknown): key is ContentFieldKey =>
   typeof key === "string" && Object.hasOwn(contentFieldsSchema.shape, key);
 
+/** Our schemas' messages are content.errors keys (one word); zod's own ("Invalid input: expected …") are not. */
+const errorKey = (message: string) => (/^[A-Za-z]{1,40}$/.test(message) ? message : "invalid");
+
 /** Field (or checklist, or comment) → content.errors key from a zod error on an action input. */
 function fieldErrors(error: z.ZodError): ContentFieldErrors | undefined {
   const out: ContentFieldErrors = {};
   for (const issue of error.issues) {
     const [head, field] = issue.path;
-    if (head === "fields" && isFieldKey(field)) out[field] ??= issue.message;
+    if (head === "fields" && isFieldKey(field)) out[field] ??= errorKey(issue.message);
     if (head === "checklist") out.checklist = "checklistIncomplete";
-    if (head === "comment") out.comment ??= issue.message;
+    if (head === "comment") out.comment ??= errorKey(issue.message);
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
