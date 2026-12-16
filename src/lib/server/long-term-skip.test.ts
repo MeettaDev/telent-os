@@ -80,7 +80,7 @@ const tx: LongTermSkipTx = {
     if (!t || studentId !== STUDENT) return null;
     if (studentOff) throw new deactivated.StudentDeactivatedError();
     return {
-      journeyId: "j-1", activeChecklistId: activeChecklist, currentStage: stage,
+      journeyId: "j-1", activeChecklistId: activeChecklist, currentStage: stage, currentStageKey: null,
       taskKey: t.key, taskStatus: t.status, onActive: activeChecklist !== null,
     };
   },
@@ -112,7 +112,7 @@ const tx: LongTermSkipTx = {
       const row = [...list.tasks, ...list.steps].find((x) => x.id === r.id);
       if (row) row.status = r.status as WorkflowStatus;
     }
-    if (change.currentStage) stage = change.currentStage;
+    if (change.currentStage) stage = change.currentStage.stage;
   },
 };
 const store: LongTermSkipStore = { transact: (fn) => fn(tx) };

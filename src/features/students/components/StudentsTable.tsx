@@ -128,13 +128,13 @@ export function StudentsTable({
           monthYear.format(new Date(student.startDate + "T00:00:00Z"))
       : route;
   };
-  const step = (student: StudentListRow) =>
-    student.stage
-      ? t.journeyLabel.replace(
-          "{step}",
-          String(journeyStages.indexOf(student.stage) + 1),
-        )
-      : null;
+  const step = (student: StudentListRow) => {
+    if (!student.stage) return null;
+    const order: readonly string[] = student.stageOrder ?? journeyStages;
+    return t.journeyLabel
+      .replace("{step}", String(order.indexOf(student.stage) + 1))
+      .replace("{total}", String(order.length));
+  };
   const nextStep = (student: StudentListRow) =>
     student.stage ? (
       student.customAction?.trim() ? (
@@ -324,6 +324,7 @@ export function StudentsTable({
                         {student.stage ? (
                           <ProgressSteps
                             stage={student.stage}
+                            order={student.stageOrder}
                             label={step(student) ?? ""}
                           />
                         ) : (
@@ -372,6 +373,7 @@ export function StudentsTable({
                     {student.stage && (
                       <ProgressSteps
                         stage={student.stage}
+                        order={student.stageOrder}
                         label={step(student) ?? ""}
                       />
                     )}

@@ -320,6 +320,7 @@ type Task = NonNullable<Page["checklist"]>["tasks"][number];
 type Step = Task["steps"][number];
 
 const text = (en: string) => ({ en, mm: "" });
+const SIX = ["consultation", "documents", "application", "visa", "arrival", "study"].map((key) => ({ key, title: null, icon: null }));
 const step = (stepKey: string, status: Step["status"], steps: Step[] = []): Step => ({
   id: stepKey, stepKey, kind: "upload", actor: "student", status, dueAt: null, completedAt: null, content: { title: text(stepKey) }, papers: [], steps,
 });
@@ -329,13 +330,13 @@ const task = (taskKey: string, status: Task["status"], steps: Step[]): Task => (
 const page = (tasks: Task[]): Page => ({
   hasJourney: true,
   hasPrevious: false,
-  checklist: { id: "c", view: "active", readOnly: false, planVersion: 1, templateRevision: 1, assignedAt: "2026-11-01T00:00:00.000Z", school: null, program: null, tasks },
+  checklist: { id: "c", view: "active", readOnly: false, planVersion: 1, templateRevision: 1, assignedAt: "2026-11-01T00:00:00.000Z", school: null, program: null, stages: SIX, tasks },
 });
 const detail = (over: Partial<Detail> = {}): Detail => ({
   id: 10,
   name: "Nang Mya",
   journey: {
-    id: "j", stage: "documents", customAction: "Send notary copy", nextCheck: "2026-12-05", turn: "student",
+    id: "j", stage: "documents", stages: SIX, customAction: "Send notary copy", nextCheck: "2026-12-05", turn: "student",
     owner: { id: ME, name: "Hsu Wai" }, contactChannel: null, revision: 1, phone: null, contactPerson: null, cameInBy: null, heardFrom: null,
   },
   plan: null,
@@ -400,6 +401,7 @@ test("thread detail: ensures the channel first, then header, step, university an
     image: null,
     ownerId: ME,
     stage: "documents",
+    stageTitle: null,
     step: { task: text("legalized-papers"), step: text("notary-2"), status: "current" },
     university: null,
     nextAction: { text: "Send notary copy", turn: "student", nextCheck: "2026-12-05", reviewDocumentId: "photo-x2" },
@@ -421,9 +423,28 @@ test("thread detail: no journey and no checklist give nulls", async () => {
   checklistPage = { hasJourney: false, hasPrevious: false, checklist: null };
   const { body } = await getThread("10");
   assert.equal(body.stage, null);
+  assert.equal(body.stageTitle, null);
   assert.equal(body.step, null);
   assert.equal(body.nextAction, null);
   assert.equal(body.ownerId, null);
+});
+
+// 35.5: a staff stage keeps its host in `stage` and adds its own title; a built-in has none.
+test("thread detail (35.5): a staff stage shows its own title, with its host as the stage", async () => {
+  const lang = { key: "stage-lang", title: { en: "Language school", mm: "" }, icon: "book-open" as const };
+  const stages = [...SIX.slice(0, 2), lang, ...SIX.slice(2)];
+  detailRow = detail({ journey: { ...detail().journey!, stage: "stage-lang", stages } });
+  const { body } = await getThread("10");
+  assert.equal(body.stage, "documents");
+  assert.deepEqual(body.stageTitle, { en: "Language school", mm: "" });
+});
+
+test("thread detail (35.5, security N3): a journey stage outside its stage list degrades to no stage, no throw", async () => {
+  detailRow = detail({ journey: { ...detail().journey!, stage: "stage-gone" } });
+  const { status, body } = await getThread("10");
+  assert.equal(status, 200);
+  assert.equal(body.stage, null);
+  assert.equal(body.stageTitle, null);
 });
 
 test("thread detail: Stream down is a 503; the header is not served without a channel", async () => {

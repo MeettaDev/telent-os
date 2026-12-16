@@ -38,7 +38,7 @@ test("the rule's read loads every open step's attempts in one query (not one per
     const q = query.sql;
     if (/FOR UPDATE OF j/.test(q)) return [{ id: "j1" }];
     if (/FROM users u/.test(q))
-      return [{ studentActive: true, journeyId: "j1", currentStage: "documents", checklistId: "c1", school: null, course: null, level: null, program_min_topik: null, route_min_topik: null }];
+      return [{ studentActive: true, journeyId: "j1", currentStage: "documents", checklistId: "c1", school: null, course: null, level: null, program_min_topik: null, route_min_topik: null, stages: null }];
     if (/FROM student_checklist_tasks ct JOIN tasks/.test(q))
       return [{ id: "t1", taskKey: "legalized", stage: "documents", status: "current", title: null, prerequisites: [] }];
     if (/FROM task_steps s/.test(q))
@@ -59,4 +59,23 @@ test("the rule's read loads every open step's attempts in one query (not one per
   assert.deepEqual(Object.keys(rows?.checklist?.attempts ?? {}), [S1, S2]);
   assert.deepEqual(rows?.checklist?.attempts[S1].map((a) => a.attempt), [2, 1]);
   assert.deepEqual(rows?.checklist?.attempts[S2][0].reviews, [review]);
+});
+
+test("35.5 (edge-cases N4): tasks follow the checklist's order; a stage outside it sorts last", async () => {
+  const run = async (query: { sql: string; values: unknown[] }) => {
+    const q = query.sql;
+    if (/FOR UPDATE OF j/.test(q)) return [{ id: "j1" }];
+    if (/FROM users u/.test(q))
+      return [{ studentActive: true, journeyId: "j1", currentStage: "documents", checklistId: "c1", school: null, course: null, level: null, program_min_topik: null, route_min_topik: null, stages: null }];
+    if (/FROM student_checklist_tasks ct JOIN tasks/.test(q))
+      return [
+        { id: "t1", taskKey: "lost", stage: "stage-lost", status: "current", title: null, prerequisites: [] },
+        { id: "t2", taskKey: "visa", stage: "visa", status: "current", title: null, prerequisites: [] },
+        { id: "t3", taskKey: "docs", stage: "documents", status: "current", title: null, prerequisites: [] },
+      ];
+    return [];
+  };
+  const store = mod.sqlFileRequestStore(run, (fn) => fn(run), () => Date.parse("2026-12-07T05:00:00.000Z"));
+  const rows = await store.locked(7, async (r) => r);
+  assert.deepEqual(rows?.checklist?.tasks.map((t) => t.taskKey), ["docs", "visa", "lost"]);
 });

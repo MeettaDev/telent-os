@@ -280,10 +280,6 @@ export const PROBLEM_CODES = [
   "MISSING_REFERENCE",
   "BAD_APPLIES",
   "KEY_REUSED",
-  /** 35.3 guard until 35.4: a staff stage holding items (nodeKey = the stage key). */
-  "NEW_STAGE",
-  /** 35.3 guard until 35.4: the six built-ins aren't in journey order. */
-  "STAGE_ORDER",
   /** 35.4: a staff-added step that is required with completion none (information). */
   "REQUIRED_INFORMATION",
   /** 35.4: a staff-added upload step with no papers. */

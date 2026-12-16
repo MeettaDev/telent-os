@@ -183,6 +183,7 @@ export type SendPlanResult =
  * request is open on this version; decline it or send a replacement first. BOOKING_INCOMPLETE: the
  * plan's consultation isn't completed. OFFERING_UNAVAILABLE: the program is retired or off its
  * route, the route or the plan's visa is inactive, or the program has a different visa set.
+ * TEMPLATE_INVALID (35.5): the published tree or its stage list fails validation.
  */
 export const confirmCodes = [
   "NOT_FOUND",
@@ -191,6 +192,7 @@ export const confirmCodes = [
   "CHANGE_PENDING",
   "BOOKING_INCOMPLETE",
   "OFFERING_UNAVAILABLE",
+  "TEMPLATE_INVALID",
 ] as const;
 export type ConfirmCode = (typeof confirmCodes)[number];
 

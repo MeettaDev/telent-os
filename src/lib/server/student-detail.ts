@@ -15,7 +15,7 @@ import {
   type StudentDetail,
 } from "@/features/students/types/detail";
 import { APP_SIGNUP } from "@/features/students/types/create";
-import { journeyStages } from "@/features/students/types/list";
+import { JOURNEY_STAGES, parseStages } from "@/shared/checklist/status";
 import { confirmationMethods, planStatuses } from "@/features/students/types/plan";
 import { actorSchema } from "@/features/students/types/student";
 import { db } from "./db";
@@ -114,7 +114,9 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
         -- 16.2 banner: the marker, and the staff member's name (null for the student's own delete).
         u."deactivatedAt", u."deactivatedById",
         (SELECT d.name::text FROM users d WHERE d.id = u."deactivatedById" AND d.id <> u.id) AS "deactivatedByName",
-        j.id AS "journeyId", j.current_stage::text AS stage, j.custom_action AS "customAction",
+        j.id AS "journeyId", COALESCE(j.current_stage_key, j.current_stage::text) AS stage, j.current_stage::text AS "stageHost",
+        (SELECT c.stages FROM student_checklists c WHERE c.id = j.active_checklist_id AND c.journey_id = j.id) AS stages,
+        j.custom_action AS "customAction",
         to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
         j.contact_channel AS "contactChannel", j.revision, o.id AS "ownerId", o.name::text AS "ownerName",
         j.phone AS "intakePhone", j.contact_person AS "contactPerson", j.came_in_by AS "cameInBy",
@@ -244,7 +246,9 @@ const blankToNull = z.string().nullable().transform((value) => value || null);
 const rawJourney = z
   .object({
     journeyId: z.string(),
-    stage: z.enum(journeyStages),
+    stage: z.string(),
+    stageHost: z.enum(JOURNEY_STAGES),
+    stages: z.unknown().transform((raw) => parseStages(raw)),
     customAction: z.string().nullable(),
     nextCheck: z.string().nullable(),
     turn: actorSchema,
@@ -255,9 +259,11 @@ const rawJourney = z
     intakePhone: z.string().nullable(),
   })
   .extend(studentJourneySchema.pick({ contactPerson: true, cameInBy: true, heardFrom: true }).shape)
-  .transform(({ journeyId, ownerId, ownerName, intakePhone, ...journey }) => ({
+  .transform(({ journeyId, ownerId, ownerName, intakePhone, stageHost, ...journey }) => ({
     id: journeyId,
     ...journey,
+    // 35.5: a staff key outside the (possibly fallback) order shows the stored host, no throw.
+    stage: journey.stages.some((s) => s.key === journey.stage) ? journey.stage : stageHost,
     phone: intakePhone,
     owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
   }));

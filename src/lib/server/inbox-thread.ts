@@ -4,6 +4,7 @@ import type { InboxThreadDetail } from "@/features/inbox/types";
 import { reviewDocumentOfTask, reviewDocuments } from "@/features/students/review-documents";
 import type { ChecklistStep, StudentChecklistPage } from "@/features/students/types/checklist";
 import type { StudentDetail } from "@/features/students/types/detail";
+import { hostOf } from "@/shared/checklist/status";
 import { channelIdOf, chat } from "./chat";
 import { db } from "./db";
 import { prop } from "./pg-errors";
@@ -48,13 +49,17 @@ export function threadDetailOf(detail: DetailSlice, page: StudentChecklistPage):
       }) ?? null;
   const saved = detail.savedUniversities[0];
   const { journey } = detail;
+  const order = journey?.stages.map((s) => s.key) ?? [];
   return {
     studentId: detail.id,
     channelId: channelIdOf(detail.id),
     name: detail.name,
     image: detail.image ?? null,
     ownerId: journey?.owner?.id ?? null,
-    stage: journey?.stage ?? null,
+    // 35.5: `stage` is the host built-in; a staff stage adds its own title (from the snapshot).
+    // A stage outside the list (inconsistent data) degrades to null, no throw.
+    stage: journey && order.includes(journey.stage) ? hostOf(journey.stage, order) : null,
+    stageTitle: journey?.stages.find((s) => s.key === journey.stage)?.title ?? null,
     step: task && {
       task: task.content.title,
       step: current?.content.title ?? null,

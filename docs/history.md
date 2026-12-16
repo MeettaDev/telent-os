@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 35.5 Template stages: staff stages and the stage order (admin)
+
+- Publish: the 35.3 guard is gone; stages move freely (Consultation stays first) and staff stages publish. New stage keys skip every earlier revision's keys. A broken published template stops the confirm with `TEMPLATE_INVALID`.
+- Plan confirmation copies the stage list to `student_checklists.stages` and `stage_key` to tasks, and sets `current_stage` / `current_stage_key` from that order (never back; when nothing is open, the last visible stage). Every current-stage writer (step records, application records, TOPIK sessions, long-term skip and entries, evidence review, confirm) uses the checklist's own order and writes both columns together; a task in a stage outside the order leaves the stage unchanged and logs the checklist id. Visa's "never before Visa" uses Visa's position.
+- Screens follow each student's stage list (`useStageName`): stepper with the staff icon, stage tab, checklist nav, students list "Step n of m" with ProgressSteps, Board (a column per stage; scrolls sideways at 1280), inbox profile (`stageTitle`). Readers degrade instead of failing on a bad snapshot.
+- Reviews: security (no blocking; title cap, fail-closed and degrade fixes), edge-cases (1 blocking in the app, fixed; unknown stages sort last, required `currentStageKey`), ui (stepper fit, Board width, inline icon). Master template drag checked and put back; never published.
+- Checks on a clean copy of HEAD plus these files: typecheck, lint, 2133 tests (0 fail), build. Test data: UAT Student 4 (1868) has "UAT 35 stage" between Documents and Application, Study before Arrival, two seed items in it; restored after the area UAT. Next: area 35 review, UAT.
+
 ## 2026-12-16 — 36.1 Staff upload on review steps (admin)
 
 - The review page of Passport, Photo ×2, Application form, Self-introduction, Study plan, TB certificate, TOPIK certificate and staff-added upload steps (`item-<key>`) has an **Upload for student** pill in its header (`DocumentReviewView`); the dialog (`UploadDialog` kind `attempt`) takes 1–5 files with the step's own formats and size, shows a staff-added step's papers read-only, and moves to **Upload anyway** over a waiting student send (her send is replaced, the upload approves at once: Q1, Q4).

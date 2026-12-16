@@ -53,6 +53,8 @@ export const inboxThreadDetailSchema = z.object({
   ownerId: z.number().int().nullable(),
   /** The active journey's stage; null without an active journey. */
   stage: z.enum(journeyStages).nullable(),
+  /** 35.5: a staff stage's own title (the stage is then its host); null for a built-in: show the app's name. */
+  stageTitle: textSchema.nullable(),
   /** The first open checklist task and its open step (titles filled; `mm` may be empty: show `en`). */
   step: z
     .object({

@@ -16,12 +16,11 @@ import { isLegalizedStage } from "@/shared/evidence/stage-status";
 import { isProtectedKey } from "@/shared/steps/protected-keys";
 import { bankFresh } from "@/shared/visa/reuse";
 import {
-  currentStageOf,
-  laterStage,
   settle,
   type OutcomeOf,
   type WorkflowStatus,
 } from "./checklist-status";
+import { orderOf, stageAfter, stageWrite } from "./step-records";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { postChatEvent } from "./chat-events";
 import { afterPush, storedForPush, type StudentPush } from "./student-push";
@@ -177,7 +176,7 @@ export async function settleStep(
     tasks: changed(before.tasks, after.tasks, stepId),
     steps: changed(before.steps, after.steps, stepId),
     currentStage: done
-      ? laterStage(journey.currentStage, currentStageOf(after.tasks, new Set(after.skipped)))
+      ? stageWrite(journey, stageAfter(journey, after, orderOf(before), checklistId), orderOf(before))
       : null,
   };
 }

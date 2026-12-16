@@ -13,6 +13,7 @@ import {
 } from "@/features/task-templates/schemas";
 import { selectForPlan } from "@/features/task-templates/select";
 import {
+  stagesOf,
   templateTreeSchema,
   type TemplateTree,
 } from "@/features/task-templates/tree-schema";
@@ -21,7 +22,11 @@ import {
   currentStageOf,
   laterStage,
   prerequisitesMet,
+  stageColumns,
+  stagesSchema,
   type OutcomeOf,
+  type StageInfo,
+  type StoredStage,
 } from "./checklist-status";
 import {
   carryPaperAttempt,
@@ -98,6 +103,8 @@ const journeyStateSchema = z.object({
   changePending: z.boolean(),
   /** student_journeys.current_stage: a confirm never moves it back (28.1). */
   currentStage: stageSchema,
+  /** 35.5: current_stage_key (a staff stage; null = the built-in). */
+  currentStageKey: z.string().nullable(),
   plan: z
     .object({
       version: z.number().int(),
@@ -167,7 +174,9 @@ type Attempt = NonNullable<CarriedStep["attempt"]>;
 type TaskRow = {
   id: string;
   taskKey: string;
+  /** 35.5: the host; stageKey is the staff stage (null = built-in). */
   stage: z.infer<typeof stageSchema>;
+  stageKey: string | null;
   sortOrder: number;
   actor: Task["actor"];
   completion: Task["completion"];
@@ -232,6 +241,8 @@ export type CopyRows = {
     universityProgramId: string;
     templateRevision: number;
     planSnapshot: unknown;
+    /** 35.5: the revision's stage list; null when the tree has none (the six built-ins). */
+    stages: StageInfo[] | null;
     assignedBy: number;
     assignmentReason: "plan_confirmed" | "plan_replacement";
   };
@@ -240,8 +251,8 @@ export type CopyRows = {
   papers: PaperRow[];
   submissions: SubmissionRow[];
   confirm: { version: number; confirmerId: number; method: ConfirmationMethod };
-  /** student_journeys.current_stage after this confirm (see currentStageOf). */
-  currentStage: z.infer<typeof stageSchema>;
+  /** student_journeys.current_stage and current_stage_key after this confirm (see currentStageOf). */
+  currentStage: StoredStage;
 };
 
 /** One transaction's reads and writes. */
@@ -371,6 +382,8 @@ export function copyRows(
   selected: TemplateTree,
   previous: CarriedStep[] = [],
   context?: CarryContext,
+  /** 35.5: the published tree's stage order (selectForPlan keeps tasks only); confirmPlan checked every task's stage is in it. */
+  order: readonly string[] = stagesOf(selected).map((s) => s.key),
 ): Pick<CopyRows, "tasks" | "steps" | "papers" | "submissions"> {
   const copied = new Set(
     selected.tasks.flatMap((t) => [t.key, ...t.steps.map((s) => s.key)]),
@@ -535,8 +548,7 @@ export function copyRows(
     tasks.push({
       id: taskId,
       taskKey: t.key,
-      // The 35.3 Publish guard keeps staff stages out of live data; 35.4 replaces this.
-      stage: stageSchema.parse(t.stage),
+      ...stageColumns(t.stage, order),
       sortOrder: t.sortOrder,
       actor: t.actor,
       completion: t.completion,
@@ -674,7 +686,21 @@ export async function confirmPlan(
     if (!routeId || !visaId || !universityProgramId || !universityId)
       return fail("OFFERING_UNAVAILABLE");
     const published = await tx.published();
-    const tree = templateTreeSchema.parse(published.tree);
+    const parsed = templateTreeSchema.safeParse(published.tree);
+    if (!parsed.success) return fail("TEMPLATE_INVALID");
+    const tree = parsed.data;
+    // 35.5: the stage list as the checklist keeps it, checked again with the app's rules.
+    const stageList = stagesOf(tree).map((s) => ({
+      key: s.key,
+      title: s.custom?.title ?? null,
+      icon: s.custom?.icon ?? null,
+    }));
+    const order = stageList.map((s) => s.key);
+    if (
+      !stagesSchema.safeParse(stageList).success ||
+      tree.tasks.some((t) => !order.includes(t.stage))
+    )
+      return fail("TEMPLATE_INVALID");
     const selected = selectForPlan(tree, {
       routeId,
       visaId,
@@ -695,7 +721,7 @@ export async function confirmPlan(
           universityProgramId,
         )
       : undefined;
-    const rows = copyRows(selected, previous, context);
+    const rows = copyRows(selected, previous, context, order);
     await tx.write({
       journeyId,
       checklist: {
@@ -707,6 +733,7 @@ export async function confirmPlan(
         universityProgramId,
         templateRevision: published.revision,
         planSnapshot: plan.snapshot,
+        stages: tree.stages ? stageList : null,
         assignedBy: input.confirmerId,
         assignmentReason: journey.activeChecklistId
           ? "plan_replacement"
@@ -718,10 +745,19 @@ export async function confirmPlan(
         confirmerId: input.confirmerId,
         method: input.method,
       },
-      // 28.1: skipped tasks hold no stage open, and the stage never moves back.
-      currentStage: laterStage(
-        journey.currentStage,
-        currentStageOf(rows.tasks.map((t) => ({ ...t, key: t.taskKey })), context?.skipped),
+      // 28.1: skipped tasks hold no stage open; 35.5: never back, by position in the new order (a
+      // current staff stage the order lacks counts at its host).
+      currentStage: stageColumns(
+        laterStage(
+          { stage: journey.currentStage, stageKey: journey.currentStageKey },
+          currentStageOf(
+            rows.tasks.map((t) => ({ ...t, key: t.taskKey, stage: t.stageKey ?? t.stage })),
+            context?.skipped,
+            order,
+          ),
+          order,
+        ),
+        order,
       ),
     });
     return {
@@ -759,7 +795,7 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
       // Its own statement after the locks, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT j.student_id AS "studentId", j.status = 'active' AS active,
-          j.current_stage::text AS "currentStage",
+          j.current_stage::text AS "currentStage", j.current_stage_key AS "currentStageKey",
           j.active_checklist_id::text AS "activeChecklistId",
           (SELECT json_build_object('id', c.id, 'templateRevision', c.template_revision)
             FROM student_checklists c WHERE c.journey_id = j.id AND c.plan_version = ${version}::int) AS checklist,
@@ -898,18 +934,18 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
     }) {
       await run(sql`
         INSERT INTO student_checklists (id, journey_id, booking_id, plan_version, route_id, visa_id,
-          university_program_id, template_revision, plan_snapshot, assigned_by, assignment_reason)
+          university_program_id, template_revision, plan_snapshot, stages, assigned_by, assignment_reason)
         VALUES (${c.id}::uuid, ${journeyId}, ${c.bookingId}::uuid, ${c.planVersion}::int, ${c.routeId},
           ${c.visaId}, ${c.universityProgramId}, ${c.templateRevision}::int, ${json(c.planSnapshot)},
-          ${c.assignedBy}::int, ${c.assignmentReason})`);
+          ${c.stages === null ? null : json(c.stages)}, ${c.assignedBy}::int, ${c.assignmentReason})`);
       const completedAt = sql`CASE WHEN x.status = 'completed' THEN now() END`;
       await run(sql`
-        INSERT INTO tasks (id, journey_id, task_key, template_revision, stage, sort_order, actor,
+        INSERT INTO tasks (id, journey_id, task_key, template_revision, stage, stage_key, sort_order, actor,
           completion, required, content, config, prerequisites, status, completed_at)
-        SELECT x.id, ${journeyId}, x."taskKey", ${c.templateRevision}::int, x.stage::journey_stage,
+        SELECT x.id, ${journeyId}, x."taskKey", ${c.templateRevision}::int, x.stage::journey_stage, x."stageKey",
           x."sortOrder", x.actor::workflow_actor, x.completion::completion_mode, x.required,
           x.content, x.config, x.prerequisites, x.status::workflow_status, ${completedAt}
-        FROM jsonb_to_recordset(${json(tasks)}) AS x(id uuid, "taskKey" text, stage text,
+        FROM jsonb_to_recordset(${json(tasks)}) AS x(id uuid, "taskKey" text, stage text, "stageKey" text,
           "sortOrder" int, actor text, completion text, required boolean, content jsonb,
           config jsonb, prerequisites jsonb, status text)`);
       await run(sql`
@@ -967,7 +1003,7 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
       await run(sql`
         UPDATE student_journeys SET previous_checklist_id = active_checklist_id,
           active_checklist_id = ${c.id}::uuid, revision = revision + 1,
-          current_stage = ${currentStage}::journey_stage
+          current_stage = ${currentStage.stage}::journey_stage, current_stage_key = ${currentStage.stageKey}
         WHERE id = ${journeyId}`);
     },
   };

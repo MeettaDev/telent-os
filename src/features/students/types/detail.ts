@@ -3,7 +3,8 @@ import { bookingModeSchema } from "@/features/consultations/types";
 import { consultationOutcomes, consultationResults } from "../lib/consultation-outcome";
 import { yangonToday } from "../lib/student-workflow";
 import { longTermTaskKeys } from "./checklist";
-import { journeyStages, studentListRowSchema } from "./list";
+import { stagesSchema } from "@/shared/checklist/status";
+import { studentListRowSchema } from "./list";
 import { APP_SIGNUP, cameInByChannels, heardFromOptions } from "./create";
 import { confirmationMethods, planStatuses } from "./plan";
 import { actorSchema, contactPeople, dateSchema } from "./student";
@@ -13,7 +14,10 @@ import { actorSchema, contactPeople, dateSchema } from "./student";
 
 export const studentJourneySchema = z.object({
   id: z.string(),
-  stage: z.enum(journeyStages),
+  /** 35.5: the effective stage key (a built-in or a staff stage). */
+  stage: z.string(),
+  /** 35.5: the active checklist's stage order with staff titles and icons (the six built-ins without one). */
+  stages: stagesSchema,
   customAction: z.string().nullable(),
   nextCheck: dateSchema.nullable(),
   turn: actorSchema,

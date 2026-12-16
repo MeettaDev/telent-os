@@ -1,10 +1,8 @@
 "use client";
 import { Card, CardContent } from "@/components/ui/card";
-import { stageKey, yangonDateDay } from "@/features/students/lib/detail-labels";
-import {
-  journeyStages,
-  type JourneyStage,
-} from "@/features/students/types/list";
+import { StageGlyph, useStageName } from "@/features/students/hooks/useStageName";
+import { yangonDateDay } from "@/features/students/lib/detail-labels";
+import type { StageInfo } from "@/shared/checklist/status";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import type { StatusBadgeKind } from "./StudentStatusBadge";
@@ -14,6 +12,7 @@ export type ConsultationState =
 
 export function JourneyStepper({
   stage,
+  stages,
   badge,
   consultation,
   consultationDoneAt,
@@ -21,20 +20,23 @@ export function JourneyStepper({
   selected,
   onSelect,
 }: {
-  stage: JourneyStage;
-  selected: JourneyStage;
-  onSelect: (stage: JourneyStage) => void;
+  stage: string;
+  /** The active checklist's stages in order (35.5), staff stages with their title and icon. */
+  stages: StageInfo[];
+  selected: string;
+  onSelect: (stage: string) => void;
   badge: StatusBadgeKind | null;
   consultation: ConsultationState;
   /** The completed consultation's instant, if any. */
   consultationDoneAt: string | null;
   /** Each stage's latest task due date (ISO), from the checklist. */
-  dueByStage: Partial<Record<JourneyStage, string>>;
+  dueByStage: Partial<Record<string, string>>;
 }) {
   const { dictionary } = useLocale();
-  const t = dictionary.studentWorkspace;
+  const stageName = useStageName(stages);
+  const order = stages.map((item) => item.key);
   const d = dictionary.detailLayout;
-  const current = journeyStages.indexOf(stage);
+  const current = order.indexOf(stage);
   // The current stage's sub-label is the state the status badge shows.
   const currentLabel =
     stage === "consultation" && consultation.state === "booked"
@@ -57,9 +59,13 @@ export function JourneyStepper({
         <div
           role="tablist"
           aria-label={d.stepperLabel}
-          className="grid min-w-3xl grid-cols-6 gap-1.5"
+          className="grid gap-1.5"
+          style={{
+            gridTemplateColumns: `repeat(${order.length}, minmax(0, 1fr))`,
+            minWidth: `${order.length * 8}rem`,
+          }}
         >
-          {journeyStages.map((item, index) => {
+          {order.map((item, index) => {
             const done = index < current;
             const now = index === current;
             const isSelected = item === selected;
@@ -89,20 +95,20 @@ export function JourneyStepper({
                   if (!step && event.key !== "Home" && event.key !== "End")
                     return;
                   event.preventDefault();
-                  const n = journeyStages.length;
+                  const n = order.length;
                   const next =
                     event.key === "Home"
                       ? 0
                       : event.key === "End"
                         ? n - 1
                         : (index + step + n) % n;
-                  onSelect(journeyStages[next]);
+                  onSelect(order[next]);
                   document
-                    .getElementById("student-stage-" + journeyStages[next])
+                    .getElementById("student-stage-" + order[next])
                     ?.focus();
                 }}
                 className={cn(
-                  "flex cursor-pointer items-center justify-center gap-2 rounded-full border px-2.5 py-1.5 text-start sm:px-3 sm:py-2 transition-colors hover:bg-primary-tint/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "flex cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2 py-1.5 text-start sm:px-2.5 sm:py-2 transition-colors hover:bg-primary-tint/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected ? "border-primary bg-primary-tint/40" : "border-border",
                 )}
               >
@@ -128,7 +134,8 @@ export function JourneyStepper({
                         : "font-medium text-muted-foreground",
                     )}
                   >
-                    {t.stages[stageKey(item)]}
+                    <StageGlyph stages={stages} stage={item} className="me-1 inline size-3.5 align-[-2px]" />
+                    {stageName(item)}
                   </span>
                   {now && currentLabel && !date && (
                     <span className="block text-xs font-medium leading-4 text-primary-hover">

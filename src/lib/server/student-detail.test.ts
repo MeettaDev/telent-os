@@ -25,6 +25,8 @@ let logged: string[];
 const journeyRow = (overrides: Record<string, unknown> = {}) => ({
   journeyId: "j-1",
   stage: "consultation",
+  stageHost: "consultation",
+  stages: null,
   customAction: "Call about TOPIK",
   nextCheck: "2026-12-03",
   turn: "meetta",
@@ -342,6 +344,7 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
     journey: {
       id: "j-1",
       stage: "consultation",
+      stages: ["consultation", "documents", "application", "visa", "arrival", "study"].map((key) => ({ key, title: null, icon: null })),
       customAction: "Call about TOPIK",
       nextCheck: "2026-12-03",
       turn: "meetta",
@@ -786,4 +789,23 @@ test("GET detail 28.1: skip and undo rows parse with the task key and staff name
     json.activity.map((a) => [a.kind, a.taskKey, a.byName]),
     [["task_skip_undone", "topik", "Hnin"], ["task_skipped", "bank-balance", "May Zin"]],
   );
+});
+
+test("GET detail 35.5: the journey's effective stage and the active checklist's stage order with staff titles", async () => {
+  const builtIn = (key: string) => ({ key, title: null, icon: null });
+  const lang = { key: "stage-lang", title: { en: "Language course", mm: "" }, icon: "book-open" };
+  const stages = [builtIn("consultation"), builtIn("documents"), lang, builtIn("application"), builtIn("visa"), builtIn("study"), builtIn("arrival")];
+  found = detailRow(journeyRow({ stage: "stage-lang", stages }));
+  const body = studentDetailSchema.parse(await (await get("21")).json());
+  assert.equal(body.journey?.stage, "stage-lang");
+  assert.deepEqual(body.journey?.stages, stages);
+});
+
+test("GET detail 35.5 (security N3): an invalid snapshot with a staff current_stage_key shows the stored host, no throw", async () => {
+  found = detailRow(journeyRow({ stage: "stage-lang", stageHost: "documents", stages: [{ key: "documents" }] }));
+  const response = await get("21");
+  assert.equal(response.status, 200);
+  const body = studentDetailSchema.parse(await response.json());
+  assert.equal(body.journey?.stage, "documents");
+  assert.equal(body.journey?.stages.length, 6);
 });

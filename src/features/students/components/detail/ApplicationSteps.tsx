@@ -4,7 +4,6 @@ import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useStudent } from "@/features/students/queries";
-import type { JourneyStage } from "@/features/students/types/list";
 import { useLocale } from "@/providers/locale-provider";
 import { ApplicationRow, type StepState } from "./ApplicationRow";
 import { ApplicationSheets, type RecordKind, type SheetState } from "./ApplicationSheets";
@@ -46,7 +45,7 @@ export function ApplicationSteps({
   readOnly = false,
 }: {
   studentId: number;
-  stage: JourneyStage;
+  stage: string;
   /** 16.2: a deactivated student: no Record or Change buttons. */
   readOnly?: boolean;
 }) {

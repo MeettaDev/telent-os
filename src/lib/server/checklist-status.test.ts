@@ -69,13 +69,13 @@ test("currentStageOf: first stage with an open required task; study when none", 
     currentStageOf([
       { stage: "documents", required: true, status: "completed" },
     ]),
-    "study",
+    "documents",
   );
 });
 
 test("laterStage: never moves back", () => {
-  assert.equal(laterStage("application", "documents"), "application");
-  assert.equal(laterStage("documents", "application"), "application");
+  assert.equal(laterStage({ stage: "application", stageKey: null }, "documents"), "application");
+  assert.equal(laterStage({ stage: "documents", stageKey: null }, "application"), "application");
 });
 
 // Student 13's shape: Passport approved completes its task; university-application waits on more.

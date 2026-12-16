@@ -4,10 +4,10 @@ import { ChevronDown } from "lucide-react";
 import { StudentCard } from "@/features/students/components/StudentCard";
 import {
   journeyStages,
-  type JourneyStage,
   type RouteGroup,
   type StudentsBoard as BoardData,
 } from "@/features/students/types/list";
+import { StageGlyph, useStageName } from "@/features/students/hooks/useStageName";
 import { useLocale } from "@/providers/locale-provider";
 import { cn } from "@/lib/utils";
 
@@ -101,17 +101,20 @@ export function StudentsBoard({
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.boardView;
   const wide = useWide();
+  const stageName = useStageName(data?.stages, t.stages);
   const [expanded, setExpanded] = useState<
-    Partial<Record<JourneyStage, boolean>>
+    Partial<Record<string, boolean>>
   >({});
-  const [opened, setOpened] = useState<Partial<Record<JourneyStage, boolean>>>(
+  const [opened, setOpened] = useState<Partial<Record<string, boolean>>>(
     {},
   );
   if (error && !data) return null;
 
-  const byStage = (stage: JourneyStage) =>
+  const byStage = (stage: string) =>
     data?.rows.filter((row) => row.stage === stage) ?? [];
-  const firstFilled = journeyStages.find((stage) => byStage(stage).length > 0);
+  // 35.5: the columns are the response's stages (the six plus every staff stage); the six while loading.
+  const columns = data?.stages.map((item) => item.key) ?? journeyStages;
+  const firstFilled = columns.find((stage) => byStage(stage).length > 0);
   const counts = data?.counts;
   const routes = [
     ["e7m", counts?.route.e7m],
@@ -156,29 +159,37 @@ export function StudentsBoard({
           {t.empty}
         </p>
       ) : (
+        <div className="xl:-mx-1 xl:overflow-x-auto xl:px-1">
         <div
           aria-label={t.columnsLabel}
           aria-busy={!data}
           role="group"
-          className="grid gap-x-4 gap-y-3 md:grid-cols-3 md:gap-y-6 xl:grid-cols-6"
+          className="grid gap-x-3 gap-y-3 md:grid-cols-3 md:gap-y-6 xl:[grid-template-columns:repeat(var(--stage-count),minmax(8.5rem,1fr))]"
+          style={{ "--stage-count": columns.length } as React.CSSProperties}
         >
-          {journeyStages.map((stage) => {
+          {columns.map((stage) => {
             const rows = byStage(stage);
             const open =
               wide ||
               (opened[stage] ??
-                stage === (data ? firstFilled : journeyStages[0]));
+                stage === (data ? firstFilled : columns[0]));
             const showAll = expanded[stage] === true;
             const shown = showAll ? rows : rows.slice(0, PREVIEW);
             const hidden = rows.length - shown.length;
             const title =
-              t.stages[stage] + " · " + (counts ? counts.stage[stage] : "…");
+              stageName(stage) + " · " + (counts ? (counts.stage[stage] ?? 0) : "…");
+            const heading = (
+              <span>
+                <StageGlyph stages={data?.stages} stage={stage} className="me-1.5 inline size-4 align-[-3px]" />
+                {title}
+              </span>
+            );
             const panelId = "board-" + stage;
             return (
               <section key={stage} className="min-w-0">
                 {wide ? (
                   <h2 className="mb-3 flex min-h-12 items-end text-base font-semibold">
-                    {title}
+                    {heading}
                   </h2>
                 ) : (
                   <h2 className="rounded-2xl border bg-card text-base font-semibold">
@@ -192,7 +203,7 @@ export function StudentsBoard({
                       }
                       className="flex min-h-12 w-full items-center justify-between gap-2 rounded-2xl px-4 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      {title}
+                      {heading}
                       <ChevronDown
                         aria-hidden="true"
                         className={cn(
@@ -245,6 +256,7 @@ export function StudentsBoard({
               </section>
             );
           })}
+        </div>
         </div>
       )}
 

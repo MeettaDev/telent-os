@@ -191,6 +191,11 @@ test("checklist: header fields and an empty tree", async () => {
     assignedAt: "2026-12-02T05:30:00.000Z",
     school: "Yonsei",
     program: "Korean Language",
+    stages: ["consultation", "documents", "application", "visa", "arrival", "study"].map((key) => ({
+      key,
+      title: null,
+      icon: null,
+    })),
     tasks: [],
   });
 });
@@ -225,7 +230,7 @@ test("checklist: content is mapped by name; the snapshot and extra keys never le
     "uploadable",
   ]);
   assert.deepEqual(Object.keys(raw.checklist).sort(), [
-    "assignedAt", "id", "planVersion", "program", "readOnly", "school", "tasks", "templateRevision", "view",
+    "assignedAt", "id", "planVersion", "program", "readOnly", "school", "stages", "tasks", "templateRevision", "view",
   ]);
   assert.equal(JSON.stringify(raw).includes("dropped"), false);
 });
@@ -491,6 +496,42 @@ test("35.4 (edge-cases N5): the previous checklist shows no item data (records a
   const page = await body(await get("21", "http://x/api/students/21/checklist?view=previous"));
   assert.equal(page.checklist?.readOnly, true);
   assert.equal(page.checklist?.tasks[0]?.steps[0]?.item, null);
+});
+
+test("35.5: the checklist's stage order with staff titles and icons; tasks sorted by it, effective keys", async () => {
+  const lang = { key: "stage-lang", title: { en: "Language course", mm: "" }, icon: "book-open" };
+  const builtIn = (key: string) => ({ key, title: null, icon: null });
+  header = {
+    ...activeHeader,
+    stages: [builtIn("consultation"), builtIn("visa"), lang, builtIn("documents"), builtIn("application"), builtIn("arrival"), builtIn("study")],
+  };
+  const row = (id: string, stage: string) => ({
+    id, task_key: id, stage, status: "current", due_at: null, completed_at: null, content: title(id),
+  });
+  // SQL order (sort_order, task_key) is re-sorted by the checklist's order, stable within a stage.
+  tree = { ...empty, tasks: [row("a-docs", "documents"), row("b-lang", "stage-lang"), row("c-visa", "visa"), row("d-cons", "consultation"), row("e-lang", "stage-lang")] };
+  const page = await body(await get());
+  assert.deepEqual(page.checklist?.stages.map((s) => s.key), ["consultation", "visa", "stage-lang", "documents", "application", "arrival", "study"]);
+  assert.deepEqual(page.checklist?.stages[2], lang);
+  assert.deepEqual(page.checklist?.tasks.map((t) => [t.taskKey, t.stage]), [
+    ["d-cons", "consultation"], ["c-visa", "visa"], ["b-lang", "stage-lang"], ["e-lang", "stage-lang"], ["a-docs", "documents"],
+  ]);
+});
+
+test("35.5 (security N3): a bad snapshot reads as the six; a staff task stage outside it keeps its key, sorts last, no throw", async () => {
+  const logged: string[] = [];
+  header = { ...activeHeader, stages: [{ key: "documents" }] };
+  const row = (id: string, stage: string) => ({ id, task_key: id, stage, status: "current", due_at: null, completed_at: null, content: title("x") });
+  tree = { ...empty, tasks: [row("lang", "stage-lang"), row("docs", "documents")] };
+  const response = await mod.checklistPageResponse("21", new URLSearchParams(), {
+    getStaff: async () => staff, store, logError: (line) => void logged.push(line),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(logged, ["checklist.stages_invalid"]);
+  const page = await body(response);
+  assert.equal(page.checklist?.stages.length, 6);
+  assert.deepEqual(page.checklist?.tasks.map((t) => [t.taskKey, t.stage]), [["docs", "documents"], ["lang", "stage-lang"]]);
+  tree = empty;
 });
 
 test("36.1 (edge-cases N-a): uploadable is staffUploadStep: a review upload yes, complete-on-send, paper scope and non-upload no", async () => {

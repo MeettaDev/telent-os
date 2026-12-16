@@ -10,7 +10,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
 import { studentKeys } from "@/features/students/queries";
-import type { JourneyStage } from "@/features/students/types/list";
 import type { ArrivalCase } from "@/lib/server/arrival-case";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
@@ -130,7 +129,7 @@ export function ArrivalCard({
   readOnly = false,
 }: {
   studentId: number;
-  stage: JourneyStage;
+  stage: string;
   /** 16.2: a deactivated student: no Add or Change button. */
   readOnly?: boolean;
 }) {

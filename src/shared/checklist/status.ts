@@ -1,16 +1,76 @@
 import type { TopikTarget } from '../goals/targets';
+import { z } from 'zod';
 import { levelReached } from '../goals/targets';
 
 // Checklist status rules (05.1 initial statuses, 07.2 roll-up and unlocks, 09.0 outcomes, opensAt
 // gate, re-lock). Spec: meetta-v3 docs/features/09-topik-bank-balance.md "Status rules".
 // Pure. Byte-identical in meetta-v3/shared/checklist and telent-os/src/shared/checklist.
 
-/** journey_stage enum order. */
+/** journey_stage enum order: the default stage order (a checklist with no `stages` snapshot). */
 export const JOURNEY_STAGES = ['consultation', 'documents', 'application', 'visa', 'arrival', 'study'] as const;
+/** A built-in stage (journey_stage enum value). */
 export type Stage = (typeof JOURNEY_STAGES)[number];
 export type WorkflowStatus = 'locked' | 'current' | 'submitted' | 'changes_requested' | 'completed';
 
-/** A copied prerequisite: a step or task key, optionally with the outcome it must have. */
+// 35.5: a stage key is a built-in or a staff stage "stage-<slug>"; a checklist's order is its
+// `stages` snapshot (NULL = JOURNEY_STAGES). Spec: telent-os docs/features/35-template-stages.md 35.5.
+
+/** The icons a staff stage can show (lucide names; the admin's STAGE_ICONS). */
+export const STAGE_ICONS = ['book-open', 'briefcase', 'graduation-cap', 'plane', 'house', 'file-text', 'calendar', 'heart-handshake'] as const;
+export type StageIcon = (typeof STAGE_ICONS)[number];
+/** One entry of a checklist's stage list: a built-in has title and icon null (the app names it). */
+export type StageInfo = { key: string; title: { en: string; mm: string } | null; icon: StageIcon | null };
+
+export const isBuiltInStage = (key: string): key is Stage => (JOURNEY_STAGES as readonly string[]).includes(key);
+export const DEFAULT_STAGES: StageInfo[] = JOURNEY_STAGES.map((key) => ({ key, title: null, icon: null }));
+
+const stageEntrySchema = z
+  .object({
+    key: z.string().regex(/^(consultation|documents|application|visa|arrival|study|stage-[a-z0-9]+(-[a-z0-9]+)*)$/).max(60),
+    title: z.object({ en: z.string().min(1).max(200), mm: z.string().max(200) }).nullable(),
+    icon: z.enum(STAGE_ICONS).nullable(),
+  })
+  .refine((s) => (isBuiltInStage(s.key) ? s.title === null && s.icon === null : s.title !== null && s.icon !== null));
+/** A checklist stage list (35.5): the strict schema parseStages uses; confirm validates the tree with it. */
+export const stagesSchema = z
+  .array(stageEntrySchema)
+  .min(6)
+  .max(12)
+  .refine((list) => list[0]?.key === 'consultation')
+  .refine((list) => new Set(list.map((s) => s.key)).size === list.length)
+  .refine((list) => JOURNEY_STAGES.every((key) => list.some((s) => s.key === key)));
+
+/**
+ * student_checklists.stages (jsonb) as a stage list: NULL = the default six; a bad snapshot falls
+ * back to the default six and warns (no values logged). Unknown fields are dropped.
+ */
+export function parseStages(raw: unknown, log: { warn: (message: string) => void } = console): StageInfo[] {
+  if (raw === null || raw === undefined) return DEFAULT_STAGES;
+  const parsed = stagesSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  log.warn('checklist stages snapshot is invalid; using the default stages');
+  return DEFAULT_STAGES;
+}
+
+/** A row's stage as stored: the enum host and the staff stage key (null = the built-in `stage`). */
+export type StoredStage = { stage: Stage; stageKey: string | null };
+
+/** The built-in to store for a stage key: the nearest built-in at or before it in the order. */
+export function hostOf(key: string, order: readonly string[] = JOURNEY_STAGES): Stage {
+  const at = order.indexOf(key);
+  if (at === -1) throw new Error('checklist.hostOf: stage not in the order');
+  const host = order.slice(0, at + 1).findLast(isBuiltInStage);
+  if (host === undefined) throw new Error('checklist.hostOf: no built-in before the stage');
+  return host;
+}
+
+/** The columns a write stores for a stage key (stage = host, stage_key null for a built-in). */
+export const stageColumns = (key: string, order: readonly string[] = JOURNEY_STAGES): StoredStage => ({
+  stage: hostOf(key, order),
+  stageKey: isBuiltInStage(key) ? null : key,
+});
+
+/** A prerequisite: a step or task key, optionally with the outcome it must have. */
 export type Prerequisite = { key: string; state?: string; outcome?: string };
 /** The outcome of a key's latest record (latestRecord; TOPIK score derived), or null. */
 export type OutcomeOf = (key: string) => string | null;
@@ -36,33 +96,39 @@ export function prerequisitesMet(
 }
 
 /**
- * The first stage holding a required task that isn't completed and isn't skipped (28.1, by task key);
- * `study` when there is none (06.2).
+ * The first stage in the order holding a required task that isn't completed and isn't skipped
+ * (28.1, by task key); with none, the last visible stage (35.5). `stage` is the effective key.
  */
 export function currentStageOf(
-  tasks: readonly { key?: string; stage: Stage; required: boolean; status: string }[],
+  tasks: readonly { key?: string; stage: string; required: boolean; status: string }[],
   skipped: ReadonlySet<string> = new Set(),
-): Stage {
-  const open = JOURNEY_STAGES.find((stage) =>
+  order: readonly string[] = JOURNEY_STAGES,
+): string {
+  const open = order.find((stage) =>
     tasks.some(
       (t) => t.stage === stage && t.required && t.status !== 'completed' && !(t.key !== undefined && skipped.has(t.key)),
     ),
   );
-  return open ?? 'study';
+  return open ?? visibleStages(tasks, order).at(-1) ?? 'consultation';
 }
 
 /**
- * The stages a student sees (35.1): all of them before a checklist exists (null); otherwise
- * consultation plus every stage with at least one task (skipped tasks count), in journey order.
+ * The stages a student sees (35.1): the whole order before a checklist exists (null); otherwise
+ * consultation plus every stage with at least one task (skipped tasks count), in the order.
  */
-export function visibleStages(tasks: readonly { stage: Stage }[] | null): Stage[] {
-  if (tasks === null) return [...JOURNEY_STAGES];
-  return JOURNEY_STAGES.filter((stage) => stage === 'consultation' || tasks.some((t) => t.stage === stage));
+export function visibleStages(tasks: readonly { stage: string }[] | null, order: readonly string[] = JOURNEY_STAGES): string[] {
+  if (tasks === null) return [...order];
+  return order.filter((stage) => stage === 'consultation' || tasks.some((t) => t.stage === stage));
 }
 
-/** The later of two stages. */
-export const laterStage = (a: Stage, b: Stage): Stage =>
-  JOURNEY_STAGES.indexOf(a) >= JOURNEY_STAGES.indexOf(b) ? a : b;
+/**
+ * Never back: the later of the journey's current stage and `next`, by position in the order. A
+ * current staff stage the order no longer has counts as its host (and becomes it).
+ */
+export function laterStage(current: StoredStage, next: string, order: readonly string[] = JOURNEY_STAGES): string {
+  const key = current.stageKey !== null && order.includes(current.stageKey) ? current.stageKey : current.stage;
+  return order.indexOf(key) >= order.indexOf(next) ? key : next;
+}
 
 type Row = {
   id: string;
@@ -72,7 +138,8 @@ type Row = {
   prerequisites: readonly Prerequisite[];
   status: WorkflowStatus;
 };
-export type ChecklistTask = Row & { stage: Stage };
+/** `stage`: the effective stage key (COALESCE(stage_key, stage)). */
+export type ChecklistTask = Row & { stage: string };
 export type ChecklistStep = Row & { taskId: string; parentId: string | null };
 /** `skipped`: the journey's skipped task keys (28.1, newest task_skip_events row is 'skip'); settle and unlockAll read it, every rule here carries it. */
 export type Checklist = { tasks: ChecklistTask[]; steps: ChecklistStep[]; skipped?: readonly string[] };

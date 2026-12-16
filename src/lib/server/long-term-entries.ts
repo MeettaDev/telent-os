@@ -4,20 +4,22 @@ import { z } from "zod";
 import { topikScoreDetailsSchema, amountMmkSchema, bankTargetMet, type BankTarget } from "@/shared/goals/targets";
 import { topikScoreOutcome, yangonToday } from "@/shared/checklist/status";
 import { STAFF_CONFIRM_STEPS, type SharedKind } from "@/shared/steps/record-kinds";
-import {
-  currentStageOf,
-  laterStage,
-  settle,
-  type Checklist,
-  type ChecklistStep,
-  type Stage,
-  type WorkflowStatus,
-} from "./checklist-status";
+import { settle, type Checklist, type ChecklistStep, type WorkflowStatus } from "./checklist-status";
 import { Prisma } from "./generated/prisma/client";
 import { txConflict } from "./pg-errors";
 import { checklistBankTarget } from "./review-side";
 import { dbTransact, type RunSql } from "./sql";
-import { diff, outcomesOf, recordInTx, type RecordCode } from "./step-records";
+import {
+  diff,
+  orderOf,
+  outcomesOf,
+  recordInTx,
+  stageAfter,
+  stageWrite,
+  type JourneyStage,
+  type RecordCode,
+  type StagedChecklist,
+} from "./step-records";
 import { cycleOf, sqlTopikStaffTx, type TopikStaffTx } from "./topik-sessions";
 
 // 28.2 staff entries on a student's TOPIK and Bank balance (feature doc 28 "28.2 Step actions").
@@ -85,7 +87,7 @@ export type LongTermEntriesStore = { transact<T>(fn: (tx: LongTermEntriesTx) => 
 type GetStaff = () => Promise<{ userId: number } | null>;
 type Deps = { getStaff: GetStaff; store?: LongTermEntriesStore; log?: (line: string) => void; today?: () => string };
 
-type Ctx = { tx: LongTermEntriesTx; journeyId: string; checklistId: string; currentStage: Stage; list: Checklist; staffId: number; studentId: number; today: string };
+type Ctx = JourneyStage & { tx: LongTermEntriesTx; journeyId: string; checklistId: string; list: StagedChecklist; staffId: number; studentId: number; today: string };
 /** `written`: the journey id, when this call wrote (for the log line). */
 type Done = LongTermEntryResult & { written?: string };
 
@@ -334,11 +336,11 @@ export const addBankReport = (raw: unknown, deps: Deps) =>
       const outcomeOf = await outcomesOf(ctx.tx, ctx.journeyId, ctx.checklistId);
       const completed = { ...ctx.list, steps: ctx.list.steps.map((s) => (s.id === save.id ? { ...s, status: "completed" as const } : s)) };
       const after = settle(completed, save.id, { unlock: true, outcomeOf });
-      const stage = laterStage(ctx.currentStage, currentStageOf(after.tasks, new Set(after.skipped)));
+      const order = orderOf(ctx.list);
       await ctx.tx.apply({
         journeyId: ctx.journeyId,
         ...diff(ctx.list, after),
-        currentStage: stage === ctx.currentStage ? null : stage,
+        currentStage: stageWrite(ctx, stageAfter(ctx, after, order, ctx.checklistId), order),
       });
     }
     return wrote(ctx.journeyId);

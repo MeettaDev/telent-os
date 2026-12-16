@@ -257,7 +257,9 @@ function stepLine(detail: InboxThreadDetail | undefined, stages: Stages, locale:
   if (!detail) return undefined;
   const pick = (text: { en: string; mm: string } | null | undefined) =>
     text ? (locale === "my" && text.mm ? text.mm : text.en) : "";
-  const parts = [detail.stage ? stages[detail.stage] : "", pick(detail.step?.task), pick(detail.step?.step)];
+  // 35.5: a staff stage shows its own title (the stage is then its host); a built-in shows the app's name.
+  const stage = detail.stageTitle ? pick(detail.stageTitle) : detail.stage ? stages[detail.stage] : "";
+  const parts = [stage, pick(detail.step?.task), pick(detail.step?.step)];
   return parts.filter((part, index) => part && parts.indexOf(part) === index).join(" · ");
 }
 

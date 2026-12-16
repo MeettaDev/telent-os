@@ -8,7 +8,6 @@ import { dateOnly } from "@/features/students/components/detail/long-term/format
 import { GoalSection, listItem } from "@/features/students/components/detail/long-term/parts";
 import { useLongTermGoals } from "@/features/students/queries";
 import type { LongTermGoals } from "@/features/students/types/long-term-goals";
-import type { JourneyStage } from "@/features/students/types/list";
 import { useLocale } from "@/providers/locale-provider";
 
 /** 09.5: the student's past exams, read-only; staff add and edit them on the TOPIK calendar. */
@@ -64,7 +63,7 @@ export function LongTermGoalsCard({
   stage,
 }: {
   studentId: number;
-  stage: JourneyStage;
+  stage: string;
 }) {
   void stage;
   const { data, isError, refetch } = useLongTermGoals(studentId);

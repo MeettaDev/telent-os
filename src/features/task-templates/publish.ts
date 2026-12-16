@@ -2,9 +2,7 @@ import type { Change, Problem } from "./schemas";
 
 export type { Change, Problem };
 import { FILTER_PARTS, itemApplicability, normalizeApplies } from "./select";
-import { stageSchema } from "./schemas";
 import {
-  isBuiltInStage,
   isSingleItem,
   PROTECTED_KEYS,
   stagesOf,
@@ -282,19 +280,6 @@ export function publishProblems(
           : { code: "KEY_REUSED", nodeKey, paperCode },
       );
     }
-
-  // 35.3 guard until 35.4: the app knows only the six built-ins, in journey order. An empty
-  // staff stage writes no rows, so it publishes.
-  const stages = stagesOf(tree);
-  for (const stage of stages)
-    if (
-      !isBuiltInStage(stage.key) &&
-      tree.tasks.some((task) => task.stage === stage.key)
-    )
-      add({ code: "NEW_STAGE", nodeKey: stage.key });
-  const builtIns = stages.map((s) => s.key).filter(isBuiltInStage);
-  if (builtIns.join() !== stageSchema.options.join())
-    add({ code: "STAGE_ORDER" });
 
   return problems;
 }

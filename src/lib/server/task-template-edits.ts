@@ -599,12 +599,14 @@ const stageAt = (tree: TemplateTree, stage: string) => {
 export function addStage(
   tree: TemplateTree,
   { title, icon }: Pick<AddStageInput, "title" | "icon">,
+  /** 35.5: keys used in any published revision (stage keys included), as task keys skip them. */
+  published: ReadonlySet<string> = new Set(),
 ) {
   const stages = stagesOf(tree);
   if (stages.length >= MAX_STAGES) return "TOO_MANY_STAGES";
-  // Unique in the list ("-2"…), never refused: keys stay put when a stage is renamed.
+  // Unique in the list and the published revisions ("-2"…), never refused: keys stay put when a stage is renamed.
   const base = `stage-${slugOf(title.en).slice(0, 50).replace(/-+$/, "")}`;
-  const key = uniqueIn(base, new Set(stages.map((s) => s.key)));
+  const key = uniqueIn(base, new Set([...published, ...stages.map((s) => s.key)]));
   tree.stages = [...stages, { key, custom: { title, icon } }];
   return { id: key };
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { createTestAuth, insertUser, signIn, testEnv } from "./auth-test-utils";
-import type { Checklist, ChecklistStep, ChecklistTask, WorkflowStatus } from "./checklist-status";
+import type { Checklist, ChecklistStep, ChecklistTask, Stage, WorkflowStatus } from "./checklist-status";
 import type {
   NewRecord,
   RecordRow,
@@ -109,7 +109,8 @@ let arrivalBusy: boolean;
 let goodFiles: number;
 let visaStatus: WorkflowStatus;
 let active: boolean;
-let stage: ChecklistTask["stage"];
+let stage: Stage;
+let stageKey: string | null;
 
 const set = (id: string, status: WorkflowStatus) => {
   const row = [...list.tasks, ...list.steps].find((r) => r.id === id);
@@ -130,13 +131,14 @@ beforeEach(() => {
   visaStatus = "current";
   active = true;
   stage = "application";
+  stageKey = null;
 });
 
 const tx: StepRecordTx = {
   async lockJourneyOfStep(stepId, studentId) {
     // The fake journey belongs to student 1111 (the SQL filters j.student_id the same way).
     return list.steps.some((s) => s.id === stepId) && (studentId === undefined || studentId === 1111)
-      ? { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage }
+      ? { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage, currentStageKey: stageKey }
       : null;
   },
   async step(_journeyId, stepId) {
@@ -187,7 +189,7 @@ const tx: StepRecordTx = {
   async apply(change) {
     applied.push(change);
     for (const r of [...change.tasks, ...change.steps]) set(r.id, r.status);
-    if (change.currentStage) stage = change.currentStage;
+    if (change.currentStage) ({ stage, stageKey } = change.currentStage);
   },
 };
 const store: StepRecordStore = { transact: (fn) => fn(tx) };
@@ -899,4 +901,38 @@ test("35.4 latestRecordSql without a kind reads every kind on the step", () => {
   const q = latestRecordSql("j-1", "uat35-appt", null);
   assert.ok(!q.sql.includes("r.kind ="));
   assert.ok(latestRecordSql("j-1", "visa-result", "visa_result").sql.includes("r.kind ="));
+});
+
+test("35.5: a required item in a staff stage after Visa holds the student there (both columns); off Issued goes back to Visa by the order", async () => {
+  visaOpen();
+  list.tasks.push(task("lang", { stage: "stage-lang", status: "current" }));
+  Object.assign(list, { order: ["consultation", "documents", "application", "visa", "stage-lang", "arrival", "study"] });
+  assert.equal((await result("issued", { issuedOn: "2027-02-20" })).ok, true);
+  assert.deepEqual(applied.at(-1)?.currentStage, { stage: "visa", stageKey: "stage-lang" });
+  assert.equal((await result("refused", {})).ok, true);
+  assert.deepEqual(applied.at(-1)?.currentStage, { stage: "visa", stageKey: null });
+});
+
+test("35.5 stage helpers: stageAfter never moves back by the order; a current staff key the order lacks counts at its host; stageWrite is null when unchanged", () => {
+  const order = ["consultation", "documents", "stage-lang", "application", "visa", "arrival", "study"];
+  const open = (stage: string): Checklist => ({ tasks: [task("t", { stage, status: "current" })], steps: [] });
+  assert.equal(mod.stageAfter({ currentStage: "application", currentStageKey: null }, open("stage-lang"), order, "c"), "application");
+  assert.equal(mod.stageAfter({ currentStage: "documents", currentStageKey: "stage-lang" }, open("documents"), order, "c"), "stage-lang");
+  assert.equal(mod.stageAfter({ currentStage: "documents", currentStageKey: "stage-gone" }, open("consultation"), order, "c"), "documents");
+  assert.equal(mod.stageAfter({ currentStage: "visa", currentStageKey: null }, open("documents"), order, "c", { stage: "application", stageKey: null }), "application");
+  assert.equal(mod.stageWrite({ currentStage: "documents", currentStageKey: "stage-lang" }, "stage-lang", order), null);
+  assert.deepEqual(mod.stageWrite({ currentStage: "documents", currentStageKey: null }, "stage-lang", order), { stage: "documents", stageKey: "stage-lang" });
+  assert.deepEqual(mod.stageWrite({ currentStage: "documents", currentStageKey: "stage-gone" }, "documents", order), { stage: "documents", stageKey: null });
+});
+
+test("35.5 (security N2): a task stage outside the order leaves the stage unchanged and logs the key only", (t) => {
+  const warned: unknown[][] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => void warned.push(args));
+  const order = ["consultation", "documents", "application", "visa", "arrival", "study"];
+  const after: Checklist = { tasks: [task("t", { stage: "stage-lost", status: "current" }), task("u", { stage: "visa", status: "current" })], steps: [] };
+  const journey = { currentStage: "documents" as const, currentStageKey: "stage-gone" };
+  const next = mod.stageAfter(journey, after, order, "c-7");
+  assert.equal(next, "stage-gone");
+  assert.equal(mod.stageWrite(journey, next, order), null);
+  assert.deepEqual(warned, [["checklist.stage_unknown", { checklistId: "c-7", stage: "stage-lost" }]]);
 });

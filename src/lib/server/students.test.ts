@@ -52,6 +52,7 @@ const raw = (overrides: Record<string, unknown> = {}) => ({
   claimedAt: null,
   createdAt: new Date("2026-11-20T08:15:00.000Z"),
   stage: "consultation",
+  stages: null,
   customAction: "Call about TOPIK",
   nextCheck: "2026-12-03",
   turn: "meetta",
@@ -89,13 +90,19 @@ const counts: StudentCounts = {
   deadlineThisWeek: 4,
 };
 let countCalls: StudentFilter[];
+let countKeys: (readonly string[])[];
+let staffStageRows: unknown[];
 let boardCalls: { filter: StudentFilter; limit: number }[];
 /** A reader with the given list; counts and board answer the fixtures above. */
 const readerWith = (list: StudentsReader["list"]): StudentsReader => ({
   list,
-  async counts(filter) {
+  async counts(filter, stageKeys) {
     countCalls.push(filter);
-    return rawCounts;
+    countKeys.push(stageKeys);
+    return { ...rawCounts, ...Object.fromEntries(stageKeys.filter((k) => k.startsWith("stage-")).map((k) => [`stage.${k}`, 2])) };
+  },
+  async staffStages() {
+    return staffStageRows;
   },
   async board(filter, limit) {
     boardCalls.push({ filter, limit });
@@ -145,6 +152,8 @@ const get = (query: string) =>
 beforeEach(() => {
   calls = [];
   countCalls = [];
+  countKeys = [];
+  staffStageRows = [];
   boardCalls = [];
   staff = { userId: 1 };
 });
@@ -237,6 +246,7 @@ test("rows carry sign-up state, journey fields and owner, nothing else", async (
     image: null,
     signUp: { state: "signedUp", at: "2026-11-20T08:15:00.000Z" },
     stage: "consultation",
+    stageOrder: null,
     customAction: "Call about TOPIK",
     nextCheck: "2026-12-03",
     turn: "meetta",
@@ -702,7 +712,7 @@ test("23.1 counts SQL: every count is the list filter with its own group swapped
     owner: 7, route: "root", confirm: true, deadline: true,
   };
   const { client, texts } = sqlClient();
-  await sqlStudentReader(client).counts(filter);
+  await sqlStudentReader(client).counts(filter, ["consultation", "documents", "application", "visa", "arrival", "study"]);
   assert.equal(texts.length, 1);
   const text = texts[0];
   const expect = (alias: string, where: Prisma.Sql) =>
@@ -722,7 +732,7 @@ test("23.1 counts SQL: every count is the list filter with its own group swapped
   // Board columns: the full filter, per active-journey stage.
   for (const stage of ["consultation", "documents", "application", "visa", "arrival", "study"]) {
     assert.ok(
-      text.includes(`count(*) FILTER (WHERE ${flat(studentsWhere(filter))} AND j.current_stage::text = ?)::int AS "stage.${stage}"`),
+      text.includes(`count(*) FILTER (WHERE ${flat(studentsWhere(filter))} AND COALESCE(j.current_stage_key, j.current_stage::text) = ?)::int AS "stage.${stage}"`),
       stage,
     );
   }
@@ -732,4 +742,49 @@ test("23.1 counts SQL: every count is the list filter with its own group swapped
 test("23.1 a toggled-off group is really off: confirm, deadline and route absent leave no clause", () => {
   const text = flat(studentsWhere({}));
   assert.doesNotMatch(text, /p\.route_id|p\.status|next_check BETWEEN/);
+});
+
+test("35.5 list and board: effective stage and the student's stage order; response stages add every staff stage after its host; counts per staff stage", async () => {
+  const builtIn = (key: string) => ({ key, title: null, icon: null });
+  const lang = { key: "stage-lang", title: { en: "Language course", mm: "" }, icon: "book-open" };
+  const order = [builtIn("consultation"), builtIn("documents"), lang, builtIn("application"), builtIn("visa"), builtIn("study"), builtIn("arrival")];
+  staffStageRows = [
+    { key: "stage-lang", stages: order },
+    // A key missing from its (newest) checklist's valid list is dropped.
+    { key: "stage-gone", stages: null },
+  ];
+  const row = raw({ stage: "stage-lang", stages: order });
+  const staffReader = {
+    ...readerWith(async () => ({ total: 1, rows: [row] })),
+    board: async () => ({ rows: [row], total: 1, withoutJourney: 0 }),
+  };
+  for (const read of [studentsListResponse, studentsBoardResponse]) {
+    countKeys = [];
+    const body = await (await read(new URLSearchParams(), { getStaff: async () => staff, reader: staffReader })).json();
+    const parsed = (read === studentsListResponse ? studentsListSchema : studentsBoardSchema).parse(body);
+    assert.equal(parsed.rows[0].stage, "stage-lang");
+    assert.deepEqual(parsed.rows[0].stageOrder, order.map((s) => s.key));
+    assert.deepEqual(parsed.stages, [builtIn("consultation"), builtIn("documents"), lang, builtIn("application"), builtIn("visa"), builtIn("arrival"), builtIn("study")]);
+    assert.deepEqual(countKeys, [["consultation", "documents", "stage-lang", "application", "visa", "arrival", "study"]]);
+    assert.equal(parsed.counts.stage["stage-lang"], 2);
+  }
+});
+
+test("35.5 counts SQL: a staff stage key is a bound value and never an identifier; its column maps back to stage.<key>", async () => {
+  const key = `stage-${"a".repeat(54)}`;
+  const texts: string[] = [];
+  const values: unknown[][] = [];
+  const client = {
+    $queryRaw: async (strings: TemplateStringsArray, ...args: unknown[]) => {
+      const query = Prisma.sql(strings, ...args);
+      texts.push(query.sql);
+      values.push(query.values);
+      return [{ all: 1, "stage.consultation": 1, "stage.#1": 3 }];
+    },
+  } as unknown as Parameters<typeof sqlStudentReader>[0];
+  const row = await sqlStudentReader(client).counts({}, ["consultation", key]);
+  assert.deepEqual(row, { all: 1, "stage.consultation": 1, [`stage.${key}`]: 3 });
+  assert.equal(texts[0].includes(key), false);
+  assert.ok(values[0].includes(key));
+  assert.ok(texts[0].includes('AS "stage.#1"'));
 });

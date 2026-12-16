@@ -10,7 +10,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
-import { useTemplateLabels } from "@/features/task-templates/labels";
 import { formatTimestamp } from "@/features/universities/format";
 import { ChecklistTaskList } from "@/features/students/components/checklist/ChecklistTaskList";
 import {
@@ -18,7 +17,8 @@ import {
   useStudent,
   useStudentChecklist,
 } from "@/features/students/queries";
-import type { JourneyStage } from "@/features/students/types/list";
+import { useTemplateLabels } from "@/features/task-templates/labels";
+import { StageGlyph } from "@/features/students/hooks/useStageName";
 import { visibleStages } from "@/shared/checklist/status";
 
 /** The student's checklist page: header, stage nav and Active / Previous switch around the read-only task tree. */
@@ -34,6 +34,11 @@ export function StudentChecklistView({ studentId }: { studentId: string }) {
   const stageParam = params.get("stage");
   const { data, error, isError, refetch } = useStudentChecklist(id, view);
   const student = useStudent(id).data;
+  const stageInfos = data?.checklist?.stages ?? [];
+  const stageName = (key: string) => {
+    const title = stageInfos.find((item) => item.key === key)?.title;
+    return l.stageTitle({ stage: key, custom: title ? { title } : null });
+  };
   if (id === null || (isError && isNotFoundError(error))) notFound();
 
   // The view switch passes no stage, so the new checklist opens on its first stage with tasks.
@@ -134,8 +139,11 @@ export function StudentChecklistView({ studentId }: { studentId: string }) {
   }
 
   // A stage with no tasks is not listed. An absent, unknown or hidden ?stage= opens the first stage that has tasks.
-  const navStages: JourneyStage[] = visibleStages(checklist.tasks);
-  const stage: JourneyStage =
+  const navStages = visibleStages(
+    checklist.tasks,
+    checklist.stages.map((item) => item.key),
+  );
+  const stage: string =
     navStages.find((s) => s === stageParam) ??
     navStages.find((s) => checklist.tasks.some((task) => task.stage === s)) ??
     navStages[0];
@@ -182,7 +190,10 @@ export function StudentChecklistView({ studentId }: { studentId: string }) {
                   >
                     {i + 1}
                   </span>
-                  <span className="flex-1">{l.stage(s)}</span>
+                  <span className="flex flex-1 items-center gap-1.5">
+                    <StageGlyph stages={stageInfos} stage={s} className="size-3.5 shrink-0" />
+                    {stageName(s)}
+                  </span>
                   <span className="min-w-5 rounded-full bg-muted px-1.5 text-center text-xs tabular-nums text-muted-foreground">
                     {checklist.tasks.filter((task) => task.stage === s).length}
                   </span>

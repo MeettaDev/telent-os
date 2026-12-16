@@ -103,7 +103,7 @@ function makeStore(): ApplicationStore & { committed: () => number } {
         async lockJourneyOfStep(stepId, studentId) {
           if (studentId !== undefined && studentId !== STUDENT) return null;
           return list.steps.some((s) => s.id === stepId)
-            ? { journeyId: "j-1", activeChecklistId: activeChecklist, currentStage: "application" }
+            ? { journeyId: "j-1", activeChecklistId: activeChecklist, currentStage: "application", currentStageKey: null }
             : null;
         },
         async step(_j, stepId) {

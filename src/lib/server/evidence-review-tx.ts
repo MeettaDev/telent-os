@@ -7,7 +7,7 @@ import {
 } from "@/features/students/types/review";
 import { stageSchema } from "@/features/task-templates/schemas";
 import { yangonToday } from "@/shared/checklist/status";
-import type { Checklist, OutcomeOf, Stage, WorkflowStatus } from "./checklist-status";
+import type { OutcomeOf, StoredStage, WorkflowStatus } from "./checklist-status";
 import { isoTimestamp } from "./evidence-review";
 import { Prisma } from "./generated/prisma/client";
 import {
@@ -20,7 +20,7 @@ import { insertedNotificationId } from "./notifications";
 import { dbTransact, type RunSql } from "./sql";
 import { assertStudentActive } from "./student-active";
 import { fillPlaceholders } from "./student-checklist";
-import { checklistTopikTarget, latestRecord, outcomesOf, readChecklist } from "./step-records";
+import { checklistTopikTarget, latestRecord, outcomesOf, readChecklist, type StagedChecklist } from "./step-records";
 import { loadVisaFacts, type VisaAttempt, type VisaFacts } from "./visa-papers";
 
 // decideSubmission's transaction seam (07.2, 08.3): the rows it reads under the journey lock and
@@ -30,6 +30,8 @@ const journeySchema = z.object({
   journeyId: z.string(),
   activeChecklistId: z.string().nullable(),
   currentStage: stageSchema,
+  /** 35.5; the SQL always reads it (null = a built-in). */
+  currentStageKey: z.string().nullable(),
 });
 export type LockedJourney = z.infer<typeof journeySchema>;
 
@@ -97,8 +99,8 @@ export type DecideWrite = {
   /** Other rows whose status changed (roll-up and unlocks). */
   tasks: { id: string; status: WorkflowStatus }[];
   steps: { id: string; status: WorkflowStatus }[];
-  /** Set only on approve. */
-  currentStage: Stage | null;
+  /** Set only on approve: both stage columns (35.5). */
+  currentStage: StoredStage | null;
   /** 09.0: an Approve that needs an issue date writes it to that paper's files in this attempt. */
   issuedOn: { paperId: string; date: string } | null;
 };
@@ -121,7 +123,7 @@ export type DecideTx = {
   /** Paper scope: this paper's reviews on this attempt only, by sequence. */
   paperReviews(submissionId: string, paperId: string): Promise<ReviewAt[]>;
   /** Every task and step of the checklist. */
-  checklist(checklistId: string): Promise<Checklist>;
+  checklist(checklistId: string): Promise<StagedChecklist>;
   /** settle's outcomeOf for this journey (latestRecord; the TOPIK score derived against the target). */
   outcomes(journeyId: string, checklistId: string): Promise<OutcomeOf>;
   /** A step_record of `kind` on `stepKey` exists (latestRecord scope). */
@@ -212,7 +214,7 @@ export function sqlDecideTx(run: RunSql): DecideTx {
       // Its own statement after the lock, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId",
-          current_stage::text AS "currentStage"
+          current_stage::text AS "currentStage", current_stage_key AS "currentStageKey"
         FROM student_journeys WHERE student_id = ${studentId}::int AND status = 'active'`);
       return journeySchema.parse(row);
     },
@@ -344,7 +346,7 @@ export function sqlDecideTx(run: RunSql): DecideTx {
         INSERT INTO notifications (student_id, actor_id, audience, event_code, payload, target, dedupe_key, notified)
         SELECT j.student_id, ${n.actorId}::int, 'student', ${n.eventCode},
           jsonb_build_object('taskId', t.id::text, 'stepId', s.id::text, 'submissionId', a.id::text) || ${json(payload)},
-          jsonb_build_object('kind', 'task', 'id', t.id::text, 'stageKey', t.stage::text, 'stepKey', s.step_key),
+          jsonb_build_object('kind', 'task', 'id', t.id::text, 'stageKey', COALESCE(t.stage_key, t.stage::text), 'stepKey', s.step_key),
           ${n.dedupeKey.toLowerCase()}, ${n.notified}::boolean
         FROM submission a
           JOIN task_steps s ON s.id = a.task_step_id
@@ -400,7 +402,8 @@ export function sqlDecideTx(run: RunSql): DecideTx {
           FROM jsonb_to_recordset(${json(w.tasks)}) AS x(id uuid, status text) WHERE r.id = x.id`);
       if (w.currentStage)
         await run(sql`
-          UPDATE student_journeys SET current_stage = ${w.currentStage}::journey_stage
+          UPDATE student_journeys SET current_stage = ${w.currentStage.stage}::journey_stage,
+            current_stage_key = ${w.currentStage.stageKey}
           WHERE id = ${w.journeyId}`);
       return z.object({ id: z.string() }).parse(inserted).id;
     },

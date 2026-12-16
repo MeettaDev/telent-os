@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { attemptStatuses, reviewStatuses, type PaperStatus } from "@/features/students/types/review";
+import { parseStages } from "@/shared/checklist/status";
 import { yangonDate } from "./consultation-slots";
 import { isoTimestamp } from "./evidence-review";
 import { Prisma } from "./generated/prisma/client";
@@ -28,6 +29,8 @@ const headerRow = z.object({
   level: z.string().nullable(),
   program_min_topik: z.number().nullable(),
   route_min_topik: z.number().nullable(),
+  /** 35.5: the checklist's stages snapshot (NULL = the six built-ins). */
+  stages: z.unknown(),
 });
 const iso = z.date().nullable().transform((d) => d?.toISOString() ?? null);
 const taskRow = z.object({ id: z.string(), taskKey: z.string(), stage: z.string(), status: z.string(), title: z.unknown(), prerequisites: z.unknown() });
@@ -88,7 +91,8 @@ export async function stepAttempts(run: RunSql, stepIds: string[]): Promise<Map<
 async function readRows(run: RunSql, studentId: number, today: string): Promise<FileRows | null> {
   const [raw] = await run(sql`
     SELECT (u."deactivatedAt" IS NULL) AS "studentActive",
-      j.id AS "journeyId", j.current_stage::text AS "currentStage", c.id::text AS "checklistId",
+      j.id AS "journeyId", COALESCE(j.current_stage_key, j.current_stage::text) AS "currentStage",
+      c.id::text AS "checklistId", c.stages,
       c.plan_snapshot->>'university' AS school, c.plan_snapshot->>'program' AS course,
       c.plan_snapshot->>'topik' AS level,
       up.min_topik::float8 AS program_min_topik, ro.min_topik::float8 AS route_min_topik
@@ -100,16 +104,24 @@ async function readRows(run: RunSql, studentId: number, today: string): Promise<
     WHERE u.id = ${studentId}::int AND u.role = 'student'`);
   if (!raw) return null;
   const h = headerRow.parse(raw);
-  const base = { today, studentActive: h.studentActive, currentStage: h.currentStage, plan: h };
+  const { stages, ...plan } = h;
+  const base = { today, studentActive: h.studentActive, currentStage: h.currentStage, plan };
   if (!h.journeyId || !h.checklistId) return { ...base, checklist: null };
   const member = sql`ct.checklist_id = ${h.checklistId}::uuid AND ct.journey_id = ${h.journeyId}`;
-  const tasks = z.array(taskRow).parse(
-    await run(sql`
-      SELECT t.id::text AS id, t.task_key AS "taskKey", t.stage::text AS stage, t.status::text AS status,
-        t.content->'title' AS title, t.prerequisites
-      FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id AND t.journey_id = ct.journey_id
-      WHERE ${member} ORDER BY t.stage, t.sort_order, t.task_key`),
-  );
+  // 35.5: effective stage keys, sorted by the checklist's order (stable over sort order and key).
+  const order = parseStages(stages).map((s) => s.key);
+  // A stage outside the order sorts last, like the other readers.
+  const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
+  const tasks = z
+    .array(taskRow)
+    .parse(
+      await run(sql`
+        SELECT t.id::text AS id, t.task_key AS "taskKey", COALESCE(t.stage_key, t.stage::text) AS stage,
+          t.status::text AS status, t.content->'title' AS title, t.prerequisites
+        FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id AND t.journey_id = ct.journey_id
+        WHERE ${member} ORDER BY t.sort_order, t.task_key`),
+    )
+    .toSorted((a, b) => rank(a.stage) - rank(b.stage));
   const steps = z.array(stepRow).parse(
     await run(sql`
       SELECT s.id::text AS id, s.task_id::text AS "taskId", s.step_key AS "stepKey", s.kind::text AS kind,

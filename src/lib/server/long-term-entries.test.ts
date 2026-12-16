@@ -112,7 +112,7 @@ const tx: LongTermEntriesTx = {
   async lockStudentJourney(studentId) {
     if (!hasJourney || studentId !== STUDENT) return null;
     if (studentOff) throw new deactivated.StudentDeactivatedError();
-    return { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage };
+    return { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage, currentStageKey: null };
   },
   async topikSteps() {
     return list.steps.filter((s) => s.taskId === "topik").map(({ id, key, status }) => ({ id, key, status }));
@@ -128,7 +128,7 @@ const tx: LongTermEntriesTx = {
   async lockJourneyOfStep(stepId, studentId) {
     if (!hasJourney || !KEY_OF[stepId] || studentId !== STUDENT) return null;
     if (studentOff) throw new deactivated.StudentDeactivatedError();
-    return { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage };
+    return { journeyId: "j-1", activeChecklistId: "c-1", currentStage: stage, currentStageKey: null };
   },
   async step(_j, stepId) {
     const s = list.steps.find((x) => x.id === stepId);
@@ -164,7 +164,7 @@ const tx: LongTermEntriesTx = {
       const row = [...list.tasks, ...list.steps].find((x) => x.id === r.id);
       if (row) row.status = r.status;
     }
-    if (change.currentStage) stage = change.currentStage;
+    if (change.currentStage) stage = change.currentStage.stage;
   },
   async bankTarget() {
     return { source: "program", krw: 10_000_000, mmk: 30_000_000 };

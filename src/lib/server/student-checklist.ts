@@ -9,11 +9,10 @@ import {
   type ChecklistView,
   type StudentChecklistPage,
 } from "@/features/students/types/checklist";
-import { journeyStages } from "@/features/students/types/list";
 import { actorSchema, kindSchema, requirementSchema, type Text } from "@/features/task-templates/schemas";
 import { reviewDocumentOfStep, staffItemDocumentId, taskRowStepKeys } from "@/features/students/review-documents";
 import { isProtectedKey, PROTECTED_KEYS } from "@/shared/steps/protected-keys";
-import { opensOnForRead } from "@/shared/checklist/status";
+import { opensOnForRead, parseStages } from "@/shared/checklist/status";
 import { topikTarget } from "@/shared/goals/targets";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
@@ -46,6 +45,8 @@ export type HeaderRow = {
   /** 09.0 TOPIK target inputs from the checklist's program and route (min_topik). */
   program_min_topik?: number | string | null;
   route_min_topik?: number | string | null;
+  /** 35.5: student_checklists.stages (NULL = the six built-ins). */
+  stages?: unknown;
 };
 
 type TaskRow = {
@@ -159,7 +160,7 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         c.plan_version, c.template_revision, c.assigned_at,
         c.plan_snapshot->>'university' AS school, c.plan_snapshot->>'program' AS course,
         c.plan_snapshot->>'topik' AS level,
-        up.min_topik::float8 AS program_min_topik, ro.min_topik::float8 AS route_min_topik
+        up.min_topik::float8 AS program_min_topik, ro.min_topik::float8 AS route_min_topik, c.stages
       FROM users u
         LEFT JOIN LATERAL (SELECT id, active_checklist_id, previous_checklist_id FROM student_journeys
           WHERE student_id = u.id AND status = 'active' ORDER BY created_at DESC LIMIT 1) j ON true
@@ -175,12 +176,13 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
   async tree(checklistId, journeyId) {
     const [tasks, steps, papers, attempts, sessions, days, skipEvents, itemRecords, itemAttempts] = await Promise.all([
       client.$queryRaw<TaskRow[]>`
-        SELECT t.id::text AS id, t.task_key, t.stage::text AS stage, t.status::text AS status,
+        SELECT t.id::text AS id, t.task_key, COALESCE(t.stage_key, t.stage::text) AS stage, t.status::text AS status,
           t.due_at, t.completed_at, t.content->'title' AS content
         FROM student_checklist_tasks ct
         JOIN tasks t ON t.id = ct.task_id AND t.journey_id = ct.journey_id
         WHERE ${member(checklistId, journeyId)}
-        ORDER BY t.stage, t.sort_order, t.task_key`,
+        -- 35.5: the stage order is the checklist's; buildChecklistPage sorts by it (stable).
+        ORDER BY t.sort_order, t.task_key`,
       client.$queryRaw<StepRow[]>`
         SELECT s.id::text AS id, s.task_id::text AS task_id, s.step_key,
           s.parent_step_id::text AS parent_step_id, s.kind::text AS kind, s.actor::text AS actor, s.status::text AS status,
@@ -252,7 +254,6 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
 
 // Template text: Myanmar is optional, so a missing mm reads as ''.
 const storedText = z.object({ en: z.string(), mm: z.string().nullish().transform((v) => v ?? "") });
-const stage = z.enum(journeyStages);
 const status = z.enum(workflowStatuses);
 
 // Same fallbacks as mobile (meetta-v3 server/checklist/build-checklist.ts).
@@ -435,6 +436,13 @@ export function buildChecklistPage(
       })),
     );
 
+  // 35.5: the checklist's order (a bad snapshot reads as the six and is logged without values).
+  const stages = parseStages(header.stages, { warn: () => logError("checklist.stages_invalid", null) });
+  const order = stages.map((s) => s.key);
+  // A task stage outside the order keeps its key and sorts last (inconsistent data degrades, no throw).
+  const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
+  const byOrder = rows.tasks.toSorted((a, b) => rank(a.stage) - rank(b.stage));
+
   const view: ChecklistView = header.is_previous ? "previous" : "active";
   return {
     hasJourney,
@@ -448,11 +456,12 @@ export function buildChecklistPage(
       assignedAt: z.date().parse(header.assigned_at).toISOString(),
       school: header.school?.trim() || null,
       program: header.course?.trim() || null,
-      tasks: rows.tasks.map((task) =>
+      stages,
+      tasks: byOrder.map((task) =>
         named(`task:${task.task_key}`, () => ({
           id: task.id,
           taskKey: task.task_key,
-          stage: stage.parse(task.stage),
+          stage: z.string().parse(task.stage),
           status: status.parse(task.status),
           dueAt: iso(task.due_at),
           completedAt: iso(task.completed_at),

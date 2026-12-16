@@ -5,11 +5,16 @@ import {
   type ChecklistStep,
   type ChecklistTask,
   currentStageOf,
+  DEFAULT_STAGES,
+  hostOf,
+  laterStage,
   notYetOpen,
+  parseStages,
   opensOnForRead,
   prerequisitesMet,
   relock,
   settle,
+  stageColumns,
   stepOpensOn,
   topikScoreOutcome,
   unlockAll,
@@ -128,9 +133,11 @@ test('yangonToday is the Asia/Yangon calendar date', () => {
   assert.equal(yangonToday(new Date('2027-01-01T17:00:00Z')), '2027-01-01');
 });
 
-test('currentStageOf: first stage with an open required task, else study', () => {
+test('currentStageOf: first stage with an open required task, else the last visible stage', () => {
   assert.equal(currentStageOf([{ stage: 'visa', required: true, status: 'current' }, { stage: 'documents', required: true, status: 'locked' }]), 'documents');
-  assert.equal(currentStageOf([]), 'study');
+  assert.equal(currentStageOf([{ stage: 'study', required: true, status: 'completed' }]), 'study');
+  assert.equal(currentStageOf([{ stage: 'visa', required: true, status: 'completed' }]), 'visa', 'study hidden: last visible');
+  assert.equal(currentStageOf([]), 'consultation');
 });
 
 // 28.1 Skip for now: a skipped task key counts as met and holds no stage open; completed is never skipped.
@@ -259,4 +266,84 @@ test('visibleStages: an empty stage is hidden; consultation stays without tasks;
 test('visibleStages: a skipped task still counts (it stays in tasks)', () => {
   const tasks = [task('t1', 'arrival-task', { stage: 'arrival' })];
   assert.deepEqual(visibleStages(tasks), ['consultation', 'arrival']);
+});
+
+// 35.5: the checklist's stage order (built-ins moved, a staff stage) drives every stage rule.
+/** Study and Arrival swapped; a staff stage after Documents and one after Study. */
+const ORDER = ['consultation', 'documents', 'stage-lang', 'application', 'visa', 'study', 'stage-job', 'arrival'];
+const req = (stage: string, status = 'current', key?: string) => ({ key, stage, required: true, status });
+
+test('currentStageOf (order): a required item in a staff stage holds the student; done moves them on', () => {
+  const tasks = [req('documents', 'completed'), req('stage-lang'), req('application', 'locked')];
+  assert.equal(currentStageOf(tasks, new Set(), ORDER), 'stage-lang');
+  assert.equal(currentStageOf([tasks[0], req('stage-lang', 'completed'), tasks[2]], new Set(), ORDER), 'application');
+  assert.equal(currentStageOf([req('stage-lang', 'current')], new Set(), ORDER), 'stage-lang');
+  assert.equal(currentStageOf([{ stage: 'stage-lang', required: false, status: 'current' }], new Set(), ORDER), 'stage-lang', 'only optional: last visible');
+});
+
+test('currentStageOf (order): swapped built-ins follow the order; a staff stage after Study waits on Study', () => {
+  const tasks = [req('arrival'), req('study'), req('stage-job')];
+  assert.equal(currentStageOf(tasks, new Set(), ORDER), 'study');
+  assert.equal(currentStageOf(tasks), 'arrival', 'default order: arrival before study');
+  assert.equal(currentStageOf([req('arrival'), req('study', 'completed'), req('stage-job')], new Set(), ORDER), 'stage-job');
+  assert.equal(currentStageOf([req('arrival', 'completed'), req('study', 'completed'), req('stage-job', 'completed')], new Set(), ORDER), 'arrival', 'nothing open: last visible');
+});
+
+test('visibleStages (order): follows the order; an empty staff stage is hidden; null shows the whole order', () => {
+  assert.deepEqual(visibleStages([req('arrival'), req('stage-lang'), req('study')], ORDER), ['consultation', 'stage-lang', 'study', 'arrival']);
+  assert.deepEqual(visibleStages(null, ORDER), ORDER);
+});
+
+test('hostOf: the nearest built-in at or before the key in the order', () => {
+  assert.equal(hostOf('stage-lang', ORDER), 'documents');
+  assert.equal(hostOf('stage-job', ORDER), 'study');
+  assert.equal(hostOf('arrival', ORDER), 'arrival');
+  assert.equal(hostOf('visa'), 'visa');
+  assert.throws(() => hostOf('stage-gone', ORDER));
+});
+
+test('stageColumns: a built-in writes a NULL key, a staff stage its key and its host', () => {
+  assert.deepEqual(stageColumns('visa', ORDER), { stage: 'visa', stageKey: null });
+  assert.deepEqual(stageColumns('stage-job', ORDER), { stage: 'study', stageKey: 'stage-job' });
+});
+
+test('laterStage (order): never back, by position in the order', () => {
+  assert.equal(laterStage({ stage: 'study', stageKey: null }, 'arrival', ORDER), 'arrival');
+  assert.equal(laterStage({ stage: 'arrival', stageKey: null }, 'study', ORDER), 'arrival');
+  assert.equal(laterStage({ stage: 'documents', stageKey: 'stage-lang' }, 'documents', ORDER), 'stage-lang');
+  assert.equal(laterStage({ stage: 'documents', stageKey: 'stage-lang' }, 'application', ORDER), 'application');
+  assert.equal(laterStage({ stage: 'visa', stageKey: null }, 'documents'), 'visa', 'default order');
+});
+
+test('laterStage: a current stage the order no longer has counts at its host', () => {
+  const without = ORDER.filter((k) => k !== 'stage-lang');
+  assert.equal(laterStage({ stage: 'documents', stageKey: 'stage-lang' }, 'consultation', without), 'documents');
+  assert.equal(laterStage({ stage: 'documents', stageKey: 'stage-lang' }, 'documents', without), 'documents');
+  assert.equal(laterStage({ stage: 'documents', stageKey: 'stage-lang' }, 'visa', without), 'visa');
+});
+
+test('parseStages: null is the default six; extra keys are trimmed; a bad snapshot falls back', () => {
+  assert.deepEqual(parseStages(null), DEFAULT_STAGES);
+  assert.deepEqual(DEFAULT_STAGES.map((s) => s.key), ['consultation', 'documents', 'application', 'visa', 'arrival', 'study']);
+  const raw = [
+    ...DEFAULT_STAGES.slice(0, 2),
+    { key: 'stage-uat-35', title: { en: 'UAT 35 stage', mm: '', x: 1 }, icon: 'book-open', extra: true },
+    ...DEFAULT_STAGES.slice(2),
+  ];
+  assert.deepEqual(parseStages(raw)[2], { key: 'stage-uat-35', title: { en: 'UAT 35 stage', mm: '' }, icon: 'book-open' });
+  const quiet = { warn: () => {} };
+  const bad = (value: unknown, why: string) => assert.deepEqual(parseStages(value, quiet), DEFAULT_STAGES, why);
+  bad('not json', 'not an array');
+  bad([{ key: 'consultation' }], 'entries missing fields');
+  bad(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, icon: 'rocket' } : s)), 'unknown icon');
+  bad(raw.filter((s) => s.key !== 'visa'), 'a built-in missing');
+  bad([raw[1], raw[0], ...raw.slice(2)], 'consultation not first');
+  bad([...raw, raw[2]], 'duplicate key');
+  bad(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, key: 'Bad Key' } : s)), 'key pattern');
+  bad(raw.map((s) => (s.key === 'visa' ? { ...s, title: { en: 'Visa', mm: '' } } : s)), 'a built-in has no title');
+  bad(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, title: null } : s)), 'a staff stage needs a title and icon');
+  const long = 'x'.repeat(201);
+  bad(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, title: { en: long, mm: '' } } : s)), 'en over 200');
+  bad(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, title: { en: 'ok', mm: long } } : s)), 'mm over 200');
+  assert.equal(parseStages(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, title: { en: 'x'.repeat(200), mm: '' } } : s)))[2].key, 'stage-uat-35');
 });

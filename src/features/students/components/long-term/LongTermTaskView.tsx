@@ -13,7 +13,7 @@ import { PastExamsSection } from "@/features/students/components/detail/LongTerm
 import { Progress } from "@/features/students/components/detail/StageTasksCard";
 import { BankFacts, BankPapers } from "@/features/students/components/detail/long-term/BankSection";
 import { TopikCertificate, TopikFacts } from "@/features/students/components/detail/long-term/TopikSection";
-import { stageKey } from "@/features/students/lib/detail-labels";
+import { useStageName } from "@/features/students/hooks/useStageName";
 import {
   isNotFoundError,
   useLongTermGoals,
@@ -53,6 +53,7 @@ export function LongTermTaskView({
   const skipT = dictionary.detailLayout.stage.skip;
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
   const checklist = useStudentChecklist(id, "active");
+  const stageName = useStageName(checklist.data?.checklist?.stages);
   const goals = useLongTermGoals(id);
   const student = useStudent(id).data;
   const [skipDialog, setSkipDialog] = useState<{
@@ -159,7 +160,7 @@ export function LongTermTaskView({
     </>
   );
   const description = [
-    dictionary.studentWorkspace.stages[stageKey(task.stage)],
+    stageName(task.stage),
     t.description.replace("{done}", String(done)).replace("{total}", String(task.steps.length)),
     skipped && skipT.by.replace("{name}", () => skipped.byName).replace("{date}", () =>
       new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Yangon" }).format(new Date(skipped.at)),

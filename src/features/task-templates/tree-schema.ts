@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hostOf } from "@/shared/checklist/status";
 import {
   actorSchema,
   completionSchema,
@@ -309,6 +310,11 @@ export const isBuiltInStage = (key: string) =>
 /** The tree's stage list; absent = the six built-ins in enum order. */
 export const stagesOf = (tree: { stages?: StageEntry[] }): StageEntry[] =>
   tree.stages ?? stageSchema.options.map((key) => ({ key, custom: null }));
+/** 35.5: each stage key's host, the nearest built-in at or before it in the tree's order (the enum value a row stores). */
+export function stageHosts(tree: { stages?: StageEntry[] }) {
+  const order = stagesOf(tree).map((s) => s.key);
+  return Object.fromEntries(order.map((key) => [key, hostOf(key, order)]));
+}
 export type TreeTask = z.infer<typeof taskSchema>;
 export type TreeStep = z.infer<typeof stepSchema>;
 export type TreePaper = z.infer<typeof paperSchema>;

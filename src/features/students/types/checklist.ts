@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { actorSchema, kindSchema, requirementSchema, textSchema } from "@/features/task-templates/schemas";
-import { journeyStages } from "./list";
+import { stagesSchema } from "@/shared/checklist/status";
 
 // Checklist process view contract (feature doc 06.3): GET /api/students/[id]/checklist?view=active|previous
 // The mobile GET /api/checklist tree, trimmed to what the admin screen shows, plus completedAt.
@@ -104,7 +104,8 @@ export const taskSkipSchema = z.object({
 export const checklistTaskSchema = z.object({
   id: z.string(),
   taskKey: z.string(),
-  stage: z.enum(journeyStages),
+  /** 35.5: the effective stage key (a built-in or a staff stage), one of the checklist's `stages`. */
+  stage: z.string(),
   status: z.enum(workflowStatuses),
   dueAt: z.string().nullable(),
   completedAt: z.string().nullable(),
@@ -129,7 +130,9 @@ export const studentChecklistSchema = z.object({
   /** Plan snapshot's school and program names; null when empty. */
   school: z.string().nullable(),
   program: z.string().nullable(),
-  /** Ordered by stage (journey order), sort order, taskKey. Stages without tasks are absent. */
+  /** 35.5: the checklist's stage order with staff titles and icons (the six built-ins when it has none). */
+  stages: stagesSchema,
+  /** Ordered by stage (the checklist's order), sort order, taskKey. Stages without tasks are absent. */
   tasks: z.array(checklistTaskSchema),
 });
 

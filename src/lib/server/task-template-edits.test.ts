@@ -745,6 +745,12 @@ test("moveToStage (35.2 security): nothing leaves Consultation; a task with prer
 
 const keysOf = (tree: TemplateTree) => (tree.stages ?? []).map((s) => s.key);
 
+test("35.5 addStage: a new key skips every key an earlier revision used (a deleted stage's key never returns)", () => {
+  const tree = sampleTree();
+  const published = new Set(["stage-lang", "stage-lang-2", "passport-copy"]);
+  assert.deepEqual(edits.addStage(tree, { title: text("Lang"), icon: "house" }, published), { id: "stage-lang-3" });
+});
+
 test("addStage: key stage-<slug> from English, unique in the list (-2), goes last, writes the full list on an old tree; TOO_MANY_STAGES", () => {
   const tree = sampleTree();
   assert.equal(tree.stages, undefined);

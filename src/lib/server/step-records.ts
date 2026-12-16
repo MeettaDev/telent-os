@@ -2,16 +2,21 @@ import "server-only";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { stageSchema } from "@/features/task-templates/schemas";
+import { prop } from "./pg-errors";
 import {
   currentStageOf,
+  JOURNEY_STAGES,
   laterStage,
+  parseStages,
   prerequisitesMet,
   relock,
   settle,
+  stageColumns,
   TOPIK_RETAKE_LOCKS,
   type Checklist,
   type OutcomeOf,
   type Stage,
+  type StoredStage,
   type WorkflowStatus,
 } from "./checklist-status";
 import { topikTarget, type TopikTarget } from "@/shared/goals/targets";
@@ -137,11 +142,43 @@ export type StepOnJourney = {
   active: boolean;
 };
 
-export type LockedJourney = {
+export type LockedJourney = JourneyStage & {
   journeyId: string;
   activeChecklistId: string | null;
-  currentStage: Stage;
 };
+
+// ---- 35.5: the journey's stage by the checklist's own order ----
+
+/** student_journeys.current_stage (the host) and current_stage_key (a staff stage; null/absent = built-in). */
+export type JourneyStage = { currentStage: Stage; currentStageKey: string | null };
+/** A checklist with its stage order (student_checklists.stages keys); absent = the six built-ins. */
+export type StagedChecklist = Checklist & { order?: readonly string[] };
+export const orderOf = (list: StagedChecklist): readonly string[] => list.order ?? JOURNEY_STAGES;
+/** The journey's effective stage key. */
+export const effectiveStage = (j: JourneyStage): string => j.currentStageKey ?? j.currentStage;
+const stored = (j: JourneyStage): StoredStage => ({ stage: j.currentStage, stageKey: j.currentStageKey });
+/**
+ * Never back: the later of the journey's stage and the first open one in `after`, by `order`.
+ * Fail closed: a task stage outside the order leaves the stage unchanged (logs the checklist id and
+ * the key only).
+ */
+export function stageAfter(
+  j: JourneyStage,
+  after: Checklist,
+  order: readonly string[],
+  checklistId: string,
+  floor?: StoredStage,
+): string {
+  const unknown = after.tasks.find((t) => !order.includes(t.stage));
+  if (unknown) {
+    console.warn("checklist.stage_unknown", { checklistId, stage: unknown.stage });
+    return effectiveStage(j);
+  }
+  return laterStage(floor ?? stored(j), currentStageOf(after.tasks, new Set(after.skipped), order), order);
+}
+/** The columns to write for `next` (both together), or null when the effective stage is unchanged. */
+export const stageWrite = (j: JourneyStage, next: string, order: readonly string[]): StoredStage | null =>
+  next === effectiveStage(j) ? null : stageColumns(next, order);
 
 export type StepRecordTx = {
   /**
@@ -159,7 +196,7 @@ export type StepRecordTx = {
   recordByRequest(stepId: string, requestId: string): Promise<(RecordRow & { fileIds: string[] }) | null>;
   /** 35.4: kind null = the newest record of any kind (the item actions' stale check). */
   latestRecord(journeyId: string, stepKey: string, kind: string | null): Promise<RecordRow | null>;
-  checklist(checklistId: string): Promise<Checklist>;
+  checklist(checklistId: string): Promise<StagedChecklist>;
   /** Attempts on the active checklist's copy of `stepKey`. */
   attemptCount(checklistId: string, stepKey: string): Promise<number>;
   /** Any step_record, attempt or completed step on these tasks. */
@@ -193,7 +230,8 @@ export type StatusChange = {
   journeyId: string;
   tasks: { id: string; status: WorkflowStatus }[];
   steps: { id: string; status: WorkflowStatus }[];
-  currentStage: Stage | null;
+  /** 35.5: both stage columns, or null when unchanged. */
+  currentStage: StoredStage | null;
 };
 
 export type StepRecordStore = { transact<T>(fn: (tx: StepRecordTx) => Promise<T>): Promise<T> };
@@ -420,18 +458,15 @@ export async function recordInTx(
   if (effect) {
     const { list, stage } = effect;
     const change = diff(before, list);
-    if (change.tasks.length > 0 || change.steps.length > 0 || stage !== journey.currentStage)
-      await tx.apply({
-        journeyId: journey.journeyId,
-        ...change,
-        currentStage: stage === journey.currentStage ? null : stage,
-      });
+    const currentStage = stageWrite(journey, stage, orderOf(before));
+    if (change.tasks.length > 0 || change.steps.length > 0 || currentStage)
+      await tx.apply({ journeyId: journey.journeyId, ...change, currentStage });
   }
   return { ok: true, record: shown(record), replayed: false };
 }
 
 type EffectInput = {
-  list: Checklist;
+  list: StagedChecklist;
   journey: LockedJourney;
   checklistId: string;
   step: StepOnJourney;
@@ -456,11 +491,11 @@ const stepIds = (list: Checklist, taskId: string, keys: readonly string[]) =>
 async function effectOf(
   tx: StepRecordTx,
   e: EffectInput,
-): Promise<{ list: Checklist; stage: Stage } | null> {
+): Promise<{ list: Checklist; stage: string } | null> {
   const { list, step, journey, outcomeOf } = e;
   const forward = (next: Checklist) => {
     const after = settle(next, step.id, { unlock: true, outcomeOf });
-    return { list: after, stage: laterStage(journey.currentStage, currentStageOf(after.tasks, new Set(after.skipped))) };
+    return { list: after, stage: stageAfter(journey, after, orderOf(list), e.checklistId) };
   };
   const complete = () =>
     step.status === "completed" ? null : forward(withStatus(list, step.id, "completed"));
@@ -486,7 +521,7 @@ async function effectOf(
       const locked = relock(reopened, {
         steps: stepIds(list, step.taskId, ["acceptance-tuition", "tuition-receipt", "tuition-invoice"]),
       });
-      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), stage: journey.currentStage };
+      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), stage: effectiveStage(journey) };
     }
     case "visa_result":
       return visaResultEffect(tx, e);
@@ -508,7 +543,7 @@ async function effectOf(
       const [register] = stepIds(list, step.taskId, ["topik:register"]);
       if (!register) return null;
       const locked = relock(list, { steps: stepIds(list, step.taskId, TOPIK_RETAKE_LOCKS) });
-      return { list: settle(withStatus(locked, register, "current"), register, { unlock: false, outcomeOf }), stage: journey.currentStage };
+      return { list: settle(withStatus(locked, register, "current"), register, { unlock: false, outcomeOf }), stage: effectiveStage(journey) };
     }
     // 35.4 staff-added items: an appointment changes no status; Done completes; Undo done reopens the
     // step, its children parent and task (as the application_result reopen); nothing re-locks, the stage stays.
@@ -518,7 +553,7 @@ async function effectOf(
       if (e.outcome === "done") return complete();
       return {
         list: settle(withStatus(list, step.id, "current"), step.id, { unlock: false, outcomeOf }),
-        stage: journey.currentStage,
+        stage: effectiveStage(journey),
       };
     case "topik_score": {
       // outcome is derived by the caller against the active checklist's target (Q19).
@@ -527,7 +562,7 @@ async function effectOf(
       // Q29: a Passed score corrected below target before the certificate is sent: Score reopens, Upload re-locks.
       const reopened = withStatus(list, step.id, "current");
       const locked = relock(reopened, { steps: stepIds(list, step.taskId, ["topik:upload"]) });
-      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), stage: journey.currentStage };
+      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), stage: effectiveStage(journey) };
     }
   }
 }
@@ -535,7 +570,7 @@ async function effectOf(
 async function visaResultEffect(
   tx: StepRecordTx,
   e: EffectInput,
-): Promise<{ list: Checklist; stage: Stage } | null> {
+): Promise<{ list: Checklist; stage: string } | null> {
   const { step, journey, outcomeOf } = e;
   let list = e.list;
   const papers = list.steps.find((s) => s.taskId === step.taskId && s.key === "visa-papers");
@@ -558,10 +593,10 @@ async function visaResultEffect(
   if (papers) list = settle(list, papers.id, { unlock: false, outcomeOf });
   const after = settle(list, step.id, { unlock: true, outcomeOf });
   const movedBack = e.previous === "issued" && e.outcome !== "issued";
-  const derived = currentStageOf(after.tasks, new Set(after.skipped));
+  // "Never before Visa": Visa's position in this checklist's order.
   return {
     list: after,
-    stage: laterStage(movedBack ? "visa" : journey.currentStage, derived),
+    stage: stageAfter(journey, after, orderOf(e.list), e.checklistId, movedBack ? { stage: "visa", stageKey: null } : undefined),
   };
 }
 
@@ -582,9 +617,10 @@ const statusRow = z.object({
  * The checklist rows as settle reads them (shared with the review decide), with 28.1 `skipped`: the
  * task keys whose newest task_skip_events row on the journey is a skip (same SQL as mobile loadChecklist).
  */
-export async function readChecklist(run: RunSql, checklistId: string): Promise<Checklist> {
+export async function readChecklist(run: RunSql, checklistId: string): Promise<StagedChecklist & { order: readonly string[] }> {
+  // 35.5: stage is the effective key; order is the checklist's stages snapshot.
   const tasks = await run(sql`
-    SELECT t.id::text, t.task_key AS key, t.stage::text AS stage, t.required,
+    SELECT t.id::text, t.task_key AS key, COALESCE(t.stage_key, t.stage::text) AS stage, t.required,
       t.completion::text AS completion, t.prerequisites, t.status::text AS status,
       COALESCE((SELECT e.action = 'skip' FROM task_skip_events e
         WHERE e.journey_id = t.journey_id AND e.task_key = t.task_key
@@ -597,11 +633,13 @@ export async function readChecklist(run: RunSql, checklistId: string): Promise<C
       s.status::text AS status
     FROM student_checklist_tasks ct JOIN task_steps s ON s.task_id = ct.task_id
     WHERE ct.checklist_id = ${checklistId}::uuid ORDER BY s.id`);
-  const taskRows = z.array(statusRow.extend({ stage: stageSchema, skipped: z.boolean() })).parse(tasks);
+  const [snapshot] = await run(sql`SELECT stages FROM student_checklists WHERE id = ${checklistId}::uuid`);
+  const taskRows = z.array(statusRow.extend({ stage: z.string(), skipped: z.boolean() })).parse(tasks);
   return {
-    tasks: z.array(statusRow.extend({ stage: stageSchema })).parse(taskRows),
+    tasks: z.array(statusRow.extend({ stage: z.string() })).parse(taskRows),
     steps: z.array(statusRow.extend({ taskId: z.string(), parentId: z.string().nullable() })).parse(steps),
     skipped: taskRows.filter((t) => t.skipped).map((t) => t.key),
+    order: parseStages(prop(snapshot, "stages")).map((s) => s.key),
   };
 }
 
@@ -617,7 +655,8 @@ export async function applyStatusChange(run: RunSql, c: StatusChange): Promise<v
       FROM jsonb_to_recordset(${json(c.tasks)}) AS x(id uuid, status text) WHERE r.id = x.id`);
   if (c.currentStage)
     await run(sql`
-      UPDATE student_journeys SET current_stage = ${c.currentStage}::journey_stage
+      UPDATE student_journeys SET current_stage = ${c.currentStage.stage}::journey_stage,
+        current_stage_key = ${c.currentStage.stageKey}
       WHERE id = ${c.journeyId}`);
 }
 
@@ -652,11 +691,13 @@ export function sqlStepRecordTx(run: RunSql): StepRecordTx {
       // Its own statement after the lock, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT id AS "journeyId", active_checklist_id::text AS "activeChecklistId",
-          current_stage::text AS "currentStage" FROM student_journeys WHERE id = ${id}`);
+          current_stage::text AS "currentStage", current_stage_key AS "currentStageKey"
+        FROM student_journeys WHERE id = ${id}`);
       return z.object({
         journeyId: z.string(),
         activeChecklistId: z.string().nullable(),
         currentStage: stageSchema,
+        currentStageKey: z.string().nullable(),
       }).parse(row);
     },
     async step(journeyId, stepId) {

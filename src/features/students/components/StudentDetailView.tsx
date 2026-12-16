@@ -1,4 +1,5 @@
 "use client";
+import { useStageName } from "@/features/students/hooks/useStageName";
 import { useEffect, useRef, useState } from "react";
 import { useIsFetching, useQueryClient, type QueryFilters } from "@tanstack/react-query";
 import {
@@ -49,7 +50,6 @@ import {
 } from "@/features/students/components/StudentDetailPanels";
 import { detailBannerState } from "@/features/students/lib/detail-banner";
 import {
-  stageKey,
   yangonDateDay,
   yangonDate,
   yangonDay,
@@ -63,7 +63,6 @@ import {
 } from "@/features/students/queries";
 import {
   journeyStages,
-  type JourneyStage,
 } from "@/features/students/types/list";
 import type { StudentJourney } from "@/features/students/types/detail";
 import { useLocale } from "@/providers/locale-provider";
@@ -140,10 +139,11 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const params = useSearchParams();
   const tab: Tab = params.get("tab") === "profile" ? "profile" : "overview";
   // ?stage= picks the stage shown under the stepper; an invalid value means the current stage.
-  const stage: JourneyStage | null = data?.journey
-    ? (journeyStages.find((item) => item === params.get("stage")) ??
-      data.journey.stage)
+  const stage: string | null = data?.journey
+    ? (data.journey.stages.find((item) => item.key === params.get("stage"))
+        ?.key ?? data.journey.stage)
     : null;
+  const stageName = useStageName(data?.journey?.stages);
   const now = useNowAt(data?.openBooking?.startsAt);
   if (id === null || (isError && isNotFoundError(error))) notFound();
   const reloadAction = (
@@ -274,7 +274,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
     dictionary.recordOutcome.outcomes;
   const text = {
     noJourney: b.noJourney,
-    confirmed: journey ? t.stages[stageKey(journey.stage)] : "",
+    confirmed: journey ? stageName(journey.stage) : "",
     changeRequested: b.changeRequested.replace("{name}", data.name),
     planSent: b.planSent
       .replace("{name}", data.name)
@@ -329,7 +329,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
       </Link>
     ) : undefined;
   // The tab and the stage share the URL; the default of each is left out.
-  const go = (nextTab: Tab, nextStage: JourneyStage | null) => {
+  const go = (nextTab: Tab, nextStage: string | null) => {
     const query = new URLSearchParams();
     if (nextTab === "profile") query.set("tab", "profile");
     if (nextStage && nextStage !== journey?.stage)
@@ -421,6 +421,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
           {tab === "overview" && journey && (
             <JourneyStepper
               stage={journey.stage}
+              stages={journey.stages}
               selected={stage ?? journey.stage}
               onSelect={(next) => go("overview", next)}
               badge={banner.badge}

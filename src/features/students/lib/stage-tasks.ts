@@ -3,7 +3,6 @@ import type {
   ChecklistTask,
   WorkflowStatus,
 } from "../types/checklist";
-import type { JourneyStage } from "../types/list";
 import { reviewDocumentOfStep, taskRowDocuments } from "../review-documents";
 
 // The stage card on the student detail page (feature doc 02.5): one stage's checklist tasks,
@@ -117,7 +116,7 @@ export function actionsFor(task: ChecklistTask | undefined, readOnly: boolean): 
 /** The selected stage's tasks as ordered, non-empty groups. */
 export function groupStageTasks(
   tasks: ChecklistTask[],
-  stage: JourneyStage,
+  stage: string,
 ): StageTaskGroup[] {
   const groups = new Map<TaskGroup, StageTaskRow[]>();
   for (const task of tasks) {
@@ -149,8 +148,8 @@ export function groupStageTasks(
 /** Each stage's latest task due date (ISO strings compare in time order); stages without one are absent. */
 export function stageDueDates(
   tasks: ChecklistTask[],
-): Partial<Record<JourneyStage, string>> {
-  const latest: Partial<Record<JourneyStage, string>> = {};
+): Partial<Record<string, string>> {
+  const latest: Partial<Record<string, string>> = {};
   for (const task of tasks) {
     if (!task.dueAt) continue;
     const current = latest[task.stage];

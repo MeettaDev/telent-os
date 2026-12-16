@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { stageSubtitle, staffTurn } from "@/features/students/components/detail/stage-task-subtitle";
 import { RemindTaskDialog } from "@/features/students/components/detail/RemindTaskDialog";
 import { SkipLongTermDialog } from "@/features/students/components/detail/SkipLongTermDialog";
-import { stageKey } from "@/features/students/lib/detail-labels";
+import { useStageName } from "@/features/students/hooks/useStageName";
 import {
   actionsFor,
   openUploadDocument,
@@ -24,7 +24,6 @@ import type {
   ChecklistTask,
   WorkflowStatus,
 } from "@/features/students/types/checklist";
-import type { JourneyStage } from "@/features/students/types/list";
 import { localized } from "@/features/task-templates/labels";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
@@ -122,7 +121,7 @@ function TaskRow({
   group: TaskGroup;
   studentId: number;
   studentName: string;
-  stage: JourneyStage;
+  stage: string;
   withAction: boolean;
   readOnly: boolean;
 }) {
@@ -334,7 +333,7 @@ function Group({
   taskOf: (row: StageTaskRow) => ChecklistTask | undefined;
   studentId: number;
   studentName: string;
-  stage: JourneyStage;
+  stage: string;
   withAction: boolean;
   readOnly: boolean;
 }) {
@@ -374,7 +373,7 @@ export function StageTasksCard({
 }: {
   studentId: number;
   studentName: string;
-  stage: JourneyStage;
+  stage: string;
   /** 16.2: a deactivated student: no Remind. */
   readOnly?: boolean;
 }) {
@@ -382,6 +381,7 @@ export function StageTasksCard({
   const d = dictionary.detailLayout.stage;
   const { data, isError } = useStudentChecklist(studentId, "active");
   const checklist = data?.checklist ?? null;
+  const stageName = useStageName(checklist?.stages);
   const groups = checklist ? groupStageTasks(checklist.tasks, stage) : [];
   const taskOf = (row: StageTaskRow) =>
     checklist?.tasks.find((task) => task.id === row.id);
@@ -397,7 +397,7 @@ export function StageTasksCard({
     <Card>
       <CardHeader className="pb-2">
         <CardTitle>
-          {dictionary.studentWorkspace.stages[stageKey(stage)]}
+          {stageName(stage)}
         </CardTitle>
       </CardHeader>
       <CardContent className="@container">

@@ -155,6 +155,7 @@ beforeEach(() => {
     journeyId: "J",
     activeChecklistId: "C2",
     currentStage: "documents",
+    currentStageKey: null,
   };
   attempt = {
     id: A1,
@@ -360,7 +361,7 @@ test("rule 2: the last decision closes: all approved → attempt approved, step 
   assert.equal(w.attemptStatus, "approved");
   assert.equal(w.stepStatus, "completed");
   assert.deepEqual(w.steps, [{ id: "S-notary", status: "current" }]);
-  assert.equal(w.currentStage, "documents");
+  assert.equal(w.currentStage, null); // kept: an unchanged stage writes nothing (35.5)
 });
 
 test("rule 2: a Fix on a required paper closes as changes_requested; task current; nothing unlocks", async () => {

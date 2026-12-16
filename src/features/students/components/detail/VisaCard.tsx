@@ -12,7 +12,6 @@ import type { Dictionary, Locale } from "@/common/i18n/dictionaries";
 import { yangonDateDay, yangonDay, yangonTime } from "@/features/students/lib/detail-labels";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
 import { studentKeys } from "@/features/students/queries";
-import type { JourneyStage } from "@/features/students/types/list";
 import type { VisaCase } from "@/lib/server/visa-case";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
@@ -69,7 +68,7 @@ export function VisaCard({
   readOnly = false,
 }: {
   studentId: number;
-  stage: JourneyStage;
+  stage: string;
   /** 16.2: a deactivated student: no Add or Change buttons; review links stay. */
   readOnly?: boolean;
 }) {

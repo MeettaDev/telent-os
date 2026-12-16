@@ -11,6 +11,7 @@ import type {
 } from "@/features/task-templates/schemas";
 import {
   publishDraftInputSchema,
+  stageHosts,
   templateTreeSchema,
   type PublishDraftInput,
   type PublishResult,
@@ -41,6 +42,8 @@ export type PublishStore = CatalogReader & {
     version: number;
     expectedRevision: number;
     userId: number;
+    /** 35.5: stage key → host (tasks_template.stage); a staff key is also stored as stage_key. */
+    hosts: Record<string, string>;
   }): Promise<number | "STALE_VERSION">;
 };
 
@@ -71,7 +74,7 @@ export function createPublishStore(
           u.name::text AS "publishedByName"
         FROM task_template_revisions r LEFT JOIN users u ON u.id = r.published_by
         WHERE r.revision IS NOT NULL ORDER BY r.revision`),
-    async publish({ version, expectedRevision, userId }) {
+    async publish({ version, expectedRevision, userId, hosts }) {
       const revisionRow = z.array(z.object({ revision: z.number().int() }));
       try {
         return await transact(async (tx) => {
@@ -100,9 +103,10 @@ export function createPublishStore(
           const from = sql`FROM task_template_revisions r,
             jsonb_array_elements(r.tree->'tasks') t`;
           await tx(sql`
-            INSERT INTO tasks_template (task_key, stage, sort_order, actor, completion,
+            INSERT INTO tasks_template (task_key, stage, stage_key, sort_order, actor, completion,
               required, content, config, prerequisites)
-            SELECT t->>'key', (t->>'stage')::journey_stage, (t->>'sortOrder')::int,
+            SELECT t->>'key', (${JSON.stringify(hosts)}::jsonb->>(t->>'stage'))::journey_stage,
+              CASE WHEN t->>'stage' LIKE 'stage-%' THEN t->>'stage' END, (t->>'sortOrder')::int,
               (t->>'actor')::workflow_actor, (t->>'completion')::completion_mode,
               (t->>'required')::boolean, t->'content', t->'config', t->'prerequisites'
             ${from} WHERE r.revision = ${next}::int`);
@@ -274,6 +278,8 @@ export function createPublishActions(deps: {
         version,
         expectedRevision: live.revision,
         userId,
+        // The draft at `version` is the tree checked here; the publish refuses any other version.
+        hosts: stageHosts(tree.data),
       });
       if (revision === "STALE_VERSION")
         return {

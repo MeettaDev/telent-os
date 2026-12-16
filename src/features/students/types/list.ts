@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stagesSchema } from "@/shared/checklist/status";
 import { actorSchema, dateSchema } from "./student";
 
 // Students list contract (feature doc 02.1): GET /api/students?page=&pageSize=&q=&turn=&attention=&changes=&review=&owner=&deactivated=&plans=&route=&confirm=&deadline=
@@ -83,7 +84,10 @@ export const studentListRowSchema = z.object({
     z.object({ state: z.literal("signedUp"), at: z.iso.datetime() }),
   ]),
   // From the active journey; all null when the student has none.
-  stage: z.enum(journeyStages).nullable(),
+  /** 35.5: the effective stage key (a built-in or a staff stage). */
+  stage: z.string().nullable(),
+  /** 35.5: the active checklist's stage order (keys); null = the six built-ins. */
+  stageOrder: z.array(z.string()).nullable(),
   customAction: z.string().nullable(),
   nextCheck: dateSchema.nullable(),
   turn: actorSchema.nullable(),
@@ -112,14 +116,8 @@ const count = z.number().int();
  */
 export const studentCountsSchema = z.object({
   all: count,
-  stage: z.object({
-    consultation: count,
-    documents: count,
-    application: count,
-    visa: count,
-    arrival: count,
-    study: count,
-  }),
+  /** 35.5: one count per key of the response's `stages` (the six built-ins and every staff stage). */
+  stage: z.record(z.string(), count),
   turn: z.object({
     all: count,
     meetta: count,
@@ -133,7 +131,14 @@ export const studentCountsSchema = z.object({
   deadlineThisWeek: count,
 });
 
+/**
+ * 35.5: the six built-ins in enum order plus every staff stage on an active checklist (title and icon
+ * from the newest checklist that has it), each after its host built-in: Board columns, row titles.
+ */
+const listStagesSchema = z.array(stagesSchema.element);
+
 export const studentsListSchema = z.object({
+  stages: listStagesSchema,
   rows: z.array(studentListRowSchema),
   total: z.number().int(),
   page: z.number().int(),
@@ -143,6 +148,7 @@ export const studentsListSchema = z.object({
 
 /** 23.1 Board: active-journey students matching the filters, newest first, at most 500 rows. */
 export const studentsBoardSchema = z.object({
+  stages: listStagesSchema,
   rows: z.array(studentListRowSchema),
   // Every matching active-journey student (may exceed rows when truncated).
   total: z.number().int(),

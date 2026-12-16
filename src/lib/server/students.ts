@@ -16,6 +16,7 @@ import {
 import { db } from "./db";
 import { reviewStepKeys } from "./evidence-review";
 import { PROTECTED_KEYS } from "@/shared/steps/protected-keys";
+import { DEFAULT_STAGES, hostOf, isBuiltInStage, parseStages, type StageInfo } from "@/shared/checklist/status";
 import { Prisma } from "./generated/prisma/client";
 
 // Students list read (feature doc 02.1). Any staff member may read every student.
@@ -50,7 +51,9 @@ export type StudentReader = {
 /** 23.1: the list reader plus the counts and the Board read (the Students page's reads). */
 export type StudentsReader = StudentReader & {
   /** One flat row: `{ all, "turn.meetta", "route.e7m", "stage.visa", ... }` (see studentCounts). */
-  counts(filter: StudentFilter): Promise<unknown>;
+  counts(filter: StudentFilter, stageKeys: readonly string[]): Promise<unknown>;
+  /** 35.5: per staff stage key on an active checklist, that newest checklist's `stages` ({ key, stages }). */
+  staffStages(): Promise<unknown[]>;
   /** Active-journey students, newest first, at most `limit`; totals over every matching student. */
   board(
     filter: StudentFilter,
@@ -175,15 +178,19 @@ export const like = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
  *   set to nothing (All), that turn, or attention=1 (No next action).
  * - route.<group>: route set to that group (other includes students without a journey).
  * - plansToConfirm: confirm=1 added; deadlineThisWeek: deadline=week added.
- * - stage.<stage>: the full filter (all groups), per active-journey stage: the Board columns.
+ * - stage.<stage>: the full filter (all groups), per active-journey effective stage (35.5: staff
+ *   stages too): the Board columns.
  */
-export const studentCounts = (filter: StudentFilter): [string, Prisma.Sql][] => {
+export const studentCounts = (
+  filter: StudentFilter,
+  stageKeys: readonly string[] = journeyStages,
+): [string, Prisma.Sql][] => {
   const status = { turn: undefined, attention: false };
   return [
     ["all", studentsWhere({ ...filter, route: undefined })],
-    ...journeyStages.map((stage): [string, Prisma.Sql] => [
+    ...stageKeys.map((stage): [string, Prisma.Sql] => [
       `stage.${stage}`,
-      Prisma.sql`${studentsWhere(filter)} AND j.current_stage::text = ${stage}`,
+      Prisma.sql`${studentsWhere(filter)} AND COALESCE(j.current_stage_key, j.current_stage::text) = ${stage}`,
     ]),
     ["turn.all", studentsWhere({ ...filter, ...status })],
     ...actorSchema.options.map((turn): [string, Prisma.Sql] => [
@@ -202,7 +209,9 @@ export const studentCounts = (filter: StudentFilter): [string, Prisma.Sql][] => 
 
 // One row per student; journey, plan and owner columns are null without an active journey.
 const ROW_COLUMNS = Prisma.sql`u.id, u.name::text, u.email, u.image, u."createdById" IS NOT NULL AS "staffCreated",
-          u."claimedAt", u."createdAt", j.current_stage::text AS stage, j.custom_action AS "customAction",
+          u."claimedAt", u."createdAt", COALESCE(j.current_stage_key, j.current_stage::text) AS stage,
+          (SELECT c.stages FROM student_checklists c WHERE c.id = j.active_checklist_id AND c.journey_id = j.id) AS stages,
+          j.custom_action AS "customAction",
           to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
           o.id AS "ownerId", o.name::text AS "ownerName",
           EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.user_id = u.id) AS "onboardingDone",
@@ -230,13 +239,27 @@ export const sqlStudentReader = (client: Pick<typeof db, "$queryRaw">): Students
     ]);
     return { rows, total };
   },
-  async counts(filter) {
-    const columns = studentCounts(filter).map(
-      ([alias, where]) => Prisma.sql`count(*) FILTER (WHERE ${where})::int AS ${Prisma.raw(`"${alias}"`)}`,
+  async counts(filter, stageKeys) {
+    // 35.5: a staff stage key is never an identifier (63-byte limit, not ours to trust): its column is
+    // "stage.#<i>", renamed back to "stage.<key>" below.
+    const staff = new Map(stageKeys.map((key, i) => [`stage.${key}`, `stage.#${i}`]));
+    const aliasOf = (alias: string) => (isBuiltInStage(alias.slice(6)) ? alias : (staff.get(alias) ?? alias));
+    const columns = studentCounts(filter, stageKeys).map(
+      ([alias, where]) => Prisma.sql`count(*) FILTER (WHERE ${where})::int AS ${Prisma.raw(`"${aliasOf(alias)}"`)}`,
     );
-    const [row] = await client.$queryRaw<unknown[]>`
+    const [row] = await client.$queryRaw<Record<string, unknown>[]>`
       SELECT ${Prisma.join(columns)} ${STUDENTS_JOINS} WHERE u.role = 'student'`;
-    return row;
+    const back = new Map([...staff].map(([name, alias]) => [alias, name]));
+    return row && Object.fromEntries(Object.entries(row).map(([alias, n]) => [back.get(alias) ?? alias, n]));
+  },
+  async staffStages() {
+    return client.$queryRaw<unknown[]>`
+      SELECT DISTINCT ON (s.e->>'key') s.e->>'key' AS key, c.stages
+      FROM student_journeys j
+        JOIN student_checklists c ON c.id = j.active_checklist_id AND c.journey_id = j.id
+        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.stages) = 'array' THEN c.stages ELSE '[]'::jsonb END) s(e)
+      WHERE j.status = 'active' AND s.e->>'key' LIKE 'stage-%'
+      ORDER BY s.e->>'key', c.assigned_at DESC, c.id DESC`;
   },
   async board(filter, limit) {
     const [rows, [totals]] = await Promise.all([
@@ -291,7 +314,8 @@ const rawRow = z
     staffCreated: z.boolean(),
     claimedAt: z.date().nullable(),
     createdAt: z.date(),
-    stage: z.enum(journeyStages).nullable(),
+    stage: z.string().nullable(),
+    stages: z.unknown().transform((raw) => (raw === null ? null : parseStages(raw).map((s) => s.key))),
     customAction: z.string().nullable(),
     nextCheck: z.string().nullable(),
     turn: actorSchema.nullable(),
@@ -309,8 +333,9 @@ const rawRow = z
     contactChannel: z.string().nullable(),
   })
   .transform(
-    ({ staffCreated, claimedAt, createdAt, ownerId, ownerName, routeId, routeCode, ...row }) => ({
+    ({ staffCreated, claimedAt, createdAt, ownerId, ownerName, routeId, routeCode, stages, ...row }) => ({
       ...row,
+      stageOrder: stages,
       signUp: signUpOf(staffCreated, claimedAt, createdAt),
       owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
       route: routeId === null ? null : { id: routeId, code: routeCode ?? routeId },
@@ -335,6 +360,26 @@ const rawCounts = z.record(z.string(), count).transform(
     return counts.data;
   },
 );
+
+/**
+ * 35.5: the six built-ins plus each staff stage on an active checklist, titled from the newest
+ * checklist that has it (a key its own list doesn't validly hold is dropped), each after its host.
+ */
+async function listStages(reader: StudentsReader): Promise<StageInfo[]> {
+  const staff = z
+    .array(z.object({ key: z.string(), stages: z.unknown() }))
+    .parse(await reader.staffStages())
+    .flatMap(({ key, stages }) => {
+      const order = parseStages(stages);
+      const entry = order.find((s) => s.key === key && !isBuiltInStage(s.key));
+      return entry ? [{ entry, host: hostOf(key, order.map((s) => s.key)) }] : [];
+    })
+    .toSorted((a, b) => a.entry.key.localeCompare(b.entry.key));
+  return DEFAULT_STAGES.flatMap((builtIn) => [
+    builtIn,
+    ...staff.filter((s) => s.host === builtIn.key).map((s) => s.entry),
+  ]);
+}
 
 /** The list's WHERE inputs from the query; `owner=me` becomes the session's staff id. */
 function filterOf(query: StudentsListQuery, viewerId: number): Omit<ListRange, "offset" | "limit"> {
@@ -365,7 +410,8 @@ export async function listStudents(
   const read = (page: number) =>
     reader.list({ offset: (page - 1) * pageSize, limit: pageSize, ...filter });
   let page = query.page;
-  const [first, counts] = await Promise.all([read(page), reader.counts(filter)]);
+  const stages = await listStages(reader);
+  const [first, counts] = await Promise.all([read(page), reader.counts(filter, stages.map((s) => s.key))]);
   let { rows, total } = first;
   // Past the last page (a stale URL, or rows gone): answer with the last page and its number.
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
@@ -374,6 +420,7 @@ export async function listStudents(
     ({ rows, total } = await read(page));
   }
   return {
+    stages,
     rows: z.array(rawRow).parse(rows),
     total,
     page,
@@ -393,11 +440,13 @@ export async function boardStudents(
 ): Promise<StudentsBoard> {
   const filter = filterOf(query, viewerId);
   // One row over the cap tells a full board from a truncated one.
+  const stages = await listStages(reader);
   const [board, counts] = await Promise.all([
     reader.board(filter, BOARD_CAP + 1),
-    reader.counts(filter),
+    reader.counts(filter, stages.map((s) => s.key)),
   ]);
   return {
+    stages,
     rows: z.array(rawRow).parse(board.rows.slice(0, BOARD_CAP)),
     total: board.total,
     truncated: board.rows.length > BOARD_CAP,

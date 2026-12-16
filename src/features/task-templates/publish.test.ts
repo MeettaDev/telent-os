@@ -629,15 +629,11 @@ const stageList = (...keys: string[]) =>
       : { key, custom: null },
   );
 
-test("publish guard: a staff stage holding items is NEW_STAGE; built-ins out of enum order is one STAGE_ORDER; an empty staff stage publishes", () => {
-  const empty = tree();
-  empty.stages = stageList(...BUILT_INS, "stage-lang");
-  assert.deepEqual(check(empty), []);
-  const holding = templateTreeSchema.parse({ ...empty, tasks: empty.tasks });
+test("35.5: no stage guard: a staff stage holding items and any order of the built-ins publish", () => {
+  const holding = tree();
+  holding.stages = stageList(...BUILT_INS, "stage-lang");
   holding.tasks[1].stage = "stage-lang";
-  assert.deepEqual(check(holding), [
-    { code: "NEW_STAGE", nodeKey: "stage-lang" },
-  ]);
+  assert.deepEqual(check(holding), []);
   const reordered = tree();
   reordered.stages = stageList(
     "consultation",
@@ -645,19 +641,8 @@ test("publish guard: a staff stage holding items is NEW_STAGE; built-ins out of 
     "visa",
     "documents",
     "application",
-    "arrival",
     "study",
-  );
-  assert.deepEqual(check(reordered), [{ code: "STAGE_ORDER" }]);
-  // A staff stage between built-ins in order is fine.
-  reordered.stages = stageList(
-    "consultation",
-    "documents",
-    "stage-lang",
-    "application",
-    "visa",
     "arrival",
-    "study",
   );
   assert.deepEqual(check(reordered), []);
 });

@@ -215,7 +215,11 @@ export function createDraftWriter(run: RunSql): DraftWriter {
               UNION ALL SELECT (s->>'key') || '/' || (p->>'code')
                 FROM jsonb_array_elements(t->'steps') s, jsonb_array_elements(s->'papers') p
             ) k
-          WHERE r.revision IS NOT NULL`),
+          WHERE r.revision IS NOT NULL
+          -- 35.5: staff stage keys too, so a new stage never takes a key an earlier revision used.
+          UNION
+          SELECT s->>'key' FROM task_template_revisions r, jsonb_array_elements(r.tree->'stages') s
+          WHERE r.revision IS NOT NULL AND s->>'key' LIKE 'stage-%'`),
       );
       return rows.map((row) => row.key);
     },
@@ -371,7 +375,7 @@ export function createTemplateDraftActions(deps: {
         "add_stage",
         addStageInputSchema,
         input,
-        edits.addStage,
+        async (tree, i) => edits.addStage(tree, i, await published()),
         (_i, r) => `stage=${r.id}`,
       );
     },

@@ -2,11 +2,11 @@ import "server-only";
 import { z } from "zod";
 import { stageSchema } from "@/features/task-templates/schemas";
 import { longTermTaskKeys } from "@/features/students/types/checklist";
-import { currentStageOf, laterStage, unlockAll, type Stage, type WorkflowStatus } from "./checklist-status";
+import { unlockAll, type WorkflowStatus } from "./checklist-status";
 import { Prisma } from "./generated/prisma/client";
 import { txConflict } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
-import { diff, outcomesOf, sqlStepRecordTx, type StepRecordTx } from "./step-records";
+import { diff, orderOf, outcomesOf, sqlStepRecordTx, stageAfter, stageWrite, type JourneyStage, type StepRecordTx } from "./step-records";
 import { assertJourneyStudentActive } from "./student-active";
 
 // 28.1 Skip for now / Undo skip on a long-term task (TOPIK, Bank balance), staff only. Spec:
@@ -41,10 +41,9 @@ type SkipAction = "skip" | "undo";
 export type SkipEvent = { id: string; action: SkipAction; actedBy: number };
 
 /** The task under the journey lock. */
-export type SkipTarget = {
+export type SkipTarget = JourneyStage & {
   journeyId: string;
   activeChecklistId: string | null;
-  currentStage: Stage;
   taskKey: string;
   taskStatus: WorkflowStatus;
   /** On the journey's active checklist. */
@@ -106,14 +105,11 @@ async function actInTx(
   const before = await tx.checklist(target.activeChecklistId);
   const outcomeOf = await outcomesOf(tx, target.journeyId, target.activeChecklistId);
   const after = unlockAll(before, { outcomeOf });
-  const stage = laterStage(target.currentStage, currentStageOf(after.tasks, new Set(after.skipped)));
+  const order = orderOf(before);
+  const currentStage = stageWrite(target, stageAfter(target, after, order, target.activeChecklistId), order);
   const change = diff(before, after);
-  if (change.tasks.length > 0 || change.steps.length > 0 || stage !== target.currentStage)
-    await tx.apply({
-      journeyId: target.journeyId,
-      ...change,
-      currentStage: stage === target.currentStage ? null : stage,
-    });
+  if (change.tasks.length > 0 || change.steps.length > 0 || currentStage)
+    await tx.apply({ journeyId: target.journeyId, ...change, currentStage });
   return { ok: true, written: true };
 }
 
@@ -173,7 +169,7 @@ export function sqlLongTermSkipTx(run: RunSql): LongTermSkipTx {
       // Its own statement after the lock, so it sees what a transaction we waited on committed.
       const [row] = await run(sql`
         SELECT j.id AS "journeyId", j.active_checklist_id::text AS "activeChecklistId",
-          j.current_stage::text AS "currentStage", t.task_key AS "taskKey", t.status::text AS "taskStatus",
+          j.current_stage::text AS "currentStage", j.current_stage_key AS "currentStageKey", t.task_key AS "taskKey", t.status::text AS "taskStatus",
           EXISTS (SELECT 1 FROM student_checklist_tasks ct WHERE ct.task_id = t.id
             AND ct.journey_id = j.id AND ct.checklist_id = j.active_checklist_id) AS "onActive"
         FROM student_journeys j JOIN tasks t ON t.journey_id = j.id
@@ -183,6 +179,7 @@ export function sqlLongTermSkipTx(run: RunSql): LongTermSkipTx {
           journeyId: z.string(),
           activeChecklistId: z.string().nullable(),
           currentStage: stageSchema,
+          currentStageKey: z.string().nullable(),
           taskKey: z.string(),
           taskStatus: z.enum(["locked", "current", "submitted", "changes_requested", "completed"]),
           onActive: z.boolean(),

@@ -143,6 +143,7 @@ beforeEach(() => {
     journeyId: "J",
     activeChecklistId: "C2",
     currentStage: "documents",
+    currentStageKey: null,
   };
   attempt = {
     id: SUB,
@@ -319,7 +320,7 @@ test("approve: review, attempt approved, step completed, task completed, current
   assert.equal(w.stepStatus, "completed");
   assert.deepEqual(w.tasks, [{ id: "T-passport", status: "completed" }]);
   assert.deepEqual(w.steps, []);
-  assert.equal(w.currentStage, "documents");
+  assert.equal(w.currentStage, null); // kept: an unchanged stage writes nothing (35.5)
 });
 
 test("approve: tasks whose prerequisites are now met open, with their steps; current stage moves forward", async () => {
@@ -333,7 +334,7 @@ test("approve: tasks whose prerequisites are now met open, with their steps; cur
     { id: "T-ua", status: "current" },
   ]);
   assert.deepEqual(w.steps, [{ id: "S-ua", status: "current" }]);
-  assert.equal(w.currentStage, "application");
+  assert.deepEqual(w.currentStage, { stage: "application", stageKey: null });
 });
 
 test("approve: a fix check or a missing check is CHECKS_INCOMPLETE, nothing written", async () => {
@@ -476,6 +477,7 @@ test("not found: no active journey, an attempt of another journey or student, or
     journeyId: "J",
     activeChecklistId: "C2",
     currentStage: "documents",
+    currentStageKey: null,
   };
   const saved = attempt;
   attempt = null;
@@ -820,7 +822,7 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
     async transact(fn) {
       const result = await fn({
         async lockJourney() {
-          return { journeyId: "J", activeChecklistId: "C2", currentStage: "documents" };
+          return { journeyId: "J", activeChecklistId: "C2", currentStage: "documents", currentStageKey: null };
         },
         async attempt() {
           return structuredClone(state);
@@ -1156,5 +1158,5 @@ test("28.1 approve while TOPIK and Bank are skipped: University application open
     { id: "T-passport", status: "completed" },
     { id: "T-ua", status: "current" },
   ]);
-  assert.equal(w.currentStage, "application");
+  assert.deepEqual(w.currentStage, { stage: "application", stageKey: null });
 });

@@ -350,6 +350,7 @@ beforeEach(() => {
     plan: sentPlan(),
     changePending: false,
     currentStage: "consultation",
+    currentStageKey: null,
   };
   tree = published();
   writes = [];
@@ -392,6 +393,7 @@ test("confirmPlan: copies the plan's selection into a new checklist and confirms
         version: 2,
         university: "Yonsei",
       },
+      stages: null,
       assignedBy: 42,
       assignmentReason: "plan_confirmed",
     },
@@ -446,10 +448,10 @@ test("confirmPlan: copies the plan's selection into a new checklist and confirms
   assert.deepEqual(passport?.prerequisites, needs("plan-confirmed"));
   assert.equal(passport?.stage, "documents");
   // Consultation is completed at copy time; passport is the first open required task.
-  assert.equal(rows.currentStage, "documents");
+  assert.deepEqual(rows.currentStage, { stage: "documents", stageKey: null });
 });
 
-test("confirmPlan: current stage is study when every required task is completed", async () => {
+test("confirmPlan: with no open required task the current stage is the last visible one (35.5)", async () => {
   // An optional open task doesn't hold the stage back.
   tree = {
     revision: 6,
@@ -459,7 +461,7 @@ test("confirmPlan: current stage is study when every required task is completed"
     ],
   };
   await mod.confirmPlan(input(), store);
-  assert.equal(writes[0].currentStage, "study");
+  assert.deepEqual(writes[0].currentStage, { stage: "documents", stageKey: null });
 });
 
 test("confirmPlan: a journey that already has a checklist assigns a replacement", async () => {
@@ -483,7 +485,7 @@ test("confirmPlan: a journey that already has a checklist assigns a replacement"
   );
   assert.equal(writes[0].checklist.assignmentReason, "plan_replacement");
   // Recomputed from the new checklist: no Documents task in this copy.
-  assert.equal(writes[0].currentStage, "application");
+  assert.deepEqual(writes[0].currentStage, { stage: "application", stageKey: null });
   assert.equal(writes[0].checklist.assignedBy, 7);
   assert.deepEqual(writes[0].confirm, {
     version: 2,
@@ -558,6 +560,7 @@ test("confirmPlan: refusals, each before any template read or write", async () =
       plan: sentPlan(),
       changePending: false,
       currentStage: "consultation",
+      currentStageKey: null,
     };
     order = [];
     arrange();
@@ -579,10 +582,101 @@ test("confirmPlan: a failed write rejects (the transaction rolls back) and a ret
   assert.equal((await mod.confirmPlan(input(), store)).ok, true);
 });
 
-test("confirmPlan: a corrupt published tree rejects before writing", async () => {
+test("confirmPlan: a corrupt published tree is TEMPLATE_INVALID before writing (35.5)", async () => {
   tree = { revision: 6, tasks: "nope" };
-  await assert.rejects(mod.confirmPlan(input(), store));
+  assert.deepEqual(await mod.confirmPlan(input(), store), { ok: false, code: "TEMPLATE_INVALID" });
+  // A task in a stage the list lacks, a duplicate stage, a staff stage without its title.
+  const bad = [
+    { ...staged(), tasks: [consultation, task("lang", [step("lang:a")], { stage: "stage-gone" })] },
+    { ...staged(), stages: [...staged().stages!, { key: "documents", custom: null }] },
+    { ...staged(), stages: staged().stages!.map((s) => (s.key === "stage-lang" ? { ...s, custom: null } : s)) },
+  ];
+  for (const t of bad) {
+    tree = t;
+    assert.deepEqual(await mod.confirmPlan(input(), store), { ok: false, code: "TEMPLATE_INVALID" });
+  }
   assert.equal(writes.length, 0);
+});
+
+// ---- 35.5: staff stages and the stage order ----
+
+/** Consultation, Visa moved before Documents, a staff stage after Documents holding a required task. */
+const STAFF_ORDER = ["consultation", "visa", "documents", "stage-lang", "application", "arrival", "study"];
+const staged = (): TemplateTree => ({
+  revision: 6,
+  stages: STAFF_ORDER.map((key) =>
+    key === "stage-lang"
+      ? { key, custom: { title: text("Language course"), icon: "book-open" as const } }
+      : { key, custom: null },
+  ),
+  tasks: [
+    consultation,
+    task("passport", [step("passport:upload")], { required: false }),
+    task("lang", [step("lang:class")], { stage: "stage-lang" }),
+    task("application", [step("submit")], { stage: "application" }),
+  ],
+});
+
+test("35.5 confirmPlan: writes the stages snapshot, copies stage_key with the host, and the current stage follows the order", async () => {
+  tree = staged();
+  await mod.confirmPlan(input(), store);
+  const rows = writes[0];
+  assert.deepEqual(
+    rows.checklist.stages,
+    STAFF_ORDER.map((key) =>
+      key === "stage-lang"
+        ? { key, title: text("Language course"), icon: "book-open" }
+        : { key, title: null, icon: null },
+    ),
+  );
+  const lang = rows.tasks.find((t) => t.taskKey === "lang");
+  assert.deepEqual([lang?.stage, lang?.stageKey], ["documents", "stage-lang"]);
+  const passport = rows.tasks.find((t) => t.taskKey === "passport");
+  assert.deepEqual([passport?.stage, passport?.stageKey], ["documents", null]);
+  // Passport is optional: the required Language course task holds the student in its stage.
+  assert.deepEqual(rows.currentStage, { stage: "documents", stageKey: "stage-lang" });
+});
+
+test("35.5 confirmPlan: a tree without stages writes a NULL snapshot and no stage_key", async () => {
+  await mod.confirmPlan(input(), store);
+  assert.equal(writes[0].checklist.stages, null);
+  assert.ok(writes[0].tasks.every((t) => t.stageKey === null));
+});
+
+test("35.5 confirmPlan: never back, by position in the new order", async () => {
+  if (state) {
+    state.activeChecklistId = "c0000000-0000-4000-8000-000000000001";
+    state.currentStage = "application";
+  }
+  tree = staged();
+  await mod.confirmPlan(input(), store);
+  // Application sits after the staff stage in the new order: the student stays there.
+  assert.deepEqual(writes[0].currentStage, { stage: "application", stageKey: null });
+});
+
+test("35.5 confirmPlan: a current staff stage the new order lacks counts at its host's position", async () => {
+  if (state) {
+    state.activeChecklistId = "c0000000-0000-4000-8000-000000000001";
+    state.currentStage = "visa";
+    state.currentStageKey = "stage-gone";
+  }
+  // Default order: Passport holds Documents open; stage-gone counts as its host, Visa, which is later.
+  tree = published();
+  await mod.confirmPlan(input(), store);
+  assert.deepEqual(writes[0].currentStage, { stage: "visa", stageKey: null });
+});
+
+test("35.5 confirmPlan: a current staff stage kept in the new order stays when the derived stage is earlier", async () => {
+  if (state) {
+    state.activeChecklistId = "c0000000-0000-4000-8000-000000000001";
+    state.currentStage = "documents";
+    state.currentStageKey = "stage-lang";
+  }
+  const t = staged();
+  t.tasks[1].required = true; // Passport (Documents) open and required: earlier than stage-lang.
+  tree = t;
+  await mod.confirmPlan(input(), store);
+  assert.deepEqual(writes[0].currentStage, { stage: "documents", stageKey: "stage-lang" });
 });
 
 // ---- 07.1 carry-over: submitted and completed steps of the previous checklist ----
@@ -824,7 +918,7 @@ test("confirmPlan: a replacement reads the previous checklist's steps and carrie
     writes[0].tasks.find((t) => t.taskKey === "passport")?.status,
     "completed",
   );
-  assert.equal(writes[0].currentStage, "application");
+  assert.deepEqual(writes[0].currentStage, { stage: "application", stageKey: null });
 });
 
 test("confirmPlan: a first confirm has nothing to carry", async () => {
@@ -1794,7 +1888,7 @@ test("28.1 confirmPlan: a replacement keeps a skipped TOPIK skipped (University 
   await mod.confirmPlan(input(), store);
   assert.equal(writes[0].tasks.find((t) => t.taskKey === "topik")?.status, "current");
   assert.equal(writes[0].tasks.find((t) => t.taskKey === "university-application")?.status, "current");
-  assert.equal(writes[0].currentStage, "application");
+  assert.deepEqual(writes[0].currentStage, { stage: "application", stageKey: null });
 });
 
 test("28.1 confirmPlan: the stage never moves back (an open Documents task on the new copy)", async () => {
@@ -1805,14 +1899,14 @@ test("28.1 confirmPlan: the stage never moves back (an open Documents task on th
   tree = topikGateTree();
   await mod.confirmPlan(input(), store);
   assert.equal(writes[0].tasks.find((t) => t.taskKey === "university-application")?.status, "locked");
-  assert.equal(writes[0].currentStage, "visa");
+  assert.deepEqual(writes[0].currentStage, { stage: "visa", stageKey: null });
 });
 
 test("28.1 confirmPlan: a first confirm still takes the derived stage", async () => {
   tree = topikGateTree();
   carryFacts = { ...sameProgramFacts, skipped: ["topik"] };
   await mod.confirmPlan(input(), store);
-  assert.equal(writes[0].currentStage, "documents");
+  assert.deepEqual(writes[0].currentStage, { stage: "documents", stageKey: null });
 });
 
 test("28.1 confirmPlan: a replacement that adds a required Documents task leaves the stage at Application", async () => {
@@ -1825,7 +1919,7 @@ test("28.1 confirmPlan: a replacement that adds a required Documents task leaves
   carriedSteps = [];
   await mod.confirmPlan(input(), store);
   assert.equal(writes[0].tasks.find((t) => t.taskKey === "passport")?.status, "current");
-  assert.equal(writes[0].currentStage, "application");
+  assert.deepEqual(writes[0].currentStage, { stage: "application", stageKey: null });
 });
 
 test("28.2: the plan-replacement Save re-check reads the latest report that is not removed", async () => {
