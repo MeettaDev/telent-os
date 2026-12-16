@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Small fix: the sidebar fits an 800 px-tall window
+
+- User: Staffs had to be scrolled to below 900 px. Group headings are tighter (8 px above, 2 px around the line), menu rows sit with no gap between them, the menu starts 8 px lower than before, and Notifications and Settings use the same 32 px rows as the menu (touch keeps 44 px). The profile block is unchanged. `AppSidebar.tsx`, `NotificationBell.tsx`.
+- Checked signed in (UAT admin, Today page, 1280 wide): every item fits with no scroll at 800 px tall in English and Myanmar (rows 32 px in both). 768 px still scrolls by 22 px. Not checked in dark mode (spacing only). Lint, typecheck, 2042 tests pass. No data changed.
+
 ## 2026-12-16 — 35.1 Template stages: student checklist page hides empty stages
 
 - `StudentChecklistView.tsx`: the stage tabs use `visibleStages(checklist.tasks)` and number by visible position; a hidden, unknown or missing `?stage=` opens the first stage with tasks. Checks: typecheck, lint, `npm test` 2042 pass; build passed on a clean copy. Signed in (read-only) on students 13 and 1286: six stages, English/Myanmar, light/dark, 1280/375.

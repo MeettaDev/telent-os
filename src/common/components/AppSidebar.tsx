@@ -168,20 +168,20 @@ function SidebarContent({
       </div>
       <nav
         aria-label={dictionary.sidebar.workspace}
-        className="mt-3 flex-1 overflow-y-auto"
+        className="mt-2 flex-1 overflow-y-auto"
       >
         {groups.map((group) => (
           <div
             key={group.title ?? "main"}
             role={group.title ? "group" : undefined}
             aria-label={group.title ? dictionary.sidebar.groups[group.title] : undefined}
-            className={cn("space-y-0.5", group.title && "mt-2.5", group.title && collapsed && "mx-2 border-t pt-2.5")}
+            className={cn(group.title && "mt-2", group.title && collapsed && "mx-2 border-t pt-2")}
           >
             {group.title && !collapsed && (
               <p
                 aria-hidden="true"
                 className={cn(
-                  "mx-[13px] mb-1 border-b pb-1 text-[11px] font-semibold leading-4 text-muted-foreground",
+                  "mx-[13px] mb-0.5 border-b pb-0.5 text-[11px] font-semibold leading-4 text-muted-foreground",
                   locale !== "my" && "uppercase tracking-wider",
                 )}
               >
@@ -249,7 +249,7 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      <div className="space-y-2 pt-3">
+      <div className="space-y-0.5 pt-2">
         <NotificationBell collapsed={collapsed} mobile={mobile} onNavigate={closeMobileSidebar} />
         <Link
           href="/settings"
@@ -258,7 +258,7 @@ function SidebarContent({
           aria-label={collapsed ? dictionary.sidebar.settings : undefined}
           title={collapsed ? dictionary.sidebar.settings : undefined}
           className={cn(
-            "flex min-h-9 items-center gap-2.5 rounded-full py-2 text-sm font-medium pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "flex min-h-8 items-center gap-2.5 rounded-full py-1.5 text-sm font-medium pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             "px-[13px]",
             pathname === "/settings"
               ? "bg-primary-tint font-semibold text-primary-hover"
