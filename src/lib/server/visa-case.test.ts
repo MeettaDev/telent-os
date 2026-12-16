@@ -163,6 +163,7 @@ test("builds the card: records with ids and staff notes, attempts, counts with r
     hasAttempt: false,
     handedInAt: null,
     latestAttempt: null,
+    send: null,
   });
   assert.deepEqual(c.steps.visaResult, { stepId: "s-res", status: "locked", result: null, resent: false });
   assert.deepEqual(c.paperOptions, [
@@ -272,4 +273,22 @@ test("resent: More documents, papers sent after it and decided; hidden while the
     }),
     false,
   );
+});
+
+// 36.2: the hand-in row's Send for student pill (sendBlock on embassy-submit's rules).
+test("embassySubmit.send: current with formats → the send block; no rules read, or not current → null", async () => {
+  const steps = (status: "current" | "completed") =>
+    facts().steps.map((x) => (x.key === "embassy-submit" ? { ...x, status } : x));
+  const embassyRules = { config: { formats: ["pdf"], maxFileBytes: 5000 }, content: { guidance: [{ en: "Receipt", mm: "ပြေစာ" }] } };
+  loaded = { student: true, facts: facts({ steps: steps("current"), embassyRules }) };
+  let r = await mod.getVisaCase(1111, deps());
+  assert.deepEqual(r.ok && r.case?.steps.embassySubmit?.send, {
+    stepId: "s-emb", formats: ["pdf"], maxBytes: 5000, minFiles: 1, maxFiles: 5, guidance: [{ en: "Receipt", mm: "ပြေစာ" }],
+  });
+  loaded = { student: true, facts: facts({ steps: steps("completed"), embassyRules }) };
+  r = await mod.getVisaCase(1111, deps());
+  assert.equal(r.ok && r.case?.steps.embassySubmit?.send, null);
+  loaded = { student: true, facts: facts({ steps: steps("current"), embassyRules: null }) };
+  r = await mod.getVisaCase(1111, deps());
+  assert.equal(r.ok && r.case?.steps.embassySubmit?.send, null);
 });

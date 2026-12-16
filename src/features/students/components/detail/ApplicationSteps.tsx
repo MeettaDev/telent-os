@@ -11,6 +11,8 @@ import { applicationBadge, applicationRows, type ButtonId, type CardBadge, type 
 import { useApplication } from "./useApplication";
 import { EarlierApplications } from "./EarlierApplications";
 import { localized } from "@/features/task-templates/labels";
+import { UploadDialog } from "@/features/students/components/long-term/UploadDialog";
+import type { SendBlock } from "@/lib/server/staff-upload-steps";
 
 const badgeVariant = {
   locked: "secondary",
@@ -55,6 +57,8 @@ export function ApplicationSteps({
   const { data, isPending, isError } = useApplication(studentId, on);
   const student = useStudent(on ? studentId : null).data;
   const [sheet, setSheet] = useState<SheetState | null>(null);
+  // 36.2: the send block read at click; the dialog keeps it.
+  const [sending, setSending] = useState<SendBlock | null>(null);
   if (!on) return null;
   if (isPending)
     return (
@@ -84,6 +88,7 @@ export function ApplicationSteps({
       const title = row.step ? localized(row.step.title, locale) : "";
       return setSheet({ type: "history", title, records: row.records, opener });
     }
+    if (id === "sendForStudent") return setSending(task.send?.tuitionReceipt ?? null);
     const target = sheetOf[id];
     if (!target || !row.step) return;
     setSheet({
@@ -125,6 +130,17 @@ export function ApplicationSteps({
           onHistory={(title, records, opener) => setSheet({ type: "history", title, records, opener })}
         />
       </CardContent>
+      {sending && (
+        <UploadDialog
+          kind="send"
+          studentId={studentId}
+          studentName={student?.name ?? ""}
+          stepKey="tuition-receipt"
+          document="tuitionReceipt"
+          send={sending}
+          onClose={() => setSending(null)}
+        />
+      )}
       <ApplicationSheets
         studentId={studentId}
         studentName={student?.name ?? ""}

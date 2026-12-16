@@ -20,6 +20,7 @@ import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
 import { heldAllowed, retakeRefusal, type RetakeKey } from "./long-term-entries";
 import { readUploadTarget } from "./long-term-uploads";
+import { uploadFileRules } from "./staff-upload-steps";
 import { checklistTopikTarget } from "./step-records";
 import { currentRegistrations } from "./topik-current-registrations";
 import { pastExamsOf, type PastExamFact } from "./topik-past-exams";
@@ -62,6 +63,8 @@ export type LongTermFacts = {
     /** Attempts on the active checklist's topik:upload / topik:register (the Retake and held rules). */
     uploadAttempts: number;
     registerAttempts: number;
+    /** 36.2: topik:register's id and config (the slip's file rules); absent or null without the step. */
+    registerRules?: { stepId: string; config: unknown } | null;
   };
   bank: null | {
     target: BankTarget | null;
@@ -210,8 +213,27 @@ async function buildTopik(t: TopikFacts, today: string, sign: Sign): Promise<Non
     currentRegistrationId: t.currentRegistrationId,
     currentScoreId: t.currentScoreId,
     upload: t.upload,
+    registerSlip: registerSlipOf(t),
     ...eligibility(t),
   };
+}
+
+/**
+ * 36.2: the Register / Change session dialog's optional slip: Register current (or locked only because
+ * Study is current: the first Register), or the 28.2 fix window
+ * (Register completed, Test not completed, no certificate held in the cycle), with a type the step allows.
+ * Display only; recordTopikStudent re-checks under the lock.
+ */
+function registerSlipOf(t: TopikFacts) {
+  const status = (key: string) => t.steps.find((s) => s.key === key)?.status ?? "locked";
+  const register = status("topik:register");
+  // The first Register: locked only because Study is current (the staff Register marks Study done).
+  const first = register === "locked" && status("topik:study") === "current";
+  const fix = register === "completed" && status("topik:test") !== "completed" && !t.heldInCycle;
+  if (!t.registerRules || !(register === "current" || first || fix)) return null;
+  const rules = uploadFileRules(t.registerRules.config);
+  if (rules.formats.length === 0) return null;
+  return { stepId: t.registerRules.stepId, formats: rules.formats, maxBytes: rules.maxFileBytes, minFiles: rules.minimumFiles, maxFiles: rules.maxFiles };
 }
 
 // --- SQL reader ------------------------------------------------------------------------------------
@@ -333,6 +355,16 @@ const stepFact = (s: StepRow): StepFact => {
   };
 };
 
+/** 36.2: the active checklist's topik:register id and config, or null. */
+async function registerRulesOf(run: RunSql, checklistId: string) {
+  const [row] = await run(sql`
+    SELECT s.id::text AS "stepId", s.config
+    FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id AND t.task_key = 'topik'
+      JOIN task_steps s ON s.task_id = t.id AND s.step_key = 'topik:register'
+    WHERE ct.checklist_id = ${checklistId}::uuid`);
+  return row ? z.object({ stepId: z.string(), config: z.unknown() }).parse(row) : null;
+}
+
 async function topikFacts(run: RunSql, journeyId: string, checklistId: string, steps: StepRow[]): Promise<TopikFacts> {
   // Registrations across the journey's checklists by step key. The slip is the submission named by the
   // record on that same register step, and its files are this journey's only.
@@ -398,6 +430,7 @@ async function topikFacts(run: RunSql, journeyId: string, checklistId: string, s
     })),
     certificateStatus: steps.find((s) => s.key === "topik:upload")?.status ?? null,
     upload: await uploadOf(run, checklistId, "topik:upload"),
+    registerRules: await registerRulesOf(run, checklistId),
     ...(await attemptCounts(run, checklistId)),
   };
 }

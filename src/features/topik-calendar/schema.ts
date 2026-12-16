@@ -145,8 +145,18 @@ export const recordTopikStudentInputSchema = z
     totalScore: totalScore.nullish().transform((v) => v ?? null),
     requestId: z.uuid().transform((id) => id.toLowerCase()),
     expectedLatestId: z.uuid().nullable(),
+    /** 36.2: the Register step id the TOPIK page read (registerSlip.stepId); the calendar dialog omits it. */
+    expectedStepId: z.uuid().transform((id) => id.toLowerCase()).optional(),
+    /** 36.2: the optional registration slip, staged on topik:register (1..5 distinct files); needs expectedStepId. */
+    files: z
+      .array(z.uuid().transform((id) => id.toLowerCase()))
+      .min(1)
+      .max(5)
+      .refine((fs) => new Set(fs).size === fs.length)
+      .optional(),
   })
-  .refine((v) => v.level !== null || v.totalScore === null, { path: ["totalScore"], message: "totalScore needs a level" });
+  .refine((v) => v.level !== null || v.totalScore === null, { path: ["totalScore"], message: "totalScore needs a level" })
+  .refine((v) => !v.files || v.expectedStepId !== undefined, { path: ["expectedStepId"], message: "a slip needs expectedStepId" });
 export type RecordTopikStudentInput = z.input<typeof recordTopikStudentInputSchema>;
 
 /** Enter result: her level (and optional total) for the current-cycle registration. */
@@ -172,6 +182,8 @@ export const topikStudentErrors = [
   "NOT_YET_OPEN",
   // 16.1: the student's account is closed (copy: errors.studentDeactivated).
   "STUDENT_DEACTIVATED",
+  // 36.2: a slip file that is not this staff member's upload on topik:register.
+  "FILE_NOT_OWNED",
 ] as const;
 export type TopikStudentError = (typeof topikStudentErrors)[number];
 export type TopikStudentResult =

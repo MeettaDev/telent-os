@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applicationBadge, applicationRows } from "./application-rows";
+import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import type { ApplicationRecord, ApplicationCase, StepStatus } from "./application-types";
 
 const stepOf: Record<string, ApplicationRecord["stepKey"]> = {
@@ -18,6 +19,7 @@ function make(status: Record<string, StepStatus>, records: ApplicationRecord[] =
     steps: keys.map((key) => ({ id: key, key, parentKey: null, status: status[key] ?? "locked", title: { en: key, mm: key } })),
     records,
     attempts: { selfIntroduction: null, studyPlan: null, tuitionReceipt: null },
+    send: { tuitionReceipt: null },
     practice: { bookings: [], open: null }, visaStarted: false, pendingReplacementPlan: null, earlierApplications: [], ...over,
   };
 }
@@ -67,4 +69,19 @@ test("Change result hides once the receipt step started, even without an attempt
   const t = make({ "application-result": "completed", "tuition-receipt": "submitted" }, [rec("application_result", {}, "accepted")]);
   t.steps.push({ id: "r", key: "tuition-receipt", parentKey: "acceptance-tuition", status: "submitted", title: { en: "r", mm: "r" } });
   assert.deepEqual(ids(t, 3), ["changeResult!", "history"]);
+});
+
+const sendBlock: SendBlock = { stepId: "r1", formats: ["image", "pdf"], maxBytes: 10_000_000, minFiles: 1, maxFiles: 5, guidance: [] };
+
+test("36.2: Send for student sits in the tuition row whenever the receipt step is current, before an invoice too", () => {
+  const accepted = rec("application_result", {}, "accepted");
+  const before = make({ "application-result": "completed", "acceptance-tuition": "current" }, [accepted], { send: { tuitionReceipt: sendBlock } });
+  assert.deepEqual(ids(before, 4), ["sendForStudent"]);
+  const invoiced = make({ "acceptance-tuition": "current" }, [accepted, rec("tuition_invoice", { amountMinor: 100, currency: "KRW", payBy: "2026-12-20" })], { send: { tuitionReceipt: sendBlock } });
+  assert.deepEqual(ids(invoiced, 4), ["changeInvoice", "recordCertificate!", "sendForStudent", "history"]);
+});
+
+test("36.2: no Send for student while the server gives no send block (locked, sent, completed)", () => {
+  const t = make({ "acceptance-tuition": "current" }, [rec("application_result", {}, "accepted")]);
+  assert.deepEqual(ids(t, 4), []);
 });

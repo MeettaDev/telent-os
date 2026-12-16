@@ -238,7 +238,7 @@ test("09.4 error keys are topikCalendar.students.errors.<CODE>", async () => {
   const { topikStudentErrorKey, topikStudentErrors } = await import("./schema");
   assert.equal(topikStudentErrorKey("STALE"), "topikCalendar.students.errors.STALE");
   assert.equal(topikStudentErrorKey("NOT_YET_OPEN"), "topikCalendar.students.errors.NOT_YET_OPEN");
-  assert.equal(topikStudentErrors.length, 11);
+  assert.equal(topikStudentErrors.length, 12);
 });
 
 test("09.5 delete: an unchosen session (any status) is removed and logged with ids only; twice → NOT_FOUND", async () => {

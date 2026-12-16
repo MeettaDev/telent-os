@@ -35,6 +35,10 @@ import { recordInTx, sqlStepRecordTx, type JourneyStage, type RecordCode, type R
 import { like } from "./students";
 import { assertStudentActive, isStudentDeactivated } from "./student-active";
 import { currentRegistrations } from "./topik-current-registrations";
+import { sqlUploadTx } from "./long-term-uploads";
+import { insertStaffSent, staffSentRow, type SendTx } from "./send-for-student";
+import { uploadFileRules } from "./staff-upload-steps";
+import { afterPush, storedForPush, type StudentPush } from "./student-push";
 
 // TOPIK calendar (09.1, feature doc 09 "09.1 TOPIK calendar page"): staff add, edit, retire and
 // restore topik_sessions. Every staff member edits (area 17 rule). 09.5: delete only a session no
@@ -288,7 +292,11 @@ export type TopikSessionActions = ReturnType<typeof createTopikSessionActions>;
 // after the locks, and each record goes through the 09.0 core (recordInTx) with a fixed kind, so it
 // settles before the next one (Score is open when topik_score is written).
 
-export type TopikStepRow = { id: string; key: string; status: WorkflowStatus };
+export type TopikStepRow = {
+  id: string; key: string; status: WorkflowStatus;
+  /** 36.2: topik:register's config (the slip's file rules); other steps leave it out. */
+  config?: unknown;
+};
 export type LockedTopikSession = {
   id: string;
   label: string | null;
@@ -313,7 +321,10 @@ export type TopikStaffTx = StepRecordTx & {
   /** The session row, read FOR SHARE (a racing date edit waits, then DATES_LOCKED). */
   sessionForShare(id: string): Promise<LockedTopikSession | null>;
 };
-export type TopikStaffStore = { transact<T>(fn: (tx: TopikStaffTx) => Promise<T>): Promise<T> };
+/** 36.2: Record student's transaction also writes the optional slip (files, attempt, staff_sent). */
+export type TopikStudentTx = TopikStaffTx &
+  Pick<SendTx, "lockFiles" | "insertAttempt" | "attemptByRequest" | "notifySent" | "sentNotification">;
+export type TopikStaffStore = { transact<T>(fn: (tx: TopikStudentTx) => Promise<T>): Promise<T> };
 
 const TOPIK_STEP_KEYS = ["topik:study", "topik:register", "topik:test", "topik:score", "topik:upload"] as const;
 type TopikSteps = Record<"study" | "register" | "test" | "score" | "upload", TopikStepRow>;
@@ -363,14 +374,20 @@ export function createTopikStudentActions(deps: {
   log: (line: string) => void;
   /** Asia/Yangon YYYY-MM-DD (server clock). */
   today: () => string;
+  /** 36.2: the staff_sent push after the commit (a slip). */
+  push?: (p: StudentPush) => void;
 }) {
+  const push = deps.push ?? afterPush;
+  /** 36.2: per call, the staff_sent row to push once the transaction committed. */
+  type Sink = { push: { studentId: number; notificationId: string } | null };
   /** Locks the journey, finds the TOPIK steps, replays a seen requestId, then runs `body`. */
   async function inJourney(
     studentId: number,
     requestId: string,
     userId: number,
-    want: { sessionId: string | null; level: number | null; totalScore: number | null },
-    body: (tx: TopikStaffTx, journeyId: string, checklistId: string, steps: TopikSteps) => Promise<TopikStudentResult>,
+    want: { sessionId: string | null; level: number | null; totalScore: number | null; files?: string[] },
+    sink: Sink,
+    body: (tx: TopikStudentTx, journeyId: string, checklistId: string, steps: TopikSteps) => Promise<TopikStudentResult>,
   ): Promise<TopikStudentResult> {
     try {
       return await deps.store.transact(async (tx) => {
@@ -391,7 +408,17 @@ export function createTopikStudentActions(deps: {
             (want.level === null
               ? !scored
               : !!scored && isDeepStrictEqual(scored.details, scoreDetails(want.level, want.totalScore)));
-          return same ? { ok: true, replayed: true } : { ok: false, error: "REQUEST_REUSED" };
+          if (!same) return { ok: false, error: "REQUEST_REUSED" };
+          // 36.2: a slip replays only with the same files by the same staff; a call without files never replays one with files.
+          const slip = await tx.attemptByRequest(register.id, requestId);
+          const files = want.files ?? [];
+          if ((slip === null) !== (files.length === 0)) return { ok: false, error: "REQUEST_REUSED" };
+          if (slip) {
+            const sameFiles = slip.fileKeys.map((k) => k.split(":")[0]).sort().join() === [...files].sort().join();
+            if (slip.submittedBy !== userId || !sameFiles) return { ok: false, error: "REQUEST_REUSED" };
+            sink.push = await storedForPush(() => tx.sentNotification(slip.id));
+          }
+          return { ok: true, replayed: true };
         }
         return body(tx, journey.journeyId, journey.activeChecklistId, { study, register, test, score, upload });
       });
@@ -440,7 +467,10 @@ export function createTopikStudentActions(deps: {
       if (!parsed.success) return { ok: false, error: "INVALID" };
       const v = parsed.data;
       const today = deps.today();
-      return inJourney(v.studentId, v.requestId, userId, v, async (tx, journeyId, checklistId, steps) => {
+      const sink: Sink = { push: null };
+      const result = await inJourney(v.studentId, v.requestId, userId, v, sink, async (tx, journeyId, checklistId, steps) => {
+        // 36.2: the Register step the dialog read (a plan re-confirmed meanwhile has a new copy).
+        if (v.expectedStepId !== undefined && v.expectedStepId !== steps.register.id.toLowerCase()) return { ok: false, error: "STALE" };
         const session = await tx.sessionForShare(v.sessionId);
         if (!session) return { ok: false, error: "SESSION_NOT_AVAILABLE" };
         const cycle = await cycleOf(tx, journeyId);
@@ -462,17 +492,48 @@ export function createTopikStudentActions(deps: {
         if (v.level !== null && today < session.testDate)
           return { ok: false, error: "NOT_YET_OPEN", opensOn: session.testDate };
 
+        // 36.2 slip: Register current or the fix window (above), re-checked here under the lock; then
+        // this staff member's own files on Register and the step's rules, before anything is written.
+        let slip: { files: string[] } | null = null;
+        if (v.files) {
+          // Register current, or locked only because Study is current (marked done below), or the fix window.
+          const first = steps.register.status === "locked" && steps.study.status === "current";
+          if (steps.register.status !== "current" && !first && !fix) return { ok: false, error: "STEP_NOT_OPEN" };
+          const files = await tx.lockFiles({ journeyId, stepId: steps.register.id, staffId: userId }, v.files);
+          if (files.length !== v.files.length) return { ok: false, error: "FILE_NOT_OWNED" };
+          const rules = uploadFileRules(steps.register.config);
+          if (v.files.length < rules.minimumFiles) return { ok: false, error: "INVALID" };
+          if (files.some((f) => !rules.mimeTypes.includes(f.mimeType) || f.sizeBytes > rules.maxFileBytes))
+            return { ok: false, error: "INVALID" };
+          slip = { files: v.files };
+        }
+
+        // The slip's task, read before any write: a refusal returns with nothing written.
+        const registerTask = slip ? (await tx.step(journeyId, steps.register.id))?.taskId : null;
+        if (slip && !registerTask) return { ok: false, error: "NOT_FOUND" };
+
         const write = writer(tx, journeyId, v.studentId, v.requestId, userId);
         // Q28: the staff add also marks Study done.
         if (steps.study.status !== "completed") await write(steps.study, "topik_study", { state: "done" });
-        await write(steps.register, "topik_registration", { sessionId: v.sessionId });
+        // The attempt first (no settle), then the record naming only that attempt (it completes Register).
+        const attemptId = slip && registerTask
+          ? await tx.insertAttempt({
+              taskId: registerTask, stepId: steps.register.id, journeyId, requestId: v.requestId, staffId: userId,
+              files: slip.files.map((fileId) => ({ fileId, paperId: null })),
+            })
+          : null;
+        await write(steps.register, "topik_registration", attemptId ? { sessionId: v.sessionId, submissionId: attemptId } : { sessionId: v.sessionId });
         if (v.level !== null) {
           await write(steps.test, "topik_test", {});
           await writeScore(tx, write, checklistId, steps.score, v.level, v.totalScore);
         }
-        deps.log(`topik_student.record actor=${userId} journey=${journeyId} session=${v.sessionId}`);
+        if (attemptId && (await tx.notifySent(attemptId, userId))) sink.push = await tx.sentNotification(attemptId);
+        deps.log(`topik_student.record actor=${userId} journey=${journeyId} session=${v.sessionId}${attemptId ? ` attempt=${attemptId}` : ""}`);
         return { ok: true, replayed: false };
       });
+      // After the commit (a refusal or rollback leaves nothing to push).
+      if (result.ok && sink.push) push({ ...sink.push, actorId: userId });
+      return result;
     },
 
     async recordTopikResult(input: RecordTopikResultInput): Promise<TopikStudentResult> {
@@ -482,7 +543,7 @@ export function createTopikStudentActions(deps: {
       const v = parsed.data;
       const today = deps.today();
       const want = { sessionId: null, level: v.level, totalScore: v.totalScore };
-      return inJourney(v.studentId, v.requestId, userId, want, async (tx, journeyId, checklistId, steps) => {
+      return inJourney(v.studentId, v.requestId, userId, want, { push: null }, async (tx, journeyId, checklistId, steps) => {
         const cycle = await cycleOf(tx, journeyId);
         const sessionId = sessionIdOf(cycle.registration);
         if (cycle.held || !sessionId || steps.register.status !== "completed")
@@ -524,9 +585,16 @@ const lockedSessionSchema = z.object({
   retired: z.boolean(),
 });
 
-export function sqlTopikStaffTx(run: RunSql): TopikStaffTx {
+export function sqlTopikStaffTx(run: RunSql): TopikStudentTx {
+  // 36.2: the slip's file, attempt and staff_sent SQL (shared with the staff uploads and sends).
+  const upload = sqlUploadTx(run);
   return {
     ...sqlStepRecordTx(run),
+    lockFiles: upload.lockFiles,
+    insertAttempt: upload.insertAttempt,
+    attemptByRequest: upload.attemptByRequest,
+    notifySent: (attemptId, actorId) => insertStaffSent(upload, run, attemptId, actorId),
+    sentNotification: (attemptId) => staffSentRow(run, attemptId),
     async lockStudentJourney(studentId) {
       await run(sql`SELECT set_config('lock_timeout', '5s', true) AS lock_timeout`);
       const [locked] = await run(sql`
@@ -562,7 +630,8 @@ export function sqlTopikStaffTx(run: RunSql): TopikStaffTx {
     },
     async topikSteps(checklistId) {
       const rows = await run(sql`
-        SELECT s.id::text, s.step_key AS key, s.status::text AS status
+        SELECT s.id::text, s.step_key AS key, s.status::text AS status,
+          CASE WHEN s.step_key = 'topik:register' THEN s.config END AS config
         FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id AND t.task_key = 'topik'
           JOIN task_steps s ON s.task_id = t.id
         WHERE ct.checklist_id = ${checklistId}::uuid AND s.step_key = ANY(${[...TOPIK_STEP_KEYS]}::text[])`);
@@ -571,6 +640,7 @@ export function sqlTopikStaffTx(run: RunSql): TopikStaffTx {
           id: z.string(),
           key: z.string(),
           status: z.enum(["locked", "current", "submitted", "changes_requested", "completed"]),
+          config: z.unknown().optional(),
         }))
         .parse(rows);
     },

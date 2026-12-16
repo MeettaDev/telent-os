@@ -2,6 +2,15 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 36.2 Send for student on complete-on-send steps (admin)
+
+- `sendForStudent` (`src/lib/server/send-for-student.ts`, action in `students/send-actions.ts`): staff send the tuition receipt, Embassy hand-in, flight ticket, dorm contract and ARC for a student. Only the six `staffSendStep` pairs; the step must be current; the attempt stays `submitted` with staff as sender, the step completes through `settleStep` (unlocks, roll-up, stage columns), one `staff_sent` notification row plus a push after the commit; replay by request id, `STALE` on a changed step, files locked to the staff member and step. `createStaffUpload` stages files on send steps only while current (TOPIK Register also when Study is current, or in the fix window). `uploadForStudent` never reaches a send step.
+- TOPIK: the Register / Change session dialog takes an optional registration slip (`topik.registerSlip`); `recordTopikStudent` writes the slip as a staff attempt and the registration's `submissionId`, then `staff_sent`. `expectedStepId` alone is a `STALE` guard; the calendar's Record student is unchanged.
+- Screens: "Send for student" pill on the tuition row (also before an invoice), the Visa hand-in row and the Arrival ticket, dorm and ARC rows (only with no attempt; hidden on read-only students); one send dialog (`UploadDialog` kind `send`, new `FileSlots`) with the step's guidance and, for the ARC, "Arrival is complete. The student moves to Study once every earlier task is done." Myanmar `sendForStudent.*` text is English for now.
+- Data: `staff_sent` added to `notifications_event_code`; the 24 arrival copies got image+pdf formats; the master got them through template revision 9 (the user published it). SQL text in meetta-v3 `docs/sql/36.2*`.
+- Checks: typecheck, lint, tests and build on a clean copy of HEAD plus these files; rolled-back DB tests (send-for-student 10, long-term-uploads 13, long-term-goals 7, arrival-case 2, application-steps 2) on UAT Student 4. Reviews: security and edge-cases found nothing blocking; their notes are fixed. The dialogs are seen in the area UAT (no student had an open send step). `topik-sessions.db.test.ts` "09.4 staff add" fails on 28.2 code already in HEAD (roadmap follow-up).
+- Next: 36.3.
+
 ## 2026-12-16 — 35 Template stages: acceptance and retro
 
 - Accepted by the user 2026-12-16 after UAT (checks 1–5 pass; admin fixes and built-in stage icons in telent-os `0658bd8`). iOS seen on a default six-stage student only; a staff stage on iOS was skipped. UAT Student 4's stage seed restored (stages and stage_key back to NULL).

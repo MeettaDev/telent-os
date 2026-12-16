@@ -6,6 +6,7 @@ import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { defaultR2, viewLink, type R2Reader } from "./r2";
 import { runDb, type RunSql } from "./sql";
+import { sendBlock, type SendBlock } from "./staff-upload-steps";
 import { sqlApplicationTx } from "./application-records";
 import { applicationStartSql, sameApplicationRun } from "./step-records";
 import { fillPlaceholders } from "./student-checklist";
@@ -63,6 +64,8 @@ export type ApplicationCase = {
   steps: { id: string; key: string; parentKey: string | null; status: WorkflowStatus; title: Text }[];
   records: AppRecord[];
   attempts: { selfIntroduction: Attempt | null; studyPlan: Attempt | null; tuitionReceipt: (Attempt & { files: FileLink[] }) | null };
+  /** 36.2: the tuition row's Send for student pill (null: hidden). */
+  send: { tuitionReceipt: SendBlock | null };
   practice: { bookings: Practice[]; open: Practice | null };
   visaStarted: boolean;
   pendingReplacementPlan: { version: number } | null;
@@ -95,6 +98,9 @@ const stepRow = z.object({
   checklistId: z.string(),
   taskId: z.string(),
   taskStatus: status,
+  /** 36.2: the step's config and content (the send block). */
+  config: z.unknown().optional(),
+  content: z.unknown().optional(),
 });
 const recordRow = z.object({
   id: z.string(),
@@ -210,7 +216,9 @@ export function sqlApplicationReader(run: RunSql): ApplicationReader {
         await run(sql`
           SELECT s.id::text, s.step_key AS key, p.step_key AS "parentKey", s.status::text AS status,
             s.content->'title' AS title, ct.checklist_id::text AS "checklistId", t.id::text AS "taskId",
-            t.status::text AS "taskStatus"
+            t.status::text AS "taskStatus",
+            CASE WHEN s.step_key = 'tuition-receipt' THEN s.config END AS config,
+            CASE WHEN s.step_key = 'tuition-receipt' THEN s.content END AS content
           FROM student_checklists c
             JOIN student_checklist_tasks ct ON ct.checklist_id = c.id
             JOIN tasks t ON t.id = ct.task_id AND t.task_key = ${TASK}
@@ -313,6 +321,7 @@ export async function buildApplication(f: ApplicationFacts, sign: Sign): Promise
     return a ? { id: a.id, attempt: a.attempt, status: a.status, submittedAt: a.submittedAt } : null;
   };
   const receipt = attemptOf("tuition-receipt");
+  const receiptStep = activeSteps.find((s) => s.key === "tuition-receipt");
 
   return {
     task: { id: activeSteps[0].taskId, status: activeSteps[0].taskStatus },
@@ -328,6 +337,11 @@ export async function buildApplication(f: ApplicationFacts, sign: Sign): Promise
       selfIntroduction: attemptOf("self-introduction"),
       studyPlan: attemptOf("study-plan"),
       tuitionReceipt: receipt && { ...receipt, files: await linksOf(receipt.id) },
+    },
+    send: {
+      tuitionReceipt: receiptStep
+        ? sendBlock({ stepId: receiptStep.id, status: receiptStep.status, config: receiptStep.config, content: receiptStep.content })
+        : null,
     },
     practice: { bookings: f.practice, open: f.openPractice },
     visaStarted: f.visaStarted,

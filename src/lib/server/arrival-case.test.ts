@@ -93,11 +93,11 @@ test("builds the card: steps with dates, attempts for View, itinerary with staff
       taskId: "t-arr",
       taskStatus: "current",
       steps: {
-        bookFlight: { stepId: "s-book", status: "completed", completedAt: "2027-02-25T04:10:00.000Z", documentId: "arrival-ticket", latestAttempt: attempt },
+        bookFlight: { stepId: "s-book", status: "completed", completedAt: "2027-02-25T04:10:00.000Z", documentId: "arrival-ticket", latestAttempt: attempt, send: null },
         beforeFlight: { stepId: "s-before", status: "completed", completedAt: "2027-03-01T16:00:00.000Z" },
         confirmArrival: { stepId: "s-arr", status: "completed", completedAt: "2027-03-02T14:30:00.000Z" },
-        schoolCheckIn: { stepId: "s-school", status: "current", completedAt: null, documentId: "arrival-contract", latestAttempt: null },
-        alienRegistration: { stepId: "s-arc", status: "locked", completedAt: null, documentId: "arrival-arc", latestAttempt: null },
+        schoolCheckIn: { stepId: "s-school", status: "current", completedAt: null, documentId: "arrival-contract", latestAttempt: null, send: null },
+        alienRegistration: { stepId: "s-arc", status: "locked", completedAt: null, documentId: "arrival-arc", latestAttempt: null, send: null },
       },
       itinerary: {
         id: "rec-2",
@@ -149,4 +149,23 @@ test("latestAttempt only while its step is submitted or completed (a reopened or
     assert.ok(r.ok && r.case);
     assert.deepEqual(r.case.steps.bookFlight?.latestAttempt, shown ? attempt : null, status);
   }
+});
+
+// 36.2: the Send for student pill on the three upload rows (sendBlock: current with an allowed type).
+test("send: a current upload step with formats gets the send block; no formats (before the data fix) or not current: null", async () => {
+  const config = { formats: ["image", "pdf"], maxFileBytes: 10485760, minimumFiles: 1, reviewScope: "attempt" };
+  const f = facts();
+  f.steps = f.steps.map((s) =>
+    s.key === "school-check-in" ? { ...s, config, content: { guidance: [{ en: "Signed pages", mm: "" }] } }
+    : s.key === "alien-registration" ? { ...s, status: "current", config: {} }
+    : s.key === "book-flight" ? { ...s, config } : s);
+  loaded = { student: true, facts: f };
+  const r = await mod.getArrivalCase(1111, deps());
+  assert.ok(r.ok && r.case);
+  assert.deepEqual(r.case.steps.schoolCheckIn?.send, {
+    stepId: "s-school", formats: ["image", "pdf"], maxBytes: 10485760, minFiles: 1, maxFiles: 5,
+    guidance: [{ en: "Signed pages", mm: "Signed pages" }],
+  });
+  assert.equal(r.case.steps.alienRegistration?.send, null, "current with no formats");
+  assert.equal(r.case.steps.bookFlight?.send, null, "completed");
 });

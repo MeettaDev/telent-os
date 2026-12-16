@@ -5,6 +5,7 @@ import { recordSchemas, type RecordInput } from "@/shared/steps/record-kinds";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
+import { sendBlock, type SendBlock } from "./staff-upload-steps";
 import { latestRecord, readChecklist, sqlStepRecordTx, type RecordRow } from "./step-records";
 import {
   deriveVisa,
@@ -46,6 +47,8 @@ export type VisaCaseFacts = {
   tbAttempt: AttemptSummary | null;
   /** Latest attempt on embassy-submit; any attempt means LOCKED_AFTER_HAND_IN. */
   embassyAttempt: AttemptSummary | null;
+  /** 36.2: embassy-submit's config and content (the send block); absent or null: none read. */
+  embassyRules?: { config: unknown; content: unknown } | null;
   /** visa-papers task_papers (config raw: title, order, owner rule). */
   papers: { code: string; requirement: string; config: unknown }[];
   paperAttempts: VisaAttempt[];
@@ -92,6 +95,8 @@ export type VisaCase = {
           hasAttempt: boolean;
           handedInAt: string | null;
           latestAttempt: AttemptSummary | null;
+          /** 36.2: the Send for student pill (null: hidden). */
+          send: SendBlock | null;
         })
       | null;
     visaResult:
@@ -227,11 +232,19 @@ export function buildVisaCase(f: VisaCaseFacts): VisaCase | null {
         hasAttempt: f.embassyAttempt !== null,
         handedInAt: f.embassyAttempt?.submittedAt ?? null,
         latestAttempt: f.embassyAttempt,
+        send: f.embassyRules ? sendBlock({ stepId: embassy.stepId, status: embassy.status, ...f.embassyRules }) : null,
       },
       visaResult: result && { ...result, result: shownResult, resent },
     },
     paperOptions: paperOptionsOf(f.papers),
   };
+}
+
+/** 36.2: a step's config and content (the send block), or null. */
+async function stepRulesOf(run: RunSql, stepId: string | undefined) {
+  if (!stepId) return null;
+  const [row] = await run(sql`SELECT s.config, s.content FROM task_steps s WHERE s.id = ${stepId}::uuid`);
+  return row ? z.object({ config: z.unknown(), content: z.unknown() }).parse(row) : null;
 }
 
 // --- the SQL reader ------------------------------------------------------------------------------
@@ -307,6 +320,7 @@ export function sqlVisaCaseReader(run: RunSql): VisaCaseReader {
           result,
           tbAttempt,
           embassyAttempt,
+          embassyRules: await stepRulesOf(run, idOf("embassy-submit")),
           papers,
           paperAttempts,
           // Needs the attempts: reuse sources and issue dates of the papers they hold.

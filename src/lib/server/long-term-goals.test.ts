@@ -362,3 +362,25 @@ test("canRetake / canHold by the server's predicates, across cycles", async () =
   assert.equal((await goalsOf({ ...study, registerAttempts: 0 }))?.canHold, true);
   assert.equal((await goalsOf({ ...study, registerAttempts: 1 }))?.canHold, false);
 });
+
+// 36.2: the Register / Change session dialog's optional slip (topik.registerSlip).
+test("36.2 registerSlip: Register current, or the fix window (Register completed, Test not completed, not held); rules with a type", async () => {
+  const base = facts().topik;
+  assert.ok(base);
+  const registerRules = { stepId: "reg-1", config: { formats: ["image", "pdf"], maxFileBytes: 5_000_000, minimumFiles: 1 } };
+  const slipOf = async (topik: typeof base) =>
+    (await mod.getLongTermGoals(13, deps({ read: async () => facts({ topik }) }).deps))?.topik?.registerSlip;
+  const withStatus = (register: string, test: string) =>
+    base.steps.map((s) => (s.key === "topik:register" ? { ...s, status: register } : s.key === "topik:test" ? { ...s, status: test } : s)) as typeof base.steps;
+  const slip = { stepId: "reg-1", formats: ["image", "pdf"], maxBytes: 5_000_000, minFiles: 1, maxFiles: 5 };
+  assert.deepEqual(await slipOf({ ...base, registerRules, steps: withStatus("current", "locked") }), slip);
+  assert.deepEqual(await slipOf({ ...base, registerRules, steps: withStatus("completed", "current") }), slip, "fix window");
+  assert.equal(await slipOf({ ...base, registerRules, steps: withStatus("completed", "completed") }), null, "test done");
+  assert.equal(await slipOf({ ...base, registerRules, heldInCycle: true, steps: withStatus("completed", "current") }), null, "held");
+  const studyAt = (study: string) =>
+    withStatus("locked", "locked").map((s) => (s.key === "topik:study" ? { ...s, status: study } : s)) as typeof base.steps;
+  assert.deepEqual(await slipOf({ ...base, registerRules, steps: studyAt("current") }), slip, "first Register: locked only by Study current");
+  assert.equal(await slipOf({ ...base, registerRules, steps: studyAt("locked") }), null, "Register locked, Study not current");
+  assert.equal(await slipOf({ ...base, registerRules: { stepId: "reg-1", config: {} }, steps: withStatus("current", "locked") }), null, "no formats");
+  assert.equal(await slipOf({ ...base, registerRules: null, steps: withStatus("current", "locked") }), null, "no step");
+});

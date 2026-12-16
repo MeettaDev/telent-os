@@ -281,7 +281,6 @@ for (const [stepKey, extra] of reviewSteps) {
 
 test("create 36.1: steps outside staffUploadStep are NOT_FOUND (complete-on-send, paper scope, protected, not review)", async () => {
   for (const s of [
-    uploadStep("embassy-submit", { taskKey: "visa-application", completion: "submission" }),
     uploadStep("visa-papers", { taskKey: "visa-application", config: { reviewScope: "paper", formats: ["pdf"] } }),
     uploadStep("legalized-papers:stage-notary", { taskKey: "legalized-papers", config: { reviewScope: "paper", formats: ["pdf"] } }),
     uploadStep("book-flight", { taskKey: "arrival" }),
@@ -301,4 +300,65 @@ test("evidenceStepRules: formats to MIME types; size capped at the stored limit;
     maxFileBytes: 25 * 1024 * 1024,
   });
   assert.deepEqual(mod.evidenceStepRules(null), { formats: [], mimeTypes: [], maxFileBytes: 10 * 1024 * 1024 });
+});
+
+// 36.2: the six complete-on-send steps stage a staff file only while current (TOPIK Register also in
+// the 28.2 fix window: Register completed, Test not completed); the step's own formats and size.
+const sendSteps: [string, string][] = [
+  ["topik:register", "topik"],
+  ["tuition-receipt", "university-application"],
+  ["embassy-submit", "visa-application"],
+  ["book-flight", "arrival"],
+  ["school-check-in", "arrival"],
+  ["alien-registration", "arrival"],
+];
+for (const [stepKey, taskKey] of sendSteps) {
+  test(`create 36.2 on ${stepKey}: current only; the step's formats and size`, async () => {
+    const at = (over: Partial<StaffStep>) => fakes({ step: uploadStep(stepKey, { taskKey, completion: "submission", ...over }) });
+    const ok = at({ status: "current" });
+    assert.equal((await mod.createStaffUpload(create, { getStaff: staffIn, ...ok })).ok, true);
+    for (const status of ["locked", "submitted", "changes_requested", "completed"]) {
+      const f = at({ status, testStatus: "locked" });
+      const open = stepKey === "topik:register" && status === "completed";
+      assert.equal((await mod.createStaffUpload(create, { getStaff: staffIn, ...f })).ok, open, status);
+      if (!open) assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...f }), { ok: false, code: "STEP_NOT_OPEN" });
+    }
+    const image = at({ status: "current" });
+    assert.deepEqual(
+      await mod.createStaffUpload({ ...create, name: "a.jpg", mimeType: "image/jpeg" }, { getStaff: staffIn, ...image }),
+      { ok: false, code: "UNSUPPORTED_TYPE" },
+    );
+    const none = at({ status: "current", config: {} });
+    assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...none }), { ok: false, code: "UNSUPPORTED_TYPE" }, "no formats");
+    const big = at({ status: "current" });
+    assert.deepEqual(await mod.createStaffUpload({ ...create, sizeBytes: 2001 }, { getStaff: staffIn, ...big }), { ok: false, code: "FILE_TOO_LARGE" });
+  });
+}
+
+test("create 36.2 topik:register fix window: Register completed and Test not completed; else STEP_NOT_OPEN", async () => {
+  const reg = (testStatus: string | null) =>
+    fakes({ step: uploadStep("topik:register", { taskKey: "topik", completion: "submission", status: "completed", testStatus }) });
+  for (const t of ["locked", "current"]) assert.equal((await mod.createStaffUpload(create, { getStaff: staffIn, ...reg(t) })).ok, true, t);
+  for (const t of ["completed", null])
+    assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...reg(t) }), { ok: false, code: "STEP_NOT_OPEN" }, String(t));
+});
+
+test("create 36.2: a send step on the wrong task or with completion review is NOT_FOUND", async () => {
+  for (const s of [
+    uploadStep("book-flight", { taskKey: "visa-application", completion: "submission" }),
+    uploadStep("tuition-receipt", { taskKey: "university-application", completion: "review" }),
+  ]) {
+    const f = fakes({ step: { ...s, status: "current" } });
+    assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...f }), { ok: false, code: "NOT_FOUND" }, s.stepKey);
+  }
+});
+
+test("create 36.2 topik:register first Register: locked only because Study is current stages; Study not current → STEP_NOT_OPEN", async () => {
+  const reg = (studyStatus: string | null) =>
+    fakes({ step: uploadStep("topik:register", { taskKey: "topik", completion: "submission", status: "locked", testStatus: "locked", studyStatus }) });
+  assert.equal((await mod.createStaffUpload(create, { getStaff: staffIn, ...reg("current") })).ok, true);
+  for (const st of ["locked", "completed", null])
+    assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...reg(st) }), { ok: false, code: "STEP_NOT_OPEN" }, String(st));
+  const ticket = fakes({ step: uploadStep("book-flight", { taskKey: "arrival", completion: "submission", status: "locked", studyStatus: "current" }) });
+  assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...ticket }), { ok: false, code: "STEP_NOT_OPEN" }, "TOPIK only");
 });

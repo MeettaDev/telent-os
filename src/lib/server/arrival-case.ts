@@ -6,6 +6,7 @@ import { recordSchemas, type RecordInput } from "@/shared/steps/record-kinds";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
+import { sendBlock, type SendBlock } from "./staff-upload-steps";
 import { latestRecord, readChecklist, type RecordRow } from "./step-records";
 import type { AttemptSummary } from "./visa-case";
 
@@ -19,7 +20,11 @@ const sql = Prisma.sql;
 const ARRIVAL_TASK = "arrival";
 type UploadKey = "book-flight" | "school-check-in" | "alien-registration";
 
-type StepFact = { id: string; key: string; status: WorkflowStatus; completedAt: string | null };
+type StepFact = {
+  id: string; key: string; status: WorkflowStatus; completedAt: string | null;
+  /** 36.2: the step's config and content (the send block's file rules and guidance). */
+  config?: unknown; content?: unknown;
+};
 
 /** What the reader loads for the builder: raw rows, no rules applied. */
 export type ArrivalCaseFacts = {
@@ -38,7 +43,12 @@ export type ArrivalCaseReader = {
 };
 
 type Base = { stepId: string; status: WorkflowStatus; completedAt: string | null };
-type Upload<D extends string> = Base & { documentId: D; latestAttempt: AttemptSummary | null };
+type Upload<D extends string> = Base & {
+  documentId: D;
+  latestAttempt: AttemptSummary | null;
+  /** 36.2: the Send for student pill (null: hidden). */
+  send: SendBlock | null;
+};
 
 export type ArrivalCase = {
   taskId: string;
@@ -76,10 +86,12 @@ export function buildArrivalCase(f: ArrivalCaseFacts): ArrivalCase | null {
   };
   const upload = <D extends string>(key: UploadKey, documentId: D): Upload<D> | null => {
     const s = step(key);
-    if (!s) return null;
+    const fact = f.steps.find((x) => x.key === key);
+    if (!s || !fact) return null;
     // Only a sent step shows its file: a step that reopened or re-locked never shows an old "Sent".
     const sent = s.status === "submitted" || s.status === "completed";
-    return { ...s, documentId, latestAttempt: sent ? f.attempts[key] : null };
+    const send = sendBlock({ stepId: s.stepId, status: s.status, config: fact.config, content: fact.content });
+    return { ...s, documentId, latestAttempt: sent ? f.attempts[key] : null, send };
   };
   let itinerary: ArrivalCase["itinerary"] = null;
   if (f.itinerary) {
@@ -150,9 +162,12 @@ export function sqlArrivalCaseReader(run: RunSql): ArrivalCaseReader {
           key: z.string(),
           status: z.enum(["locked", "current", "submitted", "changes_requested", "completed"]),
           completedAt: iso.nullable(),
+          config: z.unknown(),
+          content: z.unknown(),
         }))
         .parse(await run(sql`
-          SELECT s.id::text, s.step_key AS key, s.status::text AS status, s.completed_at AS "completedAt"
+          SELECT s.id::text, s.step_key AS key, s.status::text AS status, s.completed_at AS "completedAt",
+            s.config, s.content
           FROM task_steps s WHERE s.task_id = ${task.id}::uuid ORDER BY s.sort_order, s.id`));
       const idOf = (key: UploadKey) => steps.find((s) => s.key === key)?.id;
       const [note] = await run(sql`

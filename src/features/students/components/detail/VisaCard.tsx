@@ -11,13 +11,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Dictionary, Locale } from "@/common/i18n/dictionaries";
 import { yangonDateDay, yangonDay, yangonTime } from "@/features/students/lib/detail-labels";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
-import { studentKeys } from "@/features/students/queries";
+import { studentKeys, useStudent } from "@/features/students/queries";
 import type { VisaCase } from "@/lib/server/visa-case";
+import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { EmbassyDetailsDialog } from "./EmbassyDetailsDialog";
 import { showsAction } from "./shows-action";
 import { VisaResultDialog } from "./VisaResultDialog";
+import { UploadDialog } from "@/features/students/components/long-term/UploadDialog";
 import { visaRows, type VisaAction, type VisaBadge, type VisaRow } from "./visa-card-rows";
 
 const badgeVariant = {
@@ -59,7 +61,7 @@ function useVisaCase(studentId: number, enabled: boolean) {
   });
 }
 
-type Open = { kind: "embassy" | "result"; nonce: number };
+type Open = { kind: "embassy" | "result" | "send"; nonce: number };
 
 /** The student page's Visa card (feature doc 11.2): one row per visa step, with its dialogs. */
 export function VisaCard({
@@ -77,6 +79,9 @@ export function VisaCard({
   const { data, isError, refetch } = useVisaCase(studentId, stage === "visa");
   const [open, setOpen] = useState<Open | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const studentName = useStudent(stage === "visa" ? studentId : null).data?.name ?? "";
+  // 36.2: the hand-in send block at click; the dialog keeps it.
+  const [sending, setSending] = useState<SendBlock | null>(null);
 
   if (stage !== "visa") return null;
   if (isError)
@@ -114,6 +119,7 @@ export function VisaCard({
 
   const openDialog = (kind: Open["kind"], element: HTMLElement) => {
     trigger.current = element;
+    if (kind === "send") return setSending(visa.steps.embassySubmit?.send ?? null);
     setOpen({ kind, nonce: 0 });
   };
   const close = () => setOpen(null);
@@ -152,6 +158,17 @@ export function VisaCard({
           ))}
         </ul>
       </CardContent>
+      {sending && (
+        <UploadDialog
+          kind="send"
+          studentId={studentId}
+          studentName={studentName}
+          stepKey="embassy-submit"
+          document="embassyReceipt"
+          send={sending}
+          onClose={() => setSending(null)}
+        />
+      )}
       {open?.kind === "embassy" && visaNumber && (
         <EmbassyDetailsDialog
           key={open.nonce}
@@ -265,7 +282,7 @@ function ActionControl({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.visa;
-  const label = t.actions[action.kind];
+  const label = action.kind === "sendForStudent" ? dictionary.sendForStudent.button : t.actions[action.kind];
   const accessible = t.actionLabel.replace("{action}", label).replace("{row}", title);
   // Phone: the action sits last on its own line, full width.
   const wrap = "col-span-full @xl:col-span-1";
@@ -279,7 +296,8 @@ function ActionControl({
         {label}
       </Link>
     );
-  const kind = action.kind === "recordResult" || action.kind === "changeResult" ? "result" : "embassy";
+  const kind =
+    action.kind === "sendForStudent" ? "send" : action.kind === "recordResult" || action.kind === "changeResult" ? "result" : "embassy";
   return (
     <Button
       type="button"

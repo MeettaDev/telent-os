@@ -225,6 +225,7 @@
         "NOT_FOUND": "This student is no longer on the TOPIK list. The table was refreshed.",
         "REQUEST_REUSED": "This save was already used for something else. Close the dialog and try again.",
         "INVALID": "Check the fields and try again.",
+        "FILE_NOT_OWNED": "This file can't be used. Upload the slip again.",
         "failed": "Could not save. Try again.",
         "timeout": "No answer yet. The table was refreshed; check it before you save again.",
         "pick": "Choose a student and a session.",

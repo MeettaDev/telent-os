@@ -126,3 +126,52 @@ test("reviewUploadBlock: papers pass through with Myanmar falling back to Englis
     { code: "extra", title: { en: "extra", mm: "extra" }, required: false },
   ]);
 });
+
+// 36.2: the six complete-on-send steps a staff send may target (staffSendStep), never a review upload.
+const sendStep = (taskKey: string, stepKey: string, over: Record<string, unknown> = {}) =>
+  step({ taskKey, stepKey, completion: "submission", ...over });
+const SEND_PAIRS: [string, string][] = [
+  ["topik", "topik:register"],
+  ["university-application", "tuition-receipt"],
+  ["visa-application", "embassy-submit"],
+  ["arrival", "book-flight"],
+  ["arrival", "school-check-in"],
+  ["arrival", "alien-registration"],
+];
+
+test("staffSendStep: the six (task, step) pairs, kind upload, completion submission", () => {
+  for (const [taskKey, stepKey] of SEND_PAIRS) {
+    assert.equal(mod.staffSendStep(sendStep(taskKey, stepKey)), true, stepKey);
+    assert.equal(mod.staffUploadStep(sendStep(taskKey, stepKey)), false, `${stepKey} is never an approve-at-once upload`);
+  }
+});
+
+test("staffSendStep: wrong task, wrong kind or completion, review steps and staff-added steps are refused", () => {
+  for (const s of [
+    sendStep("arrival", "tuition-receipt"),
+    sendStep("visa-application", "book-flight"),
+    sendStep("topik", "topik:upload"),
+    sendStep("arrival", "book-flight", { completion: "review" }),
+    sendStep("arrival", "book-flight", { kind: "confirmation" }),
+    sendStep("visa-application", "visa-papers"),
+    sendStep("passport-copy", "passport-copy:upload"),
+    sendStep("my-task", "police-letter"),
+    sendStep("arrival", "toString"),
+  ])
+    assert.equal(mod.staffSendStep(s), false, `${s.taskKey}/${s.stepKey}/${s.kind}/${s.completion}`);
+});
+
+test("sendBlock: shown only while current and the rules allow a type; guidance with Myanmar falling back", () => {
+  const f = (over: Record<string, unknown> = {}) => ({
+    stepId: "s-2", status: "current", config: { formats: ["image", "pdf"], maxFileBytes: 10485760, minimumFiles: 1 },
+    content: { guidance: [{ en: "Show the paid amount", mm: "" }, { en: "Whole page", mm: "စာမျက်နှာ" }] }, ...over,
+  });
+  assert.deepEqual(mod.sendBlock(f()), {
+    stepId: "s-2", formats: ["image", "pdf"], maxBytes: 10485760, minFiles: 1, maxFiles: 5,
+    guidance: [{ en: "Show the paid amount", mm: "Show the paid amount" }, { en: "Whole page", mm: "စာမျက်နှာ" }],
+  });
+  for (const status of ["locked", "submitted", "changes_requested", "completed"]) assert.equal(mod.sendBlock(f({ status })), null, status);
+  assert.equal(mod.sendBlock(f({ config: {} })), null, "no formats (the arrival copies before the data fix): no pill");
+  assert.equal(mod.sendBlock(f({ config: null })), null);
+  assert.deepEqual(mod.sendBlock(f({ content: null }))?.guidance, []);
+});

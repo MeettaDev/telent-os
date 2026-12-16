@@ -52,6 +52,9 @@ export function studentPushBody(eventCode: string, payload: unknown): string | n
       return "Your call is marked as completed";
     case "booking_no_show":
       return "Your call was marked as missed";
+    // 36.2: a staff send on a complete-on-send step.
+    case "staff_sent":
+      return `Meetta sent your ${title}`;
     case "task_reminder":
       return `Reminder: ${title} is waiting for you`;
     default:

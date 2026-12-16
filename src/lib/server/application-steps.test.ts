@@ -125,3 +125,22 @@ test("earlier applications: other programs with records or attempts, newest firs
   assert.equal(b.date, "2026-10-20T00:00:00.000Z");
   assert.deepEqual(b.records.map((x) => x.id), ["r1"]);
 });
+
+// 36.2: the tuition row's Send for student pill (sendBlock on the active checklist's tuition-receipt).
+test("send.tuitionReceipt: the active copy while current with formats (before an invoice too); else null", async () => {
+  const config = { formats: ["image", "pdf"], maxFileBytes: 10485760 };
+  const f = facts();
+  f.steps.push(
+    step("b-tr", "tuition-receipt", "B1", { status: "current", config }),
+    step("tr", "tuition-receipt", "A2", { status: "current", config, content: { guidance: [{ en: "Paid amount", mm: null }] } }),
+  );
+  let c = await mod.buildApplication(f, async () => ({ url: null, expiresAt: null }));
+  assert.deepEqual(c.send, {
+    tuitionReceipt: { stepId: "tr", formats: ["image", "pdf"], maxBytes: 10485760, minFiles: 1, maxFiles: 5, guidance: [{ en: "Paid amount", mm: "Paid amount" }] },
+  });
+  f.steps[f.steps.length - 1] = step("tr", "tuition-receipt", "A2", { status: "completed", config });
+  c = await mod.buildApplication(f, async () => ({ url: null, expiresAt: null }));
+  assert.deepEqual(c.send, { tuitionReceipt: null });
+  c = await mod.buildApplication(facts(), async () => ({ url: null, expiresAt: null }));
+  assert.deepEqual(c.send, { tuitionReceipt: null }, "no tuition-receipt step");
+});

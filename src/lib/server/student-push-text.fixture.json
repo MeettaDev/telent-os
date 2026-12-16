@@ -11,5 +11,6 @@
   "booking_staff_moved": "Your call moved to {{startsAt}}",
   "booking_completed": "Your call is marked as completed",
   "booking_no_show": "Your call was marked as missed",
+  "staff_sent": "Meetta sent your {{title}}",
   "titleFallback": "Your document"
 }

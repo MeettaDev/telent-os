@@ -14,6 +14,7 @@ import { useLocale } from "@/providers/locale-provider";
 import type { LongTermUpload } from "@/features/students/types/long-term-goals";
 import { StepConfirmDialog, type ConfirmKind } from "./StepConfirmDialog";
 import { AddReportDialog, ScoreDialog, SessionDialog } from "./StepFormDialogs";
+import type { FileSlotRules } from "./FileSlots";
 import { UploadDialog } from "./UploadDialog";
 import { stepActions, type ActionName } from "./step-actions";
 
@@ -27,7 +28,7 @@ const tone = {
 
 type Open =
   | { type: "confirm"; action: ConfirmKind }
-  | { type: "session"; change: boolean; expectedLatestId: string | null }
+  | { type: "session"; change: boolean; expectedLatestId: string | null; registerSlip: FileSlotRules | null }
   | { type: "score"; held: boolean; expectedLatestId: string | null }
   | { type: "report" }
   | { type: "upload"; kind: "topik" | "bank"; upload: LongTermUpload };
@@ -73,9 +74,9 @@ export function StepsCard({
           action: { kind: "retake", stepKey: step.stepKey as "topik:test" | "topik:score" | "topik:upload" },
         });
       case "register":
-        return setOpen({ type: "session", change: false, expectedLatestId: topik?.currentRegistrationId ?? null });
+        return setOpen({ type: "session", change: false, expectedLatestId: topik?.currentRegistrationId ?? null, registerSlip: topik?.registerSlip ?? null });
       case "changeSession":
-        return setOpen({ type: "session", change: true, expectedLatestId: topik?.currentRegistrationId ?? null });
+        return setOpen({ type: "session", change: true, expectedLatestId: topik?.currentRegistrationId ?? null, registerSlip: topik?.registerSlip ?? null });
       case "held":
         return setOpen({ type: "score", held: true, expectedLatestId: null });
       case "recordScore":
@@ -159,6 +160,7 @@ export function StepsCard({
             studentName={studentName}
             change={open.change}
             expectedLatestId={open.expectedLatestId}
+            registerSlip={open.registerSlip}
             onClose={close}
           />
         )}

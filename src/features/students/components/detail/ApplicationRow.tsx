@@ -87,7 +87,9 @@ export function useApplicationCopy() {
     }
   }
   const label = (id: ButtonId) =>
-    t.buttons[id === "changeSent" || id === "changeInterview" ? "change" : id];
+    id === "sendForStudent"
+      ? dictionary.sendForStudent.button
+      : t.buttons[id === "changeSent" || id === "changeInterview" ? "change" : id];
   return { t, line, label, fill, locale };
 }
 
@@ -148,7 +150,7 @@ export function ApplicationRow({
   const buttons = row.buttons.filter(
     (b) =>
       (!b.disabled || b.id === "recordCertificate") &&
-      !(readOnly && /^(record|change)/.test(b.id)),
+      !(readOnly && /^(record|change|send)/.test(b.id)),
   );
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 sm:flex-nowrap">

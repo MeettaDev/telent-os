@@ -1,6 +1,7 @@
 "use client";
 import { useId, useRef, useState } from "react";
 import { uploadForStudent } from "@/app/(workspace)/students/long-term-actions";
+import { sendForStudent } from "@/app/(workspace)/students/send-actions";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/common/components/FormField";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -11,7 +12,9 @@ import { reviewDate } from "@/features/students/components/review/format";
 import { yangonToday } from "@/features/students/lib/student-workflow";
 import type { LongTermUpload } from "@/features/students/types/long-term-goals";
 import { localized } from "@/features/task-templates/labels";
+import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import { useLocale } from "@/providers/locale-provider";
+import { FileSlots, filesBusy, formatTypes, pickedIds } from "./FileSlots";
 import { FormDialog } from "./StepFormDialogs";
 import { useLongTermWrite } from "./useLongTermWrite";
 
@@ -49,11 +52,19 @@ type AttemptProps = {
   onClose: () => void;
 };
 
-/** The step's formats as the browser's accept list (same lists as the app's step rules). */
-const formatTypes = {
-  image: ["image/jpeg", "image/png", "image/heic", "image/webp"],
-  pdf: ["application/pdf"],
+/** 36.2: staff send on a complete-on-send row (tuition receipt, hand-in, ticket, dorm contract, ARC). */
+type SendProps = {
+  studentId: number;
+  studentName: string;
+  kind: "send";
+  stepKey: "tuition-receipt" | "embassy-submit" | "book-flight" | "school-check-in" | "alien-registration";
+  /** The dictionary key of the document's name (`sendForStudent.documents`). */
+  document: "tuitionReceipt" | "embassyReceipt" | "ticket" | "dorm" | "arc";
+  /** The row's send block at click; the dialog keeps it, so a refetch while open changes nothing it sends. */
+  send: SendBlock;
+  onClose: () => void;
 };
+
 const certificateCode = "bank-certificate";
 
 /** The server's window (not after today, at most a year back, Asia/Yangon); the server re-checks. */
@@ -64,8 +75,70 @@ function issueWindow() {
 }
 
 /** 28.3: staff upload of the TOPIK certificate or the bank papers not yet approved. Mount per open. */
-export function UploadDialog(props: Props | AttemptProps) {
-  return props.kind === "attempt" ? <AttemptUploadDialog {...props} /> : <LongTermUploadDialog {...props} />;
+export function UploadDialog(props: Props | AttemptProps | SendProps) {
+  if (props.kind === "attempt") return <AttemptUploadDialog {...props} />;
+  if (props.kind === "send") return <SendUploadDialog {...props} />;
+  return <LongTermUploadDialog {...props} />;
+}
+
+/** 36.2: staff send of the student's own step (rules and effects as a student send); no review. Mount per open. */
+function SendUploadDialog({ studentId, studentName, stepKey, document, send: live, onClose }: SendProps) {
+  const { dictionary, locale } = useLocale();
+  const t = dictionary.sendForStudent;
+  const r = dictionary.reviewUpload;
+  const id = useId();
+  // Frozen at open: the step, its rules and its guidance never change under the dialog.
+  const [send] = useState(live);
+  const [files, setFiles] = useState<Record<number, FileFieldValue>>({});
+  const [touched, setTouched] = useState(false);
+  const ids = pickedIds(files);
+  const short = ids.length < Math.max(1, send.minFiles);
+  const { submit, isPending, error } = useLongTermWrite(
+    (requestId) => sendForStudent({ studentId, stepKey, expectedStepId: send.stepId, files: ids, requestId }),
+    t.toast,
+    onClose,
+  );
+  return (
+    <FormDialog
+      title={t.title.replace("{document}", () => t.documents[document]).replace("{name}", () => studentName)}
+      saveLabel={t.save}
+      isPending={isPending}
+      disabled={filesBusy(files)}
+      error={error}
+      onClose={onClose}
+      onSubmit={() => {
+        setTouched(true);
+        if (!short) void submit();
+      }}
+    >
+      {send.guidance.length > 0 && (
+        <div>
+          <p className="text-sm font-medium">{t.guidance}</p>
+          <ul className="mt-1 list-disc ps-5 text-sm text-muted-foreground">
+            {send.guidance.map((line, index) => (
+              <li key={index}>{localized(line, locale)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <FileSlots
+        idBase={id}
+        studentId={studentId}
+        rules={send}
+        firstSlots={send.minFiles}
+        files={files}
+        setFiles={setFiles}
+        error={touched && ids.length === 0 ? (send.minFiles > 1 ? r.needMore.replace("{min}", String(send.minFiles)) : dictionary.longTermPage.upload.pickOne) : undefined}
+      />
+      {touched && short && send.minFiles > 1 && ids.length > 0 && (
+        <p role="alert" className="text-sm text-destructive">
+          {r.needMore.replace("{min}", String(send.minFiles))}
+        </p>
+      )}
+      {stepKey === "alien-registration" && <p className="text-sm">{t.arcMoves}</p>}
+      <p className="text-xs text-muted-foreground">{t.sendHint}</p>
+    </FormDialog>
+  );
 }
 
 function LongTermUploadDialog({ studentId, studentName, kind, upload: live, onClose }: Props) {

@@ -9,11 +9,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
-import { studentKeys } from "@/features/students/queries";
+import { studentKeys, useStudent } from "@/features/students/queries";
+import { UploadDialog } from "@/features/students/components/long-term/UploadDialog";
+import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import type { ArrivalCase } from "@/lib/server/arrival-case";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
-import { arrivalRows } from "./arrival-card-rows";
+import { arrivalRows, type SendRow } from "./arrival-card-rows";
 import { FlightDetailsEditor } from "./FlightDetailsEditor";
 import { showsAction } from "./shows-action";
 
@@ -28,6 +30,8 @@ export type ArrivalRowView = {
   /** Pill on the right: a link (View) or a button (Add / Change). */
   action: { label: string; ariaLabel: string; href?: string; onClick?: (element: HTMLElement) => void } | null;
 };
+
+const sendStepKey = { ticket: "book-flight", dorm: "school-check-in", arc: "alien-registration" } as const;
 
 // Same pill as the Visa card; full width on a phone.
 const actionPill = "h-11 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:h-9 @xl:w-auto";
@@ -139,6 +143,9 @@ export function ArrivalCard({
   const { data, isError, refetch } = useArrivalCase(studentId, stage === "arrival" || stage === "study");
   const [open, setOpen] = useState<number | null>(null);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  const studentName = useStudent(stage === "arrival" || stage === "study" ? studentId : null).data?.name ?? "";
+  // 36.2: the row's send block at click; the dialog keeps it.
+  const [sending, setSending] = useState<{ row: SendRow; send: SendBlock } | null>(null);
 
   if (stage !== "arrival" && stage !== "study") return null;
   if (isError || !data) {
@@ -185,6 +192,12 @@ export function ArrivalCard({
       setTrigger(element);
       setOpen(0);
     },
+    sendLabel: dictionary.sendForStudent.button,
+    openSend: (row, element) => {
+      setTrigger(element);
+      const step = { ticket: arrival.steps.bookFlight, dorm: arrival.steps.schoolCheckIn, arc: arrival.steps.alienRegistration }[row];
+      if (step?.send) setSending({ row, send: step.send });
+    },
   });
   const { bookFlight } = arrival.steps;
   const itinerary = arrival.itinerary;
@@ -192,6 +205,17 @@ export function ArrivalCard({
   return (
     <>
       <ArrivalCardView title={t.title} rows={rows} readOnly={readOnly} />
+      {sending && (
+        <UploadDialog
+          kind="send"
+          studentId={studentId}
+          studentName={studentName}
+          stepKey={sendStepKey[sending.row]}
+          document={sending.row}
+          send={sending.send}
+          onClose={() => setSending(null)}
+        />
+      )}
       {open !== null && bookFlight && (
         <FlightDetailsEditor
           key={open}

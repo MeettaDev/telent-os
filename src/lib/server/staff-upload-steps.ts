@@ -47,6 +47,51 @@ export function staffUploadStep(step: UploadStepFacts): boolean {
   return registrySteps.get(step.stepKey) === step.taskKey || !isProtectedKey(step.stepKey);
 }
 
+// --- 36.2 Send for student (feature doc 36 "36.2") ------------------------------------------------
+
+/** The six protected complete-on-send upload steps, each on its own task. */
+const SEND_STEPS: Record<string, string> = {
+  "topik:register": "topik",
+  "tuition-receipt": "university-application",
+  "embassy-submit": "visa-application",
+  "book-flight": "arrival",
+  "school-check-in": "arrival",
+  "alien-registration": "arrival",
+};
+
+/** A step a staff send may target: one of the six pairs, kind upload, completion submission (never approved at once). */
+export function staffSendStep(step: UploadStepFacts): boolean {
+  return Object.hasOwn(SEND_STEPS, step.stepKey) && SEND_STEPS[step.stepKey] === step.taskKey
+    && step.kind === "upload" && step.completion === "submission";
+}
+
+const guidanceSchema = z.object({
+  guidance: z.array(z.object({ en: z.string(), mm: z.string().nullish() })).catch([]),
+}).catch({ guidance: [] });
+export type SendBlock = {
+  stepId: string;
+  formats: ("image" | "pdf")[];
+  maxBytes: number;
+  minFiles: number;
+  maxFiles: number;
+  guidance: { en: string; mm: string }[];
+};
+
+/** A send row's pill facts (display only; sendForStudent re-derives everything under the lock). Null unless current with an allowed type. Pure. */
+export function sendBlock(f: { stepId: string; status: string; config: unknown; content: unknown }): SendBlock | null {
+  if (f.status !== "current") return null;
+  const rules = uploadFileRules(f.config);
+  if (rules.formats.length === 0) return null;
+  return {
+    stepId: f.stepId,
+    formats: rules.formats,
+    maxBytes: rules.maxFileBytes,
+    minFiles: rules.minimumFiles,
+    maxFiles: rules.maxFiles,
+    guidance: guidanceSchema.parse(f.content ?? {}).guidance.map((g) => ({ en: g.en, mm: g.mm || g.en })),
+  };
+}
+
 const MAX_FILES = 5;
 const minimumFiles = z.number().int().min(1).catch(1);
 

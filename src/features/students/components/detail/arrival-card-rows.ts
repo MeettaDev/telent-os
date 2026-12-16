@@ -1,6 +1,7 @@
 import type { Dictionary } from "@/common/i18n/dictionaries";
 import type { ArrivalCase } from "@/lib/server/arrival-case";
 import type { WorkflowStatus } from "@/shared/checklist/status";
+import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import type { ArrivalRowView } from "./ArrivalCard";
 
 // What the Arrival card shows (feature doc 12.1, "Card rows"): one row per step, derived from the
@@ -38,9 +39,14 @@ export type ArrivalRowOptions = {
   locale: "en" | "my";
   /** Opens the flight details dialog from the element that was clicked. */
   openFlight: (element: HTMLElement) => void;
+  /** 36.2: the "Send for student" pill's text, and what it opens (the ticket, dorm or ARC row). */
+  sendLabel: string;
+  openSend: (row: SendRow, element: HTMLElement) => void;
 };
 
-export function arrivalRows({ c, studentId, t, openFlight }: ArrivalRowOptions): ArrivalRowView[] {
+export type SendRow = "ticket" | "dorm" | "arc";
+
+export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend }: ArrivalRowOptions): ArrivalRowView[] {
   const { bookFlight, beforeFlight, confirmArrival, schoolCheckIn, alienRegistration } = c.steps;
   const tag = "en-GB";
   const arrived = confirmArrival?.status === "completed" ? confirmArrival.completedAt : null;
@@ -61,7 +67,7 @@ export function arrivalRows({ c, studentId, t, openFlight }: ArrivalRowOptions):
   const rows: ArrivalRowView[] = [];
   const upload = (
     key: "ticket" | "dorm" | "arc",
-    step: { status: WorkflowStatus; documentId: string; latestAttempt: { submittedAt: string } | null },
+    step: { status: WorkflowStatus; documentId: string; latestAttempt: { submittedAt: string } | null; send: SendBlock | null },
     text: string,
     extra: string | null,
     viewLabel: string,
@@ -74,7 +80,11 @@ export function arrivalRows({ c, studentId, t, openFlight }: ArrivalRowOptions):
       title,
       detail: text ? `${detail} · ${text}` : detail,
       badge: status(step),
-      action: step.latestAttempt ? view(step.documentId, title, viewLabel) : null,
+      action: step.latestAttempt
+        ? view(step.documentId, title, viewLabel)
+        : step.send
+          ? { label: sendLabel, ariaLabel: label(sendLabel, title), onClick: (element: HTMLElement) => openSend(key, element) }
+          : null,
     });
   };
 

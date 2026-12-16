@@ -13,11 +13,13 @@ Staff already act for the student on: consultation booking (`bookCallForStudent`
 | Step | Repos | What |
 |---|---|---|
 | 36.1 | telent-os (docs in both) | Staff upload on review steps with one file set per send (attempt scope): Passport, Photo, Application form, Self-introduction, Study plan, TB certificate, TOPIK certificate (review page too), staff-added upload steps |
-| 36.2 | both | "Send for student" on steps that complete on send: Tuition receipt, Embassy receipt, Ticket, Dorm contract, ARC, TOPIK registration slip (own grill) |
+| 36.2 | both, SQL | "Send for student" on steps that complete on send: Tuition receipt, Embassy receipt, Ticket, Dorm contract, ARC, TOPIK registration slip (own grill) |
 | 36.3 | both | Staff upload on per-paper steps: the 4 Legalized stages, Visa papers (sides, one paper per send, stage rules, reuse and freshness; own grill) |
 | 36.4 | both, SQL | Staff confirms and choices: Visa papers finish, Before flight, Confirm arrival, Mark done on staff-added confirmation steps, TB hospital (record kinds SQL) |
 | 36.5 | both | Bookings and plan: cancel a booking, book or move interview practice, log a plan change request |
 | 36.6 | both | Profile and onboarding: a signed-up student's name and city, onboarding answers, saved universities |
+
+For 36.2 (area 35 committed 35.5 and its review fixes 2026-12-16, telent-os `8f7dae7`, meetta-v3 `e2fc6ff`): a stage write sets `current_stage` and `current_stage_key` together; the stage to write comes from `step-records.ts` `nextStage(journey, after, order, checklistId, floor?)` (shared `nextStoredStage`); tasks sort with `byStageOrder(order)`; `recordInTx` takes `today`.
 
 Carried to 36.3 from the 36.1 code review (edge-cases N-c, pre-existing since 28.3): `evidence-review-tx.ts` `paperReviews` does not filter `REPLACEMENT_REVIEW`, so a paper Request fix on a send a staff upload replaced can replay as ok; 36.3 filters it and adds a rolled-back DB test that returns `STALE_ATTEMPT` with no write.
 
@@ -107,6 +109,70 @@ Worked example: UAT Student 2's Passport is current; staff open Open review → 
 - Live on UAT Student 2 (1286, permanent), run in the area 36 UAT (lead, 2026-12-16: an upload approves the step for good and 1286 stays untouched until its area UAT, so the build's live loop is the rolled-back DB tests): Passport current with no attempt → Open review on the row → Upload for student → approved; Photo over a waiting student send (sent with `UAT_STUDENT_2_SESSION`) → Upload anyway → her send replaced; Application form after a staff Request fix → changes_requested → upload approved; then a student send on Passport is refused and the app shows "Approved · uploaded by Meetta".
 - Rolled-back DB tests (`REVIEW_DB_TEST=1`, no lasting rows): self-introduction, study-plan, TB with and without a hospital, TOPIK from the review page, one `item-` upload step, a stale dialog across a plan re-confirm, a Request fix on a replaced send (`STALE_ATTEMPT`).
 - Everywhere: out-of-scope documents show no pill; stale page → "Someone already did this"; replay writes nothing twice; the app shows the notes in English and Myanmar, light and dark (Expo web and iOS simulator); admin page at 1280 and 375, both themes.
+
+### 36.2 Send for student on complete-on-send steps
+
+Base commits: telent-os `8f7dae7`, meetta-v3 `e2fc6ff` (2026-12-16). Docs, SQL (applied 2026-12-16) and the template revision 9 draft approved by the user 2026-12-16.
+
+**Steps** (the six protected upload steps with `completion: submission`; staff-added uploads are always review):
+
+| Step key | Where staff send | Student send's effects (kept) |
+|---|---|---|
+| `topik:register` | TOPIK page, Register / Change session dialog: optional "Registration slip" file (Q2) | `topik_registration {sessionId, submissionId}`; Test opens on the session date |
+| `tuition-receipt` | Application card, tuition row | step completed; unblocks Record certificate (`RECEIPT_MISSING`); the visa `tuition` paper reuses it |
+| `embassy-submit` | Visa card, hand-in row | step completed; Visa result opens; any attempt locks the embassy appointment (`LOCKED_AFTER_HAND_IN`); the app's "Handed in" date is the send time |
+| `book-flight` | Arrival card, ticket row | step completed; Before the flight opens; visa result changes locked (`LOCKED_AFTER_ARRIVAL`); flight details stay the separate 12.1 dialog |
+| `school-check-in` (dorm contract) | Arrival card, dorm row | step completed; ARC opens |
+| `alien-registration` (ARC) | Arrival card, ARC row | step completed; the arrival task completes; the stage moves to Study (`nextStage`, both stage columns) |
+
+**Decisions:**
+
+- Q1 (user): a staff send notifies the student: one notification row and a push, "Meetta sent your {document}"; the app shows "Sent by Meetta" on the step.
+- Q2 (user): the TOPIK slip is an optional file in the existing Register / Change session dialog; the 09.4 rules stay (any session, Study marked done); with a slip, a staff attempt is written and the record carries its `submissionId`.
+- Q3 (user): the other five get a "Send for student" outline pill on their row while the step is `current`; it opens the 36.1 upload dialog (one modal, frozen ids, one requestId); no review page.
+- Q4 (user): live checks run in the area 36 UAT: staff move UAT Student 2 (1286) forward with the area's own tools until these steps open, then send each; it ends at Study (permanent test data).
+- Lead (36.1 Q4 "same rule"): a staff send has the student send's effects and file rules (step formats, size, 1–5 files and `minimumFiles`); the attempt stays `submitted` with `submitted_by` = staff and no review (a student send has none); no undo (the student has none); no new fields; the dialog shows the step's guidance lines read-only and stores acknowledgments `[]`; the ARC dialog says the student moves to Study; no `paper_received` chat line (staff did it).
+
+**Data fix first (edge-cases B2, a live bug for students too):** the three arrival upload steps (`book-flight`, `school-check-in`, `alien-registration`) have no `formats` on the master (published revision 8, 2026-12-16) and on 8 of 10 checklist copies (UAT Student 2's included), so `stepRules` allows no file type and every send is refused, the student's too. The 36.2 SQL also gives those copies the 12.1b config (`formats` image+pdf, `maxFileBytes` 10 MB, `minimumFiles` 1, `reviewScope` attempt), guarded like 12.1b; the master gets the same config through a template draft the user publishes in Task templates as revision 9: the template editor has no step-config edit, so (user's choice A, 2026-12-16) `meetta-v3/docs/sql/36.2b-template-arrival-formats-draft.sql` writes the draft (revision 8's tree plus those three configs, nothing else; guarded on an empty or unedited draft), after area 35's UAT. A send step whose rules allow no type hides the pill (test).
+
+**Server (telent-os, backend):**
+
+- `staff-upload-steps.ts`: `staffSendStep(step)`: one of the six (taskKey, stepKey) pairs (`topik`/`topik:register`, `university-application`/`tuition-receipt`, `visa-application`/`embassy-submit`, `arrival`/`book-flight`, `school-check-in`, `alien-registration`), kind upload, completion submission; exactly one row on the active checklist, else `NOT_FOUND` (security N1). `createStaffUpload` accepts `staffUploadStep || staffSendStep`, and stages on a send step only while it is `current` (plus the TOPIK fix path below), else `STEP_NOT_OPEN`; `resolveUploadStep` / `uploadForStudent` keep `staffUploadStep` only, so a send step is never "approved at once" (N2).
+- A new Server Action `sendForStudent({ studentId, stepKey: one of the five, expectedStepId, files 1..5, requestId })` (TOPIK goes through Q2): `getStaff` first, journey lock, active student, step `current` else `STEP_NOT_OPEN`, `expectedStepId` mismatch → `STALE`, request replay before the gates ((step, requestId) → same staff and same file set, else `REQUEST_REUSED`, as 36.1 `attemptByRequest`; N3), files owned by this staff member on this step (`lockFiles`), the step's rules; writes the attempt (`submitted`, staff), completes the step, settle + unlock + stage through the shared settle path (`nextStage`, both stage columns), the student notification + push after commit; audit log `send_for_student actor= student= journey= step= attempt=` (ids only). Staff send only on `current` (the student's rule also allows `changes_requested`, which submission steps never reach; N6).
+- `topik-sessions.ts` `recordTopikStudent` (security B2): optional `files` (1..5 distinct uuids, strict zod). The slip is allowed when `topik:register` is `current`, or in the fix path (Register completed, Test not completed), re-checked under the lock; `createStaffUpload` on `topik:register` accepts exactly those two states. Order under the journey lock: the 09.4 checks first (`CERTIFICATE_HELD`, `ALREADY_REGISTERED`, `STALE` on `expectedLatestId`, `NOT_YET_OPEN`), then `lockFiles({ journeyId, stepId: register, staffId })` returns every id (else `FILE_NOT_OWNED`), the `topik:register` rules (`uploadFileRules`, `minimumFiles`, else `INVALID`), `insertAttempt` (staff, `submitted`), then the `topik_registration` record with `submissionId` = only that attempt's id (never input). Replay compares the records and, with files, the attempt's file set and `submitted_by` (else `REQUEST_REUSED`). Log adds `attempt=` when a slip is written (N5).
+- The rows' reads (`application-steps.ts`, `visa-case.ts`, `arrival-case.ts`) give each of the five its `stepId` and status for the pill.
+- Notification (security B1): new student event code `staff_sent`; SQL `meetta-v3/docs/sql/36.2-staff-sent-notification.sql` widens `notifications_event_code` (guarded on the live 27.2 definition), applied by hand with the user's approval before the build. Row: audience student, actor = the staff id (active staff, active student: `notifications_actor`, writer trigger), payload `{ taskId, stepId, submissionId, title }` only (ids and title, no staff name or note), target `{ kind: 'task', id: taskId, stageKey, stepKey }`, `dedupe_key = 'staff-sent-' || submissionId`; push text in telent-os `student-push-text.ts` ("Meetta sent your {title}") and meetta-v3 `notification-text.ts`. A replay re-pushes only the stored row (`storedForPush`), never a second insert. A TOPIK register sends `staff_sent` only with a slip (no slip: nothing, as 09.4).
+
+- Not reused from 36.1 (edge-cases N5): `tx.write` (it always inserts a review) and `readUploadTarget().waiting` / the `uploadForStudent` gates (attempts on these steps stay `submitted`, so they would read as a waiting send). 36.2 writes the attempt, the step status, settle and stage without a review.
+- TOPIK (edge-cases B3): `recordTopikStudent` also takes `expectedStepId` (the Register step id; mismatch → `STALE`); a call without files never replays one with files. The slip window for Change session is Register completed, Test not completed, no certificate held (the 28.2 fix window). Lead (code review N3, 2026-12-16): the first Register also takes a slip when Register is locked only because Study is not done (`topik:study` current), since the staff Register marks Study done in the same write; `registerSlip` and the `createStaffUpload` gate follow the same rule. Write order: the attempt first (no settle), then the record through `recordInTx` with `submissionId` (the record completes Register). The TOPIK calendar's Record student dialog stays without a slip. Change session without a slip over her slip shows the app's "added by Meetta" card; her slip stays in the admin history (intended).
+
+**Screens (telent-os, ux + ui):** the five row pills (the tuition pill sits in the tuition row's buttons whenever `tuition-receipt` is current, also before an invoice exists; edge-cases N8), (`application-rows.ts`, `visa-card-rows.ts`, `arrival-card-rows.ts` and their cards), `UploadDialog` kind `send` (title "Send {document} for {student}", guidance lines read-only, ARC line), the TOPIK Register / Change session dialog's optional slip field. Dictionary keys under `sendForStudent.*`.
+
+**App (meetta-v3, backend + ux):** see the mobile doc 36.2.
+
+**Status table:**
+
+| State | Row pill | Write |
+|---|---|---|
+| step `current` | shown | sent, step completed |
+| locked, completed | hidden | `STEP_NOT_OPEN` |
+| the student sent first while the dialog was open | – | `STEP_NOT_OPEN`, "Someone already did this" + refetch |
+| plan re-confirmed while open | – | `STALE` |
+| replay (same requestId) | – | the first result, nothing written twice |
+| deactivated student | hidden | `READ_ONLY` |
+| another staff member sent first | – | `STEP_NOT_OPEN`, conflict toast |
+| a file not this staff member's upload on this step | – | `FILE_NOT_OWNED` |
+| wrong type, count or size | – | `INVALID` |
+| same requestId, other files | – | `REQUEST_REUSED` |
+| lock timeout | – | `STALE` |
+| TOPIK: Register current, with or without a slip | Register | registered; with a slip also the staff attempt + `staff_sent` |
+| TOPIK: Change session with a slip (fix window) | Change session | session replaced, slip attempt written |
+| TOPIK: Change session after the test is done / certificate held | – | `ALREADY_REGISTERED` / `CERTIFICATE_HELD` |
+| TOPIK: the student registered while the dialog was open | – | `STALE` (`expectedLatestId`) |
+| TOPIK: a retake reopened Register | Register | the old cycle's attempts are ignored |
+| TOPIK: a past session with a level and a slip | Register | Register, Test and Score written |
+
+**Acceptance:** rolled-back DB tests (`REVIEW_DB_TEST=1`) for each of the five sends (effects, notification row read back through meetta-v3 `listSql` for that student only, unlock, ARC stage move with both columns, a staff hand-in then `visa_appointment` refused `LOCKED_AFTER_HAND_IN`), `uploadForStudent` `NOT_FOUND` for `item-tuition-receipt` / `item-embassy-submit`, `createStaffUpload` `STEP_NOT_OPEN` on a submitted send step, the TOPIK register with and without a slip (another staff member's file, a student draft or a file on another step → `FILE_NOT_OWNED`, no rows; a slip in the fix path; a replay with a different file set → `REQUEST_REUSED`; `details.submissionId` is a staff attempt on the same `topik:register`), every status-table row; in the area UAT on UAT Student 2 (edge-cases B4: reachable only after 36.3 and 36.4, which give staff the Legalized and Visa papers uploads, the TB hospital and the step confirms; fallback if they slip: the student does those steps with `UAT_STUDENT_2_SESSION`). Before the ARC send every earlier required task must be done or skipped, or the stage stays put (the shared `currentStageOf` rule; edge-cases code review): on 1286 that adds Application form, Passport copy and Photo ×2 (36.1 uploads) and Bank balance (28 staff entries, or Skip for now). Route: application records (sent, interview, Accepted, invoice) → tuition receipt (36.2) → certificate; visa number and appointment → TB → Visa papers → embassy receipt (36.2) → visa Issued → ticket, dorm contract, ARC (36.2) → Study. TOPIK: Register on a past session with no slip, then Change session to the other past session with a slip, then Enter result at or above target, then the certificate through 36.1. Each step sent by staff, the app shows "Sent by Meetta" and the push arrives, English and Myanmar, light and dark, Expo web and the iOS simulator; admin rows at 1280 and 375, both themes.
 
 ## Links
 

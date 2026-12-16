@@ -27,7 +27,7 @@ function make(over: Partial<VisaCase["steps"]> = {}, top: Partial<VisaCase> = {}
         counts: { approved: 0, total: 3, reused: 0 }, openAttempt: false, flagged: false, latestAttempt: null, bankIssuedOn: null,
       },
       embassySubmit: {
-        stepId: "s4", status: "locked", documentId: "embassy-receipt", hasAttempt: false, handedInAt: null, latestAttempt: null,
+        stepId: "s4", status: "locked", documentId: "embassy-receipt", hasAttempt: false, handedInAt: null, latestAttempt: null, send: null,
       },
       visaResult: { stepId: "s5", status: "locked", result: null, resent: false },
       ...over,
@@ -53,7 +53,7 @@ test("embassy details: Change until the student hands in", () => {
   assert.deepEqual(row(visaRows(open, 7), "embassy")?.action, { kind: "changeEmbassy" });
   const handedIn = make({
     visaNumber: { stepId: "s1", status: "completed", appointment },
-    embassySubmit: { stepId: "s4", status: "completed", documentId: "embassy-receipt", hasAttempt: true, handedInAt: "x", latestAttempt: attempt("approved") },
+    embassySubmit: { stepId: "s4", status: "completed", documentId: "embassy-receipt", hasAttempt: true, handedInAt: "x", latestAttempt: attempt("approved"), send: null },
   });
   assert.equal(row(visaRows(handedIn, 7), "embassy")?.action, null);
 });
@@ -88,7 +88,7 @@ test("Visa papers: Open review when open or flagged, View when done, counts as s
 
 test("Hand in: View receipt only when completed", () => {
   const submit = (status: "current" | "completed") =>
-    make({ embassySubmit: { stepId: "s4", status, documentId: "embassy-receipt", hasAttempt: status === "completed", handedInAt: "2026-12-10T00:00:00Z", latestAttempt: null } });
+    make({ embassySubmit: { stepId: "s4", status, documentId: "embassy-receipt", hasAttempt: status === "completed", handedInAt: "2026-12-10T00:00:00Z", latestAttempt: null, send: null } });
   assert.deepEqual(row(visaRows(submit("completed"), 7), "handIn")?.action, { kind: "viewReceipt", href: "/students/7/review/embassy-receipt" });
   assert.equal(row(visaRows(submit("current"), 7), "handIn")?.action, null);
 });
@@ -160,4 +160,11 @@ test("a locked step offers no Change; an Issued row shows its issue date", () =>
   const issued = row(visaRows(result("completed"), 7), "result");
   assert.equal(issued?.action?.kind, "changeResult");
   assert.deepEqual(issued?.detail, { kind: "result", outcome: "issued", at: "2026-12-22T00:00:00Z", issuedOn: "2026-12-21" });
+});
+
+test("36.2: the hand-in row offers Send for student only while the server gives a send block", () => {
+  const send = { stepId: "s4", formats: ["image" as const], maxBytes: 1, minFiles: 1, maxFiles: 5, guidance: [] };
+  const open = make({ embassySubmit: { stepId: "s4", status: "current", documentId: "embassy-receipt", hasAttempt: false, handedInAt: null, latestAttempt: null, send } });
+  assert.deepEqual(row(visaRows(open, 7), "handIn")?.action, { kind: "sendForStudent" });
+  assert.equal(row(visaRows(make(), 7), "handIn")?.action, null);
 });

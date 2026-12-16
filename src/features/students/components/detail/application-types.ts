@@ -58,6 +58,15 @@ export type EarlierApplication = {
   date: string;
   records: ApplicationRecord[];
 };
+/** 36.2: a send row's pill facts (server staff-upload-steps.ts sendBlock). */
+export type SendBlock = {
+  stepId: string;
+  formats: ("image" | "pdf")[];
+  maxBytes: number;
+  minFiles: number;
+  maxFiles: number;
+  guidance: { en: string; mm: string }[];
+};
 export type ApplicationCase = {
   task: { id: string; status: StepStatus };
   school: string | null;
@@ -70,6 +79,8 @@ export type ApplicationCase = {
     studyPlan: Attempt | null;
     tuitionReceipt: (Attempt & { files: RecordFile[] }) | null;
   };
+  /** 36.2: the tuition row's Send for student pill (null: hidden). */
+  send: { tuitionReceipt: SendBlock | null };
   practice: { bookings: PracticeBooking[]; open: PracticeBooking | null };
   visaStarted: boolean;
   pendingReplacementPlan: { version: number } | null;

@@ -98,6 +98,19 @@ const topikSchema = z.object({
   currentScoreId: z.string().nullable(),
   /** 28.3; null without the step. */
   upload: uploadSchema.nullable(),
+  /**
+   * 36.2: the Register / Change session dialog's optional slip (topik:register's rules); null: no slip
+   * field (Register not current and outside the fix window, or no type allowed).
+   */
+  registerSlip: z
+    .object({
+      stepId: z.string(),
+      formats: z.array(z.enum(["image", "pdf"])),
+      maxBytes: z.number().int(),
+      minFiles: z.number().int(),
+      maxFiles: z.number().int(),
+    })
+    .nullable(),
   /** Retake is allowed on the current step (step.key), by the server's rule (retakeRefusal). */
   canRetake: z.boolean(),
   /** Already has a certificate is allowed (heldAllowed: Study current, no Register attempt, no registration this cycle). */

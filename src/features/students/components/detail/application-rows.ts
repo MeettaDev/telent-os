@@ -11,7 +11,7 @@ import type {
 export type ButtonId =
   | "openReview" | "view" | "recordSent" | "changeSent" | "recordInterview" | "changeInterview"
   | "recordResult" | "changeResult" | "changeInvoice" | "recordCertificate" | "changeCertificate"
-  | "history" | "viewInvoice" | "viewReceipt" | "viewCertificate";
+  | "history" | "sendForStudent" | "viewInvoice" | "viewReceipt" | "viewCertificate";
 export type RowButton = { id: ButtonId; href?: string; disabled?: boolean };
 
 export type RowLine =
@@ -173,15 +173,18 @@ export function applicationRows(task: ApplicationCase, studentId: number): CardR
   if (tuitionOpen && certificate)
     lines.push({ kind: "certificate", date: str(certificate.details.receivedOn), button: link("viewCertificate", file(certificate)) });
   else if (tuitionOpen && invoice && !tuitionReceipt) lines.push({ kind: "certificateWaiting" });
+  // 36.2: the receipt step is current: staff can send for the student, also before an invoice exists.
+  const sendReceipt: RowButton[] = task.send?.tuitionReceipt ? [{ id: "sendForStudent" }] : [];
   rows.push({
     key: "tuition", step: tuition, done: done(tuition), records: recs.tuition, lines,
-    buttons: !tuitionOpen ? [] : [
+    buttons: !tuitionOpen ? sendReceipt : [
       ...(invoice ? [{ id: "changeInvoice" as const, disabled: done(tuition) }] : []),
       ...(certificate
         ? [{ id: "changeCertificate" as const, disabled: task.visaStarted }]
         : invoice
           ? [{ id: "recordCertificate" as const, disabled: !tuitionReceipt }]
           : []),
+      ...sendReceipt,
       ...(recs.tuition.length ? [history] : []),
     ],
   });

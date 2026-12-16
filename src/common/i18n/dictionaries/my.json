@@ -4744,5 +4744,25 @@
     "papers": "ဤအဆင့်ရှိ စာရွက်စာတမ်းများ",
     "optional": "မဖြစ်မနေမလို",
     "hospitalFirst": "Choose the TB hospital first. The student picks it in the app."
+  },
+  "sendForStudent": {
+    "button": "Send for student",
+    "title": "Send {document} for {name}",
+    "save": "Send",
+    "toast": "Sent for the student",
+    "guidance": "What the student is asked to do",
+    "arcMoves": "Arrival is complete. The student moves to Study once every earlier task is done.",
+    "sendHint": "The student gets a notification and sees it as sent by Meetta.",
+    "documents": {
+      "tuitionReceipt": "the tuition receipt",
+      "embassyReceipt": "the embassy receipt",
+      "ticket": "the flight ticket",
+      "dorm": "the dorm contract",
+      "arc": "the ARC"
+    },
+    "slip": {
+      "label": "Registration slip",
+      "hint": "Optional. Add the student's slip to record it as sent by Meetta."
+    }
   }
 }

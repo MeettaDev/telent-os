@@ -41,6 +41,10 @@ test("task_reminder (27.2)", () => {
   assert.equal(studentPushBody("task_reminder", { title }), "Reminder: Passport is waiting for you");
 });
 
+test("staff_sent (36.2): Meetta sent your {title}", () => {
+  assert.equal(studentPushBody("staff_sent", { title: { en: "Flight ticket", mm: "x" } }), "Meetta sent your Flight ticket");
+});
+
 test("a missing English title falls back to the app's 'Your document'", () => {
   assert.equal(studentPushBody("review_fix", {}), "Your document needs a fix");
   assert.equal(studentPushBody("review_fix", { title: { en: "", mm: "x" } }), "Your document needs a fix");
@@ -70,6 +74,7 @@ test("drift: every push body matches the app's English row text (student-push-te
     ["papers_closed", { title, approved: 3, fix: 0 }, fill("papers_closed_all", { title: "Passport" })],
     ["papers_closed", { title, approved: 2, fix: 1 }, fill("papers_closed", { title: "Passport", approved: 2, fix: 1 })],
     ["change_request_declined", {}, fill("change_request_declined")],
+    ["staff_sent", { title }, fill("staff_sent", { title: "Passport" })],
     ["booking_staff_booked", { startsAt }, fill("booking_staff_booked", { startsAt: at })],
     ["booking_staff_moved", { startsAt }, fill("booking_staff_moved", { startsAt: at })],
     ["booking_completed", { startsAt }, fill("booking_completed")],

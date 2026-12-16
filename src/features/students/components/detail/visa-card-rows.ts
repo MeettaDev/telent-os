@@ -24,6 +24,7 @@ export type VisaAction =
   | { kind: "openReview"; href: string }
   | { kind: "view"; href: string }
   | { kind: "viewReceipt"; href: string }
+  | { kind: "sendForStudent" }
   | { kind: "recordResult" }
   | { kind: "changeResult" };
 
@@ -114,7 +115,9 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
       action:
         embassySubmit.status === "completed"
           ? { kind: "viewReceipt", href: reviewHref(studentId, embassySubmit.documentId) }
-          : null,
+          : embassySubmit.send
+            ? { kind: "sendForStudent" } // 36.2: the hand-in is current
+            : null,
     });
   }
 

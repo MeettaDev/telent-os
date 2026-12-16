@@ -16,6 +16,8 @@ import { formatDay } from "@/features/topik-calendar/components/formatDay";
 import { LevelFields, parseTotal } from "@/features/topik-calendar/components/LevelFields";
 import { invalidateTopikSessions, useTopikSessions } from "@/features/topik-calendar/queries";
 import { useLocale } from "@/providers/locale-provider";
+import { FileSlots, filesBusy, pickedIds, type FileSlotRules } from "./FileSlots";
+import type { FileFieldValue } from "@/features/students/components/detail/application-form";
 import { useLongTermWrite } from "./useLongTermWrite";
 
 const owners = ["father", "mother", "mine", "joint"] as const;
@@ -98,8 +100,14 @@ export function SessionDialog({
   studentName,
   change,
   expectedLatestId,
+  registerSlip,
   onClose,
-}: Common & { change: boolean; expectedLatestId: string | null }) {
+}: Common & {
+  change: boolean;
+  expectedLatestId: string | null;
+  /** 36.2: the Register step's file rules at click (null: no slip offered). Frozen with the dialog. */
+  registerSlip: FileSlotRules | null;
+}) {
   const { dictionary } = useLocale();
   const t = dictionary.longTermPage.session;
   const id = useId();
@@ -107,10 +115,22 @@ export function SessionDialog({
   const sessions = useTopikSessions(false);
   const [sessionId, setSessionId] = useState("");
   const [touched, setTouched] = useState(false);
+  const [slip, setSlip] = useState<Record<number, FileFieldValue>>({});
+  const slipIds = pickedIds(slip);
+  const slipShort = !!registerSlip && slipIds.length > 0 && slipIds.length < registerSlip.minFiles;
   const options = (sessions.data?.rows ?? []).filter((s) => s.status !== "retired");
   const { submit, isPending, error } = useLongTermWrite(
     async (requestId) => {
-      const result = await recordTopikStudent({ studentId, sessionId, level: null, requestId, expectedLatestId });
+      const result = await recordTopikStudent({
+        studentId,
+        sessionId,
+        level: null,
+        requestId,
+        expectedLatestId,
+        // The slip is optional: no file, no slip fields (the 09.4 write).
+        ...(registerSlip ? { expectedStepId: registerSlip.stepId } : {}),
+        ...(registerSlip && slipIds.length > 0 ? { files: slipIds } : {}),
+      });
       await invalidateTopikSessions(queryClient);
       return result;
     },
@@ -122,11 +142,12 @@ export function SessionDialog({
       title={(change ? t.changeTitle : t.registerTitle).replace("{name}", () => studentName)}
       saveLabel={t.save}
       isPending={isPending}
+      disabled={filesBusy(slip)}
       error={error}
       onClose={onClose}
       onSubmit={() => {
         setTouched(true);
-        if (sessionId) void submit();
+        if (sessionId && !slipShort) void submit();
       }}
     >
       <FormField id={`${id}session`} label={t.field} error={touched && !sessionId ? t.pick : undefined}>
@@ -144,6 +165,25 @@ export function SessionDialog({
       </FormField>
       {sessions.data && options.length === 0 && (
         <p className="text-sm text-muted-foreground">{t.none}</p>
+      )}
+      {registerSlip && (
+        <>
+          <FileSlots
+            idBase={`${id}slip`}
+            studentId={studentId}
+            rules={registerSlip}
+            firstSlots={1}
+            label={dictionary.sendForStudent.slip.label}
+            hint={dictionary.sendForStudent.slip.hint}
+            files={slip}
+            setFiles={setSlip}
+          />
+          {touched && slipShort && (
+            <p role="alert" className="text-sm text-destructive">
+              {dictionary.reviewUpload.needMore.replace("{min}", String(registerSlip.minFiles))}
+            </p>
+          )}
+        </>
       )}
     </FormDialog>
   );
