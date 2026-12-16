@@ -7,6 +7,8 @@
 // decide (default true): staff decide attempts here; false is a read-only page (never counted as
 // waiting, decide → NOT_REVIEWABLE).
 
+import { isProtectedKey } from "@/shared/steps/protected-keys";
+
 type ReviewDocument = {
   taskKey: string;
   scope: "attempt" | "paper";
@@ -156,3 +158,24 @@ export const taskRowStepKeys: readonly string[] = ids
 
 /** Every step key with a review page, read-only ones included (the read accepts these). */
 export const readableStepKeys: readonly string[] = ids.flatMap((id) => entry(id).stepKeys);
+
+// 35.4 staff-added uploads: no registry entry; one attempt-scope review page per step, at
+// "item-<stepKey>". The read checks the key is staff-added and an upload step on the student's
+// active checklist (lib/server/evidence-review.ts); a registry id never starts with this prefix.
+
+/** A staff-added upload's review page id. */
+export type StaffItemDocumentId = `item-${string}`;
+
+/** The review page id of a staff-added upload step. */
+export const staffItemDocumentId = (stepKey: string): StaffItemDocumentId => `item-${stepKey}`;
+
+/** The step key of a staff-item review id, or null when it isn't one (protected keys never are). */
+export const staffItemStepKey = (documentId: string): string | null => {
+  if (!documentId.startsWith("item-")) return null;
+  const key = documentId.slice("item-".length);
+  return key.length <= 100 && /^[a-z0-9]+(?:[-:][a-z0-9]+)*$/.test(key) && !isProtectedKey(key) ? key : null;
+};
+
+/** The review page of a step: its registry page, else "item-<stepKey>" for a staff-added step, else null. */
+export const reviewPageOfStep = (stepKey: string): string | null =>
+  reviewDocumentOfStep(stepKey) ?? (isProtectedKey(stepKey) ? null : staffItemDocumentId(stepKey));

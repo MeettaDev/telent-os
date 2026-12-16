@@ -149,6 +149,7 @@ beforeEach(() => {
     taskId: "T-passport",
     stepId: "S-passport",
     stepKey: "passport-copy:upload",
+    stepKind: "upload",
     status: "submitted",
     stepStatus: "submitted",
     latest: true,
@@ -626,6 +627,30 @@ test("NOT_REVIEWABLE: an embassy receipt (decide: false) can't be decided; an un
   assert.deepEqual(writes, []);
 });
 
+test("35.4: a staff-added upload is decided like any attempt; a staff-added non-upload or paper-scope step is refused", async () => {
+  attempt = { ...attempt!, stepKey: "uat35-upload" };
+  const ok = await decide(approve());
+  assert.ok(ok.ok);
+  assert.equal(writes.length, 1);
+  attempt = { ...attempt!, stepKey: "uat35-confirm", stepKind: "confirmation", reviewCount: 0 };
+  assert.deepEqual(await decide(approve()), { ok: false, code: "NOT_FOUND" });
+  attempt = { ...attempt!, stepKey: "uat35-upload", stepKind: "upload", reviewScope: "paper" };
+  assert.deepEqual(await decide(approve()), { ok: false, code: "PAPER_SCOPE_MISMATCH" });
+  assert.equal(writes.length, 1);
+});
+
+test("35.4 (security N1): a paper decision on a staff-added upload is NOT_REVIEWABLE, even on a paper-scope step", async () => {
+  const paperInput = {
+    studentId: 13, submissionId: SUB, paperId: "00000000-0000-4000-8000-000000000abc", expectedPaperCount: 0,
+    intent: "decide", decision: "approved", reasons: [],
+  };
+  attempt = { ...attempt!, stepKey: "uat35-upload", stepKind: "upload", reviewScope: "paper" };
+  assert.deepEqual(await decide(paperInput), { ok: false, code: "NOT_REVIEWABLE" });
+  attempt = { ...attempt!, reviewScope: "attempt" };
+  assert.deepEqual(await decide(paperInput), { ok: false, code: "NOT_REVIEWABLE" });
+  assert.deepEqual(writes, []);
+});
+
 const reopened = (stepKey: string) => {
   attempt = { ...attempt!, stepKey, status: "approved", stepStatus: "completed", reviewCount: 1 };
   return fix({ expectedSequence: 1 });
@@ -782,7 +807,7 @@ function paperWorld(stepKey: string, codes: [string, string, string]) {
     { id: PP.c, code: codes[2], requirement: "required" },
   ];
   const state: AttemptState = {
-    id: PA, taskId: "T-p", stepId: "S-p", stepKey, status: "submitted", stepStatus: "submitted",
+    id: PA, taskId: "T-p", stepId: "S-p", stepKey, stepKind: "upload", status: "submitted", stepStatus: "submitted",
     latest: true, active: true, checkCount: 0, reviewCount: 0, reviewScope: "paper", reasonIds: ["check-1-1"],
   };
   const history: { paperCode: string; status: "approved" | "changes_requested" }[] = [];

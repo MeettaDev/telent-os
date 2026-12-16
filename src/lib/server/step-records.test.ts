@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
-import { testEnv } from "./auth-test-utils";
+import { createTestAuth, insertUser, signIn, testEnv } from "./auth-test-utils";
 import type { Checklist, ChecklistStep, ChecklistTask, WorkflowStatus } from "./checklist-status";
 import type {
   NewRecord,
@@ -18,6 +18,7 @@ before(async () => {
 const recordInTx: typeof import("./step-records").recordInTx = (...a) => mod.recordInTx(...a);
 const recordStepOutcome: typeof import("./step-records").recordStepOutcome = (...a) => mod.recordStepOutcome(...a);
 const latestRecordSql: typeof import("./step-records").latestRecordSql = (...a) => mod.latestRecordSql(...a);
+const items = () => ({ set: mod.setItemAppointment, done: mod.markItemDone, undo: mod.undoItemDone });
 
 // 09.0 staff record core: replay, stale, open checks, guards and every per-kind effect, on an
 // in-memory transaction. The SQL (latestRecord scope) is checked by its text.
@@ -77,6 +78,26 @@ function longTermList(): Checklist {
   };
 }
 
+/** 35.4: staff-added items, each its own Documents task, and a protected confirmation step. */
+function itemList(): Checklist {
+  const t = (key: string, status: WorkflowStatus = "current") => task(`${key}-t`, { stage: "documents", status });
+  return {
+    tasks: [t("uat35-appt"), t("uat35-ms"), t("uat35-confirm"), t("uat35-locked", "locked"), t("bank-balance")],
+    steps: [
+      step("uat35-appt", "uat35-appt-t", { completion: "recorded_outcome", status: "current" }),
+      step("uat35-ms", "uat35-ms-t", { completion: "recorded_outcome", status: "current" }),
+      step("uat35-confirm", "uat35-confirm-t", { status: "current" }),
+      step("uat35-locked", "uat35-locked-t", { completion: "recorded_outcome" }),
+      step("bank-balance:plan", "bank-balance-t", { status: "completed" }),
+    ],
+  };
+}
+/** Workflow kinds of the fake's steps (default task). */
+const KINDS: Record<string, string> = {
+  "uat35-appt": "appointment", "uat35-locked": "appointment", "uat35-ms": "external_milestone",
+  "uat35-confirm": "confirmation", "bank-balance:plan": "confirmation", "visa-number": "appointment",
+};
+
 let list: Checklist;
 let records: RecordRow[];
 let applied: StatusChange[];
@@ -122,14 +143,14 @@ const tx: StepRecordTx = {
     const s = list.steps.find((x) => x.id === stepId);
     if (!s) return null;
     const t = list.tasks.find((x) => x.id === s.taskId);
-    return { id: s.id, key: s.key, taskId: s.taskId, taskKey: t?.key ?? "", status: s.status, active };
+    return { id: s.id, key: s.key, kind: KINDS[s.key] ?? "task", taskId: s.taskId, taskKey: t?.key ?? "", status: s.status, active };
   },
   async recordByRequest(stepId, requestId) {
     const row = records.find((r) => r.stepId === stepId && r.requestId === requestId);
     return row ? { ...row, fileIds: recordFiles.get(row.id) ?? [] } : null;
   },
   async latestRecord(_j, stepKey, kind) {
-    return records.filter((r) => (r.stepId === stepKey || byUuid(r.stepId) === stepKey) && r.kind === kind).at(-1) ?? null;
+    return records.filter((r) => (r.stepId === stepKey || byUuid(r.stepId) === stepKey) && (kind === null || r.kind === kind)).at(-1) ?? null;
   },
   async checklist() {
     return structuredClone(list);
@@ -181,7 +202,8 @@ const latestId = (stepId: string, kind: string) =>
 const ids = new Map<string, string>();
 const realTx = { ...tx };
 const byUuid = (id: string) => [...ids.entries()].find(([, u]) => u === id)?.[0] ?? id;
-for (const key of [...journeyList().steps, ...longTermList().steps].map((s) => s.key)) ids.set(key, uuid(ids.size + 1));
+for (const key of [...journeyList().steps, ...longTermList().steps, ...itemList().steps].map((s) => s.key))
+  if (!ids.has(key)) ids.set(key, uuid(ids.size + 1));
 Object.assign(tx, {
   lockJourneyOfStep: (id: string, studentId?: number) => realTx.lockJourneyOfStep(byUuid(id), studentId),
   step: (j: string, id: string) => realTx.step(j, byUuid(id)),
@@ -737,4 +759,144 @@ test("28.2 the new shared kinds stay out of recordStepOutcome and the generic co
     assert.deepEqual(r, { ok: false, code: "INVALID" }, kind);
   }
   assert.equal(inserted.length, 0);
+});
+
+// --- 35.4 staff-added items ---------------------------------------------------------------------
+
+const staffSession = async () => ({ userId: STAFF });
+let itemRequest = 2000;
+const itemInput = (key: string, extra: Record<string, unknown> = {}) => ({
+  studentId: 1111, stepId: sid(key), requestId: uuid(itemRequest++), expectedLatestId: latestAny(key), ...extra,
+});
+const latestAny = (key: string) => records.filter((r) => byUuid(r.stepId) === key || r.stepId === key).at(-1)?.id ?? null;
+const slot = { date: "2026-12-20", time: "14:30", place: " Meetta office " };
+
+test("35.4 setItemAppointment: writes item_appointment with no status change; Set again needs the newest id", async () => {
+  list = itemList();
+  const first = await items().set(itemInput("uat35-appt", slot), { getStaff: staffSession, store });
+  assert.ok(first.ok && !first.replayed);
+  assert.deepEqual(inserted[0], {
+    journeyId: "j-1", stepId: "uat35-appt", taskId: "uat35-appt-t", kind: "item_appointment", outcome: null,
+    details: { date: "2026-12-20", time: "14:30", place: "Meetta office" }, staffNote: null, recordedBy: STAFF,
+    requestId: inserted[0].requestId, fileIds: [],
+  });
+  assert.equal(statusOf("uat35-appt"), "current");
+  assert.equal(applied.length, 0);
+  // A stale id (null while one exists) → STALE; the newest id → ok.
+  const stale = await items().set({ ...itemInput("uat35-appt", slot), expectedLatestId: null }, { getStaff: staffSession, store });
+  assert.deepEqual(stale, { ok: false, code: "STALE" });
+  assert.equal((await items().set(itemInput("uat35-appt", { ...slot, time: "15:00" }), { getStaff: staffSession, store })).ok, true);
+});
+
+test("35.4 the stale check runs over every kind on the step: a student's step_confirmed counts", async () => {
+  list = itemList();
+  set("uat35-confirm", "completed");
+  set("uat35-confirm-t", "completed");
+  records.push({ id: uuid(70), stepId: "uat35-confirm", kind: "step_confirmed", outcome: null, details: {}, staffNote: null, recordedBy: 1111, recordedAt: "2026-12-16T00:00:00.000Z", requestId: uuid(71) });
+  const stale = await items().undo({ ...itemInput("uat35-confirm"), expectedLatestId: null }, { getStaff: staffSession, store });
+  assert.deepEqual(stale, { ok: false, code: "STALE" });
+  const undone = await items().undo(itemInput("uat35-confirm"), { getStaff: staffSession, store });
+  assert.ok(undone.ok);
+  assert.equal(inserted.at(-1)?.kind, "item_done");
+  assert.equal(inserted.at(-1)?.outcome, "undone");
+  assert.equal(statusOf("uat35-confirm"), "current");
+  assert.equal(statusOf("uat35-confirm-t"), "current");
+});
+
+test("35.4 markItemDone completes an appointment or milestone and its task; Undo done reopens both, the stage stays", async () => {
+  list = itemList();
+  stage = "application";
+  const done = await items().done(itemInput("uat35-ms", { doneOn: "2026-12-01" }), { getStaff: staffSession, store });
+  assert.ok(done.ok);
+  assert.deepEqual(inserted[0].details, { doneOn: "2026-12-01" });
+  assert.equal(inserted[0].outcome, "done");
+  assert.equal(statusOf("uat35-ms"), "completed");
+  assert.equal(statusOf("uat35-ms-t"), "completed");
+  // Done again while completed → STEP_NOT_OPEN; Set appointment on a completed appointment too.
+  assert.deepEqual(await items().done(itemInput("uat35-ms", { doneOn: "2026-12-01" }), { getStaff: staffSession, store }), { ok: false, code: "STEP_NOT_OPEN" });
+  const undo = await items().undo(itemInput("uat35-ms"), { getStaff: staffSession, store });
+  assert.ok(undo.ok);
+  assert.equal(statusOf("uat35-ms"), "current");
+  assert.equal(statusOf("uat35-ms-t"), "current");
+  assert.equal(stage, "application");
+  assert.ok(applied.every((c) => c.currentStage === null));
+  // Undo while not completed → STEP_NOT_OPEN.
+  assert.deepEqual(await items().undo(itemInput("uat35-ms"), { getStaff: staffSession, store }), { ok: false, code: "STEP_NOT_OPEN" });
+  await items().done(itemInput("uat35-appt", { doneOn: "2026-12-02" }), { getStaff: staffSession, store });
+  assert.deepEqual(await items().set(itemInput("uat35-appt", slot), { getStaff: staffSession, store }), { ok: false, code: "STEP_NOT_OPEN" });
+});
+
+test("35.4 wrong kind, protected step, future date and bad input → INVALID; locked → STEP_NOT_OPEN; nothing written", async () => {
+  list = itemList();
+  const call = (fn: "set" | "done" | "undo", input: Record<string, unknown>) => items()[fn](input, { getStaff: staffSession, store });
+  // Appointment on a milestone; Done on a confirmation step.
+  assert.deepEqual(await call("set", itemInput("uat35-ms", slot)), { ok: false, code: "INVALID" });
+  assert.deepEqual(await call("done", itemInput("uat35-confirm", { doneOn: "2026-12-01" })), { ok: false, code: "INVALID" });
+  // A protected confirmation step (Bank Plan) can't be undone here.
+  assert.deepEqual(await call("undo", itemInput("bank-balance:plan")), { ok: false, code: "INVALID" });
+  assert.deepEqual(await call("done", itemInput("uat35-appt", { doneOn: "2999-01-01" })), { ok: false, code: "INVALID" });
+  assert.deepEqual(await call("set", itemInput("uat35-appt", { ...slot, time: "25:00" })), { ok: false, code: "INVALID" });
+  assert.deepEqual(await call("set", { ...itemInput("uat35-appt", slot), kind: "item_done" }), { ok: false, code: "INVALID" });
+  assert.deepEqual(await call("set", itemInput("uat35-locked", slot)), { ok: false, code: "STEP_NOT_OPEN" });
+  assert.deepEqual(await call("done", itemInput("uat35-locked", { doneOn: "2026-12-01" })), { ok: false, code: "STEP_NOT_OPEN" });
+  assert.equal(inserted.length, 0);
+});
+
+test("35.4 item records stay out of recordStepOutcome and need the item actions", async () => {
+  list = itemList();
+  const r = await recordStepOutcome(
+    { stepId: sid("uat35-appt"), kind: "item_appointment", details: slot, requestId: uuid(3000), expectedLatestId: null },
+    { getStaff: staffSession, store },
+  );
+  assert.deepEqual(r, { ok: false, code: "INVALID" });
+});
+
+test("35.4 item actions: no staff session → UNAUTHORIZED; another student's step → NOT_FOUND; deactivated → STUDENT_DEACTIVATED; a retry replays", async () => {
+  list = itemList();
+  const none = async () => null;
+  for (const fn of ["set", "done", "undo"] as const)
+    assert.deepEqual(await items()[fn](itemInput("uat35-appt", slot), { getStaff: none, store }), { ok: false, code: "UNAUTHORIZED" });
+  assert.deepEqual(
+    await items().set({ ...itemInput("uat35-appt", slot), studentId: 2222 }, { getStaff: staffSession, store }),
+    { ok: false, code: "NOT_FOUND" },
+  );
+  // studentId is required: the page's student.
+  const noStudent: Record<string, unknown> = itemInput("uat35-appt", slot);
+  delete noStudent.studentId;
+  assert.deepEqual(await items().set(noStudent, { getStaff: staffSession, store }), { ok: false, code: "INVALID" });
+  const input = itemInput("uat35-appt", slot);
+  const first = await items().set(input, { getStaff: staffSession, store });
+  const again = await items().set(input, { getStaff: staffSession, store });
+  assert.ok(first.ok && again.ok && again.replayed && again.record.id === first.record.id);
+  const { StudentDeactivatedError } = await import("./student-active");
+  const closed: StepRecordStore = {
+    transact: (fn) => fn({ ...tx, lockJourneyOfStep: async () => { throw new StudentDeactivatedError(); } }),
+  };
+  assert.deepEqual(await items().undo(itemInput("uat35-appt"), { getStaff: staffSession, store: closed }), { ok: false, code: "STUDENT_DEACTIVATED" });
+  assert.equal(inserted.length, 1);
+});
+
+test("35.4 item actions with the real staff guard: an admin passes; the same session turned student or deactivated is refused", async () => {
+  list = itemList();
+  const t = await createTestAuth();
+  const { createStaffGuards } = await import("./staff");
+  let headers = new Headers();
+  const { getStaff } = createStaffGuards(() => t.auth.api.getSession({ headers }));
+  const user = await insertUser(t.auth, { email: "admin@meetta.test", role: "admin", password: "correct-horse" });
+  headers = await signIn(t.auth, "admin@meetta.test", "correct-horse");
+  assert.ok((await items().set(itemInput("uat35-appt", slot), { getStaff, store })).ok);
+  const row = t.store.user.find((candidate) => candidate.id === user.id);
+  assert.ok(row);
+  row.role = "student";
+  assert.deepEqual(await items().set(itemInput("uat35-appt", slot), { getStaff, store }), { ok: false, code: "UNAUTHORIZED" });
+  row.role = "admin";
+  row.deactivatedAt = new Date();
+  assert.deepEqual(await items().done(itemInput("uat35-appt", { doneOn: "2026-12-01" }), { getStaff, store }), { ok: false, code: "UNAUTHORIZED" });
+  assert.equal(inserted.length, 1);
+});
+
+test("35.4 latestRecordSql without a kind reads every kind on the step", () => {
+  const q = latestRecordSql("j-1", "uat35-appt", null);
+  assert.ok(!q.sql.includes("r.kind ="));
+  assert.ok(latestRecordSql("j-1", "visa-result", "visa_result").sql.includes("r.kind ="));
 });

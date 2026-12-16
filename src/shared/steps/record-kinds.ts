@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { yangonToday } from '../checklist/status';
 import { topikScoreDetailsSchema } from '../goals/targets';
+import { isProtectedKey } from './protected-keys';
 
 // step_records kinds (09.0): the writer split (same lists as the SQL step_records_writer trigger),
 // the step keys each kind may sit on, and the strict { outcome, details } schema per kind.
@@ -13,7 +15,7 @@ export const STUDENT_KINDS = [
 ] as const;
 export const STAFF_KINDS = [
   'practice_done', 'school_interview', 'application_sent', 'application_result', 'tuition_invoice',
-  'admission_certificate', 'visa_appointment', 'visa_result',
+  'admission_certificate', 'visa_appointment', 'visa_result', 'item_appointment', 'item_done',
 ] as const;
 /** Student kinds active staff may also write (09.4 Decisions 20, 12.1, 28.2); never in STAFF_KINDS. */
 export const SHARED_KINDS = [
@@ -49,7 +51,23 @@ export const KIND_STEPS: Record<RecordKind, readonly string[]> = {
   admission_certificate: ['acceptance-tuition'],
   visa_appointment: ['visa-number'],
   visa_result: ['visa-result'],
+  // 35.4: no fixed keys; itemRecordAllowed decides by the step (staff-added, its workflow kind).
+  item_appointment: [],
+  item_done: [],
 };
+
+/**
+ * 35.4 (same rule as the SQL step_records_writer trigger): an item record sits only on a staff-added step (key
+ * outside PROTECTED_KEYS) of the matching workflow kind. item_appointment: appointment steps. item_done done:
+ * appointment and milestone steps; undone: those plus confirmation steps.
+ */
+export function itemRecordAllowed(kind: string, outcome: string | null, step: { key: string; kind: string }): boolean {
+  if (isProtectedKey(step.key)) return false;
+  if (kind === 'item_appointment') return step.kind === 'appointment';
+  if (kind !== 'item_done') return false;
+  if (step.kind === 'appointment' || step.kind === 'external_milestone') return outcome === 'done' || outcome === 'undone';
+  return step.kind === 'confirmation' && outcome === 'undone';
+}
 
 /** Tasks whose records are read per university program (latestRecord scope); the rest are journey-wide. */
 export const PROGRAM_SCOPED_TASKS = ['university-application', 'visa-application'] as const;
@@ -125,6 +143,11 @@ export const recordSchemas = {
     }),
   ),
   visa_result: visaResult,
+  item_appointment: record(noOutcome, z.strictObject({ date, time, place: trimmed(200) })),
+  item_done: z.discriminatedUnion('outcome', [
+    record(z.literal('done'), z.strictObject({ doneOn: date.refine((d) => d <= yangonToday(), 'done after today') })),
+    record(z.literal('undone'), empty),
+  ]),
 } satisfies Record<RecordKind, z.ZodType>;
 
 export type RecordInput<K extends RecordKind> = z.infer<(typeof recordSchemas)[K]>;

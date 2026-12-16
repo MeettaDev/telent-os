@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatTimestamp } from "@/features/universities/format";
+import { formatDate, formatTimestamp } from "@/features/universities/format";
 import {
   kindIcon,
   localized,
@@ -20,6 +20,7 @@ import {
 } from "@/features/task-templates/labels";
 import { taskGroup } from "@/features/students/lib/stage-tasks";
 import { cn } from "@/lib/utils";
+import { ItemRowActions } from "./ItemRowActions";
 import { useLocale } from "@/providers/locale-provider";
 import type {
   ChecklistPaper,
@@ -37,9 +38,10 @@ const statusVariant = {
 } as const satisfies Record<WorkflowStatus, string>;
 
 // Fixed widths: expanding a row never reflows the columns.
-const kindCol = "hidden w-40 md:table-cell";
-const statusCol = "w-40";
-const dueCol = "hidden w-36 sm:table-cell";
+const kindCol = "hidden w-40 lg:table-cell";
+const statusCol = "w-28 sm:w-40";
+const dueCol = "hidden w-36 2xl:table-cell";
+const actionsCol = "w-14";
 
 function StatusBadge({ status }: { status: WorkflowStatus }) {
   const { dictionary } = useLocale();
@@ -53,14 +55,17 @@ function StatusBadge({ status }: { status: WorkflowStatus }) {
 function PaperRow({
   paper,
   depth,
+  showActions,
 }: {
   paper: ChecklistPaper;
   depth: number;
+  showActions: boolean;
 }) {
   const l = useTemplateLabels();
+  // Columns hide by breakpoint, and a span past the visible ones adds a phantom column to the fixed table: span only what is always there (item and status, plus the actions column with row actions) and let the kind column join when it shows.
   return (
     <TableRow>
-      <TableCell colSpan={4}>
+      <TableCell colSpan={showActions ? 3 : 2}>
         <div
           className="flex flex-wrap items-center gap-x-2 gap-y-1"
           style={{ paddingInlineStart: `${depth * 1.75 + 1.625}rem` }}
@@ -87,6 +92,8 @@ function ItemRows({
   open,
   anchorId,
   onToggle,
+  actions,
+  showActions = false,
 }: {
   item: ChecklistTask | ChecklistStep;
   depth: number;
@@ -94,6 +101,9 @@ function ItemRows({
   /** Lets a link (the stage card's long-term rows) land on this task: `#task-<id>`. */
   anchorId?: string;
   onToggle?: () => void;
+  /** 35.4: the row menu of a staff-added step; `showActions` keeps the column on rows without one. */
+  actions?: ReactNode;
+  showActions?: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const m = dictionary.checklist;
@@ -148,9 +158,20 @@ function ItemRows({
             </span>
           )}
         </div>
+        {"item" in item && item.item?.appointment && (
+          <p
+            className="mt-0.5 text-xs text-muted-foreground"
+            style={{ marginInlineStart: `${depth * 1.75 + 1.625}rem` }}
+          >
+            {m.rows.appointment
+              .replace("{date}", () => formatDate(item.item?.appointment?.date ?? null))
+              .replace("{time}", () => item.item?.appointment?.time ?? "")
+              .replace("{place}", () => item.item?.appointment?.place ?? "")}
+          </p>
+        )}
         {due && (
           <p
-            className="mt-0.5 text-xs text-muted-foreground sm:hidden"
+            className="mt-0.5 text-xs text-muted-foreground 2xl:hidden"
             style={{ marginInlineStart: `${depth * 1.75 + 1.625}rem` }}
           >
             {due}
@@ -159,7 +180,7 @@ function ItemRows({
       </TableCell>
       <TableCell className={kindCol}>
         {kind && Icon ? (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span className="inline-flex items-center gap-1.5">
             <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
             {l.kind(kind)}
           </span>
@@ -169,8 +190,13 @@ function ItemRows({
       </TableCell>
       <TableCell className={statusCol}>
         <div className="flex flex-col items-start gap-0.5">
-          <StatusBadge status={item.status} />
-          {item.status === "completed" && item.completedAt && (
+          {/* Information has nothing to do, so it shows no status. */}
+          {kind === "information" ? (
+            <span aria-hidden="true">—</span>
+          ) : (
+            <StatusBadge status={item.status} />
+          )}
+          {kind !== "information" && item.status === "completed" && item.completedAt && (
             <span className="text-xs whitespace-nowrap text-muted-foreground">
               {formatTimestamp(item.completedAt)}
             </span>
@@ -197,19 +223,36 @@ function ItemRows({
           <span aria-hidden="true">—</span>
         )}
       </TableCell>
+      {showActions && <TableCell className="text-end">{actions}</TableCell>}
     </TableRow>
   );
 }
 
-function StepRows({ step, depth }: { step: ChecklistStep; depth: number }) {
+function StepRows({
+  step,
+  depth,
+  studentId,
+  readOnly,
+}: {
+  step: ChecklistStep;
+  depth: number;
+  studentId: number;
+  readOnly: boolean;
+}) {
   return (
     <>
-      <ItemRows item={step} depth={depth} open={false} />
+      <ItemRows
+        item={step}
+        depth={depth}
+        open={false}
+        showActions={!readOnly}
+        actions={!readOnly && <ItemRowActions step={step} studentId={studentId} />}
+      />
       {step.papers.map((p) => (
-        <PaperRow key={p.paperCode} paper={p} depth={depth + 1} />
+        <PaperRow key={p.paperCode} paper={p} depth={depth + 1} showActions={!readOnly} />
       ))}
       {step.steps.map((s) => (
-        <StepRows key={s.id} step={s} depth={depth + 1} />
+        <StepRows key={s.id} step={s} depth={depth + 1} studentId={studentId} readOnly={readOnly} />
       ))}
     </>
   );
@@ -219,9 +262,14 @@ function StepRows({ step, depth }: { step: ChecklistStep; depth: number }) {
 export function ChecklistTaskList({
   tasks,
   focusTaskId,
+  studentId,
+  readOnly,
 }: {
   tasks: ChecklistTask[];
   focusTaskId?: string | null;
+  studentId: number;
+  /** The previous checklist: no row actions. */
+  readOnly: boolean;
 }) {
   const { dictionary } = useLocale();
   const m = dictionary.checklist.rows;
@@ -251,6 +299,11 @@ export function ChecklistTaskList({
           <TableHead className={kindCol}>{m.columns.kind}</TableHead>
           <TableHead className={statusCol}>{m.columns.status}</TableHead>
           <TableHead className={dueCol}>{m.columns.due}</TableHead>
+          {!readOnly && (
+            <TableHead className={actionsCol}>
+              <span className="sr-only">{m.columns.actions}</span>
+            </TableHead>
+          )}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -265,9 +318,12 @@ export function ChecklistTaskList({
                 open={open}
                 anchorId={"task-" + task.id}
                 onToggle={expandable ? () => toggle(task.id) : undefined}
+                showActions={!readOnly}
               />
               {open &&
-                task.steps.map((s) => <StepRows key={s.id} step={s} depth={1} />)}
+                task.steps.map((s) => (
+                  <StepRows key={s.id} step={s} depth={1} studentId={studentId} readOnly={readOnly} />
+                ))}
             </Fragment>
           );
         })}

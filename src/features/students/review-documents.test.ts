@@ -5,7 +5,10 @@ import {
   readableStepKeys,
   reviewDocumentOfStep,
   reviewDocumentOfTask,
+  reviewPageOfStep,
   reviewStepKeys,
+  staffItemDocumentId,
+  staffItemStepKey,
   taskRowDocuments,
   taskRowStepKeys,
 } from "./review-documents";
@@ -47,4 +50,15 @@ test("12.1 arrival files: read-only attempt pages, never counted as waiting", ()
     assert.ok(readableStepKeys.includes(stepKey), stepKey);
     assert.ok(!reviewStepKeys.includes(stepKey), stepKey);
   }
+});
+
+test("35.4: staff-added uploads open at item-<stepKey>; protected or malformed keys never do", () => {
+  assert.equal(staffItemDocumentId("uat35-upload"), "item-uat35-upload");
+  assert.equal(staffItemStepKey("item-uat35-upload"), "uat35-upload");
+  assert.equal(staffItemStepKey("item-medical:scan"), "medical:scan");
+  for (const id of ["passport", "item-", "item-passport-copy:upload", "item-tb-test", "item-A", "item-a--b", `item-${"a".repeat(101)}`])
+    assert.equal(staffItemStepKey(id), null, id);
+  assert.equal(reviewPageOfStep("passport-copy:upload"), "passport");
+  assert.equal(reviewPageOfStep("uat35-upload"), "item-uat35-upload");
+  assert.equal(reviewPageOfStep("tuition-receipt"), null);
 });

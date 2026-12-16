@@ -21,8 +21,9 @@ Staff see where each stage of the master task template is used, move the items t
 |---|---|---|
 | 35.1 | Admin + mobile | Stage "used in" line; Sample plan numbered and expandable; empty stages hidden for the student (both apps) |
 | 35.2 | Admin | Drag items: reorder within a stage, and staff-added items to another stage |
-| 35.3 | Admin | Add, rename, delete staff stages with an icon; drag stages into a new order (Consultation pinned); Publish guard until 35.4 |
-| 35.4 | Mobile + SQL | New stages and the stage order in the app; lifts the 35.3 guard. Own grill. Carry-ins from the 35.3 security review: mint staff stage keys that skip keys used in earlier revisions (as task keys skip `publishedKeys()`), and replace `stageSchema.parse` at the plan-confirmation copy (it throws instead of returning a code). |
+| 35.3 | Admin | Add, rename, delete staff stages with an icon; drag stages into a new order (Consultation pinned); Publish guard until 35.5 |
+| 35.4 | Mobile + admin | A task page in the app for every staff-added item, chosen by its kind (upload with papers and staff review, confirmation, information, appointment, milestone), in the existing stages; no SQL. Grill 2026-12-16. |
+| 35.5 | Mobile + SQL | New stages and the stage order in the app; lifts the 35.3 guard. Own grill. Carry-ins from the 35.3 security review: mint staff stage keys that skip keys used in earlier revisions (as task keys skip `publishedKeys()`), and replace `stageSchema.parse` at the plan-confirmation copy (it throws instead of returning a code). |
 
 ### 35.1 Used in, Sample plan, hide empty stages
 
@@ -43,7 +44,7 @@ Team: ux, ui, edge-cases, short security check; backend (meetta-v3) for the shar
 
 **Shared rule:** `visibleStages(tasks | null)` in `shared/checklist/status.ts` (meetta-v3 owns it; the byte-identical copy in `src/shared/checklist/status.ts` follows, checked by `src/lib/server/shared-sync.test.ts`): `null` = no checklist yet (callers pass null when `checklistId == null`) → all stages; otherwise Consultation always, plus every stage with at least one task, in journey order. A skipped task (28.1) still counts.
 
-**What this changes on real data today:** every built-in stage holds protected items, and Publish already requires protected items to apply to all students (`NOT_ALL_STUDENTS`). So built-in stages always read "All students" and are never hidden; the line and the hiding matter for staff-added stages (35.3/35.4). The rules are proven by unit tests.
+**What this changes on real data today:** every built-in stage holds protected items, and Publish already requires protected items to apply to all students (`NOT_ALL_STUDENTS`). So built-in stages always read "All students" and are never hidden; the line and the hiding matter for staff-added stages (35.3/35.5). The rules are proven by unit tests.
 
 **Copy (en; my by ux, flagged for the native review):** `taskTemplates.master.stages.usedAll` "All students", `…usedNone` "No items", `…usedMore` "+{count}"; `taskTemplates.applies.preview.steps` "{count} steps".
 
@@ -92,7 +93,7 @@ Team: backend, security, edge-cases, ux, ui.
 
 **Storage of a staff stage:** like Documents, each item is its own task; an empty stage has no tasks. Every `stage === "documents"` check becomes `taskPerItem(stage)` (`isSingleItem`, `findNode`, addItem, addSubItem, deleteNode, setApplies, the page builder's `buildStages`, `changeSummary`). `buildStages` follows the tree's stage list (not `stageSchema.options`), `addItemInputSchema.stage` and `TemplatePage.stages` accept tree keys, and `l.stage()` shows a staff stage's own title.
 
-**Icons (`StageIcon`):** eight lucide names, shared with mobile in 35.4: `book-open`, `briefcase`, `graduation-cap`, `plane`, `house`, `file-text`, `calendar`, `heart-handshake`.
+**Icons (`StageIcon`):** eight lucide names, shared with mobile in 35.5: `book-open`, `briefcase`, `graduation-cap`, `plane`, `house`, `file-text`, `calendar`, `heart-handshake`.
 
 **Screens:**
 - Stage list: **Add stage** button under the list (draft starts first, like the pencil). Dialog reuses `AddNodeDialog`'s layout: Title (English required, Myanmar optional), Icon (a row of the eight icons as a radio group). New stage goes last.
@@ -102,7 +103,7 @@ Team: backend, security, edge-cases, ux, ui.
 
 **Server:** `addStage`, `updateStage`, `deleteStage`, `moveStage({ toIndex })`, all versioned like the other edits. Consultation stays index 0 (`CONSULTATION_FIRST`); delete of a non-empty or built-in stage → `STAGE_NOT_EMPTY` / `PROTECTED`; a title that repeats an existing key gets a suffixed key (`stage-language-course-2`), never refused; 13th stage → `TOO_MANY_STAGES`.
 
-**Publish guard (`publish.ts`, one function for dialog and server):** until 35.4, a problem for each staff stage that holds items ("{stage}: new stages need the app update") and one if the built-in stages aren't in enum order ("Stage order: the app doesn't support a new order yet"). Empty staff stages publish (they hold no rows) and don't block urgent fixes. Publish stays disabled while any problem remains. `changeSummary` lists stage changes (added, renamed, deleted, moved).
+**Publish guard (`publish.ts`, one function for dialog and server):** until 35.5, a problem for each staff stage that holds items ("{stage}: new stages need the app update") and one if the built-in stages aren't in enum order ("Stage order: the app doesn't support a new order yet"). Empty staff stages publish (they hold no rows) and don't block urgent fixes. Publish stays disabled while any problem remains. `changeSummary` lists stage changes (added, renamed, deleted, moved).
 
 **Copy:** `…stages.add` "Add stage", dialog "Add stage" / "Edit stage", "Title", "Icon", `…stages.delete` "Delete stage", `…stages.deleteBlocked` "Move its items out first", `…stages.locked` "Consultation is always first", errors above.
 
@@ -110,6 +111,45 @@ Team: backend, security, edge-cases, ux, ui.
 - [ ] On the draft: add a "UAT 35" stage with an icon, rename it, add an item to it, drag the stage between Documents and Application, try to drag above Consultation (refused), delete the item and then the empty stage; Publish lists the guard problems while the stage holds items or the order differs; everything removed after.
 - [ ] An existing revision (no `stages`) loads and publishes as before.
 - [ ] Tests: each stage action, the guard, stale version, role check.
+
+### 35.4 Task pages for staff-added items
+
+Team: backend (meetta-v3), backend (telent-os), security, edge-cases, ux, ui.
+
+**Scope:** every staff-added item (a task or step key outside `PROTECTED_KEYS`) opens a task page in the app, chosen by its kind, in whichever stage it sits (and in staff stages once 35.5 ships). The hand-built pages (Passport, Photo, Legalized papers, Application form, TOPIK, Bank balance, the stage screens) stay as they are. Today a staff-added row shows its title and tapping it does nothing (`checklistTaskHref` knows only built-in keys).
+
+**What exists (checked 2026-12-16):** the student's send path is already generic: `server/evidence` accepts a submission for any step on the active checklist, and `SingleDocumentStepScreen` reads title, description and guidance from the step's content. Fixed lists that 35.4 opens to staff-added steps: the app's document page whitelist (`stepDocuments`), the student `confirm` action (four built-in steps), the admin review registry (`reviewDocuments`, `readableStepKeys`, the waiting counts' key lists), staff outcome recording (`recordStepOutcome`, three kinds) and the SQL `step_records_writer` trigger with its kind lists (`src/shared/steps/record-kinds.ts`, byte copy in meetta-v3).
+
+**App page (meetta-v3), one route for any staff-added step:** a staff-added row opens it (a Documents item opens its task's step; an item with sub-items lists them and each opens its own page). Same frame as the single document page: title, status badge, description and guidance, then by kind:
+- **Information:** the text only; no status, nothing to do. Information items are never required: Add and edit force Required off for them, and Publish refuses a required staff-added step with completion `none` (`REQUIRED_INFORMATION`; built-in required information steps such as `semester-check-in` have their own screens and stay as they are), so one can't hold a stage open.
+- **Confirmation** (student): **Mark done**; the step completes. No undo by the student (staff can undo, below).
+- **Upload:** the step's papers as a "What to send" list (titles from the template, required or optional; Publish refuses a staff-added upload step with no papers, `NO_PAPERS`; built-in uploads like `passport-copy:upload` keep their own screens), one shared set of files for the step (the attempt scope ties no file to a paper), **Send for review**; then Waiting for review / Changes requested (with the staff comment, send again) / Done. Reuses the evidence API and upload helpers; reviewed as one attempt (`reviewScope: "attempt"`, the config new upload items already get).
+- **Appointment:** "Waiting for Meetta" until staff set it; then its date, time and place; Done once staff mark it.
+- **Milestone:** "Waiting for {Meetta | the university | the embassy}" until staff mark it Done (with its date).
+- Locked steps show the existing locked state; skipped tasks as today.
+
+**App data (built, meetta-v3 GET checklist, additive):** each paper gains `title: { en, mm }`; a staff-added step gains `item: { completion, actor, appointment: { date, time, place } | null, doneOn: date | null }` (records read journey-wide by step key, in the same run scope as the admin and its stale check, so an appointment and a staff Done date survive a re-confirm; `doneOn` only while completed; never staff_note or the writer); `item` present means the generic page. Rows: Documents lists staff-added tasks in its row list (a single-step task takes its step's status for badge and group); Application, Visa, Arrival and Study list their staff-added steps under the stage's fixed content. Mark done is the existing step action `{ requestId, action: "confirm" }`, allowed on a staff-added confirmation step whose actor is the student.
+
+**Admin (telent-os):**
+- Student checklist page, on a staff-added step's row: **Set appointment** (date, time, place; appointment kind), **Mark done** (date, not after today in Yangon; appointment and milestone only: new items can have a non-student actor only as a milestone) and **Undo done** for any Done on a staff-added step (staff's or the student's Mark done); undo reopens the step and leaves items it already unlocked open (as the existing application-result reopen).
+- Review: a sent staff-added upload opens in the existing review page (`/students/<id>/review/item-<stepKey>`, valid only for a staff-added upload step on the student's active checklist) (Approve / Ask to fix with a comment), and counts in the student's and the list's waiting-for-review numbers.
+- Notifications and pushes follow the existing upload ones (staff bell on a send, student push on a decision).
+
+**Server and SQL:** student Mark done writes `step_confirmed` on a staff-added confirmation step; staff write two new kinds, `item_appointment` (details: date, time, place) on staff-added appointment steps, and `item_done` on staff-added appointment and milestone steps (and, outcome `undone` only, on staff-added confirmation steps); Undo done is `item_done` with outcome `undone` and writes a newer record that reopens the step (records stay append-only); Done is `item_done` with outcome `done` and `{ doneOn }`; `item_appointment` changes no status. "Staff-added" in SQL means the step key is not in the protected list: a SQL copy of `PROTECTED_KEYS`' task and step keys, with a shared `protected-keys.ts` (byte copy in both repos) and a DB test that compares the SQL list with it. The `step_records_writer` trigger and `KIND_STEPS` allow these only on steps outside the protected list and of the matching kind. The exact SQL is drafted by backend, reviewed by security and approved by the user before building (one transaction: the `step_records_kind` CHECK widened to the 17 live kinds plus `item_appointment` and `item_done`, a superset every existing row passes; and the trigger function updated, with `item_appointment` refusing any outcome). Completion and roll-up use the existing status rules: `done` completes the step and settles with unlock; `undone` (only while the step is completed) reopens it, its `children` parent and its task (settle without unlock); nothing re-locks (no prerequisite can name a staff-added step) and `current_stage` never moves back (28.1). Set appointment only while the step isn't Done (Undo first), else `STEP_NOT_OPEN`; staff can't act on a locked step (`STEP_NOT_OPEN`). The app may show a later-stage row as locked while it is stored current; staff acting on it is intended.
+
+**Stale and simultaneous:** every staff write on a staff-added step sends `expectedLatestId` taken over all kinds on that step (not per kind), else `STALE`; the student's Mark done keeps the existing `confirm` rule (`from: current` plus requestId replay), so a second tap or device gets `STEP_NOT_OPEN` and the page refetches and shows Done without an error toast. Uploads reuse the evidence rules (one waiting attempt, a send while submitted is refused, a review names its attempt). The app page reads records on the active checklist's step and shows Done only when the step's status is completed, so a record from an earlier checklist never shows as current. An appointment change is silent (no new push event; the upload events are reused as they are). Carry-over on re-confirm follows the step key (35.2); an appointment record carries, while a non-completed status starts fresh (05.1).
+
+**Screens:** lead decides (decision 9): the app page reuses the single document page and the shared `DetailHeader` (`src/components/ui/detail-header.tsx`, meetta-v3 `13eeb06`); the admin actions are a row menu and small dialogs like the existing step dialogs.
+
+**Test data:** records, reviews and uploads are append-only, so rows a run touches can't be deleted. The trigger, record and review rules are proven in rolled-back DB tests. The signed-in run uses an area 35 test student of its own (user): a spare UAT student with a confirmed plan that no active area reserves, or a new UAT Student 6 taken through the real plan flow; named 2026-12-16: UAT Student 4 (1868, `UAT_STUDENT_4_SESSION`), released by area 28. 1868 also carries area 28's permanent test data (stage Application, University application current, TOPIK and Bank balance completed with staff uploads and replaced sends, 14 skip events): leave it all as it is. Five "UAT 35" items (one per kind, `required: false`, keys `uat35-seed-<kind>`) are seeded straight into its checklist (Documents tasks, and steps in one open stage), no publish (user); they and their records stay as permanent, labelled test data. No re-confirm of that student until 35.4's UAT ends. Seeded 2026-12-16 on 1868's active checklist (revision 7), all `required: false`, status current: Documents tasks `uat35-seed-upload-item` (step `uat35-seed-upload`, papers `bank-letter` required and `id-copy` optional), `uat35-seed-confirm-item` (step `uat35-seed-confirm`), `uat35-seed-info-item` (step `uat35-seed-info`), with their `student_checklist_tasks` rows; steps `uat35-seed-appointment` (actor student) and `uat35-seed-milestone` (actor university) in `university-application`. Keys are unique across the checklist. UAT Student (13) and 1286 stay read-only.
+
+**Acceptance:**
+- [ ] App: each kind's page on student 13, English/Myanmar, light/dark, 375 and the iOS simulator; Mark done; upload, Ask to fix, send again, Approve; appointment shown after staff set it; Done and Undo done reflect.
+- [ ] Admin: Set appointment, Mark done, Undo done on the student page; the upload in the review page and the waiting counts.
+- [ ] After a re-confirm, a Done, an appointment and an approved upload on a staff-added step reappear.
+- [ ] Publish refuses a required Information step and an upload with no papers.
+- [ ] Refusals: a protected step can't take the new records (server and trigger); `done` on a confirmation step and any other outcome are refused; a student can't write staff kinds or touch another student's step; stale actions refused as today.
+- [ ] Tests: the new actions with permission denial and wrong-account access; the trigger and both new kinds in a rolled-back DB test (allowed on a staff-added step, refused on a protected key, another task's step, a wrong kind or outcome); the SQL protected list equals `PROTECTED_KEYS` (DB test); the student `confirm` action refuses staff-added appointment and milestone steps and protected steps; the shared kinds and protected-keys files byte-identical.
 
 ## Rules
 
@@ -122,13 +162,13 @@ Team: backend, security, edge-cases, ux, ui.
 | Thing | State | Staff can |
 |---|---|---|
 | Built-in stage | Consultation | Nothing (pinned first, no rename, no delete) |
-| Built-in stage | Other five | Drag to reorder (blocked at Publish until 35.4) |
+| Built-in stage | Other five | Drag to reorder (blocked at Publish until 35.5) |
 | Staff stage | Empty | Rename, change icon, drag, delete |
 | Staff stage | Has items | Rename, change icon, drag; delete disabled |
 | Item | Protected | Reorder within its stage, edit as today |
 | Item | Staff-added | Reorder, drag or "Move to stage…" to any stage |
 
-Example: staff add "Language course" with the book icon, drag it between Documents and Application, and move their own "Korean class" item into it. Publish lists one problem ("Language course: new stages need the app update") until 35.4 ships or the item moves out; the built-ins' order is unchanged.
+Example: staff add "Language course" with the book icon, drag it between Documents and Application, and move their own "Korean class" item into it. Publish lists one problem ("Language course: new stages need the app update") until 35.5 ships or the item moves out; the built-ins' order is unchanged.
 
 - **Stale page or two staff at once:** every drop sends the draft version, checked first; the second gets `STALE_VERSION`, the row snaps back, the toast says the draft changed, and the page refetches (as area 18). This covers a stage deleted while someone drops into it and an item moved into a stage someone deletes.
 - **Discard or Publish during a drag:** `NO_DRAFT`; toast "The draft was discarded or published", refetch.
@@ -145,11 +185,18 @@ Example: staff add "Language course" with the book icon, drag it between Documen
 4. Every stage can be dragged into any order (user), except 5.
 5. Consultation is pinned first (user).
 6. Staff stages get an icon picker; built for the template first (user).
-7. 35.3 is template only, with a Publish guard; 35.4 does the mobile side and the SQL and lifts the guard (user).
+7. 35.3 is template only, with a Publish guard; 35.5 does the mobile side and the SQL and lifts the guard (user; was 35.4 until the 2026-12-16 split).
 8. Built-in HTML5 drag, no new library; "Move to stage…" and up/down arrows for keyboard and touch (user).
 9. Screens: lead decides, matching the existing screens (user).
 10. Edge-cases docs review (2026-12-15, 6 blocking + 9 non-blocking, all folded in): carry-over by step key; Applies-to kept across Documents; Consultation no move target; items with sub-items don't cross Documents; staff stages store each item as a task; `visibleStages(null)`; the guard covers only stages with items and the built-in order.
 11. Lead's calls (user asked the lead to decide what it can): the "used in" text; Sample plan numbering as the student sees it and collapsed sub-items; moved items keep everything and go to the end; a staff stage deletes only when empty; staff stage keys from the English title; built-in names stay app text; eight icons; max 12 stages; no live publish by agents, mobile hiding tested with unit tests and a rolled-back DB test, students 13 and 1286 read-only.
+12. 35.4 / 35.5 split (user, 2026-12-16): task pages for staff-added items first (35.4), new stages in the app with the stage SQL after (35.5, lifts the guard).
+13. Staff-added items open a task page chosen by their kind, like the existing task pages: uploads with review, confirmation, and so on (user).
+14. Appointment and Milestone items: staff set an appointment's date, time and place (the student sees them), then mark Done; a Milestone is marked Done with a date; staff can undo a Done they set (user).
+15. 35.4 test data: seed UAT 35 items into one test student's checklist, no publish (user). Lead: student 13, the only one with a mobile web sign-in.
+16. Lead's calls: uploads reviewed as one attempt (the config new uploads already get); student Mark done has no undo, staff can undo any Done on a staff-added step (also a student's); existing notifications reused, appointment changes silent; screens reuse the single document page; "staff-added" in SQL = key not in a SQL copy of `PROTECTED_KEYS` with a sync test.
+17. Edge-cases docs review of 35.4 (2026-12-16, 4 blocking + 9 non-blocking, all folded in): information items never required (`REQUIRED_INFORMATION`); uploads need papers (`NO_PAPERS`); Done/Undo record model and stale check across kinds; test data permanent on the area's own test student (user's call); notification deep links and the kind-based student confirm rule named in the file lists.
+18. Security SQL review (2026-12-16): the function logic holds; the `step_records_kind` CHECK must widen (blocking, folded in); `item_appointment` refuses any outcome; the optional trigger limit on student `step_confirmed` stays out (the server and its tests hold that rule).
 
 ## Test data
 

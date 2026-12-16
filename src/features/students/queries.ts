@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { remindTask, taskReminderInfo } from "@/app/(workspace)/students/actions";
-import type { reviewDocuments, ReviewDocumentId } from "./review-documents";
+import type { reviewDocuments, ReviewDocumentId, StaffItemDocumentId } from "./review-documents";
 import type { Actor } from "./types/student";
 import { staffOptionsSchema } from "./types/create";
 import { studentDetailSchema } from "./types/detail";
@@ -118,7 +118,7 @@ export const studentKeys = {
   staffOptions: (q: string) => [...studentKeys.all, "staffOptions", q] as const,
   detail: (id: number) => [...studentKeys.all, "detail", id] as const,
   plan: (id: number) => [...studentKeys.all, "plan", id] as const,
-  review: (id: number, document: ReviewDocumentId, stage?: string) =>
+  review: (id: number, document: ReviewDocumentId | StaffItemDocumentId, stage?: string) =>
     [...studentKeys.all, "review", id, document, stage ?? ""] as const,
   checklist: (id: number, view: ChecklistView) =>
     [...studentKeys.all, "checklist", id, view] as const,
@@ -356,7 +356,8 @@ function reviewQueryOptions(queryClient: ReturnType<typeof useQueryClient>) {
  */
 export function useDocumentReview(
   id: number | null,
-  document: AttemptDocumentId,
+  /** 35.4: or a staff-added upload's "item-<stepKey>". */
+  document: AttemptDocumentId | StaffItemDocumentId,
 ) {
   const { fetchJson, ...options } = reviewQueryOptions(useQueryClient());
   return useQuery({

@@ -25,6 +25,7 @@ import {
   STAFF_CONFIRM_STEPS,
   STAFF_KINDS,
   isSharedKind,
+  itemRecordAllowed,
   type SharedKind,
   type StaffKind,
 } from "@/shared/steps/record-kinds";
@@ -79,18 +80,18 @@ const RECORD_COLUMNS = sql`r.id::text, r.task_step_id::text AS "stepId", r.kind,
 
 /**
  * The SQL of latestRecord(journeyId, stepKey, kind): the newest step_records row (max recorded_at,
- * then id) of that kind on any copy of that step key in scope: TOPIK and bank (and any other task)
+ * then id) of that kind (35.4: null = any kind) on any copy of that step key in scope: TOPIK and bank (and any other task)
  * across the journey; application and visa only in the same-application run. Selects step_records
  * columns (staff_note included: staff reads only).
  */
-export const latestRecordSql = (journeyId: string, stepKey: string, kind: string) => sql`
+export const latestRecordSql = (journeyId: string, stepKey: string, kind: string | null) => sql`
   WITH ${sameApplicationRun(journeyId)}
   SELECT ${RECORD_COLUMNS}
   FROM step_records r
   JOIN task_steps s ON s.id = r.task_step_id AND s.task_id = r.task_id
   JOIN tasks t ON t.id = r.task_id AND t.journey_id = r.journey_id
-  WHERE r.journey_id = ${journeyId} AND s.step_key = ${stepKey} AND r.kind = ${kind}
-    AND ${inRun}
+  WHERE r.journey_id = ${journeyId} AND s.step_key = ${stepKey}
+    ${kind === null ? sql`` : sql`AND r.kind = ${kind}`} AND ${inRun}
   ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1`;
 
 /** The oldest checklist's assigned_at of the same-application run (null: no active checklist). */
@@ -111,12 +112,12 @@ export const recordRowSchema = z.object({
 });
 export type RecordRow = z.infer<typeof recordRowSchema>;
 
-/** latestRecord on a transaction or the pool. */
+/** latestRecord on a transaction or the pool (kind null: the newest of any kind). */
 export async function latestRecord(
   run: RunSql,
   journeyId: string,
   stepKey: string,
-  kind: string,
+  kind: string | null,
 ): Promise<RecordRow | null> {
   const [row] = await run(latestRecordSql(journeyId, stepKey, kind));
   return row ? recordRowSchema.parse(row) : null;
@@ -127,6 +128,8 @@ export async function latestRecord(
 export type StepOnJourney = {
   id: string;
   key: string;
+  /** The step's workflow kind (35.4 item records check it). */
+  kind: string;
   taskId: string;
   taskKey: string;
   status: WorkflowStatus;
@@ -154,7 +157,8 @@ export type StepRecordTx = {
   step(journeyId: string, stepId: string): Promise<StepOnJourney | null>;
   /** The row a requestId wrote, with its step_record_files ids in sort_order. */
   recordByRequest(stepId: string, requestId: string): Promise<(RecordRow & { fileIds: string[] }) | null>;
-  latestRecord(journeyId: string, stepKey: string, kind: string): Promise<RecordRow | null>;
+  /** 35.4: kind null = the newest record of any kind (the item actions' stale check). */
+  latestRecord(journeyId: string, stepKey: string, kind: string | null): Promise<RecordRow | null>;
   checklist(checklistId: string): Promise<Checklist>;
   /** Attempts on the active checklist's copy of `stepKey`. */
   attemptCount(checklistId: string, stepKey: string): Promise<number>;
@@ -283,7 +287,14 @@ export async function recordInTx(
   {
     fromCompleteBooking = false,
     sharedKind = false,
-  }: { fromCompleteBooking?: boolean; /** 09.4 staff TOPIK actions only (fixed kinds). */ sharedKind?: boolean } = {},
+    itemAction = false,
+  }: {
+    fromCompleteBooking?: boolean;
+    /** 09.4 staff TOPIK actions only (fixed kinds). */
+    sharedKind?: boolean;
+    /** 35.4: the item actions (setItemAppointment, markItemDone, undoItemDone). */
+    itemAction?: boolean;
+  } = {},
 ): Promise<RecordResult> {
   const parsed = recordInputSchema.safeParse(raw);
   if (!parsed.success) return fail("INVALID");
@@ -319,15 +330,19 @@ export async function recordInTx(
       ? { ok: true, record: shown(replay), replayed: true }
       : fail("REQUEST_REUSED");
 
-  // The kind's step; staff confirm only Bank Plan and Hold (28.2, as the writer trigger).
-  if (!KIND_STEPS[kind].includes(step.key)) return fail("INVALID");
+  // The kind's step; staff confirm only Bank Plan and Hold (28.2, as the writer trigger). 35.4 item
+  // kinds: only from the item actions, on a staff-added step of the matching workflow kind.
+  const item = isItemKind(kind);
+  if (item ? !itemAction || !itemRecordAllowed(kind, outcome, step) : !KIND_STEPS[kind].includes(step.key))
+    return fail("INVALID");
   if (kind === "step_confirmed" && !(STAFF_CONFIRM_STEPS as readonly string[]).includes(step.key)) return fail("INVALID");
   if (!shape.success) return fail("INVALID");
   const { details } = shape.data;
 
   const checklistId = journey.activeChecklistId;
   if (!step.active || !checklistId) return fail("STALE");
-  const latest = await tx.latestRecord(journey.journeyId, step.key, kind);
+  // 35.4: an item write is stale against the newest record of any kind on the step.
+  const latest = await tx.latestRecord(journey.journeyId, step.key, item ? null : kind);
   if ((latest?.id ?? null) !== input.expectedLatestId) return fail("STALE");
 
   const before = await tx.checklist(checklistId);
@@ -346,6 +361,8 @@ export async function recordInTx(
     row.status !== "locked" &&
     prerequisitesMet(row.prerequisites, completedKeys, present, outcomeOf, new Set(before.skipped));
   if (!open) return fail("STEP_NOT_OPEN");
+  // 35.4: Undo done only on a completed step; Set appointment and Mark done only on one that isn't.
+  if (item && (outcome === "undone") !== (row.status === "completed")) return fail("STEP_NOT_OPEN");
 
   // Per-kind guards.
   const fileIds = input.fileIds;
@@ -493,6 +510,16 @@ async function effectOf(
       const locked = relock(list, { steps: stepIds(list, step.taskId, TOPIK_RETAKE_LOCKS) });
       return { list: settle(withStatus(locked, register, "current"), register, { unlock: false, outcomeOf }), stage: journey.currentStage };
     }
+    // 35.4 staff-added items: an appointment changes no status; Done completes; Undo done reopens the
+    // step, its children parent and task (as the application_result reopen); nothing re-locks, the stage stays.
+    case "item_appointment":
+      return null;
+    case "item_done":
+      if (e.outcome === "done") return complete();
+      return {
+        list: settle(withStatus(list, step.id, "current"), step.id, { unlock: false, outcomeOf }),
+        stage: journey.currentStage,
+      };
     case "topik_score": {
       // outcome is derived by the caller against the active checklist's target (Q19).
       if (e.outcome === "target_level_reached") return complete();
@@ -634,7 +661,7 @@ export function sqlStepRecordTx(run: RunSql): StepRecordTx {
     },
     async step(journeyId, stepId) {
       const [row] = await run(sql`
-        SELECT s.id::text, s.step_key AS key, s.task_id::text AS "taskId", t.task_key AS "taskKey",
+        SELECT s.id::text, s.step_key AS key, s.kind::text AS kind, s.task_id::text AS "taskId", t.task_key AS "taskKey",
           s.status::text AS status,
           EXISTS (SELECT 1 FROM student_checklist_tasks ct JOIN student_journeys j
             ON j.id = ct.journey_id AND j.active_checklist_id = ct.checklist_id
@@ -643,7 +670,7 @@ export function sqlStepRecordTx(run: RunSql): StepRecordTx {
         WHERE s.id = ${stepId}::uuid AND t.journey_id = ${journeyId}`);
       return row
         ? z.object({
-            id: z.string(), key: z.string(), taskId: z.string(), taskKey: z.string(),
+            id: z.string(), key: z.string(), kind: z.string(), taskId: z.string(), taskKey: z.string(),
             status: statusRow.shape.status, active: z.boolean(),
           }).parse(row)
         : null;
@@ -744,3 +771,56 @@ export async function recordStepOutcome(
   }
 }
 
+
+// --- 35.4 staff-added items ---------------------------------------------------------------------
+
+const ITEM_KINDS = ["item_appointment", "item_done"] as const;
+const isItemKind = (kind: string) => (ITEM_KINDS as readonly string[]).includes(kind);
+
+/** Every item action names the page's student and the newest record id of any kind on the step. */
+const itemBase = {
+  studentId: z.number().int().positive().max(2147483647),
+  stepId: z.uuid(),
+  requestId: z.uuid(),
+  expectedLatestId: z.uuid().nullable(),
+};
+// Details are checked by the shared recordSchemas (date, HH:MM time, place 1..200; doneOn not after today in Yangon).
+const setItemAppointmentInput = z.strictObject({ ...itemBase, date: z.string(), time: z.string(), place: z.string() });
+const markItemDoneInput = z.strictObject({ ...itemBase, doneOn: z.string() });
+const undoItemDoneInput = z.strictObject(itemBase);
+
+type ItemDeps = { getStaff: GetStaff; store?: StepRecordStore };
+
+async function recordItem<S extends z.ZodType<z.infer<typeof undoItemDoneInput>>>(
+  schema: S,
+  raw: unknown,
+  toRecord: (input: z.infer<S>) => { kind: (typeof ITEM_KINDS)[number]; outcome: string | null; details: Record<string, unknown> },
+  { getStaff, store = dbStepRecordStore }: ItemDeps,
+): Promise<RecordResult> {
+  const staff = await getStaff();
+  if (!staff) return fail("UNAUTHORIZED");
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) return fail("INVALID");
+  const { studentId, stepId, requestId, expectedLatestId } = parsed.data;
+  const input = { studentId, stepId, requestId, expectedLatestId, ...toRecord(parsed.data) };
+  try {
+    return await store.transact((tx) => recordInTx(tx, input, staff.userId, { itemAction: true }));
+  } catch (error) {
+    if (isStudentDeactivated(error)) return fail("STUDENT_DEACTIVATED");
+    throw error;
+  }
+}
+
+/** Set appointment (date, time, place) on a staff-added appointment step that isn't Done. */
+export const setItemAppointment = (raw: unknown, deps: ItemDeps) =>
+  recordItem(setItemAppointmentInput, raw, ({ date, time, place }) => ({
+    kind: "item_appointment", outcome: null, details: { date, time, place },
+  }), deps);
+
+/** Mark done (with its date) on a staff-added appointment or milestone step. */
+export const markItemDone = (raw: unknown, deps: ItemDeps) =>
+  recordItem(markItemDoneInput, raw, ({ doneOn }) => ({ kind: "item_done", outcome: "done", details: { doneOn } }), deps);
+
+/** Undo done on a completed staff-added appointment, milestone or confirmation step. */
+export const undoItemDone = (raw: unknown, deps: ItemDeps) =>
+  recordItem(undoItemDoneInput, raw, () => ({ kind: "item_done", outcome: "undone", details: {} }), deps);

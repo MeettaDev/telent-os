@@ -22,7 +22,9 @@ import { ReviewHistory } from "./review/ReviewHistory";
 import { ReviewPapers } from "./review/ReviewPapers";
 import { ReviewSide } from "./review/ReviewSide";
 import { reviewDocName } from "./review/format";
-import { reviewDocuments } from "@/features/students/review-documents";
+import { reviewDocuments, type StaffItemDocumentId } from "@/features/students/review-documents";
+import { localized } from "@/features/task-templates/labels";
+import type { Locale } from "@/common/i18n/dictionaries";
 
 const isOlderThan4Minutes = (updatedAt: number) =>
   Date.now() - updatedAt >= 4 * 60_000;
@@ -57,13 +59,11 @@ export function DocumentReviewView({
   page = "passport",
 }: {
   studentId: string;
-  page?: AttemptDocumentId;
+  page?: AttemptDocumentId | StaffItemDocumentId;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace;
   const p = t.review.passport;
-  const docKey = reviewDocuments[page].nameKey;
-  const docName = reviewDocName(locale, docKey);
   const id = /^[1-9]\d{0,9}$/.test(studentId) ? Number(studentId) : null;
   const { data, error, isError, refetch, dataUpdatedAt } =
     useDocumentReview(id, page);
@@ -75,6 +75,14 @@ export function DocumentReviewView({
   if (id === null || (isError && isNotFoundError(error))) notFound();
 
   const step = data?.step ?? null;
+  // A staff-added upload has no registry name: its page is named by the step's own title.
+  const nameIn = (language: Locale) =>
+    page in reviewDocuments
+      ? reviewDocName(language, reviewDocuments[page as AttemptDocumentId].nameKey)
+      : step
+        ? localized(step.title, language)
+        : "";
+  const docName = nameIn(locale);
   const attempt = step?.attempts[0];
   const name = data?.student.name;
   const attemptKey = attempt ? attempt.id + ":" + attempt.expectedSequence : "";
@@ -94,7 +102,7 @@ export function DocumentReviewView({
   };
   const header = (actions?: React.ReactNode) => (
     <WorkspacePageHeader
-      title={t.review.title + " · " + docName}
+      title={docName ? t.review.title + " · " + docName : t.review.title}
       description={
         name ? name + (attempt ? " · " + p.attempt.replace("{n}", String(attempt.attempt)) : "") : undefined
       }
@@ -106,7 +114,7 @@ export function DocumentReviewView({
       breadcrumbs={[
         { label: t.breadcrumb, href: "/students" },
         ...(name ? [{ label: name, href: "/students/" + id }] : []),
-        { label: docName },
+        ...(docName ? [{ label: docName }] : []),
       ]}
       actions={actions}
     />
@@ -210,7 +218,7 @@ export function DocumentReviewView({
             <ReviewDecisionPanel
               key={attempt.id + ":" + attempt.expectedSequence}
               studentId={data.student.id}
-              docKey={docKey}
+              docName={nameIn}
               step={step}
               attempt={attempt}
               onNotice={(message) =>

@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 35.4 Template stages: staff actions on staff-added items (admin)
+
+- Student checklist rows get a ⋯ menu on staff-added steps (`ItemRowActions`, `ItemDialogs`, `useItemWrite`): Set or Change appointment, Mark done (a date not after today in Yangon), Undo done (reopens the step, parent and task; unlocked items stay open; the stage doesn't move), Open review. Server Actions `setItemAppointment`, `markItemDone`, `undoItemDone` in `step-record-actions.ts`, staff only, stale-checked against the newest record of any kind, frozen when the dialog opens. The previous-checklist view stays read-only with no item data.
+- Staff-added uploads are reviewed on `/students/<id>/review/item-<stepKey>` (attempt scope only; protected, non-upload or another student's step is 404), counted in waiting and linked from the dashboard and the bell.
+- Template: Information items are never required; Publish refuses a required information item (`REQUIRED_INFORMATION`), an upload with no papers (`NO_PAPERS`) and a per-paper staff-added upload (`UPLOAD_SCOPE`), staff-added steps only (0 live steps trip them). `PROTECTED_KEYS` moved to `src/shared/steps/protected-keys.ts` (byte copy of meetta-v3).
+- Reviews: security (no blocking; 2 non-blocking fixed), edge-cases (fixed), ui (paper row colSpan, milestone type wrap, appointment date format). Checks on a clean copy of HEAD plus these files: typecheck, lint, `npm test`, build; `REVIEW_DB_TEST=1 step-records-items.db.test.ts` rolled back. Signed in (UAT admin, UAT Student 4) at 1280 and 375, light and dark, English and Myanmar. Next: 35.5 grill.
+
 ## 2026-12-16 — 28.4 Database clean-up (admin)
 
 - `long-term-uploads.ts`: the staff upload inserts its attempt first, then `replace()` writes the replacement reviews with `replaced_by_submission_id` (same text, notify false, one transaction under the journey lock). `REPLACEMENT_REVIEW` (`plan-confirmation-papers.ts`) is now the column, so paper status, the plan carry, the review page flags and the inbox rule all read it; the text / timestamp rule is gone. `prisma db pull`: the column and its relation only.

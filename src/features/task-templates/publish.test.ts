@@ -183,6 +183,40 @@ test("TOO_FEW_FILES; an empty Myanmar text is not a problem (English is shown)",
   ]);
 });
 
+test("REQUIRED_INFORMATION and NO_PAPERS (35.4): staff-added steps only; protected steps keep their shape", () => {
+  const t = tree();
+  t.tasks[1].steps[0] = step("medical:check", { kind: "information", completion: "none", required: true });
+  t.tasks[1].steps[1] = step("medical:note", { sortOrder: 2, kind: "upload", completion: "review", required: false });
+  // A protected upload without papers and a protected required information step are left alone.
+  t.tasks[0].steps.push(step("passport-copy:info", { sortOrder: 2, kind: "information", completion: "none" }));
+  t.tasks[0].steps[0].papers = [];
+  const protectedKeys = ["passport-copy", "passport-copy:upload", "passport-copy:info"];
+  const problems = publishProblems(t, { base: t, publishedKeys: new Set(treeKeys(t)), catalog, protectedKeys });
+  assert.deepEqual(problems, [
+    { code: "REQUIRED_INFORMATION", nodeKey: "medical:check" },
+    { code: "NO_PAPERS", nodeKey: "medical:note" },
+  ]);
+  // Optional information and an upload with a paper pass.
+  t.tasks[1].steps[0].required = false;
+  t.tasks[1].steps[1].papers = [structuredClone(tree().tasks[0].steps[0].papers[0])];
+  t.tasks[1].steps[1].required = true;
+  assert.deepEqual(publishProblems(t, { base: t, publishedKeys: new Set(treeKeys(t)), catalog, protectedKeys }), []);
+});
+
+test("UPLOAD_SCOPE (35.4 security N1): a staff-added upload reviewed per paper is refused; a protected one isn't", () => {
+  const t = tree();
+  const paper = structuredClone(t.tasks[0].steps[0].papers[0]);
+  t.tasks[1].steps[0] = step("medical:check", { kind: "upload", completion: "review", config: { reviewScope: "paper" }, papers: [paper] });
+  t.tasks[0].steps[0].config = { reviewScope: "paper" };
+  const problems = publishProblems(t, { base: t, publishedKeys: new Set(treeKeys(t)), catalog, protectedKeys: ["passport-copy", "passport-copy:upload"] });
+  assert.deepEqual(problems, [{ code: "UPLOAD_SCOPE", nodeKey: "medical:check" }]);
+  // Attempt scope, or none (the review reads a missing scope as attempt), passes.
+  t.tasks[1].steps[0].config = { reviewScope: "attempt" };
+  assert.deepEqual(publishProblems(t, { base: t, publishedKeys: new Set(treeKeys(t)), catalog, protectedKeys: ["passport-copy", "passport-copy:upload"] }), []);
+  t.tasks[1].steps[0].config = {};
+  assert.deepEqual(publishProblems(t, { base: t, publishedKeys: new Set(treeKeys(t)), catalog, protectedKeys: ["passport-copy", "passport-copy:upload"] }), []);
+});
+
 test("PROTECTED_MISSING and PROTECTED_CHANGED against the base", () => {
   const t = tree();
   t.tasks[0].steps[0].papers = [];

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SelectDropdown } from "@/common/components/SelectDropdown";
+import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import {
   AppliesPicker,
@@ -65,6 +66,8 @@ export function AddNodeDialog({
   const [error, setError] = useState<string | null>(null);
   const [applies, setApplies] = useState<AppliesInput>([]);
   const appliesLabel = useLocale().dictionary.taskTemplates.applies;
+  // An information item has nothing to do, so it is never required (35.4).
+  const information = kind === "information";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -81,7 +84,7 @@ export function AddNodeDialog({
       const ok = await onSubmit({
         kind,
         actor: kind === "external_milestone" ? actor : "student",
-        required,
+        required: !information && required,
         title: parsed.data,
         ...(mode === "item" && { applies }),
       });
@@ -187,15 +190,32 @@ export function AddNodeDialog({
             })}
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">{t.myanmarHint}</p>
-          <label className="flex items-center gap-2.5 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={required}
-              onChange={(e) => setRequired(e.target.checked)}
-              className="size-4 accent-primary"
-            />
-            {t.required}
-          </label>
+          <div className="space-y-1">
+            <label
+              className={cn(
+                "flex items-center gap-2.5 text-sm font-medium",
+                information && "text-muted-foreground",
+              )}
+            >
+              <input
+                type="checkbox"
+                checked={!information && required}
+                disabled={information}
+                aria-describedby={information ? `${prefix}required-hint` : undefined}
+                onChange={(e) => setRequired(e.target.checked)}
+                className="size-4 accent-primary"
+              />
+              {t.required}
+            </label>
+            {information && (
+              <p
+                id={`${prefix}required-hint`}
+                className="ps-6.5 text-xs text-muted-foreground"
+              >
+                {t.requiredInformationHint}
+              </p>
+            )}
+          </div>
           {mode === "item" && (
             <fieldset className="space-y-2" disabled={isPending}>
               <legend className="text-sm font-semibold">

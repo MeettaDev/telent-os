@@ -7,7 +7,7 @@ import {
   type DashboardRow,
 } from "@/features/dashboard/types";
 import type { InboxThread } from "@/features/inbox/types";
-import { reviewDocumentOfStep } from "@/features/students/review-documents";
+import { reviewPageOfStep } from "@/features/students/review-documents";
 import { actorSchema } from "@/features/students/types/student";
 import { ANY_PURPOSE_COUNTED, sqlStore as sqlBookingStore } from "./consultation-actions";
 import { db } from "./db";
@@ -205,7 +205,7 @@ function detailOf(r: z.infer<typeof sqlRow>): DashboardRow["detail"] {
     };
     return {
       count: r.count ?? 1,
-      documentId: (r.oldest && reviewDocumentOfStep(r.oldest.stepKey)) ?? undefined,
+      documentId: (r.oldest && reviewPageOfStep(r.oldest.stepKey)) ?? undefined,
       stepTitle: title(r.oldest?.stepTitle),
       taskTitle: title(r.oldest?.taskTitle),
     };

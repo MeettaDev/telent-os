@@ -14,6 +14,7 @@ import {
   isDecidable,
   isReviewDocument,
   reviewDocuments,
+  staffItemStepKey,
   type ReviewDocumentId,
 } from "@/features/students/review-documents";
 import { yangonToday } from "@/shared/checklist/status";
@@ -56,10 +57,11 @@ export type ReviewReader = {
   /**
    * The task's review steps on the active checklist in stage order: { id, key, status, content,
    * config, school, course, level } (the last three from the checklist's plan snapshot).
+   * 35.4: taskKey null = a staff-added upload step, read by its key (any task, kind upload).
    */
   steps(
     studentId: number,
-    taskKey: string,
+    taskKey: string | null,
     stepKeys: readonly string[],
   ): Promise<unknown[]>;
   /** The step's attempts, newest first, each with papers, files (storage keys) and reviews. */
@@ -109,8 +111,10 @@ export function sqlReviewReader(run: RunSql): ReviewReader {
         FROM student_journeys j
           JOIN student_checklists c ON c.id = j.active_checklist_id AND c.journey_id = j.id
           JOIN student_checklist_tasks ct ON ct.checklist_id = j.active_checklist_id AND ct.journey_id = j.id
-          JOIN tasks t ON t.id = ct.task_id AND t.task_key = ${taskKey}
+          JOIN tasks t ON t.id = ct.task_id
+            AND ${taskKey === null ? sql`true` : sql`t.task_key = ${taskKey}`}
           JOIN task_steps s ON s.task_id = t.id AND s.step_key IN (${Prisma.join([...stepKeys])})
+            ${taskKey === null ? sql`AND s.kind = 'upload'` : sql``}
         WHERE j.student_id = ${studentId}::int AND j.status = 'active'
         ORDER BY s.sort_order, s.step_key`);
     },
@@ -290,6 +294,8 @@ const paperRow = z.object({
 });
 
 type FileRow = AttemptRow["files"][number];
+/** 35.4: a staff-added upload's review page ("item-<stepKey>", review-documents.ts). */
+type StaffItemDocument = { stepKey: string };
 type Deps = { reader: ReviewReader; r2: () => R2Reader; logError: LogError };
 
 const signFile = async (
@@ -332,7 +338,7 @@ function pickStage(steps: StepRow[], stage: string | undefined) {
  */
 export async function readDocumentReview(
   studentId: number,
-  documentId: ReviewDocumentId,
+  documentId: ReviewDocumentId | StaffItemDocument,
   deps: Deps,
   stage?: string,
 ): Promise<AnyDocumentReview | null> {
@@ -341,12 +347,16 @@ export async function readDocumentReview(
   const student = z
     .object({ id: z.number().int(), name: z.string() })
     .parse(rawStudent);
-  const { taskKey, stepKeys, scope } = reviewDocuments[documentId];
-  const decide = isDecidable(documentId);
-  const side = await deps.reader.side(studentId, documentId);
+  // 35.4: a staff-added upload: one attempt-scope step read by its key, no side box, decided here.
+  const item = typeof documentId === "object";
+  const { taskKey, stepKeys, scope }: { taskKey: string | null; stepKeys: readonly string[]; scope: "attempt" | "paper" } =
+    item ? { taskKey: null, stepKeys: [documentId.stepKey], scope: "attempt" } : reviewDocuments[documentId];
+  const decide = item || isDecidable(documentId);
+  const side = item ? null : await deps.reader.side(studentId, documentId);
   const steps = z
     .array(stepRow)
     .parse(await deps.reader.steps(studentId, taskKey, stepKeys));
+  if (item && steps.length === 0) return null;
   const fill = (t: z.infer<typeof text>) =>
     steps.length > 0 ? fillPlaceholders(steps[0])(t) : t;
 
@@ -518,12 +528,14 @@ export async function documentReviewResponse(
     return Response.json({ error: "unauthorized" }, { status: 401, headers });
   const studentId = studentIdParam.safeParse(id);
   const stageKey = stageParam.safeParse(stage || undefined);
-  if (!studentId.success || !isReviewDocument(documentId) || !stageKey.success)
+  const itemKey = staffItemStepKey(documentId);
+  const target = isReviewDocument(documentId) ? documentId : itemKey ? { stepKey: itemKey } : null;
+  if (!studentId.success || !target || !stageKey.success)
     return notFound();
   try {
     const review = await readDocumentReview(
       studentId.data,
-      documentId,
+      target,
       { reader, r2, logError },
       stageKey.data,
     );

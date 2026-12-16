@@ -147,6 +147,19 @@ export function publishProblems(
           paperCode: paper.code,
         });
 
+  // 35.4: a staff-added information step never holds a stage open; a staff-added upload names
+  // its papers (protected steps keep the shapes their screens rely on).
+  for (const step of steps) {
+    if (isProtected(step.key)) continue;
+    if (step.required && step.completion === "none")
+      add({ code: "REQUIRED_INFORMATION", nodeKey: step.key });
+    if (step.kind === "upload" && step.papers.length === 0)
+      add({ code: "NO_PAPERS", nodeKey: step.key });
+    // Its review page decides whole attempts only (the review reads a missing scope as attempt).
+    if (step.kind === "upload" && step.config.reviewScope === "paper")
+      add({ code: "UPLOAD_SCOPE", nodeKey: step.key });
+  }
+
 
   // Protected nodes: present, same kind and completion as the base.
   const baseSteps = new Map(

@@ -30,6 +30,8 @@ export type ChecklistStep = {
   papers: z.infer<typeof checklistPaperSchema>[];
   /** 09.0: a step gated by opensAt (TOPIK test, score) opens on this Asia/Yangon date; null once open or ungated. */
   opensOn?: string | null;
+  /** 35.4: a staff-added step's actions data; null on a protected (built-in) step. */
+  item?: StaffItem | null;
   /** Sub-steps, in order; nest to any depth. */
   steps: ChecklistStep[];
 };
@@ -45,6 +47,7 @@ export const checklistStepSchema: z.ZodType<ChecklistStep> = z.object({
   content: checklistContentSchema,
   papers: z.array(checklistPaperSchema),
   opensOn: z.string().nullable().optional(),
+  item: z.lazy(() => staffItemSchema).nullable().optional(),
   steps: z.array(z.lazy(() => checklistStepSchema)),
 });
 
@@ -65,6 +68,22 @@ export const latestAttemptSchema = z.object({
   /** ISO; null until decided. */
   decidedAt: z.string().nullable(),
 });
+
+/**
+ * 35.4: what the row menu of a staff-added step needs (Set appointment, Mark done, Undo done, the
+ * upload's review link). Records are read journey-wide by step key, newest first.
+ */
+export const staffItemSchema = z.object({
+  /** The newest step record of any kind on the step: the actions' expectedLatestId. */
+  latestRecordId: z.string().nullable(),
+  /** The newest item_appointment. */
+  appointment: z.object({ date: z.string(), time: z.string(), place: z.string() }).nullable(),
+  /** Staff's Done date: the step is completed and its newest item_done is done; else null. */
+  doneOn: z.string().nullable(),
+  /** Upload steps: the step's newest attempt (documentId "item-<stepKey>"); else null. */
+  latestAttempt: latestAttemptSchema.nullable(),
+});
+export type StaffItem = z.infer<typeof staffItemSchema>;
 
 /** 28.1: the long-term tasks staff can skip for now (exact keys). */
 export const longTermTaskKeys = ["topik", "bank-balance"] as const;

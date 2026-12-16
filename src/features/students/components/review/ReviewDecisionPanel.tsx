@@ -18,9 +18,8 @@ import { cn } from "@/lib/utils";
 import { reviewDate } from "./format";
 import { useLocale } from "@/providers/locale-provider";
 import { ReviewFixDialog } from "../ReviewFixDialog";
-import { reviewDocName } from "./format";
 import { orangeOutlineButton } from "./styles";
-import type { DocKey } from "./format";
+import type { Locale } from "@/common/i18n/dictionaries";
 import { useDecision } from "./useDecision";
 
 /** The checks a form starts from: the attempt's last decision, so an approved Passport opens all OK. */
@@ -37,11 +36,12 @@ export function ReviewDecisionPanel({
   studentId,
   step,
   attempt,
-  docKey,
+  docName: nameIn,
   onNotice,
 }: {
   studentId: number;
-  docKey: DocKey;
+  /** The document's name in a language (a registry page's, or a staff-added step's title). */
+  docName: (language: Locale) => string;
   step: ReviewStep;
   attempt: ReviewAttempt;
   onNotice: (message: string) => void;
@@ -59,7 +59,7 @@ export function ReviewDecisionPanel({
   const [approveOpen, setApproveOpen] = useState(false);
   const [notifyApprove, setNotifyApprove] = useState(false);
   const notifyCopy = useConfirmNotifyCopy();
-  const docName = reviewDocName(locale, docKey);
+  const docName = nameIn(locale);
   const { decide, pending } = useDecision(onNotice, docName, step.checks.length);
   const ids = step.checks.map((check) => check.id);
   const open = attempt.status === "submitted";
@@ -345,7 +345,7 @@ export function ReviewDecisionPanel({
           <ReviewFixDialog
             mode={dialog}
             scope="attempt"
-            docName={(language) => reviewDocName(language, docKey)}
+            docName={nameIn}
             checks={step.checks}
             selected={ids.filter((id) => values[id] === "fix")}
             other={other}

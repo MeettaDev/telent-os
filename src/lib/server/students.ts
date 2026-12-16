@@ -15,6 +15,7 @@ import {
 } from "@/features/students/types/list";
 import { db } from "./db";
 import { reviewStepKeys } from "./evidence-review";
+import { PROTECTED_KEYS } from "@/shared/steps/protected-keys";
 import { Prisma } from "./generated/prisma/client";
 
 // Students list read (feature doc 02.1). Any staff member may read every student.
@@ -150,9 +151,11 @@ export const PLAN_TO_WRITE = Prisma.sql`(j.id IS NOT NULL
 // latest attempt waits for staff. Passport now; 08–11 add theirs to reviewDocuments. 08.4: a
 // Legalized stage (shared isLegalizedStage) counts any submitted attempt, one per paper; other
 // steps keep the latest attempt (completed arrival steps hold old open attempts).
+// 35.4: staff-added upload steps (key outside PROTECTED_KEYS) count too; they open at "item-<stepKey>".
 // 20.1: the dashboard counts and dates a student's review row from these same attempts.
 export const WAITING_ATTEMPTS = Prisma.sql`FROM student_checklist_tasks ct
-    JOIN task_steps s ON s.task_id = ct.task_id AND s.step_key IN (${Prisma.join([...reviewStepKeys])})
+    JOIN task_steps s ON s.task_id = ct.task_id AND (s.step_key IN (${Prisma.join([...reviewStepKeys])})
+      OR (s.kind = 'upload' AND s.step_key <> ALL(${Object.keys(PROTECTED_KEYS)}::text[])))
     JOIN submission a ON a.task_step_id = s.id AND a.status = 'submitted'
   WHERE ct.checklist_id = j.active_checklist_id
     AND (s.step_key LIKE ${`${LEGALIZED_STAGE_PREFIX}%`}

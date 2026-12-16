@@ -221,7 +221,7 @@ test("checklist: content is mapped by name; the snapshot and extra keys never le
     "completedAt", "content", "dueAt", "id", "latestAttempt", "skip", "stage", "status", "steps", "taskKey",
   ]);
   assert.deepEqual(Object.keys(raw.checklist.tasks[1].steps[0]).sort(), [
-    "actor", "completedAt", "content", "dueAt", "id", "kind", "opensOn", "papers", "status", "stepKey", "steps",
+    "actor", "completedAt", "content", "dueAt", "id", "item", "kind", "opensOn", "papers", "status", "stepKey", "steps",
   ]);
   assert.deepEqual(Object.keys(raw.checklist).sort(), [
     "assignedAt", "id", "planVersion", "program", "readOnly", "school", "tasks", "templateRevision", "view",
@@ -394,4 +394,100 @@ test("28.1: a long-term task never acted on has an empty skip", async () => {
   };
   const { checklist } = await body(await get());
   assert.deepEqual(checklist?.tasks[0].skip, { lastEventId: null, skipped: null });
+});
+
+test("35.4: a staff-added step carries its item (newest record id over every kind, appointment, Done date, upload attempt); protected steps null", async () => {
+  const rec = (id: string, step_key: string, kind: string, outcome: string | null, details: Record<string, unknown>) =>
+    ({ id, step_key, kind, outcome, details });
+  tree = {
+    ...sampleTree,
+    tasks: [{ ...sampleTree.tasks[1], id: "t-items", task_key: "uat35-docs" }],
+    steps: [
+      step({ id: "s-appt", task_id: "t-items", step_key: "uat35-appt", kind: "appointment", status: "current" }),
+      step({ id: "s-ms", task_id: "t-items", step_key: "uat35-ms", kind: "external_milestone", status: "completed" }),
+      step({ id: "s-conf", task_id: "t-items", step_key: "uat35-confirm", kind: "confirmation", status: "completed" }),
+      step({ id: "s-up", task_id: "t-items", step_key: "uat35-upload", kind: "upload", status: "submitted" }),
+      step({ id: "s-pass", task_id: "t-items", step_key: "passport-copy:upload", kind: "upload", status: "current" }),
+    ],
+    papers: [],
+    attempts: [],
+    // Newest first, as the store reads them.
+    itemRecords: [
+      rec("r-5", "uat35-appt", "item_appointment", null, { date: "2026-12-21", time: "09:00", place: "Office" }),
+      rec("r-4", "uat35-appt", "item_done", "undone", {}),
+      rec("r-3", "uat35-appt", "item_appointment", null, { date: "2026-12-20", time: "14:30", place: "Old" }),
+      rec("r-2", "uat35-ms", "item_done", "done", { doneOn: "2026-12-10" }),
+      rec("r-1", "uat35-confirm", "step_confirmed", null, {}),
+    ],
+    itemAttempts: [
+      {
+        task_step_id: "s-up", step_key: "uat35-upload", attempt: 1, submitted_at: new Date("2026-12-15T03:00:00Z"),
+        status: "submitted", decided_by: null, decided_at: null,
+      },
+    ],
+  };
+  const steps = (await body(await get())).checklist?.tasks[0]?.steps ?? [];
+  const item = (key: string) => steps.find((s) => s.stepKey === key)?.item;
+  assert.deepEqual(item("uat35-appt"), {
+    latestRecordId: "r-5", appointment: { date: "2026-12-21", time: "09:00", place: "Office" }, doneOn: null, latestAttempt: null,
+  });
+  assert.deepEqual(item("uat35-ms"), { latestRecordId: "r-2", appointment: null, doneOn: "2026-12-10", latestAttempt: null });
+  // A student's Mark done: completed, no staff date.
+  assert.deepEqual(item("uat35-confirm"), { latestRecordId: "r-1", appointment: null, doneOn: null, latestAttempt: null });
+  assert.deepEqual(item("uat35-upload"), {
+    latestRecordId: null, appointment: null, doneOn: null,
+    latestAttempt: {
+      stepKey: "uat35-upload", documentId: "item-uat35-upload", attempt: 1, submittedAt: "2026-12-15T03:00:00.000Z",
+      status: "submitted", decidedBy: null, decidedAt: null,
+    },
+  });
+  assert.equal(item("passport-copy:upload"), null);
+});
+
+test("35.4 (security N2): an item record that doesn't fit its kind reads as null and is logged by kind only; the page still loads", async () => {
+  tree = {
+    ...sampleTree,
+    tasks: [{ ...sampleTree.tasks[1], id: "t-items", task_key: "uat35-docs" }],
+    steps: [
+      step({ id: "s-appt", task_id: "t-items", step_key: "uat35-appt", kind: "appointment", status: "current" }),
+      step({ id: "s-ms", task_id: "t-items", step_key: "uat35-ms", kind: "external_milestone", status: "completed" }),
+    ],
+    papers: [],
+    attempts: [],
+    itemRecords: [
+      { id: "r-2", step_key: "uat35-appt", kind: "item_appointment", outcome: null, details: { date: "2026-12-20", where: "Secret St" } },
+      { id: "r-1", step_key: "uat35-ms", kind: "item_done", outcome: "done", details: { on: "2026-12-10" } },
+    ],
+  };
+  const logged: string[] = [];
+  const response = await mod.checklistPageResponse("21", new URLSearchParams(), {
+    getStaff: async () => staff,
+    store,
+    logError: (line) => logged.push(line),
+  });
+  assert.equal(response.status, 200);
+  const steps = studentChecklistPageSchema.parse(await response.json()).checklist?.tasks[0]?.steps ?? [];
+  assert.deepEqual(steps.map((s) => s.item), [
+    { latestRecordId: "r-2", appointment: null, doneOn: null, latestAttempt: null },
+    { latestRecordId: "r-1", appointment: null, doneOn: null, latestAttempt: null },
+  ]);
+  assert.deepEqual(logged, [
+    "checklist.item_record_invalid kind=item_appointment",
+    "checklist.item_record_invalid kind=item_done",
+  ]);
+});
+
+test("35.4 (edge-cases N5): the previous checklist shows no item data (records are journey-wide and read-only there)", async () => {
+  header = { ...activeHeader, has_previous: true, checklist_id: "c-1", is_previous: true, plan_version: 1 };
+  tree = {
+    ...sampleTree,
+    tasks: [{ ...sampleTree.tasks[1], id: "t-items", task_key: "uat35-docs" }],
+    steps: [step({ id: "s-ms", task_id: "t-items", step_key: "uat35-ms", kind: "external_milestone", status: "completed" })],
+    papers: [],
+    attempts: [],
+    itemRecords: [{ id: "r-1", step_key: "uat35-ms", kind: "item_done", outcome: "done", details: { doneOn: "2026-12-10" } }],
+  };
+  const page = await body(await get("21", "http://x/api/students/21/checklist?view=previous"));
+  assert.equal(page.checklist?.readOnly, true);
+  assert.equal(page.checklist?.tasks[0]?.steps[0]?.item, null);
 });

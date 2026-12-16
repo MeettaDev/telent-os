@@ -11,12 +11,14 @@ import {
 } from "@/features/students/types/checklist";
 import { journeyStages } from "@/features/students/types/list";
 import { actorSchema, kindSchema, requirementSchema, type Text } from "@/features/task-templates/schemas";
-import { reviewDocumentOfStep, taskRowStepKeys } from "@/features/students/review-documents";
+import { reviewDocumentOfStep, staffItemDocumentId, taskRowStepKeys } from "@/features/students/review-documents";
+import { isProtectedKey, PROTECTED_KEYS } from "@/shared/steps/protected-keys";
 import { opensOnForRead } from "@/shared/checklist/status";
 import { topikTarget } from "@/shared/goals/targets";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
+import { inRun, sameApplicationRun } from "./step-records";
 import { currentRegistrations } from "./topik-current-registrations";
 
 // Checklist process view (feature doc 06.3), read-only, any staff member. Mirrors the mobile
@@ -96,6 +98,18 @@ type SkipEventRow = {
   by_name: string;
 };
 
+/** 35.4: a step record on a staff-added step key (latestRecord scope), newest first. */
+type ItemRecordRow = {
+  id: string;
+  step_key: string;
+  kind: string;
+  outcome: string | null;
+  details: unknown;
+};
+
+/** 35.4: the newest attempt of each staff-added upload step of the checklist. */
+type ItemAttemptRow = Omit<AttemptRow, "task_id"> & { task_step_id: string };
+
 /** The session of the journey's current-cycle topik_registration (dates YYYY-MM-DD), or null. */
 export type SessionRow = { test_date: string; score_release_on: string } | null;
 
@@ -108,6 +122,8 @@ export type TreeRows = {
   /** Asia/Yangon today (YYYY-MM-DD); the read passes the database's. */
   today?: string;
   skipEvents?: SkipEventRow[];
+  itemRecords?: ItemRecordRow[];
+  itemAttempts?: ItemAttemptRow[];
 };
 
 export type ChecklistStore = {
@@ -119,6 +135,13 @@ export type ChecklistStore = {
 const sql = Prisma.sql;
 const member = (checklistId: string, journeyId: string) =>
   sql`ct.checklist_id = ${checklistId}::uuid AND ct.journey_id = ${journeyId}`;
+/** 35.4: a staff-added step (key outside PROTECTED_KEYS). */
+const staffAdded = sql`s.step_key <> ALL(${Object.keys(PROTECTED_KEYS)}::text[])`;
+/** The attempt's latest review; a carried attempt shows its original's (07.1). Staff name only. */
+const attemptDecision = sql`LEFT JOIN LATERAL (SELECT u.name::text AS name, sr.reviewed_at FROM submission_reviews sr
+            JOIN users u ON u.id = sr.reviewer_id
+          WHERE sr.submission_id IN (a.id, a.carried_from_id)
+          ORDER BY (sr.submission_id = a.id) DESC, sr.sequence DESC LIMIT 1) r ON true`;
 
 /**
  * The SQL store on a client. Named columns only; the plan snapshot is read as three fields.
@@ -146,7 +169,7 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
     return row ?? null;
   },
   async tree(checklistId, journeyId) {
-    const [tasks, steps, papers, attempts, sessions, days, skipEvents] = await Promise.all([
+    const [tasks, steps, papers, attempts, sessions, days, skipEvents, itemRecords, itemAttempts] = await Promise.all([
       client.$queryRaw<TaskRow[]>`
         SELECT t.id::text AS id, t.task_key, t.stage::text AS stage, t.status::text AS status,
           t.due_at, t.completed_at, t.content->'title' AS content
@@ -175,11 +198,7 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         FROM task_steps s
         JOIN student_checklist_tasks ct ON ct.task_id = s.task_id
         JOIN submission a ON a.task_step_id = s.id AND a.task_id = s.task_id
-        -- The attempt's latest review; a carried attempt shows its original's (07.1). Staff name only.
-        LEFT JOIN LATERAL (SELECT u.name::text AS name, sr.reviewed_at FROM submission_reviews sr
-            JOIN users u ON u.id = sr.reviewer_id
-          WHERE sr.submission_id IN (a.id, a.carried_from_id)
-          ORDER BY (sr.submission_id = a.id) DESC, sr.sequence DESC LIMIT 1) r ON true
+        ${attemptDecision}
         WHERE ${member(checklistId, journeyId)}
           AND s.step_key IN (${Prisma.join([...taskRowStepKeys])})
           AND a.attempt = (SELECT max(b.attempt) FROM submission b WHERE b.task_step_id = s.id)
@@ -200,8 +219,29 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
         FROM task_skip_events e JOIN users u ON u.id = e.acted_by
         WHERE e.journey_id = ${journeyId}
         ORDER BY e.task_key, e.acted_at DESC, e.id DESC`,
+      // 35.4: records on staff-added step keys, in latestRecord's scope (journey-wide; application
+      // and visa tasks within the same-application run), newest first.
+      client.$queryRaw<ItemRecordRow[]>`
+        WITH ${sameApplicationRun(journeyId)}
+        SELECT r.id::text AS id, s.step_key, r.kind, r.outcome, r.details
+        FROM step_records r
+          JOIN task_steps s ON s.id = r.task_step_id AND s.task_id = r.task_id
+          JOIN tasks t ON t.id = r.task_id AND t.journey_id = r.journey_id
+        WHERE r.journey_id = ${journeyId} AND ${staffAdded} AND ${inRun}
+        ORDER BY r.recorded_at DESC, r.id DESC`,
+      client.$queryRaw<ItemAttemptRow[]>`
+        SELECT DISTINCT ON (s.id) s.id::text AS task_step_id, s.step_key, a.attempt, a.submitted_at,
+          a.status::text AS status, r.name AS decided_by, r.reviewed_at AS decided_at
+        FROM task_steps s
+        JOIN student_checklist_tasks ct ON ct.task_id = s.task_id
+        JOIN submission a ON a.task_step_id = s.id AND a.task_id = s.task_id
+        ${attemptDecision}
+        WHERE ${member(checklistId, journeyId)} AND s.kind = 'upload' AND ${staffAdded}
+        ORDER BY s.id, a.attempt DESC`,
     ]);
-    return { tasks, steps, papers, attempts, session: sessions[0] ?? null, today: days[0]?.today, skipEvents };
+    return {
+      tasks, steps, papers, attempts, session: sessions[0] ?? null, today: days[0]?.today, skipEvents, itemRecords, itemAttempts,
+    };
   },
 });
 
@@ -282,12 +322,19 @@ const toContent = (raw: unknown, fill: Fill): ChecklistContent => ({ title: fill
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
+// 35.4 stored item record details (shared/steps/record-kinds.ts wrote them).
+const itemAppointment = z.object({ date: z.string(), time: z.string(), place: z.string() });
+const itemDone = z.object({ doneOn: z.string() });
+
 const attemptStatus = z.enum(["submitted", "changes_requested", "approved"]);
-const latestAttemptOf = (row: AttemptRow | undefined) =>
+const latestAttemptOf = (
+  row: Omit<AttemptRow, "task_id"> | undefined,
+  documentId: (stepKey: string) => string | null = reviewDocumentOfStep,
+) =>
   row
     ? named("attempt", () => ({
         stepKey: row.step_key,
-        documentId: z.string().parse(reviewDocumentOfStep(row.step_key)),
+        documentId: z.string().parse(documentId(row.step_key)),
         attempt: z.number().int().parse(row.attempt),
         submittedAt: z.date().parse(row.submitted_at).toISOString(),
         status: attemptStatus.parse(row.status),
@@ -296,7 +343,16 @@ const latestAttemptOf = (row: AttemptRow | undefined) =>
       }))
     : null;
 
-export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): StudentChecklistPage {
+type LogError = (line: string, error: unknown) => void;
+// Server log only, and only the error's name and code: a raw Prisma error can carry SQL values.
+const defaultLogError: LogError = (line, error) =>
+  console.error(line, { name: prop(error, "name"), code: prop(error, "code") });
+
+export function buildChecklistPage(
+  header: HeaderRow,
+  rows: TreeRows | null,
+  logError: LogError = defaultLogError,
+): StudentChecklistPage {
   const hasJourney = header.journey_id !== null;
   const hasPrevious = hasJourney && header.has_previous;
   if (!hasJourney || !header.checklist_id || !rows) return { hasJourney, hasPrevious, checklist: null };
@@ -317,6 +373,30 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
           : null,
     }));
   };
+  // 35.4: staff-added steps' records (newest first) and upload attempts.
+  const recordsByKey = Map.groupBy(rows.itemRecords ?? [], (r) => r.step_key);
+  const itemAttemptByStep = new Map((rows.itemAttempts ?? []).map((a) => [a.task_step_id, a]));
+  const itemOf = (step: StepRow) => {
+    // The previous checklist is read-only, and its records are read journey-wide (they may be newer): no item data.
+    if (header.is_previous || isProtectedKey(step.step_key)) return null;
+    const records = recordsByKey.get(step.step_key) ?? [];
+    const appointment = records.find((r) => r.kind === "item_appointment");
+    const done = records.find((r) => r.kind === "item_done");
+    // A stored record that doesn't fit its kind reads as null, logged by kind only (as mobile step-extras).
+    const detailsOf = <T>(row: ItemRecordRow | undefined, schema: z.ZodType<T>): T | null => {
+      if (!row) return null;
+      const parsed = schema.safeParse(row.details);
+      if (!parsed.success) logError(`checklist.item_record_invalid kind=${row.kind}`, null);
+      return parsed.success ? parsed.data : null;
+    };
+    const doneDetails = step.status === "completed" && done?.outcome === "done" ? detailsOf(done, itemDone) : null;
+    return named("item", () => ({
+      latestRecordId: records[0]?.id ?? null,
+      appointment: detailsOf(appointment, itemAppointment),
+      doneOn: doneDetails?.doneOn ?? null,
+      latestAttempt: step.kind === "upload" ? latestAttemptOf(itemAttemptByStep.get(step.id), staffItemDocumentId) : null,
+    }));
+  };
   const stepsByParent = Map.groupBy(rows.steps, (step) => step.parent_step_id ?? `task:${step.task_id}`);
   // Rows arrive in SQL order (sort_order, step_key); grouping keeps it.
   const toSteps = (key: string): ChecklistStep[] =>
@@ -335,6 +415,7 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
           requirement: requirementSchema.parse(paper.requirement),
         })),
         opensOn: stepOpensOn(step.opens_at, rows.session, rows.today),
+        item: itemOf(step),
         steps: toSteps(step.id),
       })),
     );
@@ -370,11 +451,6 @@ export function buildChecklistPage(header: HeaderRow, rows: TreeRows | null): St
   };
 }
 
-type LogError = (line: string, error: unknown) => void;
-// Server log only, and only the error's name and code: a raw Prisma error can carry SQL values.
-const defaultLogError: LogError = (line, error) =>
-  console.error(line, { name: prop(error, "name"), code: prop(error, "code") });
-
 const dbStore = sqlChecklistStore(db);
 const headers = { "Cache-Control": "no-store" };
 const notFound = () => Response.json({ error: "not_found" }, { status: 404, headers });
@@ -398,7 +474,7 @@ export async function checklistPageResponse(
     if (header === null) return notFound();
     const rows =
       header.journey_id && header.checklist_id ? await store.tree(header.checklist_id, header.journey_id) : null;
-    return Response.json(buildChecklistPage(header, rows), { headers });
+    return Response.json(buildChecklistPage(header, rows, logError), { headers });
   } catch (error) {
     const row = error instanceof ChecklistRowError ? ` row=${error.code}` : "";
     logError(`checklist.read_failed student=${studentId.data}${row}`, error);

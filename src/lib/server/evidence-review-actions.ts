@@ -13,6 +13,7 @@ import {
   reviewDocumentOfStep,
 } from "@/features/students/review-documents";
 import { isLegalizedStage } from "@/shared/evidence/stage-status";
+import { isProtectedKey } from "@/shared/steps/protected-keys";
 import { bankFresh } from "@/shared/visa/reuse";
 import {
   currentStageOf,
@@ -193,10 +194,16 @@ async function lockedAttempt(
   const journey = await tx.lockJourney(input.studentId);
   if (!journey) return fail("NOT_FOUND");
   const attempt = await tx.attempt(journey.journeyId, input.submissionId);
-  if (!attempt || !readableStepKeys.includes(attempt.stepKey))
-    return fail("NOT_FOUND");
-  const document = reviewDocumentOfStep(attempt.stepKey);
-  if (!document || !isDecidable(document)) return fail("NOT_REVIEWABLE");
+  if (!attempt) return fail("NOT_FOUND");
+  // 35.4: a staff-added upload step has its own review page ("item-<stepKey>") and is decided here.
+  const staffUpload = !isProtectedKey(attempt.stepKey) && attempt.stepKind === "upload";
+  if (!staffUpload) {
+    if (!readableStepKeys.includes(attempt.stepKey)) return fail("NOT_FOUND");
+    const document = reviewDocumentOfStep(attempt.stepKey);
+    if (!document || !isDecidable(document)) return fail("NOT_REVIEWABLE");
+  }
+  // Its page is attempt scope only (security N1): no paper decisions on a staff-added upload.
+  if (staffUpload && scope !== "attempt") return fail("NOT_REVIEWABLE");
   if (attempt.reviewScope !== scope) return fail("PAPER_SCOPE_MISMATCH");
   return { journey, attempt };
 }

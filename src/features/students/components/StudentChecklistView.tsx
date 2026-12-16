@@ -209,6 +209,8 @@ export function StudentChecklistView({ studentId }: { studentId: string }) {
             <ChecklistTaskList
               tasks={tasks}
               focusTaskId={params.get("task")}
+              studentId={id}
+              readOnly={checklist.readOnly}
             />
           )}
         </div>

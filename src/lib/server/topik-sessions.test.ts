@@ -226,7 +226,7 @@ const ttx: TopikStaffTx = {
   },
   async step(_j, stepId) {
     const s = tl.steps.find((x) => x.id === stepId);
-    return s ? { id: s.id, key: s.key, taskId: s.taskId, taskKey: "topik", status: s.status, active: true } : null;
+    return s ? { id: s.id, key: s.key, kind: "task", taskId: s.taskId, taskKey: "topik", status: s.status, active: true } : null;
   },
   async recordByRequest(stepId, requestId) {
     const row = recs.find((r) => r.stepId === stepId && r.requestId === requestId);

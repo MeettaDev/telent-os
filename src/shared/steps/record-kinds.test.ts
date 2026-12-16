@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, SHARED_KINDS, STAFF_CONFIRM_STEPS, STAFF_KINDS, STUDENT_KINDS, isSharedKind, isStaffKind, isStudentKind, parseRecord } from './record-kinds';
+import { yangonToday } from '../checklist/status';
+import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, SHARED_KINDS, STAFF_CONFIRM_STEPS, STAFF_KINDS, STUDENT_KINDS, isSharedKind, isStaffKind, isStudentKind, itemRecordAllowed, parseRecord } from './record-kinds';
+import { PROTECTED_KEYS, isProtectedKey } from './protected-keys';
 
 const ok = (kind: string, outcome: string | null, details: unknown) =>
   assert.equal(parseRecord(kind, { outcome, details }).success, true, `${kind} should accept ${JSON.stringify(details)}`);
@@ -12,7 +14,8 @@ test('the writer split matches the SQL step_records_writer lists', () => {
     'arrival_itinerary', 'step_confirmed', 'tb_hospital', 'topik_certificate_held', 'topik_registration', 'topik_retake', 'topik_score', 'topik_study', 'topik_test',
   ]);
   assert.deepEqual([...STAFF_KINDS].sort(), [
-    'admission_certificate', 'application_result', 'application_sent', 'practice_done', 'school_interview', 'tuition_invoice', 'visa_appointment', 'visa_result',
+    'admission_certificate', 'application_result', 'application_sent', 'item_appointment', 'item_done', 'practice_done', 'school_interview', 'tuition_invoice',
+    'visa_appointment', 'visa_result',
   ]);
   assert.equal(isStudentKind('topik_score'), true);
   assert.equal(isStaffKind('topik_score'), false);
@@ -143,4 +146,63 @@ test('outcome kinds sit on their own step', () => {
 
 test('application and visa tasks are read per university program', () => {
   assert.deepEqual([...PROGRAM_SCOPED_TASKS], ['university-application', 'visa-application']);
+});
+
+test('protected keys (35.4): tasks and steps by key, papers by step key and code', () => {
+  assert.equal(isProtectedKey('passport-copy'), true);
+  assert.equal(isProtectedKey('passport-copy:upload'), true);
+  assert.equal(isProtectedKey('visa-papers', 'tb'), true);
+  assert.equal(isProtectedKey('passport-copy:upload', 'passport'), false);
+  assert.equal(isProtectedKey('uat35-seed-upload'), false);
+  assert.equal(isProtectedKey('toString'), false);
+  // 11 tasks + 46 steps + 5 visa papers.
+  assert.equal(Object.keys(PROTECTED_KEYS).length, 62);
+});
+
+const tomorrow = () => {
+  const d = new Date(`${yangonToday()}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+test('item_appointment (35.4): no outcome; date, time, place 1-200', () => {
+  ok('item_appointment', null, { date: '2027-01-12', time: '10:30', place: 'Korean Embassy' });
+  ok('item_appointment', null, { date: '2027-01-12', time: '00:00', place: 'x'.repeat(200) });
+  bad('item_appointment', null, { date: '2027-01-12', time: '10:30', place: 'x'.repeat(201) });
+  bad('item_appointment', null, { date: '2027-01-12', time: '10:30', place: '   ' });
+  bad('item_appointment', null, { date: '2027-02-30', time: '10:30', place: 'x' });
+  bad('item_appointment', null, { date: '2027-01-12', time: '24:00', place: 'x' });
+  bad('item_appointment', null, { date: '2027-01-12', time: '10:30' });
+  bad('item_appointment', null, { date: '2027-01-12', time: '10:30', place: 'x', staffNote: 'y' });
+  bad('item_appointment', 'done', { date: '2027-01-12', time: '10:30', place: 'x' });
+});
+
+test('item_done (35.4): done with doneOn not after Yangon today; undone with nothing', () => {
+  ok('item_done', 'done', { doneOn: yangonToday() });
+  ok('item_done', 'done', { doneOn: '2026-01-01' });
+  bad('item_done', 'done', { doneOn: tomorrow() });
+  bad('item_done', 'done', {});
+  bad('item_done', 'done', { doneOn: '2026-02-30' });
+  ok('item_done', 'undone', {});
+  bad('item_done', 'undone', { doneOn: '2026-01-01' });
+  bad('item_done', 'reopened', {});
+  bad('item_done', null, {});
+  assert.deepEqual(KIND_STEPS.item_done, []);
+  assert.deepEqual(KIND_STEPS.item_appointment, []);
+});
+
+test('item records sit only on staff-added steps of the matching kind (SQL step_records_writer)', () => {
+  const step = (key: string, kind: string) => ({ key, kind });
+  assert.equal(itemRecordAllowed('item_appointment', null, step('uat35-seed-appointment', 'appointment')), true);
+  assert.equal(itemRecordAllowed('item_appointment', null, step('uat35-seed-milestone', 'external_milestone')), false);
+  assert.equal(itemRecordAllowed('item_appointment', null, step('visa-number', 'appointment')), false);
+  assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-appointment', 'appointment')), true);
+  assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-milestone', 'external_milestone')), true);
+  assert.equal(itemRecordAllowed('item_done', 'undone', step('uat35-seed-milestone', 'external_milestone')), true);
+  assert.equal(itemRecordAllowed('item_done', 'undone', step('uat35-seed-confirmation', 'confirmation')), true);
+  assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-confirmation', 'confirmation')), false);
+  assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-upload', 'upload')), false);
+  assert.equal(itemRecordAllowed('item_done', 'undone', step('uat35-seed-information', 'information')), false);
+  assert.equal(itemRecordAllowed('item_done', 'done', step('school-interview', 'appointment')), false);
+  assert.equal(itemRecordAllowed('visa_result', 'issued', step('uat35-seed-milestone', 'external_milestone')), false);
 });

@@ -37,6 +37,8 @@ const attemptSchema = z.object({
   taskId: z.string(),
   stepId: z.string(),
   stepKey: z.string(),
+  /** Its step's workflow kind (35.4: a staff-added step is decided only when it is an upload). */
+  stepKind: z.string(),
   status: z.enum(attemptStatuses),
   stepStatus: z.enum(workflowStatuses),
   /** The highest attempt on its step. */
@@ -213,7 +215,7 @@ export function sqlDecideTx(run: RunSql): DecideTx {
     async attempt(journeyId, submissionId) {
       const [row] = await run(sql`
         SELECT a.id::text, a.task_id::text AS "taskId", a.task_step_id::text AS "stepId",
-          s.step_key AS "stepKey", a.status::text, s.status::text AS "stepStatus",
+          s.step_key AS "stepKey", s.kind::text AS "stepKind", a.status::text, s.status::text AS "stepStatus",
           a.attempt = (SELECT max(b.attempt) FROM submission b WHERE b.task_step_id = a.task_step_id)
             AS latest,
           EXISTS (SELECT 1 FROM student_checklist_tasks ct

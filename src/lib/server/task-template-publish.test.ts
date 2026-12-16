@@ -360,3 +360,26 @@ test("publishDraft (35.3): an empty staff stage publishes; one holding items or 
   });
   assert.equal(calls.filter((c) => c.startsWith("publish ")).length, 1);
 });
+
+test("publishDraft (35.4): a staff-added required information step and an upload with no papers are PUBLISH_BLOCKED", async () => {
+  await signInAs("admin");
+  const tree = revisionTwo();
+  const [upload] = tree.tasks[0].steps;
+  const staff = (key: string, kind: "information" | "upload", completion: "none" | "review") => ({
+    ...structuredClone(upload),
+    key,
+    kind,
+    completion,
+    sortOrder: 9,
+    required: true,
+    papers: [],
+  });
+  tree.tasks[0].steps.push(staff("uat35-info", "information", "none"), staff("uat35-upload", "upload", "review"));
+  draft = { tree, version: 7 };
+  assert.deepEqual(await actions.publishDraft({ version: 7 }), {
+    ok: false,
+    error: "PUBLISH_BLOCKED",
+    problems: 2,
+  });
+  assert.equal(calls.filter((c) => c.startsWith("publish ")).length, 0);
+});

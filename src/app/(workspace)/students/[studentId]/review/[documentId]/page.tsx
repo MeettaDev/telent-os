@@ -5,6 +5,8 @@ import {
   isReviewDocument,
   type ReviewDocumentId,
   reviewDocuments,
+  staffItemDocumentId,
+  staffItemStepKey,
 } from "@/features/students/review-documents";
 import { LegalizedReviewView } from "@/features/students/components/legalized/LegalizedReviewView";
 import { requireStaff } from "@/lib/server/staff";
@@ -23,6 +25,9 @@ export default async function ReviewPage({
 }) {
   await requireStaff();
   const { studentId, documentId } = await params;
+  // 35.4: a staff-added upload opens the attempt view at "item-<stepKey>"; the read checks the step.
+  const itemKey = staffItemStepKey(documentId);
+  if (itemKey) return <DocumentReviewView studentId={studentId} page={staffItemDocumentId(itemKey)} />;
   if (!isReviewDocument(documentId)) notFound();
   if (!isAttemptDocument(documentId)) {
     const { stage } = await searchParams;

@@ -40,7 +40,10 @@ test("time ago buckets", () => {
 
 test("targets: review opens its page, unknown opens the student", () => {
   assert.equal(notificationHref(item("evidence_received", {}, { kind: "review", stepKey: "passport-copy:upload" })), "/students/7/review/passport");
-  assert.equal(notificationHref(item("evidence_received", {}, { kind: "review", stepKey: "gone" })), "/students/7");
+  assert.equal(notificationHref(item("change_requested", {}, { kind: "review", stepKey: "gone" })), "/students/7");
+  // 35.4: a staff-added upload's send opens its review page; an unknown key on any other event opens the student.
+  assert.equal(notificationHref(item("evidence_received", {}, { kind: "review", stepKey: "uat35-seed-upload" })), "/students/7/review/item-uat35-seed-upload");
+  assert.equal(notificationHref(item("change_requested", {}, { kind: "review", stepKey: "uat35-seed-upload" })), "/students/7");
   assert.equal(notificationHref(item("change_requested", {}, { kind: "plan" })), "/students/7/plan");
   assert.equal(notificationHref(item("booking_student_booked", {}, { kind: "student" })), "/students/7");
 });

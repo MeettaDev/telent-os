@@ -110,7 +110,7 @@ function makeStore(): ApplicationStore & { committed: () => number } {
           const s = list.steps.find((x) => x.id === stepId);
           if (!s) return null;
           const t = list.tasks.find((x) => x.id === s.taskId);
-          return { id: s.id, key: s.key, taskId: s.taskId, taskKey: t?.key ?? "", status: s.status, active };
+          return { id: s.id, key: s.key, kind: "task", taskId: s.taskId, taskKey: t?.key ?? "", status: s.status, active };
         },
         async recordByRequest(stepId, requestId) {
           const row = records.find((r) => r.stepId === stepId && r.requestId === requestId);

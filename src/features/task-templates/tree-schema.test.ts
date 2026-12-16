@@ -4,6 +4,7 @@ import {
   PROTECTED_KEYS,
   TREE_LIMITS,
   addItemInputSchema,
+  addSubItemInputSchema,
   isProtected,
   paperFieldsSchema,
   stagesOf,
@@ -199,6 +200,15 @@ test("add inputs: actor defaults to student; only a milestone may be for meetta,
       .success,
     false,
   );
+});
+
+test("add inputs (35.4): an information item is never required; other kinds keep Required", () => {
+  const base = { version: 1, stage: "visa", required: true, title: text("T") };
+  assert.equal(addItemInputSchema.parse({ ...base, kind: "information" }).required, false);
+  assert.equal(addItemInputSchema.parse({ ...base, kind: "confirmation" }).required, true);
+  const sub = { version: 1, itemId: "uat-item", required: true, title: text("T") };
+  assert.equal(addSubItemInputSchema.parse({ ...sub, kind: "information" }).required, false);
+  assert.equal(addSubItemInputSchema.parse({ ...sub, kind: "upload" }).required, true);
 });
 
 test("paper fields: minimumFiles at least max(1, slots); unique slots; strict", () => {

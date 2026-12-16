@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { PROTECTED_KEYS } from "@/shared/steps/protected-keys";
 import { before, beforeEach, test } from "node:test";
 import {
   studentsBoardSchema,
@@ -399,7 +400,9 @@ test("review SQL: a step of the active checklist whose latest attempt is submitt
   assert.match(text, /ct\.checklist_id = j\.active_checklist_id/);
   // Only steps staff can open on a review page count.
   assert.match(text, /s\.step_key IN \(\?(,\?)*\)/);
-  assert.deepEqual(WAITING_REVIEW.values, [...reviewStepKeys, "legalized-papers:stage-%"]);
+  // 35.4: or a staff-added upload step (key outside PROTECTED_KEYS).
+  assert.match(text, /OR \(s\.kind = 'upload' AND s\.step_key <> ALL\(\?::text\[\]\)\)/);
+  assert.deepEqual(WAITING_REVIEW.values, [...reviewStepKeys, Object.keys(PROTECTED_KEYS), "legalized-papers:stage-%"]);
   assert.match(text, /a\.status = 'submitted'/);
   assert.match(
     text,

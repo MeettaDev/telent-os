@@ -161,6 +161,7 @@ beforeEach(() => {
     taskId: "T-legal",
     stepId: "S-orig",
     stepKey: "legalized-papers:stage-originals",
+    stepKind: "upload",
     status: "submitted",
     stepStatus: "submitted",
     latest: true,

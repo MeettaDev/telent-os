@@ -1,4 +1,4 @@
-import { reviewDocuments, type ReviewDocumentId } from "@/features/students/review-documents";
+import { reviewDocuments, reviewPageOfStep, type ReviewDocumentId } from "@/features/students/review-documents";
 import type { NotificationItem } from "../types";
 
 const documentFor = (stepKey: string | undefined) => {
@@ -9,11 +9,13 @@ const documentFor = (stepKey: string | undefined) => {
 };
 
 /** Where a row opens. A target this app can't resolve opens the student's page. */
-export function notificationHref(item: Pick<NotificationItem, "studentId" | "target">) {
+export function notificationHref(item: Pick<NotificationItem, "eventCode" | "studentId" | "target">) {
   const student = `/students/${item.studentId}`;
   const { kind, stepKey } = item.target;
   if (kind === "review") {
-    const document = documentFor(typeof stepKey === "string" ? stepKey : undefined);
+    const key = typeof stepKey === "string" ? stepKey : undefined;
+    // A staff-added upload has no registry page: its send event opens "item-<stepKey>"; any other unknown key opens the student.
+    const document = documentFor(key) ?? (key && item.eventCode === "evidence_received" ? reviewPageOfStep(key) : null);
     return document ? `${student}/review/${document}` : student;
   }
   if (kind === "plan") return `${student}/plan`;

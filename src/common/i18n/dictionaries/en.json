@@ -421,6 +421,46 @@
     "rowsPerPage": "Rows per page"
   },
   "students": {
+    "items": {
+      "errors": {
+        "failed": "Couldn't save. Try again.",
+        "UNAUTHORIZED": "Your session ended. Sign in again.",
+        "STUDENT_DEACTIVATED": "This student's account is deactivated.",
+        "INVALID": "Check the details and try again.",
+        "NOT_FOUND": "Someone already did this: this step is gone. The list is refreshed.",
+        "STALE": "Someone already did this. The list is refreshed.",
+        "STEP_NOT_OPEN": "Someone already did this: the step is not open for it now. The list is refreshed.",
+        "REQUEST_REUSED": "This save was already used. Close the dialog and try again."
+      },
+      "menu": "Actions for {item}",
+      "openReview": "Open review",
+      "setAppointment": "Set appointment",
+      "changeAppointment": "Change appointment",
+      "required": "Required.",
+      "appointment": {
+        "title": "Appointment for {item}",
+        "date": "Date",
+        "time": "Time",
+        "place": "Place",
+        "save": "Save appointment",
+        "saved": "Appointment saved"
+      },
+      "markDone": {
+        "action": "Mark done",
+        "title": "Mark {item} done",
+        "date": "Done on",
+        "dateInvalid": "Pick a day that is not after today.",
+        "save": "Mark done",
+        "saved": "Marked done"
+      },
+      "undo": {
+        "action": "Undo done",
+        "title": "Undo done for {item}?",
+        "body": "The step opens again for the student. Items it already unlocked stay open.",
+        "confirm": "Undo done",
+        "saved": "Reopened"
+      }
+    },
     "list": {
       "columns": {
         "student": "Student",
@@ -747,7 +787,7 @@
   },
   "checklist": {
     "title": "Checklist",
-    "description": "What the student sees on their checklist: tasks, steps and papers by stage. Read-only.",
+    "description": "What the student sees on their checklist: tasks, steps and papers by stage. For items your team added, use the menu on the row.",
     "loadError": "Couldn’t load this checklist.",
     "retry": "Try again",
     "notConfirmed": {
@@ -787,11 +827,13 @@
       "subStepsOne": "1 sub-step",
       "subStepsMany": "{count} sub-steps",
       "expand": "Show steps of {item}",
+      "appointment": "Appointment: {date} {time} · {place}",
       "columns": {
         "item": "Item",
         "kind": "Type",
         "status": "Status",
-        "due": "Due"
+        "due": "Due",
+        "actions": "Actions"
       },
       "papers": "Papers"
     }
@@ -1355,7 +1397,10 @@
       "mismatch": "The {ref} doesn’t match the others: {name}",
       "KEY_REUSED": "The key of {title} was used before for something else. Delete it and add it again.",
       "NEW_STAGE": "{title}: new stages need the app update",
-      "STAGE_ORDER": "Stage order: the app doesn't support a new order yet"
+      "STAGE_ORDER": "Stage order: the app doesn't support a new order yet",
+      "REQUIRED_INFORMATION": "{title} is information only, so it can't be required. Turn Required off.",
+      "NO_PAPERS": "{title} asks for an upload but has no papers. Add at least one paper.",
+      "UPLOAD_SCOPE": "{title}: a new upload is reviewed as one send, not paper by paper."
     },
     "changes": {
       "added": "Added",
@@ -1611,6 +1656,7 @@
       "myanmar": "Myanmar",
       "myanmarHint": "Leave Myanmar empty to show the English title.",
       "required": "Students must complete this",
+      "requiredInformationHint": "Information items have nothing to do, so they are never required.",
       "cancel": "Cancel",
       "add": "Add",
       "adding": "Adding…",

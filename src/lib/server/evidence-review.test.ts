@@ -709,3 +709,23 @@ test("28.3: a staff attempt carries submittedBy staff; a replaced one stays in t
   const status = Object.fromEntries(body.step.papers.map((p: { code: string; status: string }) => [p.code, p.status]));
   assert.deepEqual(status, { "bank-statement": "approved", "parent-support": "to_do" }, "replacement skipped, not Fix needed");
 });
+
+test("35.4: item-<stepKey> opens a staff-added upload step as an attempt page; side null, decide true; read by step key, not task", async () => {
+  step = { ...(step as object), key: "uat35-upload", content: { title: { en: "Medical check", mm: "" }, guidance: [] } };
+  side = { kind: "tb", hospital: { id: "nine-star", name: null } };
+  const body = documentReviewSchema.parse(await (await get("13", "item-uat35-upload")).json());
+  assert.equal(body.scope, "attempt");
+  assert.equal(body.decide, true);
+  assert.equal(body.side, null);
+  assert.equal(body.step?.title.en, "Medical check");
+  assert.deepEqual(calls.slice(0, 2), ["student:13", "steps:13:null:uat35-upload"]);
+});
+
+test("35.4: an item id for a protected key, a malformed key, or a step not on the checklist is 404", async () => {
+  for (const document of ["item-passport-copy:upload", "item-", "item-UAT", "item-a b"]) {
+    assert.equal((await get("13", document)).status, 404, document);
+  }
+  assert.deepEqual(calls, []);
+  step = null;
+  assert.equal((await get("13", "item-uat35-upload")).status, 404);
+});

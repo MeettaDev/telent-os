@@ -284,6 +284,12 @@ export const PROBLEM_CODES = [
   "NEW_STAGE",
   /** 35.3 guard until 35.4: the six built-ins aren't in journey order. */
   "STAGE_ORDER",
+  /** 35.4: a staff-added step that is required with completion none (information). */
+  "REQUIRED_INFORMATION",
+  /** 35.4: a staff-added upload step with no papers. */
+  "NO_PAPERS",
+  /** 35.4: a staff-added upload step reviewed per paper (its review page is attempt scope only). */
+  "UPLOAD_SCOPE",
 ] as const;
 
 /** Why a draft can't be published. `nodeKey` is a task or step key (a paper's step); `detail` depends on `code` (doc 18.5). */
