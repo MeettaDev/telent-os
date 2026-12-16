@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Small fix: sidebar groups 14 px apart
+
+- User: more gap; groups are now 14 px apart (was 10). To keep the 800 px fit: no gap under each title's line, and the menu sits right under the logo row and right above Notifications (were 4 px each). `AppSidebar.tsx`.
+- Checked signed in (UAT admin, Today, 1280 wide): no scroll at 800 px (5 px spare) in English and Myanmar. Lint and 2046 tests pass; typecheck's only errors are in area 35's uncommitted files (`labels.ts`, `step-records.ts`). No data changed.
+
 ## 2026-12-16 — Small fix: sidebar group spacing and title lines
 
 - User: a bit more gap between groups and a line under each title. Groups are 10 px apart (was 6) and each title has its underline back; to keep the 800 px fit, the logo row is 36 px (was 40; the collapse button is 32 px) and the gap above Notifications is 4 px (was 8). `AppSidebar.tsx`.
