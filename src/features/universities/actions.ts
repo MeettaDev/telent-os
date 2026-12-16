@@ -20,7 +20,6 @@ import { defaultR2Writer } from "@/lib/server/r2";
 import { requireStaff } from "@/lib/server/staff";
 import {
   createUniversityPhotoActions,
-  dbPhotoLink,
   dbPhotoStore,
 } from "@/lib/server/university-photos";
 import type {
@@ -75,7 +74,6 @@ const photos = createUniversityPhotoActions({
   requireStaff,
   store: dbPhotoStore,
   r2: defaultR2Writer,
-  link: dbPhotoLink,
   log: (line) => console.info(line),
   later: (task) => after(task),
 });

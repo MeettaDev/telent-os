@@ -141,9 +141,7 @@ const store: PhotoStore = {
     });
     const updatedAt = key === null ? null : new Date("2026-12-15T10:00:00Z");
     rows.set(universityId, { key, updatedAt, by: key === null ? null : userId });
-    return key === null
-      ? null
-      : { key, updatedAt: "2026-12-15T10:00:00.000Z", updatedByName: "Aye" };
+    return "ok";
   },
 };
 
@@ -184,7 +182,6 @@ beforeEach(() => {
     },
     store,
     r2: () => r2,
-    link: async (id, key) => `https://r2.test/${key}`,
     log: (line) => void logged.push(line),
     later: (task) => void later.push(task),
     newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`,
@@ -212,15 +209,8 @@ function form(
 test("upload on an empty panel: one object at a server-made key, the row and a history row from {photo: null}", async () => {
   const result = await actions.setUniversityPhoto(form("140", ""));
   const key = newKey(140, 101);
-  assert.deepEqual(result, {
-    ok: true,
-    photo: {
-      key,
-      url: `https://r2.test/${key}`,
-      updatedAt: "2026-12-15T10:00:00.000Z",
-      updatedByName: "Aye",
-    },
-  });
+  assert.deepEqual(result, { ok: true });
+  assert.equal(rows.get(140)?.key, key);
   assert.deepEqual(puts, [{ key, type: "image/jpeg", size: jpeg(1600, 900).length }]);
   assert.deepEqual([...objects].sort(), [newKey(174, 1), key].sort());
   assert.deepEqual(history, [
@@ -355,7 +345,7 @@ test("remove: clears the row, history {photo: key} -> {photo: null}, object remo
     universityId: 174,
     expectedKey: newKey(174, 1),
   });
-  assert.deepEqual(result, { ok: true, photo: null });
+  assert.deepEqual(result, { ok: true });
   assert.equal(rows.get(174)?.key, null);
   assert.deepEqual(history, [
     { id: 174, before: { photo: newKey(174, 1) }, after: { photo: null }, by: 5 },
@@ -384,21 +374,6 @@ test("signed out: both actions stop at requireStaff; nothing is read or written"
   assert.deepEqual(history, []);
 });
 
-test("a photo whose link fails to sign still saves: url null, key kept", async () => {
-  actions = mod.createUniversityPhotoActions({
-    requireStaff: async () => ({ userId: 5 }),
-    store,
-    r2: () => r2,
-    link: async () => null,
-    log: () => {},
-    later: () => {},
-  });
-  const result = await actions.setUniversityPhoto(form("140", ""));
-  assert.ok(result.ok && result.photo);
-  assert.equal(result.photo.url, null);
-  assert.match(result.photo.key, /^universities\/140\/[0-9a-f-]{36}\.jpg$/);
-});
-
 // ---- the store's SQL on a fake runner ----
 
 test("store.swap locks the row, compares, and writes the three columns and a history row in one transaction; never version or updated_*", async () => {
@@ -406,7 +381,6 @@ test("store.swap locks the row, compares, and writes the three columns and a his
   let inTx = false;
   const replies: unknown[][] = [
     [{ key: "universities/7/old.jpg" }],
-    [{ key: "universities/7/new.jpg", updatedAt: new Date("2026-12-15T10:00:00Z"), updatedByName: "Aye" }],
   ];
   const run = async (query: { sql: string; values: unknown[] }) => {
     assert.ok(inTx, "every statement runs inside the transaction");
@@ -431,11 +405,7 @@ test("store.swap locks the row, compares, and writes the three columns and a his
       key: "universities/7/new.jpg",
       userId: 5,
     }),
-    {
-      key: "universities/7/new.jpg",
-      updatedAt: "2026-12-15T10:00:00.000Z",
-      updatedByName: "Aye",
-    },
+    "ok",
   );
   const [lock, write] = statements;
   assert.ok(lock && write);
@@ -444,6 +414,8 @@ test("store.swap locks the row, compares, and writes the three columns and a his
   assert.match(write.text, /INSERT INTO university_histories/);
   assert.match(write.text, /jsonb_build_object\('photo'/);
   assert.doesNotMatch(write.text, /(^|[\s,])(version|updated_at|updated_by) =/);
+  assert.doesNotMatch(write.text, /\busers\b/, "no users join: the action returns no photo");
+  assert.equal(statements.length, 2);
 
   // A different key under the lock: stale, nothing written.
   statements.length = 0;
@@ -518,7 +490,6 @@ test("B1: a timed-out put is upload_failed, logged with name=TimeoutError; nothi
       },
       remove: async () => {},
     }),
-    link: async () => null,
     log: (line) => void logged.push(line),
     later: () => {},
   });
@@ -544,7 +515,6 @@ test("N1: a swap that throws after its commit landed keeps the new object (the r
     requireStaff: async () => ({ userId: 5 }),
     store: committedThenThrow,
     r2: () => r2,
-    link: async () => null,
     log: (line) => void logged.push(line),
     later: (task) => void later.push(task),
     newId: () => "00000000-0000-4000-8000-000000000777",
@@ -576,7 +546,6 @@ test("N1: when the re-read after a failed swap cannot tell, the new object is ke
       },
     },
     r2: () => r2,
-    link: async () => null,
     log: (line) => void logged.push(line),
     later: () => {},
   });

@@ -124,13 +124,13 @@ function HistoryPage({
   page,
   more,
   onMore,
-  firstIsLatest,
+  version,
 }: {
   id: string;
   page: number;
   more: boolean;
   onMore: () => void;
-  firstIsLatest: boolean;
+  version: number;
 }) {
   const { dictionary } = useLocale();
   const { routes } = useRouteNames();
@@ -173,12 +173,10 @@ function HistoryPage({
   if (data.rows.length === 0 && page === 1)
     return <EmptyText>{d.historyEmpty}</EmptyText>;
   const rows = data.rows.filter((row) => !earlier.has(row.id));
-  // Photo rows carry no version, so the newest row with one is the current version.
-  const latest = firstIsLatest
-    ? rows.find(
-        (row) => row.programId === null && row.after.version !== undefined,
-      )
-    : undefined;
+  // The row that saved the university's current version (photo rows carry none).
+  const latest = rows.find(
+    (row) => row.programId === null && row.after.version === version,
+  );
   return (
     <>
       <ul className="space-y-4 pt-1">
@@ -241,7 +239,7 @@ function HistoryPage({
   );
 }
 
-function HistoryPanel({ id }: { id: string }) {
+function HistoryPanel({ id, version }: { id: string; version: number }) {
   const { dictionary } = useLocale();
   const [pages, setPages] = useState(1);
   return (
@@ -253,7 +251,7 @@ function HistoryPanel({ id }: { id: string }) {
           page={i + 1}
           more={i + 1 === pages}
           onMore={() => setPages(i + 2)}
-          firstIsLatest={i === 0}
+          version={version}
         />
       ))}
     </Panel>
@@ -721,7 +719,7 @@ export function UniversityDetail({ id }: { id: string }) {
               <EmptyText>{d.noContacts}</EmptyText>
             )}
           </Panel>
-          <HistoryPanel id={id} />
+          <HistoryPanel id={id} version={university.version} />
         </>,
       )}
       <UniversityDialog

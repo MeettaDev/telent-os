@@ -91,14 +91,16 @@ test("set, stale, remove in one rolled-back transaction: the CHECKs accept the k
     const current = await store.currentKey(UNIVERSITY);
     assert.notEqual(current, undefined);
     const first = key();
-    const saved = await store.swap({
-      universityId: UNIVERSITY,
-      expectedKey: current ?? null,
-      key: first,
-      userId: staffId,
-    });
-    assert.ok(saved && typeof saved === "object");
-    assert.equal(saved.key, first);
+    assert.equal(
+      await store.swap({
+        universityId: UNIVERSITY,
+        expectedKey: current ?? null,
+        key: first,
+        userId: staffId,
+      }),
+      "ok",
+    );
+    assert.equal(await store.currentKey(UNIVERSITY), first);
     // An old page (the key before this save): refused under the lock.
     assert.equal(
       await store.swap({
@@ -111,7 +113,7 @@ test("set, stale, remove in one rolled-back transaction: the CHECKs accept the k
     );
     assert.equal(
       await store.swap({ universityId: UNIVERSITY, expectedKey: first, key: null, userId: staffId }),
-      null,
+      "ok",
     );
     const rows = z
       .array(z.object({ before: z.unknown(), after: z.unknown(), version: z.number(), updatedAt: z.date().nullable() }))
@@ -147,7 +149,7 @@ test("a second action waits on the row lock while another holds it (held transac
       key: key(),
       userId: staffId,
     });
-    assert.ok(saved && typeof saved === "object");
+    assert.equal(saved, "ok");
     locked();
     await held;
   });
@@ -172,5 +174,5 @@ test("a second action waits on the row lock while another holds it (held transac
   await a;
   await bDone;
   // A rolled back, so B saw the original key and saved (then rolled back itself).
-  assert.ok(b && typeof b === "object" && "key" in b);
+  assert.equal(b, "ok");
 });

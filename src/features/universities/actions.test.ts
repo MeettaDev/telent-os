@@ -732,7 +732,7 @@ test("photo actions: signed-out and student callers are sent to /login before an
       },
       async swap() {
         touched.push("write");
-        return null;
+        return "ok" as const;
       },
     },
     r2: () => ({
@@ -743,7 +743,6 @@ test("photo actions: signed-out and student callers are sent to /login before an
         touched.push("remove");
       },
     }),
-    link: async () => null,
     log: () => {},
     later: () => {},
   });
@@ -777,7 +776,7 @@ test("photo actions: signed-out and student callers are sent to /login before an
     touched.length = 0;
     // Staff get past the guard: the bad file is refused, the remove reaches the store.
     assert.deepEqual(await upload(), { ok: false, error: "invalid_file" });
-    assert.deepEqual(await remove(), { ok: true, photo: null });
+    assert.deepEqual(await remove(), { ok: true });
     assert.deepEqual(touched, ["write"], role);
   }
 });

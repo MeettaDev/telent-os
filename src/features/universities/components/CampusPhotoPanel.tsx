@@ -17,9 +17,10 @@ import { invalidateUniversity } from "../queries";
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_EDGE = 1600;
+const MAX_UPLOAD = 2 * 1024 * 1024; // the server's limit
 
 /** Decode (EXIF rotation applied), draw on white, long edge at most 1600 px, never upscaled; null when it can't be decoded. */
-async function toJpeg(file: File): Promise<File | null> {
+async function toJpeg(file: File): Promise<File | "failed" | null> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -42,7 +43,8 @@ async function toJpeg(file: File): Promise<File | null> {
     );
   let blob = await encode(0.85);
   // The server refuses over 2 MB; a busy 1600 px photo can exceed it at 0.85.
-  if (blob && blob.size > 2 * 1024 * 1024) blob = await encode(0.7);
+  if (blob && blob.size > MAX_UPLOAD) blob = await encode(0.7);
+  if (blob && blob.size > MAX_UPLOAD) return "failed"; // decoded fine, still too big: not a type problem
   return blob && new File([blob], "campus.jpg", { type: "image/jpeg" });
 }
 
@@ -107,6 +109,7 @@ export function CampusPhotoPanel({
     if (file.size > MAX_BYTES) return setError(p.tooLarge);
     await run("upload", async () => {
       const jpeg = await toJpeg(file);
+      if (jpeg === "failed") return p.failed;
       if (!jpeg) return p.wrongType;
       const form = new FormData();
       form.set("universityId", id);

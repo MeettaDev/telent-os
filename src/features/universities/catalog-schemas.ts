@@ -918,13 +918,12 @@ export const removeUniversityPhotoInputSchema = z.object({
   universityId: photoUniversityId,
   expectedKey: z.string().min(1).max(200),
 });
-export type UniversityPhoto = z.infer<typeof universityPhotoSchema>;
 export type RemoveUniversityPhotoInput = z.input<
   typeof removeUniversityPhotoInputSchema
 >;
-/** stale: the photo changed since the page loaded (refetch). Remove returns photo null. */
+/** stale: the photo changed since the page loaded (refetch). ok carries no photo: the panel refetches the detail. */
 export type UniversityPhotoResult =
-  | { ok: true; photo: UniversityPhoto | null }
+  | { ok: true }
   | {
       ok: false;
       error: "stale" | "not_found" | "invalid_file" | "upload_failed";

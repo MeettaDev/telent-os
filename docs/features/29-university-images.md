@@ -69,7 +69,7 @@ Every photo action (upload on an empty panel included) carries the key the staff
 
 - `GET /api/universities/[id]`: adds `"photo": { "key": "universities/140/3f2b….jpg", "url": "https://…", "updatedAt": "2026-12-15T10:00:00.000Z", "updatedByName": "Aye" } | null`; `url` and `updatedByName` may be null.
 - `GET /api/universities` rows: add `"photoUrl": "https://…" | null`.
-- Actions return `{ ok: true, photo }` or `{ ok: false, error: "stale" | "not_found" | "invalid_file" | "upload_failed" }`. Copy: `invalid_file` → `wrongType`, `upload_failed` → `failed`, `stale` → `stale`, `not_found` → `failed` (with a reload).
+- Actions return `{ ok: true }` or `{ ok: false, error: "stale" | "not_found" | "invalid_file" | "upload_failed" }`; the panel refetches the detail after every result (area review S1). Copy: `invalid_file` → `wrongType`, `upload_failed` → `failed`, `stale` → `stale`, `not_found` → `failed` (with a reload). A JPEG still over 2 MB after the 0.7 re-encode shows `failed` (area review X3).
 
 **Copy** (`en.json` + `my.json`, under `universityWorkspace.detail.photo`; Myanmar written by ux, English fallback rule applies):
 

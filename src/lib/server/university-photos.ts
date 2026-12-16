@@ -5,7 +5,6 @@ import {
   removeUniversityPhotoInputSchema,
   setUniversityPhotoFieldsSchema,
   type RemoveUniversityPhotoInput,
-  type UniversityPhoto,
   type UniversityPhotoResult,
 } from "@/features/universities/catalog-schemas";
 import { oneRow } from "./catalog-history";
@@ -95,8 +94,6 @@ export const dbPhotoLink: PhotoLink = createPhotoLink(defaultR2, (line) =>
   console.error(line),
 );
 
-type SavedPhoto = Omit<UniversityPhoto, "url">;
-
 export type PhotoStore = {
   /** The university's photo key (null: none), or undefined when it does not exist. No lock. */
   currentKey(universityId: number): Promise<string | null | undefined>;
@@ -109,15 +106,10 @@ export type PhotoStore = {
     expectedKey: string | null;
     key: string | null;
     userId: number;
-  }): Promise<SavedPhoto | null | "stale" | "not_found">;
+  }): Promise<"ok" | "stale" | "not_found">;
 };
 
 const keyRow = z.object({ key: z.string().nullable() });
-const savedRow = z.object({
-  key: z.string().nullable(),
-  updatedAt: z.date().nullable(),
-  updatedByName: z.string().nullable(),
-});
 
 export function createPhotoStore(run: RunSql, transact: Transact): PhotoStore {
   return {
@@ -135,30 +127,18 @@ export function createPhotoStore(run: RunSql, transact: Transact): PhotoStore {
         const current = oneRow(keyRow, locked).key;
         if (current !== expectedKey) return "stale";
         // before is always an object: a NULL before reads as "Created" in the history card.
-        const saved = oneRow(
-          savedRow,
-          await tx(sql`
-            WITH saved AS (
-              UPDATE universities SET photo_key = ${key}::text,
-                photo_updated_at = CASE WHEN ${key}::text IS NULL THEN NULL ELSE now() END,
-                photo_updated_by = CASE WHEN ${key}::text IS NULL THEN NULL ELSE ${userId}::int END
-              WHERE id = ${universityId}::bigint
-              RETURNING photo_key, photo_updated_at, photo_updated_by
-            ), history AS (
-              INSERT INTO university_histories (university_id, before, after, changed_by)
-              VALUES (${universityId}::bigint, jsonb_build_object('photo', ${current}::text),
-                jsonb_build_object('photo', ${key}::text), ${userId}::int)
-            )
-            SELECT s.photo_key AS key, s.photo_updated_at AS "updatedAt",
-              e.name::text AS "updatedByName"
-            FROM saved s LEFT JOIN users e ON e.id = s.photo_updated_by`),
-        );
-        if (saved.key === null || saved.updatedAt === null) return null;
-        return {
-          key: saved.key,
-          updatedAt: saved.updatedAt.toISOString(),
-          updatedByName: saved.updatedByName,
-        };
+        // A data-modifying CTE runs even though nothing reads it.
+        await tx(sql`
+          WITH saved AS (
+            UPDATE universities SET photo_key = ${key}::text,
+              photo_updated_at = CASE WHEN ${key}::text IS NULL THEN NULL ELSE now() END,
+              photo_updated_by = CASE WHEN ${key}::text IS NULL THEN NULL ELSE ${userId}::int END
+            WHERE id = ${universityId}::bigint
+          )
+          INSERT INTO university_histories (university_id, before, after, changed_by)
+          VALUES (${universityId}::bigint, jsonb_build_object('photo', ${current}::text),
+            jsonb_build_object('photo', ${key}::text), ${userId}::int)`);
+        return "ok" as const;
       }),
   };
 }
@@ -176,12 +156,11 @@ async function checkedJpeg(file: FormDataEntryValue | null) {
   return bytes;
 }
 
-/** The two photo actions; actions.ts binds requireStaff, the database, R2, the log and next/server's after. */
+/** The two photo actions; actions.ts binds requireStaff, the database, R2, the log and next/server's after. The panel refetches the detail after ok, so ok carries no photo. */
 export function createUniversityPhotoActions(deps: {
   requireStaff: () => Promise<{ userId: number }>;
   store: PhotoStore;
   r2: () => R2PhotoWriter;
-  link: PhotoLink;
   log: (line: string) => void;
   /** Runs work after the response; its errors and slowness never change the result. */
   later: (task: () => Promise<void>) => void;
@@ -249,10 +228,10 @@ export function createUniversityPhotoActions(deps: {
         }
         saved = "upload_failed";
       }
-      // A set always returns the new photo; anything else did not commit, so the object goes.
-      if (saved === null || typeof saved === "string") {
+      // Anything but ok did not commit, so the new object goes.
+      if (saved !== "ok") {
         await removeObject(universityId, key, "new_remove_failed");
-        return { ok: false, error: saved ?? "upload_failed" };
+        return { ok: false, error: saved };
       }
 
       if (expectedKey !== null)
@@ -260,10 +239,7 @@ export function createUniversityPhotoActions(deps: {
           removeObject(universityId, expectedKey, "old_remove_failed"),
         );
       deps.log(`photo.set actor=${userId} university=${universityId}`);
-      return {
-        ok: true,
-        photo: { ...saved, url: await deps.link(universityId, saved.key) },
-      };
+      return { ok: true };
     },
 
     async removeUniversityPhoto(
@@ -285,10 +261,10 @@ export function createUniversityPhotoActions(deps: {
           deps.log(`photo.remove_failed university=${universityId} ${why(error)}`);
           return "upload_failed" as const;
         });
-      if (typeof saved === "string") return { ok: false, error: saved };
+      if (saved !== "ok") return { ok: false, error: saved };
       deps.later(() => removeObject(universityId, expectedKey, "old_remove_failed"));
       deps.log(`photo.remove actor=${userId} university=${universityId}`);
-      return { ok: true, photo: null };
+      return { ok: true };
     },
   };
 }
