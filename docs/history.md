@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Small fix: sidebar group spacing and title lines
+
+- User: a bit more gap between groups and a line under each title. Groups are 10 px apart (was 6) and each title has its underline back; to keep the 800 px fit, the logo row is 36 px (was 40; the collapse button is 32 px) and the gap above Notifications is 4 px (was 8). `AppSidebar.tsx`.
+- Checked signed in (UAT admin, Today, 1280 wide): no scroll at 800 px (5 px spare) in English and Myanmar. 768 px scrolls again (about 30 px). Lint, typecheck, 2038 tests pass. No data changed.
+
 ## 2026-12-16 — Area 30 review fixes (Content)
 
 - Whole-area review (edge-cases): 0 blocking, 13 non-blocking; fixed except N7 (one transition table for the writer, logged). Publish rules `needsSource` / `consentOk` shared by the server, the list trust column and the editor; event actions and checklist keys from one list; comment errors and a deleted university map to field errors (`content.errors.commentRequired`, `commentTooLong`, `universityGone`); `getContent` / `listContent` take an options object; unused exports dropped.

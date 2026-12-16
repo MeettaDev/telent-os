@@ -42,7 +42,7 @@ import { cn } from "@/lib/utils";
 import type { Dashboard } from "@/features/dashboard/types";
 import { useDashboard } from "@/features/dashboard/queries";
 
-// Every group has a small title (no line, never a dropdown); collapsed, groups split by a line.
+// Every group has a small title with a line under it (never a dropdown); collapsed, groups split by a line.
 const groups = [
   {
     title: "overview",
@@ -118,7 +118,7 @@ function SidebarContent({
     >
       <div
         className={cn(
-          "flex min-h-10 items-center",
+          "flex min-h-9 items-center",
           collapsed ? "justify-center" : "justify-between gap-1 pl-2",
         )}
       >
@@ -185,13 +185,13 @@ function SidebarContent({
             key={group.title}
             role="group"
             aria-label={dictionary.sidebar.groups[group.title]}
-            className={cn(index > 0 && "mt-1.5", index > 0 && collapsed && "mx-2 border-t pt-1.5")}
+            className={cn(index > 0 && "mt-2.5", index > 0 && collapsed && "mx-2 border-t pt-2")}
           >
             {!collapsed && (
               <p
                 aria-hidden="true"
                 className={cn(
-                  "mx-[13px] mb-0.5 text-[11px] font-semibold leading-4 text-muted-foreground",
+                  "mx-[13px] mb-0.5 border-b pb-0.5 text-[11px] font-semibold leading-4 text-muted-foreground",
                   locale !== "my" && "uppercase tracking-wider",
                 )}
               >
@@ -259,7 +259,7 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      <div className="space-y-0.5 pt-2">
+      <div className="space-y-0.5 pt-1">
         <NotificationBell collapsed={collapsed} mobile={mobile} onNavigate={closeMobileSidebar} />
         <Link
           href="/settings"
