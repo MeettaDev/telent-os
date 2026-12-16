@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Area 29 retro (University images)
+
+- Kept: the docs review in the grill (edge-cases caught 4 blocking design issues before code; the code reviews found 1 blocking all area).
+- Changed: grill item "A test login for every changed screen"; workspace `AGENTS.md`: a lead waits for a hung shared dev server's owner and starts no fallback copy; `/build-feature`: build the parts of a step that other sessions' files don't block first, and an area's last step skips its own edge-cases review (the area review covers it).
+- Follow-ups: campus photos for the other 79 universities and Cheongam College (staff, in the admin panel); list thumbnails download the full photo (add a thumbnail size before most photos go up). Area 29 done; not merged to `main`.
+
 ## 2026-12-16 — 31.1 Paths fields (Content)
 
 - The content editor has a "Home page" section: **Show in Paths** with "Was considering" and "Found with Meetta" (1–80 characters, code points; no control, zero-width, line-separator or direction characters; a letter or number required). A tick needs both lines and a Summary. Save, send to review and publish carry the three fields (required in the input, so a stale form can't untick); the `content_paths_ready` / `content_path_lines` CHECKs map to field errors with no SQL text. List label "Featured · Home" is now "Featured"; the Featured until hint says only a featured video shows on the home page.
