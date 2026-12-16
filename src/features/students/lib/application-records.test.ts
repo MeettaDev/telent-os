@@ -31,8 +31,9 @@ test("sent: number trimmed and optional; date required and not in the future; no
 });
 
 test("interview: date rules", () => {
-  assert.deepEqual(interviewFormSchema(TODAY).parse({ interviewOn: "2027-01-20", staffNote: "" }), { interviewOn: "2027-01-20" });
-  assert.deepEqual(errors(interviewFormSchema(TODAY).safeParse({ interviewOn: "2027-03-01", staffNote: "" })), { interviewOn: "dateInFuture" });
+  assert.deepEqual(interviewFormSchema().parse({ interviewOn: "2027-01-20", staffNote: "" }), { interviewOn: "2027-01-20" });
+  assert.deepEqual(interviewFormSchema().parse({ interviewOn: "2027-03-01", staffNote: "" }), { interviewOn: "2027-03-01" });
+  assert.deepEqual(errors(interviewFormSchema().safeParse({ interviewOn: "2027-02-30", staffNote: "" })), { interviewOn: "invalid" });
 });
 
 test("amounts: KRW whole won ≤ 1e9, USD ≤ 2 decimals ≤ 10M; commas ignored", () => {

@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Scheduled school interviews (admin)
+
+- Record school interview takes any day. A future date saves the record and keeps `school-interview` current (no `application-result`); Change it with a date up to today to complete the step. A completed step refuses a future date (`INVALID`). `recordInTx` takes the Yangon `today` (tests inject it). The row reads "Interview scheduled · date" for a future date. Doc 10 table row updated.
+- Checks: typecheck, lint, tests (2146 pass, 0 fail). User's call, 2026-12-16. Not built or UAT'd.
+
 ## 2026-12-16 — 35.5 Template stages: staff stages and the stage order (admin)
 
 - Publish: the 35.3 guard is gone; stages move freely (Consultation stays first) and staff stages publish. New stage keys skip every earlier revision's keys. A broken published template stops the confirm with `TEMPLATE_INVALID`.

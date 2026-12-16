@@ -126,7 +126,7 @@ export function ApplicationRecordFields({
               onChange={field.onChange}
               onBlur={field.onBlur}
               ref={field.ref}
-              getMaxDate={yangonToday}
+              getMaxDate={kind === "interview" ? undefined : yangonToday}
               error={err(dateName ?? "sentOn")}
             />
           )}

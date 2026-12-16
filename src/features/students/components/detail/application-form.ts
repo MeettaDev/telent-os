@@ -37,7 +37,7 @@ export function schemaFor(kind: SheetKind, decidedOn: string | null) {
     case "sent":
       return sentFormSchema(today);
     case "interview":
-      return interviewFormSchema(today);
+      return interviewFormSchema();
     case "result":
       return resultFormSchema(today);
     case "invoice":

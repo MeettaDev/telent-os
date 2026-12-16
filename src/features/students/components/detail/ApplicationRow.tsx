@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { ButtonId, CardRow, RowButton, RowLine } from "./application-rows";
 import { yangonDateDay, yangonDay, yangonTime } from "@/features/students/lib/detail-labels";
+import { yangonToday } from "@/features/students/lib/student-workflow";
 import { localized } from "@/features/task-templates/labels";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
@@ -66,7 +67,11 @@ export function useApplicationCopy() {
             };
       }
       case "interview":
-        return { text: l.date ? fill(t.interviewDone, { date: yangonDateDay(l.date) }) : t.interviewNotRecorded };
+        return {
+          text: l.date
+            ? fill(l.date > yangonToday() ? t.interviewScheduled : t.interviewDone, { date: yangonDateDay(l.date) })
+            : t.interviewNotRecorded,
+        };
       case "result":
         return l.state === "waiting"
           ? { text: fill(t.waitingFor, { school: "" }) }

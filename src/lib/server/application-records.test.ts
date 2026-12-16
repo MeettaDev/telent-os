@@ -278,6 +278,25 @@ test("RECORD_LOCKED: change sent once the interview step has any record (practic
   });
 });
 
+test("interview on a future day is scheduled: the record is saved, the step stays current; a past day completes it", async () => {
+  set("application-submit", "completed");
+  set("school-interview", "current");
+  const scheduled = await interview({ interviewOn: "2027-03-05" });
+  assert.ok(scheduled.ok);
+  assert.equal(statusOf("school-interview"), "current");
+  assert.equal(statusOf("application-result"), "locked");
+  assert.deepEqual(records[records.length - 1].details, { interviewOn: "2027-03-05" });
+  const done = await interview({ interviewOn: "2027-02-27", expectedLatestId: latestId("school-interview", "school_interview") });
+  assert.ok(done.ok);
+  assert.equal(statusOf("school-interview"), "completed");
+  assert.equal(statusOf("application-result"), "current");
+  // Once completed, it can't go back to a future date.
+  assert.deepEqual(
+    await interview({ interviewOn: "2027-03-05", expectedLatestId: latestId("school-interview", "school_interview") }),
+    { ok: false, code: "INVALID" },
+  );
+});
+
 test("RECORD_LOCKED: change interview once a result exists", async () => {
   set("application-submit", "completed");
   set("school-interview", "current");

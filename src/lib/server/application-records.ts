@@ -78,7 +78,7 @@ const shownCode = (code: RecordCode): ApplicationRecordCode =>
   code === "REQUEST_REUSED" || code === "LOCKED_AFTER_HAND_IN" || code === "LOCKED_AFTER_ARRIVAL" ||
   code === "PAPERS_WAITING" ? "INVALID" : code;
 
-type Ctx = { tx: ApplicationTx; journeyId: string; checklistId: string; taskId: string };
+type Ctx = { tx: ApplicationTx; journeyId: string; checklistId: string; taskId: string; today: string };
 type Write = {
   kind: StaffKind;
   outcome: string | null;
@@ -99,7 +99,8 @@ type Common = { studentId: number; stepId: string; requestId: string; expectedLa
 async function act<I extends Common>(spec: Spec<I>, raw: unknown, deps: Deps): Promise<ApplicationRecordResult> {
   const staff = await deps.getStaff();
   if (!staff) return { ok: false, code: "UNAUTHORIZED" };
-  const parsed = spec.schema(yangonToday((deps.now ?? (() => new Date()))())).safeParse(raw);
+  const today = yangonToday((deps.now ?? (() => new Date()))());
+  const parsed = spec.schema(today).safeParse(raw);
   if (!parsed.success) return { ok: false, code: "INVALID" };
   const input = parsed.data;
   const store = deps.store ?? dbApplicationStore;
@@ -114,7 +115,7 @@ async function act<I extends Common>(spec: Spec<I>, raw: unknown, deps: Deps): P
         if (!step.active || !journey.activeChecklistId || step.taskKey !== TASK) return { ok: false, code: "STALE" };
         if (step.key !== spec.stepKey) return { ok: false, code: "INVALID" };
       }
-      const ctx: Ctx = { tx, journeyId: journey.journeyId, checklistId: journey.activeChecklistId ?? "", taskId: step.taskId };
+      const ctx: Ctx = { tx, journeyId: journey.journeyId, checklistId: journey.activeChecklistId ?? "", taskId: step.taskId, today };
       if (!replay) {
         const refused = await spec.guard(ctx, input);
         if (refused) return { ok: false, code: refused };
@@ -127,6 +128,7 @@ async function act<I extends Common>(spec: Spec<I>, raw: unknown, deps: Deps): P
           expectedLatestId: input.expectedLatestId, staffNote: input.staffNote, ...w,
         },
         staff.userId,
+        { today },
       );
       if (!r.ok) return { ok: false, code: shownCode(r.code) };
       // A replayed row had its second row written in the same transaction.
@@ -178,7 +180,13 @@ const interviewSpec: Spec<InterviewInput> = {
   stepKey: "school-interview",
   schema: (today) => actionSchemas(today).interview,
   write: (i) => ({ ...none, kind: "school_interview", details: { interviewOn: i.interviewOn } }),
-  guard: async (ctx) => lockedIf(await hasRecord(ctx, "application-result", "application_result")),
+  async guard(ctx, i) {
+    if (await hasRecord(ctx, "application-result", "application_result")) return "RECORD_LOCKED";
+    // A step that already completed can't go back to a scheduled (future) date.
+    const list = await ctx.tx.checklist(ctx.checklistId);
+    const step = list.steps.find((s) => s.taskId === ctx.taskId && s.key === "school-interview");
+    return step?.status === "completed" && i.interviewOn > ctx.today ? "INVALID" : null;
+  },
 };
 
 /** The receipt has an attempt (or a carried status) or a certificate is recorded. */

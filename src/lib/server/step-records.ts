@@ -20,7 +20,7 @@ import {
   type WorkflowStatus,
 } from "./checklist-status";
 import { topikTarget, type TopikTarget } from "@/shared/goals/targets";
-import { topikScoreOutcome } from "@/shared/checklist/status";
+import { topikScoreOutcome, yangonToday } from "@/shared/checklist/status";
 import {
   KIND_STEPS,
   OUTCOME_KINDS,
@@ -326,12 +326,15 @@ export async function recordInTx(
     fromCompleteBooking = false,
     sharedKind = false,
     itemAction = false,
+    today = yangonToday(),
   }: {
     fromCompleteBooking?: boolean;
     /** 09.4 staff TOPIK actions only (fixed kinds). */
     sharedKind?: boolean;
     /** 35.4: the item actions (setItemAppointment, markItemDone, undoItemDone). */
     itemAction?: boolean;
+    /** Yangon day for date-dependent effects (a scheduled interview); tests inject it. */
+    today?: string;
   } = {},
 ): Promise<RecordResult> {
   const parsed = recordInputSchema.safeParse(raw);
@@ -454,6 +457,7 @@ export async function recordInTx(
     previous: latest?.outcome ?? null,
     arrivalTaskIds: arrivalTasks.map((t) => t.id),
     outcomeOf: nextOutcomeOf,
+    today,
   });
   if (effect) {
     const { list, stage } = effect;
@@ -476,6 +480,7 @@ type EffectInput = {
   previous: string | null;
   arrivalTaskIds: string[];
   outcomeOf: OutcomeOf;
+  today: string;
 };
 
 const withStatus = (list: Checklist, stepId: string, status: WorkflowStatus): Checklist => ({
@@ -501,8 +506,11 @@ async function effectOf(
     step.status === "completed" ? null : forward(withStatus(list, step.id, "completed"));
 
   switch (e.kind) {
-    case "application_sent":
     case "school_interview":
+      // A future interview date is a scheduled interview: the step stays open until staff record it
+      // again on or after the day.
+      return String(e.details.interviewOn) > e.today ? null : complete();
+    case "application_sent":
     case "admission_certificate":
       return complete();
     case "visa_appointment":

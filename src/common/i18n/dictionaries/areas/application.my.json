@@ -17,6 +17,7 @@
       "toSend": "ပို့ရန်",
       "interviewNotRecorded": "ကျောင်းအင်တာဗျူး မမှတ်ရသေးပါ",
       "interviewDone": "အင်တာဗျူး {date}",
+      "interviewScheduled": "အင်တာဗျူး ချိန်းထားသည် · {date}",
       "practice": {
         "none": "လေ့ကျင့်ရန်: မကြိုတင်မှာယူရသေးပါ",
         "booked": "လေ့ကျင့်ရန် ကြိုတင်မှာယူပြီး · {day} · {time} · {mode}",

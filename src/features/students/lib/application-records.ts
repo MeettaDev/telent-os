@@ -18,6 +18,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A real calendar day (no 2027-02-30). */
 const validDate = (d: string) => DATE.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 
+/** One error key for a date that must be set (any day, past or future: a scheduled interview). */
+const anyDateIssue = (d: string) => (!d ? "required" : !validDate(d) ? "invalid" : null);
+
 /** One error key for a date that must be set and not after `today`. */
 const dateIssue = (d: string, today: string) =>
   !d ? "required" : !validDate(d) ? "invalid" : d > today ? "dateInFuture" : null;
@@ -40,6 +43,7 @@ export const amountInput = (amountMinor: number, currency: Currency) =>
 const uuid = z.uuid();
 const pastDate = (today: string) =>
   z.string().refine((d) => dateIssue(d, today) === null, { message: "invalid" });
+const anyDate = z.string().refine((d) => anyDateIssue(d) === null, { message: "invalid" });
 const amountMinor = z.number().int().positive().max(AMOUNT_MINOR_MAX);
 const staffNote = z.string().max(STAFF_NOTE_MAX).optional();
 
@@ -60,7 +64,7 @@ export function actionSchemas(today: string) {
       sentOn: pastDate(today),
       applicationNumber: z.string().trim().min(1).max(APPLICATION_NUMBER_MAX).optional(),
     }),
-    interview: commonInputSchema.extend({ interviewOn: pastDate(today) }),
+    interview: commonInputSchema.extend({ interviewOn: anyDate }),
     result: commonInputSchema
       .extend({
         outcome: z.enum(resultOutcomes),
@@ -108,10 +112,10 @@ export function sentFormSchema(today: string) {
 
 export const interviewFormValues = z.object({ interviewOn: z.string(), staffNote: z.string() });
 export type InterviewForm = z.infer<typeof interviewFormValues>;
-export function interviewFormSchema(today: string) {
+export function interviewFormSchema() {
   return interviewFormValues
     .superRefine((f, ctx) =>
-      report(ctx, { interviewOn: dateIssue(f.interviewOn, today), staffNote: noteIssue(f.staffNote) }),
+      report(ctx, { interviewOn: anyDateIssue(f.interviewOn), staffNote: noteIssue(f.staffNote) }),
     )
     .transform((f) => withNote({ interviewOn: f.interviewOn }, f.staffNote));
 }

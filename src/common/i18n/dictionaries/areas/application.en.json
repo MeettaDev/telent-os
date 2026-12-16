@@ -17,6 +17,7 @@
       "toSend": "To send",
       "interviewNotRecorded": "School interview not recorded",
       "interviewDone": "Interview {date}",
+      "interviewScheduled": "Interview scheduled · {date}",
       "practice": {
         "none": "Practice: not booked",
         "booked": "Practice booked · {day} · {time} · {mode}",
