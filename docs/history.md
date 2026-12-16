@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 35 Template stages: acceptance and retro
+
+- Accepted by the user 2026-12-16 after UAT (checks 1–5 pass; admin fixes and built-in stage icons in telent-os `0658bd8`). iOS seen on a default six-stage student only; a staff stage on iOS was skipped. UAT Student 4's stage seed restored (stages and stage_key back to NULL).
+- Retro: commits in shared checkouts were the slowest part (HEAD moved under the lead four times; a hand-written commit script emptied a history file once, restored). Leads now commit with `meetta/.claude/scripts/commit-paths.py` (HEAD guard, nothing foreign staged, history entry on HEAD's copy, JSON check).
+- Retro: the blocking bug (screens locked by stage position) came from a fixed-order assumption the grill never asked about. New grill item: when an order or set becomes editable, list every rule and screen that assumes the fixed version.
+- Retro: uat opened a master draft it couldn't discard. The lead now opens and closes shared one-of-a-kind records (the master draft) around UAT; uat never clicks Edit, Discard or Publish.
+
 ## 2026-12-16 — 35 Template stages: UAT fixes, built-in stage icons (admin)
 
 - Area 35 UAT (own servers, telent-os `8f7dae7`, meetta-v3 `e2fc6ff`): checks 1–5 passed (used-in lines, Sample plan numbering, stage and item drags on the draft and put back, staff-item actions on UAT Student 4, app and admin stage order and numbering). Fix: a staff-added item with one step shows that step's status in the stage tab and the checklist row (`taskStatus` in `stage-tasks.ts`), as the app does; its task stays "current" because no step is required.
