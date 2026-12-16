@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Small fix: more space between sidebar rows
+
+- User's ask ("add more gaps sidebar"). `AppSidebar.tsx`: 4 px between the rows of each group (`flex flex-col gap-1`, the group title's own bottom margin dropped so it keeps its spacing) and in the footer (Notifications, Settings, profile: `space-y-1`). Checked with agent-browser as UAT Admin at 1440×900, expanded and collapsed. At 900 px tall the list no longer fits by itself: Staffs now needs a short scroll inside the sidebar.
+- Checks: lint clean for the file; `npm run build` passed on a clean copy of HEAD plus this change (the checkout holds area 28's unfinished 28.4 work, which fails typecheck in `long-term-uploads.test.ts` and 2 send-waiting tests; not this change).
+
 ## 2026-12-16 — 30.4 Campus photos in the public content bucket
 
 - Campus photos upload to, replace in and remove from the public content bucket `meetta-website-contents` (`createCampusPhotoWriter`, key `universities/<id>/<uuid>.jpg` only); reads are `R2_CONTENT_PUBLIC_URL/<key>` (`campusPhotoUrl`), no more 24 h signed links. The private bucket keeps only student files (photo put and `PHOTO_LINK_SECONDS` removed from `r2.ts`).

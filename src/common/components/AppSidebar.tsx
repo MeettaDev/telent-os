@@ -185,13 +185,13 @@ function SidebarContent({
             key={group.title}
             role="group"
             aria-label={dictionary.sidebar.groups[group.title]}
-            className={cn(index > 0 && "mt-5", index > 0 && collapsed && "mx-2 border-t pt-2.5")}
+            className={cn("flex flex-col gap-1", index > 0 && "mt-5", index > 0 && collapsed && "mx-2 border-t pt-2.5")}
           >
             {!collapsed && (
               <p
                 aria-hidden="true"
                 className={cn(
-                  "mx-[13px] mb-1 border-b pb-1 text-[11px] font-semibold leading-4 text-muted-foreground",
+                  "mx-[13px] border-b pb-1 text-[11px] font-semibold leading-4 text-muted-foreground",
                   locale !== "my" && "uppercase tracking-wider",
                 )}
               >
@@ -259,7 +259,7 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      <div className="space-y-0.5 pt-3">
+      <div className="space-y-1 pt-3">
         <NotificationBell collapsed={collapsed} mobile={mobile} onNavigate={closeMobileSidebar} />
         <Link
           href="/settings"
