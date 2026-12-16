@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Areas 30 and 31 accepted; retro
+
+- Accepted by the user after a joint UAT in two rounds (one failure: post bodies with H2, link or image couldn't save, because ProseMirror's null-prototype attrs reach a Server Action as `"$T"`; fixed in telent-os `9f66a9d` with `toPlainDoc`).
+- Lessons: pass editor JSON to Server Actions as a plain copy; ux saves once with every editor or form tool and compares on reopen; split UAT by step (about 15 checks per pass, scripted checks named in the brief), since one brief for two areas left a third unchecked; grill each design screen's content and assets up front (missing logos, quotes, QR library and new company facts were found only while building).
+- Test cleanup waits for the user: content items 271–290, university 140 history rows 171–173 and two orphan photos, the onboarding test run (user 3260, submission 6). No merge of meetta-landing to `main` before it.
+
 ## 2026-12-16 — 35 Template stages: area review fixes (admin)
 
 - Area review (edge-cases thermonuclear, all eight area 35 commits): 1 blocking, 13 non-blocking. `MasterTemplateView.tsx` split (1100 → 869 lines: `useStageActions`, `StageDialogs`, `MasterPanels`; no behaviour change) and its dead stage-problem branches removed.
