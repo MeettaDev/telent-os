@@ -75,7 +75,7 @@ Same split as mobile: 28.1 Skip for now · 28.2 detail pages + staff entries · 
 | `topik:test` / `:score` / `:upload` after a below-target score or a fix | Retake | new `retakeTopik` (`topik_retake`, as the student's `retake`: Test, Score, Upload lock again, Register current). Allowed from Test `current`; Score `current` with `below_target`; Upload `current` with no attempt or `changes_requested`. Upload `submitted` / `completed` → `LATER_STEP_STARTED` |
 | `topik:upload` | Upload certificate | 28.3 |
 | `bank-balance:plan` | Confirm plan | new `confirmBankStep` (`step_confirmed`) |
-| `bank-balance:save` | Add report | new `addBankReport({ studentId, amountMmk, owner, requestId })` (Save rule as mobile `runBankReport`) |
+| `bank-balance:save` | Add report (from Plan done until the task completes, as in the app; shown on the Save row even after Save completes; user's ask 2026-12-16) | new `addBankReport({ studentId, amountMmk, owner, requestId })` (Save rule as mobile `runBankReport`) |
 | `bank-balance:hold` | Confirm hold | `confirmBankStep` |
 | `bank-balance:certificate` / `:upload` | Upload bank papers | 28.3 |
 

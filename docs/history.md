@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Bank balance: Add report whenever the app allows it (admin)
+
+- Small fix (user's ask): the Add report button on a student's Bank balance page showed only while Save was current; it now shows on the Save row from Plan done until the bank task completes, the same window as the app (`long-term-document-screen.tsx` `canReport`) and the admin server (`addBankReport`). The rule moved to `src/features/students/components/long-term/step-actions.ts` with a test (`step-actions.test.ts`); `StepsCard.tsx` imports it. Doc 28 action table updated.
+- Checks on a clean copy of HEAD plus these files: typecheck, lint, 2240 tests (0 fail), build passed.
+
 ## 2026-12-16 — 35.4 Template stages: staff actions on staff-added items (admin)
 
 - Student checklist rows get a ⋯ menu on staff-added steps (`ItemRowActions`, `ItemDialogs`, `useItemWrite`): Set or Change appointment, Mark done (a date not after today in Yangon), Undo done (reopens the step, parent and task; unlocked items stay open; the stage doesn't move), Open review. Server Actions `setItemAppointment`, `markItemDone`, `undoItemDone` in `step-record-actions.ts`, staff only, stale-checked against the newest record of any kind, frozen when the dialog opens. The previous-checklist view stays read-only with no item data.
