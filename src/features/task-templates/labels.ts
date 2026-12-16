@@ -175,7 +175,10 @@ export function useTemplateLabels() {
   const { dictionary, locale } = useLocale();
   const l = dictionary.taskTemplates.labels;
   return {
-    stage: (v: Stage) => label(l.stage, v),
+    stage: (v: Stage | (string & {})) => label(l.stage, v),
+    /** A page stage's name: the dictionary for a built-in, the staff title for a staff stage (Myanmar empty = English). */
+    stageTitle: (s: { stage: string; custom?: { title: Text } | null }) =>
+      s.custom ? localized(s.custom.title, locale) : label(l.stage, s.stage),
     actor: (v: Actor) => label(l.actor, v),
     completion: (v: Completion) => label(l.completion, v),
     kind: (v: Kind) => label(l.kind, v),

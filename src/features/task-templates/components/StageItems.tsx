@@ -1,14 +1,17 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import {
   ArrowDown,
   ArrowUp,
   ChevronRight,
   Ellipsis,
+  GripVertical,
   Info,
   Lock,
   MapPin,
+  MoveRight,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -19,7 +22,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -33,7 +38,14 @@ import {
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { kindIcon, useTemplateLabels } from "../labels";
+import { taskPerItem } from "../tree-schema";
 import type { PageItem, PageNode } from "../schemas";
+import {
+  DRAG_TYPE,
+  dragStore,
+  finalIndex,
+  useDragged,
+} from "./drag";
 import { PencilButton } from "./PencilButton";
 import { TemplateText } from "./TemplateText";
 import { WarningMark } from "./Warnings";
@@ -49,7 +61,24 @@ export type RowActions = {
   onApplies: (item: PageItem) => void;
   onMove: (node: PageNode, parent: PageItem | null, dir: Direction) => void;
   onDelete: (node: PageNode, parent: PageItem | null) => void;
+  /** Drag: puts the row at `toIndex` among its siblings. The row shows busy until it settles. */
+  onReorder: (
+    node: PageNode,
+    parent: PageItem | null,
+    toIndex: number,
+  ) => Promise<void> | void;
+  /** An item (never a sub-item) to the end of another stage. */
+  onMoveToStage: (item: PageItem, stage: string) => void;
 };
+
+export type StageOption = { stage: string; label: string };
+
+/** Only staff-added items change stage: not the item, nor any of its sub-items, may be protected. */
+const canChangeStage = (node: PageNode | PageItem) =>
+  !node.protected &&
+  (!("subItems" in node) || node.subItems.every((s) => !s.protected));
+
+type Over = { id: string; after: boolean };
 
 // Requirement drops out of the table on narrow screens; the dialog still shows it.
 // Fixed widths: expanding a row never reflows the columns.
@@ -64,43 +93,174 @@ function NodeRow({
   parent,
   index,
   count,
+  siblings,
   expanded,
   actions,
   disabled,
   readOnly,
+  stageKey,
+  stages,
+  over,
+  setOver,
+  dropping,
+  setDropping,
 }: {
   node: PageNode | PageItem;
   parent: PageItem | null;
   index: number;
   count: number;
+  /** Ids of the row's list, in their current order. */
+  siblings: string[];
   expanded: boolean;
   actions: RowActions;
   disabled: boolean;
   readOnly: boolean;
+  stageKey: string;
+  stages: StageOption[];
+  over: Over | null;
+  setOver: (over: Over | null) => void;
+  dropping: string | null;
+  setDropping: (id: string | null) => void;
 }) {
   const { dictionary } = useLocale();
   const m = dictionary.taskTemplates.master;
   const l = useTemplateLabels();
+  const dragged = useDragged();
   const Icon = node.kind ? kindIcon[node.kind] : null;
   const name = l.text(node.text.title);
   const subCount = "subItems" in node ? node.subItems.length : 0;
   const expandable = subCount > 0;
   const open = () => actions.onOpen(node, parent);
+
+  // Stage moves: staff-added items only, to any stage but Consultation and their own.
+  const targets =
+    !parent &&
+    "subItems" in node &&
+    canChangeStage(node) &&
+    stageKey !== "consultation"
+      ? stages.filter((s) => s.stage !== "consultation" && s.stage !== stageKey)
+      : [];
+  // An item with sub-items only moves to a stage that stores items the same way (taskPerItem).
+  const refused = (target: string) =>
+    subCount > 0 && taskPerItem(stageKey) !== taskPerItem(target);
+  const someRefused = targets.some((s) => refused(s.stage));
+  const canReorder = count > 1;
+  const showHandle = !readOnly && (canReorder || targets.length > 0);
+
+  // Drop between rows of the same parent: the pointer's half of the row picks before or after.
+  const sameList = (d: NonNullable<typeof dragged>) =>
+    d.stage === stageKey && d.parentId === (parent?.id ?? null);
+  const dropTarget = dragged !== null && sameList(dragged) && !disabled;
+  const above = over?.id === node.id && !over.after;
+  const below = over?.id === node.id && over.after;
+  const isDropping = dropping === node.id;
+  const lineClass = "[&>td]:shadow-[inset_0_2px_0_0_var(--color-primary)]";
+  const lineBelowClass =
+    "[&>td]:shadow-[inset_0_-2px_0_0_var(--color-primary)]";
+
   return (
     <TableRow
       onClick={open}
       data-state={expanded ? "selected" : undefined}
+      aria-busy={isDropping || undefined}
       className={cn(
         "group cursor-pointer data-[state=selected]:bg-primary-tint data-[state=selected]:hover:bg-primary-tint",
+        isDropping && "opacity-60",
+        dragged?.node.id === node.id && "opacity-40",
+        above && lineClass,
+        below && lineBelowClass,
       )}
+      onDragOver={(event) => {
+        if (
+          !dragged ||
+          !dropTarget ||
+          !event.dataTransfer.types.includes(DRAG_TYPE)
+        )
+          return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        const box = event.currentTarget.getBoundingClientRect();
+        const after = event.clientY > box.top + box.height / 2;
+        if (over?.id !== node.id || over.after !== after)
+          setOver({ id: node.id, after });
+      }}
+      onDrop={(event) => {
+        if (!dragged || !dropTarget) return;
+        event.preventDefault();
+        const slot = index + (over?.id === node.id && over.after ? 1 : 0);
+        // Where the dragged row is now, not where the drag began (the list may have refetched).
+        const from = siblings.indexOf(dragged.node.id);
+        const toIndex = finalIndex(from, slot);
+        const id = dragged.node.id;
+        setOver(null);
+        dragStore.set(null);
+        if (from < 0 || toIndex === from) return;
+        setDropping(id);
+        void Promise.resolve(
+          actions.onReorder(dragged.node, parent, toIndex),
+        ).finally(() => setDropping(null));
+      }}
     >
       <TableCell className="relative min-w-44 md:pe-10">
         <div
           className={cn(
-            "flex flex-wrap items-center gap-x-1.5 gap-y-0.5",
+            "flex items-center gap-x-1.5",
             parent && "ms-14",
           )}
         >
+          {/* Drag handle: hover or focus shows it (always on narrow screens); arrows with Alt move the row by keyboard. */}
+          {!readOnly && (
+            <span
+              className={cn(
+                "flex size-6 shrink-0 items-center justify-center",
+                !showHandle && "invisible",
+              )}
+            >
+              {showHandle && (
+                <button
+                  type="button"
+                  draggable={!disabled}
+                  disabled={disabled}
+                  aria-label={m.row.drag.replace("{title}", () => name)}
+                  title={m.row.drag.replace("{title}", () => name)}
+                  className="flex size-6 cursor-grab items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-muted focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring active:cursor-grabbing disabled:cursor-not-allowed group-hover:opacity-100 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => {
+                    if (!event.altKey) return;
+                    const dir =
+                      event.key === "ArrowUp"
+                        ? "up"
+                        : event.key === "ArrowDown"
+                          ? "down"
+                          : null;
+                    if (!dir) return;
+                    event.preventDefault();
+                    if (dir === "up" ? index > 0 : index < count - 1)
+                      actions.onMove(node, parent, dir);
+                  }}
+                  onDragStart={(event) => {
+                    const row = event.currentTarget.closest("tr");
+                    event.dataTransfer.setData(DRAG_TYPE, node.id);
+                    event.dataTransfer.effectAllowed = "move";
+                    if (row) event.dataTransfer.setDragImage(row, 16, 16);
+                    dragStore.set({
+                      node,
+                      parentId: parent?.id ?? null,
+                      stage: stageKey,
+                      canCross: targets.length > 0,
+                      hasSubItems: subCount > 0,
+                    });
+                  }}
+                  onDragEnd={() => {
+                    dragStore.set(null);
+                    setOver(null);
+                  }}
+                >
+                  <GripVertical aria-hidden="true" className="size-4" />
+                </button>
+              )}
+            </span>
+          )}
           {/* The chevron expands; the title always opens the dialog. Top-level rows keep the chevron's room so titles line up. */}
           {expandable ? (
             <button
@@ -247,6 +407,41 @@ function NodeRow({
                 <ArrowDown aria-hidden="true" />
                 {m.row.moveDown}
               </DropdownMenuItem>
+              {targets.length > 0 && (
+                <DropdownMenuPrimitive.Sub>
+                  <DropdownMenuSubTrigger>
+                    <MoveRight
+                      aria-hidden="true"
+                      className="me-2 size-4 text-muted-foreground"
+                    />
+                    {m.row.moveToStage}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuPrimitive.Portal>
+                    <DropdownMenuPrimitive.SubContent
+                      sideOffset={4}
+                      className="z-50 min-w-44 overflow-hidden rounded-xl border border-border bg-card p-1.5 text-card-foreground shadow-lg shadow-slate-900/10 data-[state=open]:animate-in data-[state=open]:fade-in-0"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {someRefused && (
+                        <DropdownMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">
+                          {m.row.moveToStageHint}
+                        </DropdownMenuLabel>
+                      )}
+                      {targets.map((t) => (
+                        <DropdownMenuItem
+                          key={t.stage}
+                          disabled={refused(t.stage)}
+                          onSelect={() =>
+                            actions.onMoveToStage(node as PageItem, t.stage)
+                          }
+                        >
+                          {t.label}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuPrimitive.SubContent>
+                  </DropdownMenuPrimitive.Portal>
+                </DropdownMenuPrimitive.Sub>
+              )}
               {!node.protected && (
                 <>
                   <DropdownMenuSeparator />
@@ -276,8 +471,14 @@ export function StageItems({
   disabled,
   readOnly = false,
   onAddItem,
+  stageKey,
+  stages,
 }: {
+  /** The stage's name. */
   stage: string;
+  /** The stage's key, and every stage an item can be named as a target. */
+  stageKey: string;
+  stages: StageOption[];
   items: PageItem[];
   expandedIds: string[];
   actions: RowActions;
@@ -288,6 +489,9 @@ export function StageItems({
 }) {
   const { dictionary } = useLocale();
   const m = dictionary.taskTemplates.master;
+  const [over, setOver] = useState<Over | null>(null);
+  const [dropping, setDropping] = useState<string | null>(null);
+  const rowProps = { stageKey, stages, over, setOver, dropping, setDropping };
   return (
     <Card className="min-w-0 overflow-hidden">
       <CardHeader className="min-h-12 flex-row flex-wrap items-center justify-between gap-2 pb-2">
@@ -340,7 +544,9 @@ export function StageItems({
             <TableHeader>
               <TableRow>
                 <TableHead className="min-w-44">
-                  <span className="ms-[1.625rem]">{m.columns.item}</span>
+                  <span className={readOnly ? "ms-[1.625rem]" : "ms-[3.5rem]"}>
+                    {m.columns.item}
+                  </span>
                 </TableHead>
                 <TableHead className={fromSm}>{m.columns.kind}</TableHead>
                 <TableHead className={wide}>{m.columns.requirement}</TableHead>
@@ -361,10 +567,12 @@ export function StageItems({
                       parent={null}
                       index={i}
                       count={items.length}
+                      siblings={items.map((x) => x.id)}
                       expanded={expanded}
                       actions={actions}
                       disabled={disabled}
                       readOnly={readOnly}
+                      {...rowProps}
                     />
                     {expanded && (
                       <>
@@ -375,10 +583,12 @@ export function StageItems({
                             parent={item}
                             index={j}
                             count={item.subItems.length}
+                            siblings={item.subItems.map((x) => x.id)}
                             expanded={false}
                             actions={actions}
                             disabled={disabled}
                             readOnly={readOnly}
+                            {...rowProps}
                           />
                         ))}
                         {!item.protected && !readOnly && (

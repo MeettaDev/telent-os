@@ -4,12 +4,21 @@ import {
   isProtected,
   isSingleItem,
   placeholdersKept,
+  stagesOf,
+  taskPerItem,
   type AddItemInput,
   type AddPaperInput,
   type Content,
   type DeletePaperInput,
   type DraftError,
   type MoveNodeInput,
+  type MoveToStageInput,
+  type AddStageInput,
+  type DeleteStageInput,
+  type MoveStageInput,
+  type UpdateStageInput,
+  isBuiltInStage,
+  MAX_STAGES,
   type MovePaperInput,
   type NodeTarget,
   type PaperFields,
@@ -134,12 +143,15 @@ function swap<T>(
 
 type Node = { task: TreeTask; step?: TreeStep };
 
+const hasStage = (tree: TemplateTree, stage: string) =>
+  stagesOf(tree).some((s) => s.key === stage);
+
 /** A page node: a Documents single item (with or without its step key) is its task. */
 function findNode(tree: TemplateTree, target: NodeTarget): Node | DraftError {
   const task = tree.tasks.find((row) => row.key === target.taskKey);
   if (!task) return "NOT_FOUND";
   if (target.stepKey === undefined)
-    return task.stage === "documents" ? { task } : "INVALID";
+    return taskPerItem(task.stage) ? { task } : "INVALID";
   const step = task.steps.find((row) => row.key === target.stepKey);
   if (!step) return "NOT_FOUND";
   return isSingleItem(task) ? { task } : { task, step };
@@ -178,18 +190,19 @@ export function addItem(
   /** 18.5: keys earlier revisions published; a new key never reuses one. */
   published: ReadonlySet<string> = new Set(),
 ) {
+  if (!hasStage(tree, input.stage)) return "UNKNOWN_STAGE";
   const applies = normalizeApplies(input.applies ?? []);
   const keys = takenKeys(tree, published);
   const slug = slugOf(input.title.en);
-  if (input.stage === "documents") {
+  if (taskPerItem(input.stage)) {
     const key = uniqueIn(slug, keys);
     keys.add(key);
     tree.tasks.push({
       key,
-      stage: "documents",
+      stage: input.stage,
       sortOrder: nextOrder(
         tree.tasks
-          .filter((t) => t.stage === "documents")
+          .filter((t) => t.stage === input.stage)
           .map((t) => t.sortOrder),
       ),
       actor: input.actor,
@@ -238,7 +251,7 @@ export function addSubItem(
   const keys = takenKeys(tree, published);
   const slug = slugOf(input.title.en);
   const documents = tree.tasks.find(
-    (t) => t.stage === "documents" && t.key === input.itemId,
+    (t) => taskPerItem(t.stage) && t.key === input.itemId,
   );
   if (documents) {
     // A protected item keeps its structure (a protected single item stays single).
@@ -259,7 +272,7 @@ export function addSubItem(
   }
   const task = tree.tasks.find(
     (t) =>
-      t.stage !== "documents" &&
+      !taskPerItem(t.stage) &&
       t.steps.some((s) => s.key === input.itemId && s.parentKey === null),
   );
   if (!task) return "NOT_FOUND";
@@ -284,7 +297,7 @@ export function deleteNode(tree: TemplateTree, target: NodeTarget) {
   // The whole task goes: a Documents item, or the last step of one.
   const wholeTask =
     !step ||
-    (task.stage === "documents" &&
+    (taskPerItem(task.stage) &&
       task.steps.every((s) => s === step || s.parentKey === step.key));
   const removed = wholeTask
     ? task.steps
@@ -293,7 +306,7 @@ export function deleteNode(tree: TemplateTree, target: NodeTarget) {
     return "PROTECTED";
   if (
     !wholeTask &&
-    task.stage !== "documents" &&
+    !taskPerItem(task.stage) &&
     step.parentKey === null &&
     topLevel(task).length === 1
   )
@@ -311,22 +324,121 @@ export function deleteNode(tree: TemplateTree, target: NodeTarget) {
 
 export function moveNode(
   tree: TemplateTree,
-  { target, direction }: Pick<MoveNodeInput, "target" | "direction">,
+  input: { target: NodeTarget } & (
+    | Pick<Extract<MoveNodeInput, { direction: unknown }>, "direction">
+    | { toIndex: number }
+  ),
 ) {
-  const node = findNode(tree, target);
+  const node = findNode(tree, input.target);
   if (typeof node === "string") return node;
   const { task, step } = node;
   const siblings: { sortOrder: number; key: string }[] = step
     ? task.steps.filter((s) => s.parentKey === step.parentKey).sort(bySortOrder)
     : tree.tasks.filter((t) => t.stage === task.stage).sort(bySortOrder);
+  const self = step ?? task;
+  if ("toIndex" in input) {
+    // A drop: take it out, put it at toIndex, number the siblings 0..n-1.
+    if (input.toIndex >= siblings.length) return "INVALID";
+    const rest = siblings.filter((row) => row !== self);
+    rest.splice(input.toIndex, 0, self);
+    rest.forEach((row, order) => (row.sortOrder = order));
+    return {};
+  }
   const moved = swap(
     siblings,
-    siblings.indexOf(step ?? task),
-    direction,
+    siblings.indexOf(self),
+    input.direction,
     (row) => row.sortOrder,
     (row, order) => (row.sortOrder = order),
   );
   return moved ? {} : "INVALID";
+}
+
+/**
+ * 35.2: an item (never a sub-item) to the end of another stage. Protection is the item's own
+ * (its key, steps and papers), never the task holding it. Applies-to and step keys never change.
+ */
+export function moveToStage(
+  tree: TemplateTree,
+  { target, stage }: Pick<MoveToStageInput, "target" | "stage">,
+  /** 18.5: keys earlier revisions published; a minted task key never reuses one. */
+  published: ReadonlySet<string> = new Set(),
+) {
+  if (!hasStage(tree, stage)) return "UNKNOWN_STAGE";
+  const node = findNode(tree, target);
+  if (node === "INVALID") return "CANT_MOVE";
+  if (typeof node === "string") return node;
+  const { task, step } = node;
+  // A step of a task-per-item task is a sub-item; elsewhere a child step is.
+  if (step && (taskPerItem(task.stage) || step.parentKey !== null))
+    return "CANT_MOVE";
+  // Consultation rows are completed at copy: nothing moves in or out.
+  if ([stage, task.stage].includes("consultation") || stage === task.stage)
+    return "CANT_MOVE";
+  const steps = step
+    ? [step, ...task.steps.filter((s) => s.parentKey === step.key)]
+    : task.steps;
+  if ((!step && isProtected(task.key)) || locked(steps)) return "PROTECTED";
+  const children = steps.slice(1).sort(bySortOrder);
+
+  if (taskPerItem(stage)) {
+    // Only single items cross between the storage kinds (as when leaving one).
+    if (step && children.length > 0) return "CANT_MOVE";
+    const keys = takenKeys(tree, published);
+    const key = step ? uniqueIn(slugOf(step.content.title.en), keys) : task.key;
+    if (step) {
+      if (topLevel(task).length === 1) return "LAST_ITEM";
+      task.steps = task.steps.filter((s) => s !== step);
+      Object.assign(step, {
+        sortOrder: 0,
+        applicability: normalizeApplies(step.applicability),
+      });
+    }
+    const sortOrder = nextOrder(
+      tree.tasks.filter((t) => t.stage === stage).map((t) => t.sortOrder),
+    );
+    if (step)
+      tree.tasks.push({
+        key,
+        stage,
+        sortOrder,
+        actor: step.actor,
+        completion: "children",
+        required: step.required,
+        content: structuredClone(step.content),
+        config: {},
+        prerequisites: [],
+        steps: [step],
+      });
+    else Object.assign(task, { stage, sortOrder });
+    return { id: key };
+  }
+
+  const [into] = tree.tasks.filter((t) => t.stage === stage).sort(bySortOrder);
+  if (!into) return "NOT_FOUND";
+  let moved: TreeStep;
+  if (step) {
+    if (topLevel(task).length === 1) return "LAST_ITEM";
+    task.steps = task.steps.filter((s) => !steps.includes(s));
+    moved = step;
+    children.forEach((s, order) => (s.sortOrder = order));
+  } else {
+    // Only a single item leaves a task-per-item stage: its task goes, its step stays. The
+    // task's own prerequisites and config have no place on a step: such a task stays.
+    if (
+      task.steps.length !== 1 ||
+      task.prerequisites.length > 0 ||
+      Object.keys(task.config).length > 0
+    )
+      return "CANT_MOVE";
+    [moved] = task.steps;
+    moved.applicability = itemApplicability(topLevel(task));
+    tree.tasks = tree.tasks.filter((t) => t !== task);
+    if (referencedKeys(tree).has(task.key)) return "REFERENCED";
+  }
+  moved.sortOrder = nextOrder(topLevel(into).map((s) => s.sortOrder));
+  into.steps.push(moved, ...(step ? children : []));
+  return { id: moved.key };
 }
 
 /** Stored like revision 1's papers: optional fields only when set. */
@@ -458,7 +570,7 @@ export function setApplies(
   if (typeof node === "string") return node;
   const { task, step } = node;
   // Sub-items follow their item: a Documents task's step (several) or a child step.
-  if (step && (task.stage === "documents" || step.parentKey !== null))
+  if (step && (taskPerItem(task.stage) || step.parentKey !== null))
     return "INVALID";
   const list = normalizeApplies(applies);
   for (const s of step ? [step] : topLevel(task))
@@ -473,5 +585,64 @@ export function setPaperApplies(
   const found = findPaper(tree, target);
   if (typeof found === "string") return found;
   found.paper.applicability = normalizeApplies(applies);
+  return {};
+}
+
+// ---- 35.3 staff stages. The list is written out in full on the first stage edit. ----
+
+const stageAt = (tree: TemplateTree, stage: string) => {
+  const stages = stagesOf(tree);
+  const index = stages.findIndex((s) => s.key === stage);
+  return index < 0 ? "UNKNOWN_STAGE" : { stages, index };
+};
+
+export function addStage(
+  tree: TemplateTree,
+  { title, icon }: Pick<AddStageInput, "title" | "icon">,
+) {
+  const stages = stagesOf(tree);
+  if (stages.length >= MAX_STAGES) return "TOO_MANY_STAGES";
+  // Unique in the list ("-2"…), never refused: keys stay put when a stage is renamed.
+  const base = `stage-${slugOf(title.en).slice(0, 50).replace(/-+$/, "")}`;
+  const key = uniqueIn(base, new Set(stages.map((s) => s.key)));
+  tree.stages = [...stages, { key, custom: { title, icon } }];
+  return { id: key };
+}
+
+export function updateStage(
+  tree: TemplateTree,
+  { stage, title, icon }: Pick<UpdateStageInput, "stage" | "title" | "icon">,
+) {
+  const found = stageAt(tree, stage);
+  if (typeof found === "string") return found;
+  if (isBuiltInStage(stage)) return "PROTECTED";
+  found.stages[found.index] = { key: stage, custom: { title, icon } };
+  tree.stages = found.stages;
+  return {};
+}
+
+export function deleteStage(
+  tree: TemplateTree,
+  { stage }: Pick<DeleteStageInput, "stage">,
+) {
+  const found = stageAt(tree, stage);
+  if (typeof found === "string") return found;
+  if (isBuiltInStage(stage)) return "PROTECTED";
+  if (tree.tasks.some((t) => t.stage === stage)) return "STAGE_NOT_EMPTY";
+  tree.stages = found.stages.filter((s) => s.key !== stage);
+  return {};
+}
+
+export function moveStage(
+  tree: TemplateTree,
+  { stage, toIndex }: Pick<MoveStageInput, "stage" | "toIndex">,
+) {
+  const found = stageAt(tree, stage);
+  if (typeof found === "string") return found;
+  if (stage === "consultation" || toIndex === 0) return "CONSULTATION_FIRST";
+  if (toIndex >= found.stages.length) return "INVALID";
+  const rest = found.stages.filter((s) => s.key !== stage);
+  rest.splice(toIndex, 0, found.stages[found.index]);
+  tree.stages = rest;
   return {};
 }

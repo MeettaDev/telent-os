@@ -13,6 +13,7 @@ import {
   stepOpensOn,
   topikScoreOutcome,
   unlockAll,
+  visibleStages,
   yangonToday,
 } from './status';
 
@@ -239,4 +240,23 @@ test('worked example: completed and skipped is not skipped (an outcome prerequis
   };
   assert.equal(statusOf(unlockAll(gated, { outcomeOf: () => 'no' }), 'tu'), 'locked');
   assert.equal(statusOf(unlockAll(gated, { outcomeOf: () => 'ok' }), 'tu'), 'current');
+});
+
+// 35.1: stages the student sees.
+test('visibleStages: no checklist yet (null) shows all six stages', () => {
+  assert.deepEqual(visibleStages(null), ['consultation', 'documents', 'application', 'visa', 'arrival', 'study']);
+});
+
+test('visibleStages: a checklist with no tasks shows only consultation', () => {
+  assert.deepEqual(visibleStages([]), ['consultation']);
+});
+
+test('visibleStages: an empty stage is hidden; consultation stays without tasks; journey order', () => {
+  const tasks = [{ stage: 'study' }, { stage: 'documents' }, { stage: 'visa' }, { stage: 'documents' }] as const;
+  assert.deepEqual(visibleStages(tasks), ['consultation', 'documents', 'visa', 'study']);
+});
+
+test('visibleStages: a skipped task still counts (it stays in tasks)', () => {
+  const tasks = [task('t1', 'arrival-task', { stage: 'arrival' })];
+  assert.deepEqual(visibleStages(tasks), ['consultation', 'arrival']);
 });

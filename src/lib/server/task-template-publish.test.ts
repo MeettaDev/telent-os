@@ -307,3 +307,56 @@ test("revision page: number, date and the stages of that revision; null when unk
   for (const bad of ["3", "0", "x", "1.5", "-1", "9999999999"])
     assert.equal(await publish.getRevisionPage(bad, store), null);
 });
+
+test("publishDraft (35.3): an empty staff stage publishes; one holding items or a new built-in order is PUBLISH_BLOCKED", async () => {
+  await signInAs("admin");
+  const withStage = (keys: string[]) => {
+    const tree = revisionTwo();
+    tree.stages = keys.map((key) =>
+      key.startsWith("stage-")
+        ? { key, custom: { title: text("Lang"), icon: "house" as const } }
+        : { key, custom: null },
+    );
+    return tree;
+  };
+  const order = [
+    "consultation",
+    "documents",
+    "stage-lang",
+    "application",
+    "visa",
+    "arrival",
+    "study",
+  ];
+  draft = { tree: withStage(order), version: 7 };
+  assert.deepEqual(await actions.publishDraft({ version: 7 }), {
+    ok: true,
+    revision: 3,
+  });
+  masterRevision = 2;
+  const holding = withStage(order);
+  holding.tasks[0].stage = "stage-lang";
+  draft = { tree: holding, version: 7 };
+  assert.deepEqual(await actions.publishDraft({ version: 7 }), {
+    ok: false,
+    error: "PUBLISH_BLOCKED",
+    problems: 1,
+  });
+  draft = {
+    tree: withStage([
+      "consultation",
+      "visa",
+      "documents",
+      "application",
+      "arrival",
+      "study",
+    ]),
+    version: 7,
+  };
+  assert.deepEqual(await actions.publishDraft({ version: 7 }), {
+    ok: false,
+    error: "PUBLISH_BLOCKED",
+    problems: 1,
+  });
+  assert.equal(calls.filter((c) => c.startsWith("publish ")).length, 1);
+});

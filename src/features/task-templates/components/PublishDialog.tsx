@@ -29,12 +29,14 @@ export function PublishDialog({
   onOpenProblem,
   titleFor,
   canOpen,
+  stageName,
 }: {
   onOpenChange: (open: boolean) => void;
   /** Staff chose a problem's link: the caller closes the dialog and shows the item. */
   onOpenProblem: (problem: Problem) => void;
   titleFor: (nodeKey?: string, paperCode?: string) => string | undefined;
   canOpen: (problem: Problem) => boolean;
+  stageName?: (key: string) => string;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.taskTemplates.publish;
@@ -144,7 +146,7 @@ export function PublishDialog({
                 )}
                 <section className="space-y-2">
                   <h3 className="text-base font-semibold">{t.changesTitle}</h3>
-                  <ChangeSummary changes={data.changes} />
+                  <ChangeSummary changes={data.changes} stageName={stageName} />
                 </section>
               </>
             )}

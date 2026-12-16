@@ -51,6 +51,15 @@ export function currentStageOf(
   return open ?? 'study';
 }
 
+/**
+ * The stages a student sees (35.1): all of them before a checklist exists (null); otherwise
+ * consultation plus every stage with at least one task (skipped tasks count), in journey order.
+ */
+export function visibleStages(tasks: readonly { stage: Stage }[] | null): Stage[] {
+  if (tasks === null) return [...JOURNEY_STAGES];
+  return JOURNEY_STAGES.filter((stage) => stage === 'consultation' || tasks.some((t) => t.stage === stage));
+}
+
 /** The later of two stages. */
 export const laterStage = (a: Stage, b: Stage): Stage =>
   JOURNEY_STAGES.indexOf(a) >= JOURNEY_STAGES.indexOf(b) ? a : b;

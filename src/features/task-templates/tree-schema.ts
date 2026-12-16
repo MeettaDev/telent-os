@@ -4,8 +4,12 @@ import {
   completionSchema,
   kindSchema,
   requirementSchema,
+  STAGE_ICONS,
+  stageIconSchema,
   stageSchema,
 } from "./schemas";
+
+export { STAGE_ICONS, stageIconSchema };
 
 // The master as stored in task_template_revisions.tree (draft and published revisions).
 // Strict at every level: unknown keys are rejected, text is capped, URLs are https only.
@@ -184,9 +188,29 @@ export const stepSchema = z.strictObject({
   papers: z.array(paperSchema).max(100),
 });
 
+/** 35.3: a staff stage's key, made once from its English title. */
+const staffStageKey = z
+  .string()
+  .max(60)
+  .regex(/^stage-[a-z0-9]+(?:-[a-z0-9]+)*$/);
+/** A stage key: a built-in (journey_stage) or a staff stage. */
+export const stageKeySchema = z.union([stageSchema, staffStageKey]);
+
+export type StageIcon = z.infer<typeof stageIconSchema>;
+
+/** custom null = a built-in (the app names it); a staff stage carries its own title and icon. */
+export const stageEntrySchema = z.strictObject({
+  key: stageKeySchema,
+  custom: z
+    .strictObject({ title: titleSchema, icon: stageIconSchema })
+    .nullable(),
+});
+export type StageEntry = z.infer<typeof stageEntrySchema>;
+export const MAX_STAGES = 12;
+
 export const taskSchema = z.strictObject({
   key: keySchema,
-  stage: stageSchema,
+  stage: stageKeySchema,
   sortOrder: order,
   actor: actorSchema,
   completion: completionSchema,
@@ -229,10 +253,27 @@ export const templateTreeSchema = z
     /** The revision this tree was published as, or (in a draft) copied from. */
     revision: z.number().int().min(1),
     tasks: z.array(taskSchema).max(100),
+    /** 35.3: the stage order; absent = the six built-ins in enum order. */
+    stages: z.array(stageEntrySchema).max(MAX_STAGES).optional(),
   })
   .superRefine((tree, ctx) => {
     const issue = (message: string, path: (string | number)[]) =>
       ctx.addIssue({ code: "custom", message, path });
+    const stages = stagesOf(tree);
+    const stageKeys = new Set(stages.map((s) => s.key));
+    if (stageKeys.size !== stages.length) issue("duplicate stage", ["stages"]);
+    if (stages[0]?.key !== "consultation")
+      issue("consultation not first", ["stages"]);
+    for (const builtIn of stageSchema.options)
+      if (!stageKeys.has(builtIn)) issue("built-in stage missing", ["stages"]);
+    stages.forEach((stage, i) => {
+      if ((stage.custom === null) !== isBuiltInStage(stage.key))
+        issue("custom only on staff stages", ["stages", i, "custom"]);
+    });
+    tree.tasks.forEach((task, t) => {
+      if (!stageKeys.has(task.stage))
+        issue("unknown stage", ["tasks", t, "stage"]);
+    });
     const taskKeys = new Set<string>();
     const stepKeys = new Set<string>();
     tree.tasks.forEach((task, t) => {
@@ -261,6 +302,13 @@ export const templateTreeSchema = z
   });
 
 export type TemplateTree = z.infer<typeof templateTreeSchema>;
+
+export const isBuiltInStage = (key: string) =>
+  (stageSchema.options as readonly string[]).includes(key);
+
+/** The tree's stage list; absent = the six built-ins in enum order. */
+export const stagesOf = (tree: { stages?: StageEntry[] }): StageEntry[] =>
+  tree.stages ?? stageSchema.options.map((key) => ({ key, custom: null }));
 export type TreeTask = z.infer<typeof taskSchema>;
 export type TreeStep = z.infer<typeof stepSchema>;
 export type TreePaper = z.infer<typeof paperSchema>;
@@ -296,7 +344,17 @@ export type DraftError =
   /** 18.3: a stage's last item outside Documents (its task always keeps one step). */
   | "LAST_ITEM"
   /** 18.5: startDraft from a revision while a draft exists (ask, then send replace). */
-  | "DRAFT_EXISTS";
+  | "DRAFT_EXISTS"
+  /** 35.2: the item can't go to that stage (a sub-item, Consultation, its own stage, sub-items leaving Documents). */
+  | "CANT_MOVE"
+  /** 35.2: the stage key is not a stage of the template. */
+  | "UNKNOWN_STAGE"
+  /** 35.3: a 13th stage. */
+  | "TOO_MANY_STAGES"
+  /** 35.3: a stage that still holds items can't be deleted. */
+  | "STAGE_NOT_EMPTY"
+  /** 35.3: Consultation stays first: it doesn't move, and nothing moves above it. */
+  | "CONSULTATION_FIRST";
 /**
  * 18.5 startDraft input. Left out: copy the latest revision or join the existing draft.
  * `fromRevision`: copy that revision (DRAFT_EXISTS when a draft exists); with `replace` and the
@@ -379,7 +437,8 @@ const milestoneActorOnly = (input: { kind: NewKind; actor: string }) =>
 export const addItemInputSchema = z
   .strictObject({
     ...newNode,
-    stage: stageSchema,
+    /** A stage key of the tree (UNKNOWN_STAGE when it isn't in the draft's list). */
+    stage: stageKeySchema,
     /** "Where is it used": [] = all students. */
     applies: appliesInputSchema.default([]),
   })
@@ -406,10 +465,42 @@ export const deleteNodeInputSchema = z.strictObject({
 
 const moveDirectionSchema = z.enum(["up", "down"]);
 
-export const moveNodeInputSchema = z.strictObject({
+/** Up/down arrows send `direction`; 35.2 drag sends `toIndex` (the final place among its own siblings). */
+export const moveNodeInputSchema = z.union([
+  z.strictObject({
+    version,
+    target: nodeTargetSchema,
+    direction: moveDirectionSchema,
+  }),
+  z.strictObject({ version, target: nodeTargetSchema, toIndex: order }),
+]);
+
+// ---- 35.3 staff stages (custom: title and icon); built-ins are named by the app ----
+
+const stageText = { title: titleSchema, icon: stageIconSchema };
+/** A new staff stage goes last; its key comes from the English title. */
+export const addStageInputSchema = z.strictObject({ version, ...stageText });
+export const updateStageInputSchema = z.strictObject({
+  version,
+  stage: keySchema,
+  ...stageText,
+});
+export const deleteStageInputSchema = z.strictObject({
+  version,
+  stage: keySchema,
+});
+/** `toIndex`: the stage's final place in the list (0 is Consultation's). */
+export const moveStageInputSchema = z.strictObject({
+  version,
+  stage: keySchema,
+  toIndex: z.number().int().min(0).max(MAX_STAGES),
+});
+
+/** 35.2: an item (not a sub-item) to the end of another stage (a stage key). */
+export const moveToStageInputSchema = z.strictObject({
   version,
   target: nodeTargetSchema,
-  direction: moveDirectionSchema,
+  stage: keySchema,
 });
 
 const paperTargetSchema = z.strictObject({
@@ -493,6 +584,11 @@ export type AddSubItemInput = z.input<typeof addSubItemInputSchema>;
 export type NodeTarget = z.infer<typeof nodeTargetSchema>;
 export type DeleteNodeInput = z.infer<typeof deleteNodeInputSchema>;
 export type MoveNodeInput = z.infer<typeof moveNodeInputSchema>;
+export type MoveToStageInput = z.infer<typeof moveToStageInputSchema>;
+export type AddStageInput = z.infer<typeof addStageInputSchema>;
+export type UpdateStageInput = z.infer<typeof updateStageInputSchema>;
+export type DeleteStageInput = z.infer<typeof deleteStageInputSchema>;
+export type MoveStageInput = z.infer<typeof moveStageInputSchema>;
 export type PaperFields = z.infer<typeof paperFieldsSchema>;
 export type AddPaperInput = z.input<typeof addPaperInputSchema>;
 export type UpdatePaperInput = z.infer<typeof updatePaperInputSchema>;
@@ -502,6 +598,8 @@ export type MovePaperInput = z.infer<typeof movePaperInputSchema>;
 /** addItem / addSubItem: `id` is the new node's page id (a new Documents item's task key, otherwise the new step key). */
 export type AddNodeResult =
   { ok: true; version: number; id: string } | { ok: false; error: DraftError };
+/** moveToStage: `id` is the item's page id after the move (a new task key when it enters Documents). */
+export type MoveToStageResult = AddNodeResult;
 /** addPaper: the new paper's code. */
 export type AddPaperResult =
   | { ok: true; version: number; code: string }
@@ -599,9 +697,13 @@ export const PROTECTED_KEYS: Readonly<Record<string, string>> = {
 export const isProtected = (key: string, code?: string) =>
   Object.hasOwn(PROTECTED_KEYS, code === undefined ? key : `${key}/${code}`);
 
+/** Stages that store each item as its own task: Documents and every staff stage. */
+export const taskPerItem = (stage: string) =>
+  stage === "documents" || !isBuiltInStage(stage);
+
 /** A Documents task with one step is one item: its dialog edits the task's and the step's text together. */
 export const isSingleItem = (task: Pick<TreeTask, "stage" | "steps">) =>
-  task.stage === "documents" && task.steps.length === 1;
+  taskPerItem(task.stage) && task.steps.length === 1;
 
 // ---- {{placeholders}} the app fills in (e.g. {{level}}, {{school}}) ----
 

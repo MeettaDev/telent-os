@@ -748,17 +748,23 @@ test("carry-over: only submitted and completed carry; changes_requested, current
   }
 });
 
-test("carry-over: matched by task key and step key; steps the new copy lacks stay behind", () => {
-  const carried = [
-    prev("other-task", "passport:upload"),
+test("carry-over: matched by task key and step key, else (35.2, a moved item) by step key alone; steps the new copy lacks stay behind", () => {
+  const leftOut = mod.copyRows(passportTree(), [
     prev("passport", "left-out-step"),
-  ];
-  const rows = mod.copyRows(passportTree(), carried);
+  ]);
   assert.equal(
-    rows.steps.find((s) => s.stepKey === "passport:upload")?.status,
+    leftOut.steps.find((s) => s.stepKey === "passport:upload")?.status,
     "current",
   );
-  assert.equal(rows.submissions.length, 0);
+  assert.equal(leftOut.submissions.length, 0);
+  // The same step key under another task key: the item moved stage, so it carries.
+  const rows = mod.copyRows(passportTree(), [
+    prev("other-task", "passport:upload"),
+  ]);
+  assert.equal(
+    rows.steps.find((s) => s.stepKey === "passport:upload")?.status,
+    "completed",
+  );
 });
 
 test("carry-over: a 'children' parent step completes when its required children carried completed; an optional open child doesn't block", () => {
@@ -1833,4 +1839,97 @@ test("28.2: the plan-replacement Save re-check reads the latest report that is n
   } as never).catch(() => undefined);
   const text = seen.find((t) => t.includes("AS \"reportMmk\"")) ?? "";
   assert.match(text, /FROM bank_balance_reports b WHERE b\.journey_id = \? AND b\.removed_at IS NULL ORDER BY b\.reported_at DESC, b\.id DESC LIMIT 1\) AS "reportMmk"/);
+});
+
+// ---- 35.2: an item moved between stages changes task key, never step key ----
+
+test("carry-over (35.2): a step moved to another task (Documents ↔ a step stage) keeps its status and attempt; a vanished key carries nothing", () => {
+  // passport:upload moved from the Documents task "passport" into the Application task.
+  const moved: TemplateTree = {
+    revision: 7,
+    tasks: [
+      consultation,
+      task("passport", [step("passport:check")], {
+        prerequisites: needs("plan-confirmed"),
+      }),
+      task(
+        "application",
+        [step("apply"), step("passport:upload", { sortOrder: 2 })],
+        {
+          stage: "application",
+          prerequisites: needs("passport"),
+        },
+      ),
+    ],
+  };
+  const done = prev("passport", "passport:upload", { attempt: approved() });
+  const rows = mod.copyRows(moved, [done]);
+  const upload = rows.steps.find((s) => s.stepKey === "passport:upload");
+  const application = rows.tasks.find((t) => t.taskKey === "application");
+  assert.equal(upload?.status, "completed");
+  assert.equal(upload?.completedAt, "2026-12-01T09:00:00.000Z");
+  assert.equal(upload?.taskId, application?.id);
+  assert.equal(rows.submissions.length, 1);
+  assert.equal(rows.submissions[0].carriedFromId, PREV_ATTEMPT);
+  assert.equal(rows.submissions[0].taskStepId, upload?.id);
+  assert.equal(rows.submissions[0].status, "approved");
+
+  // The other way: "apply" leaves Application for a new Documents task "apply-2".
+  const back: TemplateTree = {
+    revision: 8,
+    tasks: [
+      consultation,
+      task("passport", [step("passport:upload")], {
+        prerequisites: needs("plan-confirmed"),
+      }),
+      task("application", [step("app-other")], {
+        stage: "application",
+        prerequisites: needs("passport"),
+      }),
+      task("apply-2", [step("apply")], {
+        prerequisites: needs("plan-confirmed"),
+      }),
+    ],
+  };
+  const statuses = carriedStatuses(back, [
+    prev("application", "apply", { attempt: approved() }),
+  ]);
+  assert.equal(statuses.apply, "completed");
+  assert.equal(statuses["apply-2"], "completed");
+
+  // Same task key still wins when it exists; a step key that's gone carries nothing.
+  const gone = mod.copyRows(passportTree(), [
+    prev("passport", "passport:gone", { attempt: approved() }),
+  ]);
+  assert.equal(gone.submissions.length, 0);
+  assert.equal(
+    gone.steps.find((s) => s.stepKey === "passport:upload")?.status,
+    "current",
+  );
+});
+
+test("carry-over (35.2): a step moved out of a program-scoped task carries nothing under a new program; under the same program it carries", () => {
+  // A staff step "portfolio" moved from university-application into the Arrival task.
+  const tree: TemplateTree = {
+    revision: 9,
+    tasks: [
+      consultation,
+      task("university-application", [step("apply")], { stage: "application" }),
+      task("arrival", [step("book-flight"), step("portfolio", { sortOrder: 2 })], {
+        stage: "arrival",
+      }),
+    ],
+  };
+  const previous = [
+    prev("university-application", "portfolio", { attempt: approved() }),
+  ];
+  const portfolio = (newProgram: boolean) => {
+    const rows = mod.copyRows(tree, previous, ctx({ newProgram }));
+    return {
+      status: rows.steps.find((s) => s.stepKey === "portfolio")?.status,
+      submissions: rows.submissions.length,
+    };
+  };
+  assert.deepEqual(portfolio(true), { status: "current", submissions: 0 });
+  assert.deepEqual(portfolio(false), { status: "completed", submissions: 1 });
 });

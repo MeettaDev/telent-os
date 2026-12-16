@@ -375,6 +375,29 @@ test("signed-out and student callers are sent to /login and nothing is written",
           target: { taskKey: "topik" },
           direction: "up",
         }),
+      () =>
+        actions.moveNode({
+          version: V,
+          target: { taskKey: "topik" },
+          toIndex: 0,
+        }),
+      () =>
+        actions.moveToStage({
+          version: V,
+          target: { taskKey: "topik" },
+          stage: "visa",
+        }),
+      () =>
+        actions.addStage({ version: V, title: text("Lang"), icon: "house" }),
+      () =>
+        actions.updateStage({
+          version: V,
+          stage: "stage-lang",
+          title: text("Lang"),
+          icon: "house",
+        }),
+      () => actions.deleteStage({ version: V, stage: "stage-lang" }),
+      () => actions.moveStage({ version: V, stage: "visa", toIndex: 1 }),
       () => actions.addPaper({ version: V, step: passportStep, paper: nrc() }),
       () =>
         actions.updatePaper({
@@ -1255,6 +1278,270 @@ test("moveNode swaps with the neighbour among its own siblings; edges are INVALI
     logged.at(-1),
     `task_template.move_node actor=${userId} task=topik step=topik:take direction=up version=${V + 3}`,
   );
+});
+
+test("moveNode toIndex drops the item at that place; direction and toIndex together are INVALID", async () => {
+  const userId = await startedDraft();
+  assert.deepEqual(
+    await actions.moveNode({
+      version: V,
+      target: { taskKey: "application-form" },
+      toIndex: 0,
+    }),
+    { ok: true, version: V + 1 },
+  );
+  assert.deepEqual(
+    draftTree()
+      ?.tasks.filter((task) => task.stage === "documents")
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((task) => task.key),
+    ["application-form", "passport-copy", "topik"],
+  );
+  assert.equal(
+    logged.at(-1),
+    `task_template.move_node actor=${userId} task=application-form step=- toIndex=0 version=${V + 1}`,
+  );
+  assert.deepEqual(
+    await actions.moveNode({
+      version: V + 1,
+      target: { taskKey: "topik" },
+      toIndex: 0,
+      direction: "up",
+    } as unknown as Parameters<typeof actions.moveNode>[0]),
+    invalid,
+  );
+});
+
+test("moveToStage: version-checked first, saved and logged; a minted Documents key skips published keys", async () => {
+  const userId = await signInAs("admin");
+  const portfolio = {
+    taskKey: "university-application",
+    stepKey: "portfolio",
+  };
+  assert.deepEqual(
+    await actions.moveToStage({
+      version: V,
+      target: portfolio,
+      stage: "documents",
+    }),
+    { ok: false, error: "NO_DRAFT" },
+  );
+  // "portfolio-2" was used by an earlier revision.
+  editPublished((tree) =>
+    tree.tasks.push({
+      ...structuredClone(tree.tasks[0]),
+      key: "portfolio-2",
+      steps: [
+        {
+          ...structuredClone(tree.tasks[0].steps[0]),
+          key: "portfolio-2:upload",
+        },
+      ],
+    }),
+  );
+  rows.push({
+    revision: 2,
+    tree: structuredClone(published() as TemplateTree),
+    version: 1,
+    updatedBy: 1,
+  });
+  editPublished((tree) => {
+    tree.tasks = tree.tasks.filter((task) => task.key !== "portfolio-2");
+  });
+  await actions.startDraft({ fromRevision: 1 });
+  const added = await actions.addItem(
+    item({ stage: "application", title: text("Portfolio") }),
+  );
+  assert.deepEqual(added, { ok: true, version: V + 1, id: "portfolio" });
+  // Stale is checked before anything else (even a bad target).
+  assert.deepEqual(
+    await actions.moveToStage({
+      version: V,
+      target: { taskKey: "nope" },
+      stage: "documents",
+    }),
+    { ok: false, error: "STALE_VERSION" },
+  );
+  assert.deepEqual(
+    await actions.moveToStage({
+      version: V + 1,
+      target: portfolio,
+      stage: "documents",
+    }),
+    { ok: true, version: V + 2, id: "portfolio-3" },
+  );
+  assert.equal(draftTask("portfolio-3")?.stage, "documents");
+  assert.equal(
+    logged.at(-1),
+    `task_template.move_to_stage actor=${userId} task=university-application step=portfolio stage=documents id=portfolio-3 version=${V + 2}`,
+  );
+  for (const [target, stage, error] of [
+    [{ taskKey: "passport-copy" }, "visa", "PROTECTED"],
+    [{ taskKey: "portfolio-3" }, "consultation", "CANT_MOVE"],
+    [{ taskKey: "portfolio-3" }, "stage-new", "UNKNOWN_STAGE"],
+    [{ taskKey: "nope" }, "visa", "NOT_FOUND"],
+  ] as const)
+    assert.deepEqual(
+      await actions.moveToStage({ version: V + 2, target, stage }),
+      { ok: false, error },
+    );
+  assert.deepEqual(
+    await actions.moveToStage({
+      version: V + 2,
+      target: { taskKey: "portfolio-3" },
+      stage: "Visa!",
+    }),
+    invalid,
+  );
+  assert.equal(draftRow()?.version, V + 2);
+});
+
+test("stage actions: add, rename, move, delete a staff stage; version-checked, logged, codes only", async () => {
+  const userId = await startedDraft();
+  const add = await actions.addStage({
+    version: V,
+    title: text("Language course"),
+    icon: "book-open",
+  });
+  assert.deepEqual(add, {
+    ok: true,
+    version: V + 1,
+    id: "stage-language-course",
+  });
+  assert.equal(
+    logged.at(-1),
+    `task_template.add_stage actor=${userId} stage=stage-language-course version=${V + 1}`,
+  );
+  // A retried add meets STALE_VERSION, never a second stage.
+  assert.deepEqual(
+    await actions.addStage({
+      version: V,
+      title: text("Language course"),
+      icon: "book-open",
+    }),
+    { ok: false, error: "STALE_VERSION" },
+  );
+  assert.deepEqual(
+    await actions.updateStage({
+      version: V + 1,
+      stage: "stage-language-course",
+      title: text("Korean course"),
+      icon: "calendar",
+    }),
+    { ok: true, version: V + 2 },
+  );
+  assert.equal(
+    logged.at(-1),
+    `task_template.update_stage actor=${userId} stage=stage-language-course version=${V + 2}`,
+  );
+  assert.deepEqual(
+    await actions.moveStage({
+      version: V + 2,
+      stage: "stage-language-course",
+      toIndex: 2,
+    }),
+    { ok: true, version: V + 3 },
+  );
+  assert.equal(
+    logged.at(-1),
+    `task_template.move_stage actor=${userId} stage=stage-language-course toIndex=2 version=${V + 3}`,
+  );
+  assert.deepEqual(
+    draftTree()?.stages?.map((s) => s.key),
+    [
+      "consultation",
+      "documents",
+      "stage-language-course",
+      "application",
+      "visa",
+      "arrival",
+      "study",
+    ],
+  );
+  // An item in it blocks the delete; codes only.
+  const added = await actions.addItem(
+    item({
+      version: V + 3,
+      stage: "stage-language-course",
+      title: text("Class"),
+    }),
+  );
+  assert.deepEqual(added, { ok: true, version: V + 4, id: "class" });
+  for (const [run, error] of [
+    [
+      () =>
+        actions.deleteStage({ version: V + 4, stage: "stage-language-course" }),
+      "STAGE_NOT_EMPTY",
+    ],
+    [() => actions.deleteStage({ version: V + 4, stage: "visa" }), "PROTECTED"],
+    [
+      () => actions.moveStage({ version: V + 4, stage: "visa", toIndex: 0 }),
+      "CONSULTATION_FIRST",
+    ],
+    [
+      () =>
+        actions.updateStage({
+          version: V + 4,
+          stage: "stage-x",
+          title: text("X"),
+          icon: "house",
+        }),
+      "UNKNOWN_STAGE",
+    ],
+  ] as const)
+    assert.deepEqual(await run(), { ok: false, error }, error);
+  assert.deepEqual(
+    await actions.addStage({
+      version: V + 4,
+      title: text("X"),
+      icon: "rocket",
+    } as unknown as Parameters<typeof actions.addStage>[0]),
+    invalid,
+  );
+  await actions.deleteNode({ version: V + 4, target: { taskKey: "class" } });
+  assert.deepEqual(
+    await actions.deleteStage({
+      version: V + 5,
+      stage: "stage-language-course",
+    }),
+    { ok: true, version: V + 6 },
+  );
+  assert.equal(
+    logged.at(-1),
+    `task_template.delete_stage actor=${userId} stage=stage-language-course version=${V + 6}`,
+  );
+  assert.deepEqual(
+    await actions.deleteStage({
+      version: V + 6,
+      stage: "stage-language-course",
+    }),
+    { ok: false, error: "UNKNOWN_STAGE" },
+  );
+});
+
+test("a draft with staff stages round-trips through start-from-revision; an old tree without stages loads as before", async () => {
+  editPublished((tree) => {
+    tree.stages = [
+      ...["consultation", "documents"].map((key) => ({ key, custom: null })),
+      {
+        key: "stage-lang",
+        custom: { title: text("Lang"), icon: "house" as const },
+      },
+      ...["application", "visa", "arrival", "study"].map((key) => ({
+        key,
+        custom: null,
+      })),
+    ];
+  });
+  await startedDraft();
+  assert.deepEqual(draftTree(), published());
+  await actions.discardDraft({ version: V });
+  editPublished((tree) => {
+    delete tree.stages;
+  });
+  await actions.startDraft({ fromRevision: 1 });
+  assert.equal(draftTree()?.stages, undefined);
+  assert.ok((await actions.addItem(item({ version: V + 1 }))).ok);
 });
 
 test("addPaper: an upload step only; code from the title, unique in the step; order last; flags stored when set", async () => {

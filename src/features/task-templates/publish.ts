@@ -2,10 +2,15 @@ import type { Change, Problem } from "./schemas";
 
 export type { Change, Problem };
 import { FILTER_PARTS, itemApplicability, normalizeApplies } from "./select";
+import { stageSchema } from "./schemas";
 import {
+  isBuiltInStage,
   isSingleItem,
   PROTECTED_KEYS,
+  stagesOf,
+  taskPerItem,
   type Filter,
+  type StageEntry,
   type TemplateTree,
   type TreeStep,
   type TreeTask,
@@ -265,12 +270,30 @@ export function publishProblems(
       );
     }
 
+  // 35.3 guard until 35.4: the app knows only the six built-ins, in journey order. An empty
+  // staff stage writes no rows, so it publishes.
+  const stages = stagesOf(tree);
+  for (const stage of stages)
+    if (
+      !isBuiltInStage(stage.key) &&
+      tree.tasks.some((task) => task.stage === stage.key)
+    )
+      add({ code: "NEW_STAGE", nodeKey: stage.key });
+  const builtIns = stages.map((s) => s.key).filter(isBuiltInStage);
+  if (builtIns.join() !== stageSchema.options.join())
+    add({ code: "STAGE_ORDER" });
+
   return problems;
 }
 
 type Entry = Omit<Change, "kind"> & {
   /** The fields compared, without the order value (moves are found from the sibling order). */
   value: string;
+  /**
+   * 35.2: what a stage move leaves alone: a step without its parent link and Applies-to (a move
+   * rewrites both), a task without its stage. Compared for an item that moved stage.
+   */
+  core: string;
   /** Siblings that reorder together, and this entry's place among them. */
   group: string;
   rank: [number, string];
@@ -283,19 +306,20 @@ function entries(tree: TemplateTree): Entry[] {
   return tree.tasks.flatMap((task): Entry[] => {
     const { steps, sortOrder, ...own } = task;
     const single = isSingleItem(task);
-    const item: Entry[] =
-      task.stage === "documents"
-        ? [
-            {
-              level: "item",
-              key: task.key,
-              title: task.content.title,
-              value: JSON.stringify(own),
-              group: `stage:${task.stage}`,
-              rank: [sortOrder, task.key],
-            },
-          ]
-        : [];
+    const perItem = taskPerItem(task.stage);
+    const item: Entry[] = perItem
+      ? [
+          {
+            level: "item",
+            key: task.key,
+            title: task.content.title,
+            value: JSON.stringify(own),
+            core: JSON.stringify({ ...own, stage: undefined }),
+            group: `stage:${task.stage}`,
+            rank: [sortOrder, task.key],
+          },
+        ]
+      : [];
     return [
       ...item,
       ...steps.flatMap((step): Entry[] => {
@@ -303,28 +327,34 @@ function entries(tree: TemplateTree): Entry[] {
         const fields = { ...step, sortOrder: undefined, papers: undefined };
         return [
           {
-            level:
-              task.stage !== "documents" && step.parentKey === null
-                ? "item"
-                : "subItem",
+            level: !perItem && step.parentKey === null ? "item" : "subItem",
             key: step.key,
             title: step.content.title,
             value: JSON.stringify(fields),
+            core: JSON.stringify({
+              ...fields,
+              parentKey: undefined,
+              applicability: undefined,
+            }),
             group: `steps:${task.key}:${step.parentKey}`,
             rank: [step.sortOrder, step.key],
             ...(single && { foldedInto: task.key }),
           },
-          ...step.papers.map((paper): Entry => ({
-            level: "paper",
-            key: `${step.key}/${paper.code}`,
-            title: paper.config.title,
-            value: JSON.stringify({
+          ...step.papers.map((paper): Entry => {
+            const value = JSON.stringify({
               ...paper,
               config: { ...paper.config, order: undefined },
-            }),
-            group: `papers:${step.key}`,
-            rank: [paper.config.order, paper.code],
-          })),
+            });
+            return {
+              level: "paper",
+              key: `${step.key}/${paper.code}`,
+              title: paper.config.title,
+              value,
+              core: value,
+              group: `papers:${step.key}`,
+              rank: [paper.config.order, paper.code],
+            };
+          }),
         ];
       }),
     ];
@@ -369,21 +399,95 @@ function sequences(list: Entry[]) {
   );
 }
 
+/** Page items: a task-per-item task, else a top-level step with its children; with their step keys. */
+const items = (tree: TemplateTree) =>
+  tree.tasks.flatMap((task) =>
+    taskPerItem(task.stage)
+      ? [
+          {
+            key: task.key,
+            stage: task.stage,
+            steps: task.steps.map((s) => s.key),
+            applies: itemApplicability(topLevel(task)),
+          },
+        ]
+      : topLevel(task).map((top) => ({
+          key: top.key,
+          stage: task.stage,
+          steps: task.steps
+            .filter((s) => s === top || s.parentKey === top.key)
+            .map((s) => s.key),
+          applies: normalizeApplies(top.applicability),
+        })),
+  );
+
+/** 35.2: items whose steps now sit in another stage (step keys never change on a move). */
+function stageMoves(from: TemplateTree, to: TemplateTree) {
+  const itemOfStep = new Map(
+    items(from).flatMap((item) =>
+      item.steps.map((key) => [key, item] as const),
+    ),
+  );
+  return items(to).flatMap((item) => {
+    const old = item.steps
+      .map((key) => itemOfStep.get(key))
+      .find((found) => found !== undefined);
+    return old && old.stage !== item.stage ? [{ item, old }] : [];
+  });
+}
+
+/** 35.3: stage lines: added, removed, changed (title or icon), moved (order). */
+function stageChanges(from: TemplateTree, to: TemplateTree): Change[] {
+  const before = stagesOf(from);
+  const after = stagesOf(to);
+  const old = new Map(before.map((s) => [s.key, s]));
+  const afterKeys = new Set(after.map((s) => s.key));
+  const moved = new Set(
+    movedKeys(
+      before.map((s) => s.key).filter((key) => afterKeys.has(key)),
+      after.map((s) => s.key).filter((key) => old.has(key)),
+    ),
+  );
+  const line = (kind: Change["kind"], stage: StageEntry): Change => ({
+    kind,
+    level: "stage",
+    key: stage.key,
+    title: stage.custom?.title ?? { en: stage.key, mm: "" },
+  });
+  return [
+    ...after.flatMap((stage) => {
+      const was = old.get(stage.key);
+      if (!was) return [line("added", stage)];
+      return [
+        ...(moved.has(stage.key) ? [line("moved", stage)] : []),
+        ...(JSON.stringify(was.custom) !== JSON.stringify(stage.custom)
+          ? [line("changed", stage)]
+          : []),
+      ];
+    }),
+    ...before
+      .filter((stage) => !afterKeys.has(stage.key))
+      .map((stage) => line("removed", stage)),
+  ];
+}
+
 /**
  * What changed from one tree to the next: added, removed, or changed (any field, or moved among
- * its siblings), per key. A single item's step changes show on the item's line.
+ * its siblings), per key, then the stage lines. A single item's step changes show on the item's
+ * line. An item moved to another stage is a "moved" line with its new stage, plus "changed" when
+ * its own fields or Applies-to changed too; its sub-items show their own changes as usual.
  */
 export function changeSummary(from: TemplateTree, to: TemplateTree): Change[] {
   const beforeList = entries(from);
   const afterList = entries(to);
   const before = new Map(beforeList.map((e) => [e.key, e]));
-  const afterKeys = new Set(afterList.map((e) => e.key));
+  const after = new Map(afterList.map((e) => [e.key, e]));
   const beforeSeq = sequences(beforeList);
   const moved = new Set(
     [...sequences(afterList)].flatMap(([group, keys]) => {
       const common = new Set(beforeSeq.get(group) ?? []);
       return movedKeys(
-        (beforeSeq.get(group) ?? []).filter((key) => afterKeys.has(key)),
+        (beforeSeq.get(group) ?? []).filter((key) => after.has(key)),
         keys.filter((key) => common.has(key)),
       );
     }),
@@ -401,9 +505,48 @@ export function changeSummary(from: TemplateTree, to: TemplateTree): Change[] {
     key,
     title,
   });
+
+  // Stage moves: the item's line says "moved"; the add/remove pair the move makes is dropped; its
+  // steps compare by what a move leaves alone (no parent link, Applies-to or order).
+  const moves = stageMoves(from, to);
+  const movedItem = new Map(moves.map((m) => [m.item.key, m]));
+  const movedSteps = new Set(moves.flatMap(({ item }) => item.steps));
+  const goneItems = new Set(moves.map(({ old }) => old.key));
+  const coreDiffers = (key: string) => {
+    const [a, b] = [before.get(key), after.get(key)];
+    return a !== undefined && b !== undefined && a.core !== b.core;
+  };
+  const movedLines = (entry: Entry, { item, old }: (typeof moves)[number]) => {
+    // The item's own node: its key on both sides, the old item's step, or a single item's step.
+    const own = [
+      item.key,
+      ...(item.steps.includes(old.key) ? [old.key] : []),
+      ...afterList.filter((e) => e.foldedInto === item.key).map((e) => e.key),
+    ];
+    const changed =
+      JSON.stringify(item.applies) !== JSON.stringify(old.applies) ||
+      own.some(coreDiffers);
+    return [
+      { ...line("moved", entry), stage: item.stage },
+      ...(changed ? [line("changed", entry)] : []),
+    ];
+  };
+  const ownKeys = new Set(
+    moves.flatMap(({ item, old }) => [
+      item.key,
+      ...(item.steps.includes(old.key) ? [old.key] : []),
+    ]),
+  );
   return [
     ...afterList.flatMap((entry) => {
+      const move = movedItem.get(entry.key);
+      if (move) return movedLines(entry, move);
       if (entry.foldedInto) return [];
+      if (movedSteps.has(entry.key)) {
+        if (ownKeys.has(entry.key)) return [];
+        if (!before.has(entry.key)) return [line("added", entry)];
+        return coreDiffers(entry.key) ? [line("changed", entry)] : [];
+      }
       if (!before.has(entry.key)) return [line("added", entry)];
       const folded = afterList.filter((e) => e.foldedInto === entry.key);
       return differs(entry) || folded.some(differs)
@@ -411,7 +554,13 @@ export function changeSummary(from: TemplateTree, to: TemplateTree): Change[] {
         : [];
     }),
     ...beforeList
-      .filter((entry) => !afterKeys.has(entry.key) && !entry.foldedInto)
+      .filter(
+        (entry) =>
+          !after.has(entry.key) &&
+          !entry.foldedInto &&
+          !goneItems.has(entry.key),
+      )
       .map((entry) => line("removed", entry)),
+    ...stageChanges(from, to),
   ];
 }

@@ -163,8 +163,29 @@ export const pageItemSchema = pageNodeSchema.extend({
   subItems: z.array(pageNodeSchema),
 });
 
+/** 35.3: the icons a staff stage can show (lucide names, shared with mobile in 35.4). */
+export const STAGE_ICONS = [
+  "book-open",
+  "briefcase",
+  "graduation-cap",
+  "plane",
+  "house",
+  "file-text",
+  "calendar",
+  "heart-handshake",
+] as const;
+export const stageIconSchema = z.enum(STAGE_ICONS);
+
+/**
+ * 35.3: the tree's stages in their order. `stage` is a built-in (journey_stage, custom null, the
+ * app names it) or a staff stage "stage-<slug>" with its own title (mm "" = show en) and icon.
+ */
 const stagesSchema = z.array(
-  z.object({ stage: stageSchema, items: z.array(pageItemSchema) }),
+  z.object({
+    stage: z.string(),
+    custom: z.object({ title: textSchema, icon: stageIconSchema }).nullable(),
+    items: z.array(pageItemSchema),
+  }),
 );
 
 /** GET /api/task-templates/master/page. */
@@ -179,7 +200,7 @@ export const templatePageSchema = z.object({
       updatedByName: z.string(),
     })
     .nullable(),
-  /** All six stages in journey order, each with its items by order (possibly []). */
+  /** The tree's stages in order (the six built-ins when it has no list), each with its items by order (possibly []). */
   stages: stagesSchema,
 });
 
@@ -259,6 +280,10 @@ export const PROBLEM_CODES = [
   "MISSING_REFERENCE",
   "BAD_APPLIES",
   "KEY_REUSED",
+  /** 35.3 guard until 35.4: a staff stage holding items (nodeKey = the stage key). */
+  "NEW_STAGE",
+  /** 35.3 guard until 35.4: the six built-ins aren't in journey order. */
+  "STAGE_ORDER",
 ] as const;
 
 /** Why a draft can't be published. `nodeKey` is a task or step key (a paper's step); `detail` depends on `code` (doc 18.5). */
@@ -269,12 +294,17 @@ export const problemSchema = z.object({
   detail: z.string().optional(),
 });
 
-/** One line of a change summary; `key` is a task or step key, or "<stepKey>/<code>" for a paper. */
+/**
+ * One line of a change summary; `key` is a task or step key, "<stepKey>/<code>" for a paper, or
+ * a stage key (level "stage": title is a staff stage's own, else { en: key, mm: "" } for the app's name).
+ */
 export const changeSchema = z.object({
-  kind: z.enum(["added", "removed", "changed"]),
-  level: z.enum(["item", "subItem", "paper"]),
+  kind: z.enum(["added", "removed", "changed", "moved"]),
+  level: z.enum(["item", "subItem", "paper", "stage"]),
   key: z.string(),
   title: textSchema,
+  /** 35.2 "moved" item: the stage key it moved to (absent on stage lines). */
+  stage: z.string().optional(),
 });
 
 /** GET /api/task-templates/master/publish-check (404 without a draft). `changes`: the draft vs the live revision. */

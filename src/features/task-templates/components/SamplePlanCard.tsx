@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +14,7 @@ import {
 import { useLocale } from "@/providers/locale-provider";
 import { kindIcon, requirementVariant, useTemplateLabels } from "../labels";
 import { isNotFound, useCatalogOptions, usePlanPreview } from "../queries";
-import type { PageNode, SamplePlan } from "../schemas";
+import type { PageItem, PageNode, SamplePlan } from "../schemas";
 import { CatalogCombobox, useAppliesOptions } from "./AppliesPicker";
 import { TemplateText } from "./TemplateText";
 
@@ -56,6 +56,43 @@ function PreviewNode({ node, nested }: { node: PageNode; nested?: boolean }) {
         </ul>
       )}
     </li>
+  );
+}
+
+/** An item; its sub-items start collapsed behind a "{count} steps" button. */
+function PreviewItem({ item }: { item: PageItem }) {
+  const t = useLocale().dictionary.taskTemplates.applies.preview;
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  return (
+    <ul className="space-y-1.5">
+      <PreviewNode node={item} />
+      {item.subItems.length > 0 && (
+        <li className="ms-6">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={panel}
+            onClick={() => setOpen((v) => !v)}
+            className="flex min-h-8 cursor-pointer items-center gap-1 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={`size-4 transition-transform ${open ? "rotate-90" : ""}`}
+            />
+            {t.steps.replace("{count}", String(item.subItems.length))}
+          </button>
+        </li>
+      )}
+      {/* A list inside the list item would nest; the sub-items sit in their own list. */}
+      <li id={panel} hidden={!open} className="list-none">
+        <ul className="space-y-1.5">
+          {item.subItems.map((sub) => (
+            <PreviewNode key={sub.id} node={sub} nested />
+          ))}
+        </ul>
+      </li>
+    </ul>
   );
 }
 
@@ -146,19 +183,14 @@ function PreviewSheet({
           ) : stages.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t.empty}</p>
           ) : (
-            stages.map((s) => (
-              <section key={s.stage} aria-label={l.stage(s.stage)}>
+            stages.map((s, i) => (
+              <section key={s.stage} aria-label={l.stageTitle(s)}>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {l.stage(s.stage)}
+                  {i + 1}. {l.stageTitle(s)}
                 </h3>
                 <div className="space-y-3">
                   {s.items.map((item) => (
-                    <ul key={item.id} className="space-y-1.5">
-                      <PreviewNode node={item} />
-                      {item.subItems.map((sub) => (
-                        <PreviewNode key={sub.id} node={sub} nested />
-                      ))}
-                    </ul>
+                    <PreviewItem key={item.id} item={item} />
                   ))}
                 </div>
               </section>

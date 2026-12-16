@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 35.1 (admin), 35.2, 35.3 Template stages on the master template
+
+- 35.1: each stage in the Stages card says where it is used, from its items' "Where is it used" (`used-in.ts`, `stageApplicability` in `select.ts`): "All students", "No items" or route names with "+N". The Sample plan numbers its stages and folds an item's sub-items behind "{count} steps". `visibleStages` added to `src/shared/checklist/status.ts` (byte copy of meetta-v3); the student screens that use it follow in the next commit (held during area 28's UAT).
+- 35.2: drag items (grip, drop line) to reorder, or to another stage, or "Move to stage…" in the row menu; only staff-added items move, Consultation is no target, and between the two storage kinds only an item without sub-items crosses. Server `moveToStage` (CANT_MOVE, REFERENCED, LAST_ITEM, key minted past published keys) and `moveNode` with `toIndex`. Re-confirming a plan carries a moved step's status, attempts and files by step key; the program-scoped reset also looks at the step's old task.
+- 35.3: staff stages (title en/my, eight icons, max 12) added, edited, deleted when empty, reordered by drag or Move up/down; Consultation pinned first. Publish lists stage changes and is blocked (NEW_STAGE, STAGE_ORDER) until the app update (35.4). New `StageList`, `StageDialog`, `stage-icons`, `drag.ts`.
+- Reviews: security (35.1, 35.2, 35.3, carry-over) nothing blocking; edge-cases 0 blocking, 7 small items fixed; ui 2 styling fixes (icon ring lag, lock beside title). Checks: `npm test` 2042 pass 0 fail, typecheck and lint clean, build passed on a clean copy. Signed in on :3000 with UAT 35 rows only (all deleted): add/edit/delete/move stages, drag and menu moves, refusals, Publish guard (never published), English/Myanmar, light/dark, 1280/375. Myanmar text is machine-drafted. Next: 35.1 student screens, then 35.4.
+
 ## 2026-12-16 — 30.2 Content review
 
 - Draft edit page: **Send to review** (same publish rules, saves the form and moves to In review in one write). An In review item opens as the review page: amber card "Sent by {name} · {date} · {kind} · {category} · {language}" holding the five publish ticks and a comment box, read-only form; **Request changes** (comment 1–1000, back to Draft) and **Publish** (all ticks, publishes the stored row unchanged). The draft shows the reviewer's comment in an amber note until its next save. List chip **In review {n}** (`?status=in_review`; exclusive with the kind chips, also on the server).

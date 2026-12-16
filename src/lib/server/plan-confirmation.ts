@@ -167,7 +167,7 @@ type Attempt = NonNullable<CarriedStep["attempt"]>;
 type TaskRow = {
   id: string;
   taskKey: string;
-  stage: Task["stage"];
+  stage: z.infer<typeof stageSchema>;
   sortOrder: number;
   actor: Task["actor"];
   completion: Task["completion"];
@@ -351,7 +351,7 @@ const RECHECKED: Record<string, { step: string; met: keyof Pick<CarryContext, "s
 /**
  * The checklist copy with new ids, parents remapped, and each row's starting status.
  *
- * Carry-over first (07.1, the 06 rule): a step whose previous-checklist step (same task key and
+ * Carry-over first (07.1, the 06 rule; 35.2: by step key alone when the task key changed): a step whose previous-checklist step (same task key and
  * step key) is submitted or completed keeps that status, its dates and recorded_by, and its latest
  * attempt becomes attempt 1 here. Then "children" parent steps, bottom-up, and "children" tasks
  * are completed when every required child is; a "children" task whose required steps are all
@@ -378,6 +378,9 @@ export function copyRows(
   const previousOf = new Map(
     previous.map((p) => [`${p.taskKey}\0${p.stepKey}`, p]),
   );
+  // 35.2: a step moved to another stage keeps its key but changes task; step keys are unique
+  // across the master, so the step key alone finds it then.
+  const previousByStep = new Map(previous.map((p) => [p.stepKey, p]));
   const isPaper = (s: Step) => s.config.reviewScope === "paper";
   /**
    * Security B4 on the copy: a paper decided per send (config.requiredWhenAccountOwner) keeps the
@@ -396,7 +399,7 @@ export function copyRows(
       ? (previousStep(t, s)?.papers?.find((x) => x.code === code)?.reason ?? null)
       : null;
   const previousStep = (t: Task, s: Step) =>
-    previousOf.get(`${t.key}\0${s.key}`);
+    previousOf.get(`${t.key}\0${s.key}`) ?? previousByStep.get(s.key);
   /** Rules 1 and 4's exception: an approved, completed TB carries under any program. */
   const approvedTb = (t: Task, s: Step) => {
     const p = previousStep(t, s);
@@ -413,7 +416,9 @@ export function copyRows(
   const mayCarry = (t: Task, s: Step): boolean => {
     if (!context) return true;
     if (approvedTb(t, s)) return true;
-    if (context.newProgram && (PROGRAM_SCOPED_TASKS as readonly string[]).includes(t.key)) return false;
+    // 35.2: a step moved between tasks is program-scoped when its old or its new task is.
+    const scoped = [t.key, previousStep(t, s)?.taskKey];
+    if (context.newProgram && scoped.some((key) => (PROGRAM_SCOPED_TASKS as readonly (string | undefined)[]).includes(key))) return false;
     if (unmetTasks.has(t.key)) return false;
     // Rule 3: after a re-checked step that doesn't complete, nothing later in its task carries.
     const rechecked = RECHECKED[t.key];
@@ -530,7 +535,8 @@ export function copyRows(
     tasks.push({
       id: taskId,
       taskKey: t.key,
-      stage: t.stage,
+      // The 35.3 Publish guard keeps staff stages out of live data; 35.4 replaces this.
+      stage: stageSchema.parse(t.stage),
       sortOrder: t.sortOrder,
       actor: t.actor,
       completion: t.completion,
@@ -815,6 +821,7 @@ export function sqlConfirmTx(run: RunSql): ConfirmTx {
         WHERE ro.id = ${plan.routeId}::text`);
       // Latest outcome per step key. Application and visa records only from the run the new checklist
       // joins: the previous checklist's same-application run when the program stays, else none.
+      // 35.2: the program filter uses the record's stored task key, right only because outcome steps are protected and can't move; if one becomes movable, check its new task key too.
       const kinds = Object.entries(OUTCOME_KINDS).filter(([key]) => key !== "topik:score");
       const outcomes = await run(sql`
         WITH ${sameApplicationRun(journeyId)}

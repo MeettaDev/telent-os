@@ -21,14 +21,21 @@ import { useLocale } from "@/providers/locale-provider";
 import { formatTimestamp } from "@/features/universities/format";
 import {
   addItem,
+  addStage,
   addSubItem,
   deleteNode,
+  deleteStage,
   discardDraft,
   moveNode,
+  moveStage,
+  moveToStage,
   setApplies,
   startDraft,
+  updateStage,
 } from "../actions";
 import { draftErrorMessage, useTemplateLabels } from "../labels";
+import { taskPerItem } from "../tree-schema";
+import { useDragged } from "./drag";
 import {
   invalidateTemplates,
   taskTemplateKeys,
@@ -37,14 +44,17 @@ import {
   useTemplatePage,
 } from "../queries";
 import type { PageItem, PageNode, TemplatePage, Text } from "../schemas";
-type StageKey = TemplatePage["stages"][number]["stage"];
+type PageStage = TemplatePage["stages"][number];
+type StageKey = PageStage["stage"];
 import { AddNodeDialog, type NewNode } from "./AddNodeDialog";
 import { AppliesDialog } from "./AppliesDialog";
 import type { AppliesInput } from "./AppliesPicker";
 import { SamplePlanCard } from "./SamplePlanCard";
 import { NodeDialog } from "./NodeDialog";
 import { PublishDialog } from "./PublishDialog";
+import { StageDialog, type StageInput } from "./StageDialog";
 import { StageItems, type RowActions } from "./StageItems";
+import { StageList } from "./StageList";
 import { TextEditDialog } from "./TextEditDialog";
 
 // The dialogs and rows point at a node by ids, so a refetch updates what they show.
@@ -275,6 +285,10 @@ export function MasterTemplateView() {
     node: PageNode | PageItem;
     parent: PageItem | null;
   } | null>(null);
+  const [stageDialog, setStageDialog] = useState<
+    { edit: PageStage } | "add" | null
+  >(null);
+  const [deletingStage, setDeletingStage] = useState<PageStage | null>(null);
   const working = useRef(false);
 
   // Selection lives in the URL: the first stage and no item are the defaults and stay out of it.
@@ -411,6 +425,9 @@ export function MasterTemplateView() {
   function openProblem(key: string | undefined) {
     setPublishing(false);
     const found = data && key ? locate(data, key) : undefined;
+    // A new-stage problem names the stage itself.
+    if (!found && data?.stages.some((s) => s.stage === key))
+      return select({ stage: key as string, items: [] });
     if (!found) return;
     if (found.stage === stage?.stage) expand(found.item.id);
     else select({ stage: found.stage, items: [found.item.id] });
@@ -493,11 +510,86 @@ export function MasterTemplateView() {
             direction === "up" ? m.toast.movedUp : m.toast.movedDown,
           ),
       ),
+    onReorder: (node, _parent, toIndex) =>
+      ensureDraft().then(async (version) => {
+        if (version === null) return;
+        await run(
+          "edit",
+          () => moveNode({ version, target: targetOf(node), toIndex }),
+          (result) => {
+            if (!result.ok) toast.error(failure(result.error));
+          },
+        );
+      }),
+    onMoveToStage: (item, to) => void moveItemToStage(item, to),
     onDelete: (node, parent) =>
       void ensureDraft().then(
         (v) => v !== null && setDeleting({ node, parent }),
       ),
   };
+
+  const stageName = (key: string) => {
+    const s = data?.stages.find((x) => x.stage === key);
+    return s ? l.stageTitle(s) : l.stage(key);
+  };
+
+  async function submitStage(input: StageInput) {
+    if (!draft || !stageDialog) return false;
+    const t = dictionary.taskTemplates.stages;
+    if (stageDialog !== "add")
+      return act(
+        () =>
+          updateStage({
+            version: draft.version,
+            stage: stageDialog.edit.stage,
+            ...input,
+          }),
+        t.updated,
+      );
+    let id: string | undefined;
+    const done = await act(async () => {
+      const result = await addStage({ version: draft.version, ...input });
+      if (result.ok) id = result.id;
+      return result;
+    }, t.added);
+    // The new stage opens right away.
+    if (done && id) select({ stage: id, items: [] });
+    return done;
+  }
+
+  async function moveStageTo(s: PageStage, toIndex: number) {
+    const version = await ensureDraft();
+    if (version === null) return;
+    await act(
+      () => moveStage({ version, stage: s.stage, toIndex }),
+      dictionary.taskTemplates.stages.moved,
+    );
+  }
+
+  /** Menu or stage-list drop: the item goes to the end of `to`. A failed save leaves it where it was. */
+  async function moveItemToStage(item: PageItem, to: string) {
+    const version = await ensureDraft();
+    if (version === null) return;
+    const name = stageName(to);
+    await act(
+      () => moveToStage({ version, target: targetOf(item), stage: to }),
+      m.toast.movedToStage.replace("{stage}", () => name),
+    );
+  }
+
+  const dragged = useDragged();
+  /** A stage-list drop zone: a staff-added item, not Consultation, not its own stage, and not refused. */
+  const canDropOn = (target: string) =>
+    !readOnly &&
+    busy === null &&
+    dragged !== null &&
+    dragged.canCross &&
+    target !== dragged.stage &&
+    target !== "consultation" &&
+    !(
+      dragged.hasSubItems &&
+      taskPerItem(dragged.stage) !== taskPerItem(target)
+    );
 
   async function submitNew(node: NewNode) {
     const target = adding;
@@ -623,8 +715,8 @@ export function MasterTemplateView() {
       />
       <div
         className={cn(
-          "grid gap-5 px-4 pb-10 md:px-6 lg:grid-cols-[14rem_minmax(0,1fr)] xl:px-8",
-          !readOnly && "2xl:grid-cols-[14rem_minmax(0,1fr)_18rem]",
+          "grid gap-5 px-4 pb-10 md:px-6 lg:grid-cols-[17rem_minmax(0,1fr)] xl:px-8",
+          !readOnly && "2xl:grid-cols-[17rem_minmax(0,1fr)_18rem]",
         )}
       >
         {/* Stages and History; from xl it stays in view under the sticky header. */}
@@ -638,46 +730,31 @@ export function MasterTemplateView() {
                 ))}
               </div>
             ) : (
-              <nav aria-label={m.stages.label}>
-                <ul className="flex gap-1 overflow-x-auto lg:block lg:space-y-0.5 lg:overflow-visible">
-                  {data.stages.map((s, i) => (
-                    <li key={s.stage}>
-                      <button
-                        type="button"
-                        aria-current={s.stage === stage?.stage || undefined}
-                        onClick={() => select({ stage: s.stage, items: [] })}
-                        className={cn(
-                          "group/stage flex min-h-9 w-auto shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg px-2 text-left text-sm font-medium transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring lg:w-full",
-                          s.stage === stage?.stage &&
-                            "bg-primary-tint text-primary-hover hover:bg-primary-tint",
-                        )}
-                      >
-                        {/* The stage's place in the student's journey. */}
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold tabular-nums text-muted-foreground",
-                            s.stage === stage?.stage &&
-                              "border-transparent bg-primary text-primary-foreground",
-                          )}
-                        >
-                          {i + 1}
-                        </span>
-                        <span className="flex-1">{l.stage(s.stage)}</span>
-                        <span
-                          className={cn(
-                            "min-w-5 rounded-full bg-muted px-1.5 text-center text-xs tabular-nums text-muted-foreground",
-                            s.stage === stage?.stage &&
-                              "bg-primary/15 text-primary-hover",
-                          )}
-                        >
-                          {s.items.length}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
+              <StageList
+                stages={data.stages}
+                selected={stage?.stage}
+                readOnly={readOnly}
+                disabled={busy !== null}
+                onSelect={(key) => select({ stage: key, items: [] })}
+                onAdd={() =>
+                  void ensureDraft().then(
+                    (v) => v !== null && setStageDialog("add"),
+                  )
+                }
+                onEdit={(s) =>
+                  void ensureDraft().then(
+                    (v) => v !== null && setStageDialog({ edit: s }),
+                  )
+                }
+                onDelete={(s) =>
+                  void ensureDraft().then(
+                    (v) => v !== null && setDeletingStage(s),
+                  )
+                }
+                onMove={(s, toIndex) => void moveStageTo(s, toIndex)}
+                onDropItem={(item, key) => void moveItemToStage(item, key)}
+                canDropItemOn={canDropOn}
+              />
             )}
           </Panel>
           <Panel title={m.history.title} variant="list">
@@ -773,7 +850,12 @@ export function MasterTemplateView() {
             </Card>
           ) : (
             <StageItems
-              stage={l.stage(stage.stage)}
+              stage={l.stageTitle(stage)}
+              stageKey={stage.stage}
+              stages={data.stages.map((s) => ({
+                stage: s.stage,
+                label: l.stageTitle(s),
+              }))}
               items={stage.items}
               expandedIds={expandedIds}
               actions={actions}
@@ -872,7 +954,7 @@ export function MasterTemplateView() {
           parentTitle={
             "item" in adding
               ? l.text(adding.item.text.title)
-              : l.stage(adding.stage)
+              : stageName(adding.stage)
           }
           open
           onOpenChange={(next) => !next && setAdding(null)}
@@ -884,9 +966,15 @@ export function MasterTemplateView() {
           onOpenChange={setPublishing}
           onOpenProblem={(p) => openProblem(p.nodeKey)}
           titleFor={(nodeKey, paperCode) =>
-            titleIn(data, l.text, nodeKey, paperCode)
+            titleIn(data, l.text, nodeKey, paperCode) ??
+            (nodeKey ? stageName(nodeKey) : undefined)
           }
-          canOpen={(p) => !!p.nodeKey && !!locate(data, p.nodeKey)}
+          stageName={stageName}
+          canOpen={(p) =>
+            !!p.nodeKey &&
+            (!!locate(data, p.nodeKey) ||
+              data.stages.some((s) => s.stage === p.nodeKey))
+          }
         />
       )}
       <ConfirmDialog
@@ -902,6 +990,46 @@ export function MasterTemplateView() {
         pendingLabel={m.replace.pending}
         isPending={busy === "start"}
         onConfirm={() => void startFromRevision(true)}
+      />
+      {stageDialog && draft && (
+        <StageDialog
+          key={stageDialog === "add" ? "add" : stageDialog.edit.stage}
+          initial={
+            stageDialog !== "add" && stageDialog.edit.custom
+              ? {
+                  title: {
+                    en: stageDialog.edit.custom.title.en,
+                    mm: stageDialog.edit.custom.title.mm ?? "",
+                  },
+                  icon: stageDialog.edit.custom.icon,
+                }
+              : undefined
+          }
+          open
+          onOpenChange={(next) => !next && setStageDialog(null)}
+          onSubmit={submitStage}
+        />
+      )}
+      <ConfirmDialog
+        open={deletingStage !== null}
+        onOpenChange={(next) => !next && setDeletingStage(null)}
+        title={dictionary.taskTemplates.stages.deleteTitle.replace(
+          "{title}",
+          () => (deletingStage ? l.stageTitle(deletingStage) : ""),
+        )}
+        description={dictionary.taskTemplates.stages.deleteDescription}
+        cancelLabel={m.discard.cancel}
+        confirmLabel={dictionary.taskTemplates.stages.deleteConfirm}
+        pendingLabel={dictionary.taskTemplates.stages.deletePending}
+        isPending={busy === "edit"}
+        onConfirm={() => {
+          if (!deletingStage || !draft) return;
+          const key = deletingStage.stage;
+          void act(
+            () => deleteStage({ version: draft.version, stage: key }),
+            dictionary.taskTemplates.stages.deleted,
+          ).then(() => setDeletingStage(null));
+        }}
       />
       <ConfirmDialog
         open={deleting !== null}

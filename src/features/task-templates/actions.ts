@@ -19,6 +19,12 @@ import type {
   DeleteNodeInput,
   DeletePaperInput,
   MoveNodeInput,
+  MoveToStageInput,
+  MoveToStageResult,
+  AddStageInput,
+  DeleteStageInput,
+  MoveStageInput,
+  UpdateStageInput,
   MovePaperInput,
   UpdatePaperInput,
   DiscardDraftInput,
@@ -96,9 +102,22 @@ export async function deleteNode(input: DeleteNodeInput): Promise<DraftResult> {
   return draft.deleteNode(input);
 }
 
-/** Swaps with the neighbour among its own siblings; INVALID at either end. */
+/**
+ * `direction`: swaps with the neighbour among its own siblings (INVALID at either end).
+ * `toIndex` (35.2 drag): puts it at that place among its own siblings (INVALID past the end).
+ */
 export async function moveNode(input: MoveNodeInput): Promise<DraftResult> {
   return draft.moveNode(input);
+}
+
+/**
+ * 35.2: moves an item (not a sub-item) to the end of another stage; `id` is its page id there
+ * (a new task key when it enters Documents). CANT_MOVE, PROTECTED, REFERENCED, LAST_ITEM, UNKNOWN_STAGE.
+ */
+export async function moveToStage(
+  input: MoveToStageInput,
+): Promise<MoveToStageResult> {
+  return draft.moveToStage(input);
 }
 
 /** Adds a paper to an upload step; returns its new code. */
@@ -137,4 +156,30 @@ export async function setPaperApplies(
   input: SetPaperAppliesInput,
 ): Promise<DraftResult> {
   return draft.setPaperApplies(input);
+}
+
+// ---- 35.3: staff stages. Any staff member; version-checked; codes only. ----
+
+/** A staff stage, last in the list; `id` is its key ("stage-<slug>" of the English title, "-2"… when taken). TOO_MANY_STAGES. */
+export async function addStage(input: AddStageInput): Promise<AddNodeResult> {
+  return draft.addStage(input);
+}
+
+/** A staff stage's title and icon (its key never changes). PROTECTED for a built-in. */
+export async function updateStage(
+  input: UpdateStageInput,
+): Promise<DraftResult> {
+  return draft.updateStage(input);
+}
+
+/** An empty staff stage. STAGE_NOT_EMPTY while it holds items; PROTECTED for a built-in. */
+export async function deleteStage(
+  input: DeleteStageInput,
+): Promise<DraftResult> {
+  return draft.deleteStage(input);
+}
+
+/** Puts a stage at `toIndex` in the list. CONSULTATION_FIRST for Consultation or index 0. */
+export async function moveStage(input: MoveStageInput): Promise<DraftResult> {
+  return draft.moveStage(input);
 }

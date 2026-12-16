@@ -429,3 +429,288 @@ test("changeSummary: a move (order swap) is one changed line, not every renumber
   renumbered.tasks[1].steps.forEach((s, i) => (s.sortOrder = 10 + i));
   assert.deepEqual(changeSummary(from, renumbered), []);
 });
+
+test("changeSummary: an item moved to another stage is one moved line with its new stage, both ways across Documents", () => {
+  const app = (steps: ReturnType<typeof step>[]) => ({
+    key: "university-application",
+    stage: "application" as const,
+    sortOrder: 1,
+    actor: "student" as const,
+    completion: "children" as const,
+    required: true,
+    content: { title: text("Application") },
+    config: {},
+    prerequisites: [],
+    steps,
+  });
+  const visa = (steps: ReturnType<typeof step>[]) => ({
+    ...app(steps),
+    key: "visa-application",
+    stage: "visa" as const,
+  });
+  const from = templateTreeSchema.parse({
+    revision: 1,
+    tasks: [
+      ...tree().tasks,
+      app([
+        step("submit"),
+        step("portfolio", { sortOrder: 2 }),
+        step("draft", { parentKey: "portfolio" }),
+      ]),
+      visa([step("visa-number")]),
+    ],
+  });
+  // Between step stages, with its sub-item.
+  const between = structuredClone(from);
+  const [, , application, visaTask] = between.tasks;
+  const moving = application.steps.filter((s) => s.key !== "submit");
+  application.steps = application.steps.filter((s) => s.key === "submit");
+  moving[0].sortOrder = 2;
+  visaTask.steps.push(...moving);
+  assert.deepEqual(changeSummary(from, between), [
+    {
+      kind: "moved",
+      level: "item",
+      key: "portfolio",
+      title: text("portfolio"),
+      stage: "visa",
+    },
+  ]);
+  // Into Documents: a new task key from the step key; the old line is not "removed".
+  const intoDocuments = structuredClone(from);
+  const [, , app2] = intoDocuments.tasks;
+  const [portfolio, draft] = app2.steps.filter((s) => s.key !== "submit");
+  app2.steps = app2.steps.filter((s) => s.key === "submit");
+  intoDocuments.tasks.push({
+    ...structuredClone(from.tasks[1]),
+    key: "portfolio-2",
+    sortOrder: 3,
+    prerequisites: [],
+    content: { title: text("portfolio") },
+    steps: [
+      { ...portfolio, sortOrder: 0 },
+      { ...draft, parentKey: null, sortOrder: 1 },
+    ],
+  });
+  assert.deepEqual(changeSummary(from, intoDocuments), [
+    {
+      kind: "moved",
+      level: "item",
+      key: "portfolio-2",
+      title: text("portfolio"),
+      stage: "documents",
+    },
+  ]);
+  // Out of Documents: a single item's task goes, its step is an item of the target stage.
+  const single = structuredClone(from);
+  single.tasks[1].steps.pop();
+  const out = structuredClone(single);
+  const [medicalStep] = out.tasks[1].steps;
+  out.tasks.splice(1, 1);
+  out.tasks[2].steps.push({ ...medicalStep, sortOrder: 9 });
+  assert.deepEqual(changeSummary(single, out), [
+    {
+      kind: "moved",
+      level: "item",
+      key: "medical:check",
+      title: text("medical:check"),
+      stage: "visa",
+    },
+  ]);
+  // A stage's other items keep their lines: an edit elsewhere still shows.
+  out.tasks[2].steps[0].required = false;
+  assert.deepEqual(
+    changeSummary(single, out).map((c) => `${c.kind} ${c.key}`),
+    ["changed visa-number", "moved medical:check"],
+  );
+});
+
+test("changeSummary (35.2 security): an item moved and retitled shows moved and changed; a deleted sub-item still shows", () => {
+  const from = templateTreeSchema.parse({
+    revision: 1,
+    tasks: [
+      ...tree().tasks,
+      {
+        key: "university-application",
+        stage: "application",
+        sortOrder: 1,
+        actor: "student",
+        completion: "children",
+        required: true,
+        content: { title: text("Application") },
+        config: {},
+        prerequisites: [],
+        steps: [
+          step("submit"),
+          step("portfolio", { sortOrder: 2 }),
+          step("draft", { parentKey: "portfolio" }),
+          step("final", { parentKey: "portfolio", sortOrder: 2 }),
+        ],
+      },
+    ],
+  });
+  // Into Documents, as moveToStage does it: the item's applies copied, children top-level.
+  const to = structuredClone(from);
+  const [, , app] = to.tasks;
+  const [portfolio, draft] = app.steps.filter((s) =>
+    ["portfolio", "draft"].includes(s.key),
+  );
+  app.steps = app.steps.filter((s) => s.key === "submit");
+  portfolio.content.title.en = "Portfolio (new)";
+  to.tasks.push({
+    ...structuredClone(from.tasks[1]),
+    key: "portfolio-2",
+    sortOrder: 3,
+    prerequisites: [],
+    content: structuredClone(portfolio.content),
+    steps: [
+      { ...portfolio, sortOrder: 0 },
+      { ...draft, parentKey: null, sortOrder: 1 },
+    ],
+  });
+  assert.deepEqual(
+    changeSummary(from, to).map((c) => `${c.kind} ${c.level} ${c.key}`),
+    [
+      "moved item portfolio-2",
+      "changed item portfolio-2",
+      "removed subItem final",
+    ],
+  );
+});
+
+// ---- 35.3 staff stages ----
+
+const BUILT_INS = [
+  "consultation",
+  "documents",
+  "application",
+  "visa",
+  "arrival",
+  "study",
+];
+const stageList = (...keys: string[]) =>
+  keys.map((key) =>
+    key.startsWith("stage-")
+      ? { key, custom: { title: text(key), icon: "house" as const } }
+      : { key, custom: null },
+  );
+
+test("publish guard: a staff stage holding items is NEW_STAGE; built-ins out of enum order is one STAGE_ORDER; an empty staff stage publishes", () => {
+  const empty = tree();
+  empty.stages = stageList(...BUILT_INS, "stage-lang");
+  assert.deepEqual(check(empty), []);
+  const holding = templateTreeSchema.parse({ ...empty, tasks: empty.tasks });
+  holding.tasks[1].stage = "stage-lang";
+  assert.deepEqual(check(holding), [
+    { code: "NEW_STAGE", nodeKey: "stage-lang" },
+  ]);
+  const reordered = tree();
+  reordered.stages = stageList(
+    "consultation",
+    "stage-lang",
+    "visa",
+    "documents",
+    "application",
+    "arrival",
+    "study",
+  );
+  assert.deepEqual(check(reordered), [{ code: "STAGE_ORDER" }]);
+  // A staff stage between built-ins in order is fine.
+  reordered.stages = stageList(
+    "consultation",
+    "documents",
+    "stage-lang",
+    "application",
+    "visa",
+    "arrival",
+    "study",
+  );
+  assert.deepEqual(check(reordered), []);
+});
+
+test("changeSummary: stage lines (added, removed, changed, moved); staff stage items are items; the default list equals no list", () => {
+  const from = tree();
+  from.stages = stageList(
+    ...BUILT_INS,
+    "stage-old",
+    "stage-keep",
+    "stage-rename",
+  );
+  const to = structuredClone(from);
+  to.stages = stageList(
+    "consultation",
+    "documents",
+    "stage-keep",
+    "application",
+    "visa",
+    "arrival",
+    "study",
+    "stage-rename",
+    "stage-new",
+  );
+  to.stages[7] = {
+    key: "stage-rename",
+    custom: { title: text("Renamed"), icon: "plane" },
+  };
+  assert.deepEqual(changeSummary(from, to), [
+    {
+      kind: "moved",
+      level: "stage",
+      key: "stage-keep",
+      title: text("stage-keep"),
+    },
+    {
+      kind: "changed",
+      level: "stage",
+      key: "stage-rename",
+      title: text("Renamed"),
+    },
+    {
+      kind: "added",
+      level: "stage",
+      key: "stage-new",
+      title: text("stage-new"),
+    },
+    {
+      kind: "removed",
+      level: "stage",
+      key: "stage-old",
+      title: text("stage-old"),
+    },
+  ]);
+  // A built-in swap is one line (either of the two; the LCS keeps visa): its key as the title.
+  const swapped = tree();
+  swapped.stages = stageList(
+    "consultation",
+    "documents",
+    "visa",
+    "application",
+    "arrival",
+    "study",
+  );
+  assert.deepEqual(
+    changeSummary(tree(), swapped).map(
+      (c) => `${c.kind} ${c.level} ${c.key} ${c.title.en}`,
+    ),
+    ["moved stage application application"],
+  );
+  const explicit = tree();
+  explicit.stages = stageList(...BUILT_INS);
+  assert.deepEqual(changeSummary(tree(), explicit), []);
+  // A Documents item moved to a staff stage: one moved line; its sub-items are its steps.
+  const moved = structuredClone(explicit);
+  moved.stages = stageList(...BUILT_INS, "stage-lang");
+  moved.tasks[1].stage = "stage-lang";
+  assert.deepEqual(
+    changeSummary(explicit, moved).map(
+      (c) => `${c.kind} ${c.level} ${c.key} ${c.stage ?? ""}`,
+    ),
+    ["moved item medical stage-lang", "added stage stage-lang "],
+  );
+  const grown = structuredClone(moved);
+  grown.tasks[1].steps.push(step("medical:more", { sortOrder: 3 }));
+  assert.deepEqual(
+    changeSummary(moved, grown).map((c) => `${c.kind} ${c.level} ${c.key}`),
+    ["added subItem medical:more"],
+  );
+});

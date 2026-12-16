@@ -6,6 +6,8 @@ import {
   addItemInputSchema,
   isProtected,
   paperFieldsSchema,
+  stagesOf,
+  taskPerItem,
   templateTreeSchema,
   textInputSchema,
   type TemplateTree,
@@ -217,4 +219,91 @@ test("paper fields: minimumFiles at least max(1, slots); unique slots; strict", 
     { ...paper, extra: 1 },
   ])
     assert.equal(paperFieldsSchema.safeParse(bad).success, false);
+});
+
+// ---- 35.3 staff stages ----
+
+const BUILT_IN = [
+  "consultation",
+  "documents",
+  "application",
+  "visa",
+  "arrival",
+  "study",
+].map((key) => ({ key, custom: null }));
+const language = {
+  key: "stage-language-course",
+  custom: { title: text("Language course"), icon: "book-open" as const },
+};
+const withStages = (stages: unknown[]) => ({ ...sampleTree(), stages });
+
+test("stages: absent = the six built-ins in enum order; a list with staff stages parses", () => {
+  assert.deepEqual(stagesOf(sampleTree()), BUILT_IN);
+  const tree = templateTreeSchema.parse(
+    withStages([...BUILT_IN.slice(0, 2), language, ...BUILT_IN.slice(2)]),
+  );
+  assert.deepEqual(
+    stagesOf(tree).map((s) => s.key),
+    [
+      "consultation",
+      "documents",
+      "stage-language-course",
+      "application",
+      "visa",
+      "arrival",
+      "study",
+    ],
+  );
+  // A task may sit in a staff stage; the built-ins may be reordered (Publish guards that).
+  tree.tasks[0].stage = "stage-language-course";
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+  const reordered = withStages([
+    BUILT_IN[0],
+    BUILT_IN[2],
+    BUILT_IN[1],
+    ...BUILT_IN.slice(3),
+  ]);
+  assert.equal(templateTreeSchema.safeParse(reordered).success, true);
+  assert.equal(taskPerItem("documents"), true);
+  assert.equal(taskPerItem("stage-language-course"), true);
+  assert.equal(taskPerItem("visa"), false);
+});
+
+test("stages refinements: built-ins present with custom null, staff keys have custom, unique, consultation first, tasks in the list, at most 12", () => {
+  const bad = (stages: unknown[], change?: (tree: TemplateTree) => void) => {
+    const tree = withStages(stages) as TemplateTree;
+    change?.(tree);
+    assert.equal(
+      templateTreeSchema.safeParse(tree).success,
+      false,
+      JSON.stringify(stages).slice(0, 80),
+    );
+  };
+  bad(BUILT_IN.slice(0, 5)); // a built-in missing
+  bad([...BUILT_IN.slice(0, 5), { key: "study", custom: language.custom }]);
+  bad([...BUILT_IN, { key: "stage-x", custom: null }]);
+  bad([...BUILT_IN, { key: "other", custom: language.custom }]);
+  bad([...BUILT_IN, language, language]);
+  bad([BUILT_IN[1], BUILT_IN[0], ...BUILT_IN.slice(2)]);
+  bad([...BUILT_IN, language], (tree) => {
+    tree.tasks[0].stage = "stage-gone";
+  });
+  bad([...BUILT_IN], (tree) => {
+    tree.tasks[0].stage = "stage-language-course";
+  });
+  // Without a list only the built-ins exist.
+  rejects((t) => (t.tasks[0].stage = "stage-language-course"));
+  const many = Array.from({ length: 6 }, (_, i) => ({
+    ...language,
+    key: `stage-s${i}`,
+  }));
+  assert.equal(
+    templateTreeSchema.safeParse(withStages([...BUILT_IN, ...many])).success,
+    true,
+  );
+  bad([...BUILT_IN, ...many, { ...language, key: "stage-s6" }]);
+  bad([
+    ...BUILT_IN,
+    { ...language, custom: { ...language.custom, icon: "rocket" } },
+  ]);
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  stagesOf,
   templateTreeSchema,
   type AddItemInput,
   type TemplateTree,
@@ -275,4 +276,621 @@ test("addItem sets its conditions; addSubItem in Documents copies the item's con
     tree.tasks[1].steps.find((s) => s.key === child.id)?.applicability,
     [],
   );
+});
+
+// ---- 35.2 drag: moveNode toIndex, moveToStage ----
+
+test("moveNode toIndex: drops the item at that position among its own siblings; out of range is INVALID", () => {
+  const tree = sampleTree();
+  for (const en of ["One", "Two", "Three"])
+    edits.addItem(tree, item({ title: text(en) }));
+  const documents = () =>
+    tree.tasks
+      .filter((t) => t.stage === "documents")
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((t) => t.key);
+  assert.deepEqual(documents(), ["passport-copy", "one", "two", "three"]);
+  assert.deepEqual(
+    edits.moveNode(tree, { target: { taskKey: "three" }, toIndex: 1 }),
+    {},
+  );
+  assert.deepEqual(documents(), ["passport-copy", "three", "one", "two"]);
+  assert.deepEqual(
+    edits.moveNode(tree, { target: { taskKey: "passport-copy" }, toIndex: 3 }),
+    {},
+  );
+  assert.deepEqual(documents(), ["three", "one", "two", "passport-copy"]);
+  assert.equal(
+    edits.moveNode(tree, { target: { taskKey: "one" }, toIndex: 4 }),
+    "INVALID",
+  );
+  // Sub-items: within their own item only.
+  edits.addItem(tree, item({ stage: "application", title: text("Portfolio") }));
+  edits.addSubItem(tree, sub("portfolio", "Second"));
+  edits.addSubItem(tree, sub("portfolio", "First"));
+  assert.deepEqual(
+    edits.moveNode(tree, {
+      target: { taskKey: "university-application", stepKey: "first" },
+      toIndex: 0,
+    }),
+    {},
+  );
+  const children = tree.tasks[1].steps
+    .filter((s) => s.parentKey === "portfolio")
+    .sort((x, y) => x.sortOrder - y.sortOrder)
+    .map((s) => s.key);
+  assert.deepEqual(children, ["first", "second"]);
+  assert.equal(
+    edits.moveNode(tree, {
+      target: { taskKey: "university-application", stepKey: "first" },
+      toIndex: 2,
+    }),
+    "INVALID",
+  );
+});
+
+/** The sample plus a protected Visa task, so there are two step stages. */
+function withVisa() {
+  const tree = sampleTree();
+  tree.tasks.push({
+    ...structuredClone(tree.tasks[1]),
+    key: "visa-application",
+    stage: "visa",
+    prerequisites: [],
+    steps: [
+      {
+        ...structuredClone(tree.tasks[1].steps[1]),
+        key: "visa-number",
+        parentKey: null,
+        sortOrder: 4,
+        prerequisites: [],
+      },
+    ],
+  });
+  return templateTreeSchema.parse(tree);
+}
+const taskOf = (tree: TemplateTree, key: string) =>
+  tree.tasks.find((t) => t.key === key);
+const stepOf = (tree: TemplateTree, key: string) =>
+  tree.tasks.flatMap((t) => t.steps).find((s) => s.key === key);
+
+test("moveToStage Documents → step stage: the single item's step becomes the target task's last top-level step", () => {
+  const tree = withVisa();
+  const added = edits.addItem(
+    tree,
+    item({ title: text("Medical"), applies: [{ routeId: "d2" }] }),
+  );
+  assert.ok(typeof added === "object");
+  const stepKey = taskOf(tree, added.id)?.steps[0].key ?? "";
+  assert.deepEqual(
+    edits.moveToStage(tree, { target: { taskKey: added.id }, stage: "visa" }),
+    { id: stepKey },
+  );
+  assert.equal(taskOf(tree, added.id), undefined);
+  const visa = taskOf(tree, "visa-application");
+  const moved = visa?.steps.find((s) => s.key === stepKey);
+  assert.equal(moved?.parentKey, null);
+  assert.equal(moved?.sortOrder, 5);
+  assert.deepEqual(moved?.applicability, [{ routeId: "d2" }]);
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+});
+
+/** A staff item "portfolio" with two sub-items in the protected Application task. */
+function withPortfolio() {
+  const tree = withVisa();
+  edits.addItem(
+    tree,
+    item({
+      stage: "application",
+      title: text("Portfolio"),
+      applies: [{ routeId: "d2" }, { visaId: "D-4" }],
+    }),
+  );
+  edits.addSubItem(tree, sub("portfolio", "Draft"));
+  edits.addSubItem(tree, sub("portfolio", "Final"));
+  // Gaps and an order out of insertion order: the move renumbers.
+  const app = taskOf(tree, "university-application");
+  for (const s of app?.steps ?? [])
+    if (s.key === "draft") s.sortOrder = 7;
+    else if (s.key === "final") s.sortOrder = 3;
+  return tree;
+}
+
+test("moveToStage step stage → Documents: a single item becomes a task keyed from its English title; one with sub-items is CANT_MOVE", () => {
+  const tree = withPortfolio();
+  tree.tasks[0].sortOrder = 4;
+  const portfolio = {
+    taskKey: "university-application",
+    stepKey: "portfolio",
+  };
+  // Only single items cross between the two storage kinds (as when leaving Documents).
+  const before = JSON.stringify(tree);
+  assert.equal(
+    edits.moveToStage(tree, { target: portfolio, stage: "documents" }),
+    "CANT_MOVE",
+  );
+  assert.equal(JSON.stringify(tree), before);
+  const art = edits.addItem(
+    tree,
+    item({
+      stage: "application",
+      title: text("Art portfolio"),
+      applies: [{ routeId: "d2" }, { visaId: "D-4" }],
+    }),
+  );
+  assert.deepEqual(art, { id: "art-portfolio" });
+  const result = edits.moveToStage(
+    tree,
+    {
+      target: { taskKey: "university-application", stepKey: "art-portfolio" },
+      stage: "documents",
+    },
+    new Set(["art-portfolio-2"]),
+  );
+  // The slug is the step's own key, and "art-portfolio-2" was published before.
+  assert.deepEqual(result, { id: "art-portfolio-3" });
+  const task = taskOf(tree, "art-portfolio-3");
+  assert.equal(task?.stage, "documents");
+  assert.equal(task?.sortOrder, 5);
+  assert.deepEqual(task?.content.title, text("Art portfolio"));
+  assert.deepEqual(
+    task?.steps.map((s) => [s.key, s.parentKey, s.sortOrder, s.applicability]),
+    [["art-portfolio", null, 0, [{ routeId: "d2" }, { visaId: "D-4" }]]],
+  );
+  assert.equal(stepOf(tree, "art-portfolio") === task?.steps[0], true);
+  assert.equal(
+    taskOf(tree, "university-application")?.steps.some(
+      (s) => s.key === "art-portfolio",
+    ),
+    false,
+  );
+  // A retitled step: the key comes from the title, not the step key.
+  const renamed = withVisa();
+  edits.addItem(renamed, item({ stage: "visa", title: text("Medical") }));
+  stepOf(renamed, "medical")!.content.title = text("Health check");
+  assert.deepEqual(
+    edits.moveToStage(renamed, {
+      target: { taskKey: "visa-application", stepKey: "medical" },
+      stage: "documents",
+    }),
+    { id: "health-check" },
+  );
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+  assert.equal(templateTreeSchema.safeParse(renamed).success, true);
+});
+
+test("moveToStage between step stages: the step and its sub-items change task, keys and applies kept, sub-items 0..n-1", () => {
+  const tree = withPortfolio();
+  assert.deepEqual(
+    edits.moveToStage(tree, {
+      target: { taskKey: "university-application", stepKey: "portfolio" },
+      stage: "visa",
+    }),
+    { id: "portfolio" },
+  );
+  const visa = taskOf(tree, "visa-application");
+  assert.deepEqual(
+    visa?.steps.map((s) => [s.key, s.parentKey, s.sortOrder]),
+    [
+      ["visa-number", null, 4],
+      ["portfolio", null, 5],
+      ["final", "portfolio", 0],
+      ["draft", "portfolio", 1],
+    ],
+  );
+  assert.deepEqual(stepOf(tree, "portfolio")?.applicability, [
+    { routeId: "d2" },
+    { visaId: "D-4" },
+  ]);
+  assert.deepEqual(stepOf(tree, "final")?.applicability, []);
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+});
+
+test("moveToStage refusals: CANT_MOVE, PROTECTED (on the item, not its task), UNKNOWN_STAGE, REFERENCED, LAST_ITEM, NOT_FOUND", () => {
+  const tree = withPortfolio();
+  const portfolio = { taskKey: "university-application", stepKey: "portfolio" };
+  const move = (target: { taskKey: string; stepKey?: string }, stage: string) =>
+    edits.moveToStage(tree, { target, stage });
+  // A sub-item, elsewhere and in Documents.
+  assert.equal(
+    move({ taskKey: "university-application", stepKey: "draft" }, "visa"),
+    "CANT_MOVE",
+  );
+  const topik = edits.addItem(tree, item({ title: text("Topik prep") }));
+  assert.ok(typeof topik === "object");
+  edits.addSubItem(tree, sub(topik.id, "Second"));
+  const topikStep = taskOf(tree, topik.id)?.steps[0].key ?? "";
+  assert.equal(
+    move({ taskKey: topik.id, stepKey: topikStep }, "visa"),
+    "CANT_MOVE",
+  );
+  // A Documents item with sub-items doesn't leave Documents.
+  assert.equal(move({ taskKey: topik.id }, "visa"), "CANT_MOVE");
+  // Consultation is never a target; the own stage isn't either; a stage task isn't an item.
+  assert.equal(move(portfolio, "consultation"), "CANT_MOVE");
+  assert.equal(move(portfolio, "application"), "CANT_MOVE");
+  assert.equal(
+    move({ taskKey: "university-application" }, "visa"),
+    "CANT_MOVE",
+  );
+  assert.equal(move(portfolio, "stage-nope"), "UNKNOWN_STAGE");
+  // Protected: the item's key or a protected sub-item (a protected paper sits on a protected step); Documents too.
+  assert.equal(
+    move(
+      { taskKey: "university-application", stepKey: "application-submit" },
+      "visa",
+    ),
+    "PROTECTED",
+  );
+  assert.equal(move({ taskKey: "passport-copy" }, "visa"), "PROTECTED");
+  const locked = withPortfolio();
+  stepOf(locked, "draft")!.key = "self-introduction";
+  assert.equal(
+    edits.moveToStage(locked, { target: portfolio, stage: "visa" }),
+    "PROTECTED",
+  );
+  // NOT_FOUND: unknown item; a step stage without a task.
+  assert.equal(move({ taskKey: "nope" }, "visa"), "NOT_FOUND");
+  assert.equal(move(portfolio, "arrival"), "NOT_FOUND");
+
+  // REFERENCED: the Documents task key vanishes while a prerequisite names it.
+  const referenced = withVisa();
+  const medical = edits.addItem(referenced, item({ title: text("Medical") }));
+  assert.ok(typeof medical === "object");
+  taskOf(referenced, "visa-application")!.prerequisites.push({
+    key: medical.id,
+    state: "completed",
+  });
+  assert.equal(
+    edits.moveToStage(referenced, {
+      target: { taskKey: medical.id },
+      stage: "visa",
+    }),
+    "REFERENCED",
+  );
+  // LAST_ITEM: a step stage's task keeps one top-level step.
+  const last = withVisa();
+  const extra = edits.addItem(
+    last,
+    item({ stage: "visa", title: text("Extra") }),
+  );
+  assert.ok(typeof extra === "object");
+  taskOf(last, "visa-application")!.steps = taskOf(
+    last,
+    "visa-application",
+  )!.steps.filter((s) => s.key === extra.id);
+  assert.equal(
+    edits.moveToStage(last, {
+      target: { taskKey: "visa-application", stepKey: extra.id },
+      stage: "application",
+    }),
+    "LAST_ITEM",
+  );
+  assert.equal(
+    edits.moveToStage(last, {
+      target: { taskKey: "visa-application", stepKey: extra.id },
+      stage: "documents",
+    }),
+    "LAST_ITEM",
+  );
+});
+
+// ---- 35.3 staff stages store each item as its own task (like Documents) ----
+
+/** withVisa plus an empty staff stage "stage-language" after Documents. */
+function withStaffStage() {
+  const tree = withVisa();
+  tree.stages = [
+    "consultation",
+    "documents",
+    "stage-language",
+    "application",
+    "visa",
+    "arrival",
+    "study",
+  ].map((key) =>
+    key.startsWith("stage-")
+      ? { key, custom: { title: text("Language"), icon: "book-open" as const } }
+      : { key, custom: null },
+  );
+  return templateTreeSchema.parse(tree);
+}
+
+test("staff stage items behave like Documents items: a task each, sub-items are its steps, Applies-to on every top-level step", () => {
+  const tree = withStaffStage();
+  const added = edits.addItem(
+    tree,
+    item({
+      stage: "stage-language",
+      title: text("Korean class"),
+      applies: [{ routeId: "d2" }],
+    }),
+  );
+  assert.deepEqual(added, { id: "korean-class" });
+  const task = taskOf(tree, "korean-class");
+  assert.equal(task?.stage, "stage-language");
+  assert.equal(task?.steps.length, 1);
+  const subAdded = edits.addSubItem(tree, sub("korean-class", "Book"));
+  assert.ok(typeof subAdded === "object");
+  assert.deepEqual(stepOf(tree, subAdded.id)?.applicability, [
+    { routeId: "d2" },
+  ]);
+  assert.equal(stepOf(tree, subAdded.id)?.parentKey, null);
+  assert.deepEqual(
+    edits.setApplies(tree, {
+      target: { taskKey: "korean-class" },
+      applies: [],
+    }),
+    {},
+  );
+  assert.equal(
+    edits.setApplies(tree, {
+      target: { taskKey: "korean-class", stepKey: subAdded.id },
+      applies: [],
+    }),
+    "INVALID",
+  );
+  // Its last sub-item deletes the whole task (no LAST_ITEM: an empty staff stage has no tasks).
+  assert.deepEqual(
+    edits.deleteNode(tree, { taskKey: "korean-class", stepKey: subAdded.id }),
+    {},
+  );
+  assert.deepEqual(edits.deleteNode(tree, { taskKey: "korean-class" }), {});
+  assert.equal(taskOf(tree, "korean-class"), undefined);
+  assert.equal(
+    edits.addItem(tree, item({ stage: "stage-gone" })),
+    "UNKNOWN_STAGE",
+  );
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+});
+
+test("moveToStage with staff stages: Documents ↔ staff stage keeps the task; step stage → staff stage mints a task; unknown stage key", () => {
+  const tree = withStaffStage();
+  const medical = edits.addItem(tree, item({ title: text("Medical") }));
+  assert.ok(typeof medical === "object");
+  edits.addSubItem(tree, sub(medical.id, "Clinic"));
+  // Task-per-item to task-per-item: sub-items allowed, the task changes stage.
+  assert.deepEqual(
+    edits.moveToStage(tree, {
+      target: { taskKey: medical.id },
+      stage: "stage-language",
+    }),
+    { id: medical.id },
+  );
+  assert.equal(taskOf(tree, medical.id)?.stage, "stage-language");
+  assert.equal(taskOf(tree, medical.id)?.steps.length, 2);
+  // Sub-items can't leave a staff stage for a step stage either.
+  assert.equal(
+    edits.moveToStage(tree, { target: { taskKey: medical.id }, stage: "visa" }),
+    "CANT_MOVE",
+  );
+  const portfolio = withPortfolio();
+  portfolio.stages = withStaffStage().stages;
+  assert.equal(
+    edits.moveToStage(portfolio, {
+      target: { taskKey: "university-application", stepKey: "portfolio" },
+      stage: "stage-language",
+    }),
+    "CANT_MOVE",
+  );
+  edits.addItem(
+    portfolio,
+    item({ stage: "application", title: text("Essay") }),
+  );
+  assert.deepEqual(
+    edits.moveToStage(portfolio, {
+      target: { taskKey: "university-application", stepKey: "essay" },
+      stage: "stage-language",
+    }),
+    { id: "essay-2" },
+  );
+  assert.equal(taskOf(portfolio, "essay-2")?.stage, "stage-language");
+  assert.equal(
+    edits.moveToStage(tree, {
+      target: { taskKey: medical.id },
+      stage: "stage-other",
+    }),
+    "UNKNOWN_STAGE",
+  );
+  assert.equal(templateTreeSchema.safeParse(portfolio).success, true);
+});
+
+test("moveToStage (35.2 security): nothing leaves Consultation; a task with prerequisites or config doesn't leave a task-per-item stage for a step stage", () => {
+  const tree = withVisa();
+  tree.tasks.push({
+    ...structuredClone(tree.tasks[1]),
+    key: "consultation",
+    stage: "consultation",
+    prerequisites: [],
+    steps: [
+      {
+        ...structuredClone(tree.tasks[1].steps[1]),
+        key: "staff-call",
+        parentKey: null,
+        prerequisites: [],
+      },
+    ],
+  });
+  edits.addItem(tree, item({ stage: "consultation", title: text("Intro") }));
+  assert.equal(
+    edits.moveToStage(tree, {
+      target: { taskKey: "consultation", stepKey: "intro" },
+      stage: "documents",
+    }),
+    "CANT_MOVE",
+  );
+  const pre = edits.addItem(tree, item({ title: text("Pre") }));
+  assert.ok(typeof pre === "object");
+  taskOf(tree, pre.id)?.prerequisites.push({
+    key: "passport-copy",
+    state: "completed",
+  });
+  assert.equal(
+    edits.moveToStage(tree, { target: { taskKey: pre.id }, stage: "visa" }),
+    "CANT_MOVE",
+  );
+  const configured = edits.addItem(tree, item({ title: text("Long") }));
+  assert.ok(typeof configured === "object");
+  const task = taskOf(tree, configured.id);
+  assert.ok(task);
+  task.config = { duration: "long_term" };
+  assert.equal(
+    edits.moveToStage(tree, {
+      target: { taskKey: configured.id },
+      stage: "visa",
+    }),
+    "CANT_MOVE",
+  );
+});
+
+const keysOf = (tree: TemplateTree) => (tree.stages ?? []).map((s) => s.key);
+
+test("addStage: key stage-<slug> from English, unique in the list (-2), goes last, writes the full list on an old tree; TOO_MANY_STAGES", () => {
+  const tree = sampleTree();
+  assert.equal(tree.stages, undefined);
+  assert.deepEqual(
+    edits.addStage(tree, {
+      title: text("Language course!"),
+      icon: "book-open",
+    }),
+    { id: "stage-language-course" },
+  );
+  assert.deepEqual(keysOf(tree), [
+    "consultation",
+    "documents",
+    "application",
+    "visa",
+    "arrival",
+    "study",
+    "stage-language-course",
+  ]);
+  assert.deepEqual(stagesOf(tree).at(-1)?.custom, {
+    title: text("Language course!"),
+    icon: "book-open",
+  });
+  assert.deepEqual(
+    edits.addStage(tree, { title: text("language  COURSE"), icon: "plane" }),
+    { id: "stage-language-course-2" },
+  );
+  // Renamed, its old title can be added again (keys never change).
+  edits.updateStage(tree, {
+    stage: "stage-language-course",
+    title: text("Korean"),
+    icon: "plane",
+  });
+  assert.deepEqual(
+    edits.addStage(tree, { title: text("Language course"), icon: "plane" }),
+    { id: "stage-language-course-3" },
+  );
+  // A title with no a-z/0-9 still gets a key.
+  assert.deepEqual(
+    edits.addStage(tree, { title: { en: "ကျောင်း", mm: "" }, icon: "house" }),
+    {
+      id: "stage-item",
+    },
+  );
+  assert.deepEqual(
+    edits.addStage(tree, { title: { en: "ဘာသာ", mm: "" }, icon: "house" }),
+    { id: "stage-item-2" },
+  );
+  for (let i = 0; i < 1; i++)
+    assert.ok(
+      typeof edits.addStage(tree, { title: text(`S${i}`), icon: "house" }) ===
+        "object",
+    );
+  assert.equal(keysOf(tree).length, 12);
+  assert.equal(
+    edits.addStage(tree, { title: text("One more"), icon: "house" }),
+    "TOO_MANY_STAGES",
+  );
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+});
+
+test("updateStage: a staff stage's title and icon; built-ins are PROTECTED; UNKNOWN_STAGE", () => {
+  const tree = withStaffStage();
+  assert.deepEqual(
+    edits.updateStage(tree, {
+      stage: "stage-language",
+      title: text("Korean"),
+      icon: "calendar",
+    }),
+    {},
+  );
+  assert.deepEqual(tree.stages?.[2], {
+    key: "stage-language",
+    custom: { title: text("Korean"), icon: "calendar" },
+  });
+  assert.equal(
+    edits.updateStage(tree, { stage: "visa", title: text("X"), icon: "plane" }),
+    "PROTECTED",
+  );
+  assert.equal(
+    edits.updateStage(tree, {
+      stage: "stage-nope",
+      title: text("X"),
+      icon: "plane",
+    }),
+    "UNKNOWN_STAGE",
+  );
+});
+
+test("deleteStage: only an empty staff stage; STAGE_NOT_EMPTY, PROTECTED, UNKNOWN_STAGE", () => {
+  const tree = withStaffStage();
+  edits.addItem(tree, item({ stage: "stage-language", title: text("Class") }));
+  assert.equal(
+    edits.deleteStage(tree, { stage: "stage-language" }),
+    "STAGE_NOT_EMPTY",
+  );
+  assert.equal(edits.deleteStage(tree, { stage: "arrival" }), "PROTECTED");
+  assert.equal(
+    edits.deleteStage(tree, { stage: "stage-nope" }),
+    "UNKNOWN_STAGE",
+  );
+  edits.deleteNode(tree, { taskKey: "class" });
+  assert.deepEqual(edits.deleteStage(tree, { stage: "stage-language" }), {});
+  assert.equal(keysOf(tree).includes("stage-language"), false);
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+});
+
+test("moveStage: any stage but Consultation to toIndex 1..n-1; CONSULTATION_FIRST; past the end INVALID; old trees get the full list", () => {
+  const tree = withStaffStage();
+  assert.deepEqual(
+    edits.moveStage(tree, { stage: "stage-language", toIndex: 6 }),
+    {},
+  );
+  assert.deepEqual(keysOf(tree), [
+    "consultation",
+    "documents",
+    "application",
+    "visa",
+    "arrival",
+    "study",
+    "stage-language",
+  ]);
+  assert.deepEqual(edits.moveStage(tree, { stage: "visa", toIndex: 1 }), {});
+  assert.equal(keysOf(tree)[1], "visa");
+  assert.equal(
+    edits.moveStage(tree, { stage: "documents", toIndex: 0 }),
+    "CONSULTATION_FIRST",
+  );
+  assert.equal(
+    edits.moveStage(tree, { stage: "consultation", toIndex: 2 }),
+    "CONSULTATION_FIRST",
+  );
+  assert.equal(edits.moveStage(tree, { stage: "visa", toIndex: 7 }), "INVALID");
+  assert.equal(
+    edits.moveStage(tree, { stage: "stage-nope", toIndex: 2 }),
+    "UNKNOWN_STAGE",
+  );
+  const old = sampleTree();
+  assert.deepEqual(edits.moveStage(old, { stage: "study", toIndex: 1 }), {});
+  assert.deepEqual(keysOf(old), [
+    "consultation",
+    "study",
+    "documents",
+    "application",
+    "visa",
+    "arrival",
+  ]);
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
 });

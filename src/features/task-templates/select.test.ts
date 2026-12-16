@@ -5,8 +5,10 @@ import {
   itemApplicability,
   matches,
   selectForPlan,
+  stageApplicability,
   type Plan,
 } from "./select";
+import type { AppliesFilter } from "./schemas";
 import {
   templateTreeSchema,
   type Filter,
@@ -313,5 +315,36 @@ test("canAllMatch: a {} in a raw list meets anything", () => {
   assert.equal(
     canAllMatch([[{}], [{ routeId: "d2" }]], () => undefined),
     true,
+  );
+});
+
+// 35.1: a stage's "used in" line, from its items' resolved applies.
+const cond = (parts: Partial<AppliesFilter>): AppliesFilter => ({
+  route: null,
+  visa: null,
+  university: null,
+  program: null,
+  ...parts,
+});
+const gks = cond({ route: { id: "gks", found: true } });
+const d4 = cond({ route: { id: "d4", found: true } });
+const d4Visa = cond({ visa: { id: "D-4", code: "D-4", found: true } });
+
+test("stageApplicability: null when the stage has no items", () => {
+  assert.equal(stageApplicability([]), null);
+});
+
+test("stageApplicability: everyone ([]) when any item is for everyone", () => {
+  assert.deepEqual(stageApplicability([{ applies: [gks] }, { applies: [] }]), []);
+  assert.deepEqual(stageApplicability([{ applies: [gks] }, { applies: [cond({})] }]), []);
+});
+
+test("stageApplicability: else the union of the items' conditions without duplicates", () => {
+  assert.deepEqual(
+    stageApplicability([
+      { applies: [gks, d4Visa] },
+      { applies: [{ ...gks, route: { id: "gks", found: false } }, d4] },
+    ]),
+    [gks, d4Visa, d4],
   );
 });

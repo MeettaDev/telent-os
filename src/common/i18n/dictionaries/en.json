@@ -1351,18 +1351,23 @@
       "MISSING_REFERENCE": "{title} depends on a step that no longer exists ({key}).",
       "BAD_APPLIES": "{title}: {reason}",
       "mismatch": "The {ref} doesn’t match the others: {name}",
-      "KEY_REUSED": "The key of {title} was used before for something else. Delete it and add it again."
+      "KEY_REUSED": "The key of {title} was used before for something else. Delete it and add it again.",
+      "NEW_STAGE": "{title}: new stages need the app update",
+      "STAGE_ORDER": "Stage order: the app doesn't support a new order yet"
     },
     "changes": {
       "added": "Added",
       "changed": "Changed",
       "removed": "Removed",
+      "moved": "Moved to {stage}",
       "none": "No changes",
       "level": {
         "item": "Item",
         "subItem": "Sub-item",
-        "paper": "Paper"
-      }
+        "paper": "Paper",
+        "stage": "Stage"
+      },
+      "stageMoved": "Moved in the order"
     },
     "labels": {
       "taskTemplates": "Task templates",
@@ -1451,6 +1456,11 @@
         "TOO_LARGE": "The template is too large. Remove something before adding more.",
         "REFERENCED": "Another item depends on this, so it can’t be deleted.",
         "LAST_ITEM": "Each stage needs at least one item, so the last one can’t be deleted.",
+        "CANT_MOVE": "This item can't move to that stage.",
+        "UNKNOWN_STAGE": "That stage is no longer there. Reload the page.",
+        "TOO_MANY_STAGES": "A plan can have at most 12 stages.",
+        "STAGE_NOT_EMPTY": "Move the items out of this stage before deleting it.",
+        "CONSULTATION_FIRST": "Consultation always stays first.",
         "PUBLISH_BLOCKED": "Fix the problems before publishing.",
         "DRAFT_EXISTS": "A draft already exists. Open it instead.",
         "FAILED": "Could not save. Try again."
@@ -1477,7 +1487,10 @@
       "draftBadge": "Draft",
       "stages": {
         "title": "Stages",
-        "label": "Stages of the journey"
+        "label": "Stages of the journey",
+        "usedAll": "All students",
+        "usedNone": "No items",
+        "usedMore": "+{count}"
       },
       "items": {
         "title": "Items",
@@ -1528,6 +1541,7 @@
         "deleted": "Deleted from the draft.",
         "movedUp": "Moved up.",
         "movedDown": "Moved down.",
+        "movedToStage": "Moved to {stage}",
         "joined": "Someone else has a draft open. Review it and try again.",
         "appliesSaved": "Where it is used was saved.",
         "published": "Revision {revision} published.",
@@ -1554,7 +1568,10 @@
         "moveDown": "Move down",
         "delete": "Delete",
         "openDetails": "Open details",
-        "appliesAction": "Where is it used…"
+        "appliesAction": "Where is it used…",
+        "moveToStage": "Move to stage…",
+        "moveToStageHint": "Items with sub-items can't move to that stage",
+        "drag": "Drag {title}"
       },
       "delete": {
         "title": "Delete “{title}”?",
@@ -1596,6 +1613,54 @@
       "add": "Add",
       "adding": "Adding…",
       "close": "Close",
+      "errors": {
+        "required": "Required.",
+        "tooLong": "Too long."
+      }
+    },
+    "stages": {
+      "add": "Add stage",
+      "addTitle": "Add stage",
+      "editTitle": "Edit stage",
+      "addDescription": "A new stage at the end of the plan.",
+      "editDescription": "Change the name or icon of this stage.",
+      "titleField": "Title",
+      "english": "English",
+      "myanmar": "Myanmar",
+      "myanmarHint": "Leave Myanmar empty to show the English title.",
+      "icon": "Icon",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving\u2026",
+      "adding": "Adding\u2026",
+      "close": "Close",
+      "edit": "Edit stage",
+      "delete": "Delete stage",
+      "limit": "Up to {n} stages",
+      "deleteBlocked": "Move its items out first",
+      "locked": "Consultation is always first",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "drag": "Drag {title}",
+      "menu": "Actions for {title}",
+      "added": "Stage added to the draft.",
+      "updated": "Stage saved to the draft.",
+      "moved": "Stage moved.",
+      "deleteTitle": "Delete {title}?",
+      "deleteDescription": "This stage is empty. It is removed from the draft.",
+      "deleteConfirm": "Delete",
+      "deletePending": "Deleting\u2026",
+      "deleted": "Stage deleted from the draft.",
+      "icons": {
+        "book-open": "Book",
+        "briefcase": "Briefcase",
+        "graduation-cap": "Graduation cap",
+        "plane": "Plane",
+        "house": "House",
+        "file-text": "Document",
+        "calendar": "Calendar",
+        "heart-handshake": "Handshake"
+      },
       "errors": {
         "required": "Required.",
         "tooLong": "Too long."
@@ -1660,6 +1725,7 @@
         "show": "Show items",
         "noPlan": "A plan with nothing picked",
         "sheetTitle": "Sample plan",
+        "steps": "{count} steps",
         "fromDraft": "From the draft",
         "fromLive": "From the live revision",
         "loading": "Loading…",

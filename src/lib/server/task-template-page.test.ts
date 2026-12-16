@@ -748,3 +748,63 @@ test("page warnings: an inactive visa warns as inactive", async () => {
     },
   ]);
 });
+
+test("page (35.3): stages follow the tree's list; a staff stage carries its title and icon, its tasks are items like Documents", async () => {
+  const t = tree();
+  t.stages = [
+    { key: "consultation", custom: null },
+    { key: "stage-lang", custom: { title: text("Lang"), icon: "house" } },
+    ...["documents", "application", "visa", "arrival", "study"].map((key) => ({
+      key,
+      custom: null,
+    })),
+  ];
+  t.tasks.find((task) => task.key === "topik")!.stage = "stage-lang";
+  const draft = {
+    ...live,
+    revision: null,
+    tree: t,
+    publishedAt: null,
+    version: 5,
+  };
+  const page = await templates.getTemplatePage(reader([live, draft]));
+  assert.ok(page);
+  templatePageSchema.parse(page);
+  assert.deepEqual(
+    page.stages.map((s) => [
+      s.stage,
+      s.custom?.icon ?? null,
+      s.items.map((i) => i.id),
+    ]),
+    [
+      ["consultation", null, []],
+      ["stage-lang", "house", ["topik"]],
+      ["documents", null, ["passport-copy"]],
+      ["application", null, ["application-submit"]],
+      ["visa", null, []],
+      ["arrival", null, []],
+      ["study", null, []],
+    ],
+  );
+  assert.deepEqual(page.stages[1].custom?.title, text("Lang"));
+  assert.deepEqual(
+    page.stages[1].items[0].subItems.map((s) => s.id),
+    ["topik:register", "topik:take"],
+  );
+  // The sample-plan preview keeps the tree's stages too.
+  const preview = await templates.getPlanPreview(
+    { routeId: "care", visaId: "D-2-1", universityProgramId: "hanyang-ba" },
+    reader([live, draft], catalogRows),
+  );
+  assert.deepEqual(preview?.stages.map((s) => s.stage).slice(0, 3), [
+    "consultation",
+    "stage-lang",
+    "documents",
+  ]);
+  // An old tree (no stages) still gives the six built-ins with custom null.
+  const old = await templates.getTemplatePage(reader([live]));
+  assert.deepEqual(
+    old?.stages.map((s) => s.custom),
+    Array(6).fill(null),
+  );
+});

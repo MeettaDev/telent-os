@@ -8,6 +8,11 @@ import {
   deletePaperInputSchema,
   discardDraftInputSchema,
   moveNodeInputSchema,
+  moveToStageInputSchema,
+  addStageInputSchema,
+  deleteStageInputSchema,
+  moveStageInputSchema,
+  updateStageInputSchema,
   movePaperInputSchema,
   saveTextInputSchema,
   setAppliesInputSchema,
@@ -29,6 +34,12 @@ import {
   type DraftResult,
   type Filter,
   type MoveNodeInput,
+  type MoveToStageInput,
+  type MoveToStageResult,
+  type AddStageInput,
+  type DeleteStageInput,
+  type MoveStageInput,
+  type UpdateStageInput,
   type MovePaperInput,
   type NodeTarget,
   type SaveTextInput,
@@ -339,7 +350,56 @@ export function createTemplateDraftActions(deps: {
         moveNodeInputSchema,
         input,
         edits.moveNode,
-        (i) => `${node(i)} direction=${i.direction}`,
+        (i) =>
+          `${node(i)} ${"toIndex" in i ? `toIndex=${i.toIndex}` : `direction=${i.direction}`}`,
+      );
+    },
+    /** 35.2: an item to the end of another stage; `id` is its page id there. */
+    async moveToStage(input: MoveToStageInput): Promise<MoveToStageResult> {
+      return run(
+        "move_to_stage",
+        moveToStageInputSchema,
+        input,
+        async (tree, i) => edits.moveToStage(tree, i, await published()),
+        (i, r) => `${node(i)} stage=${i.stage} id=${r.id}`,
+      );
+    },
+    // ---- 35.3 staff stages ----
+    /** `id` is the new stage's key. */
+    async addStage(input: AddStageInput): Promise<AddNodeResult> {
+      return run(
+        "add_stage",
+        addStageInputSchema,
+        input,
+        edits.addStage,
+        (_i, r) => `stage=${r.id}`,
+      );
+    },
+    async updateStage(input: UpdateStageInput): Promise<DraftResult> {
+      return run(
+        "update_stage",
+        updateStageInputSchema,
+        input,
+        edits.updateStage,
+        (i) => `stage=${i.stage}`,
+      );
+    },
+    async deleteStage(input: DeleteStageInput): Promise<DraftResult> {
+      return run(
+        "delete_stage",
+        deleteStageInputSchema,
+        input,
+        edits.deleteStage,
+        (i) => `stage=${i.stage}`,
+      );
+    },
+    async moveStage(input: MoveStageInput): Promise<DraftResult> {
+      return run(
+        "move_stage",
+        moveStageInputSchema,
+        input,
+        edits.moveStage,
+        (i) => `stage=${i.stage} toIndex=${i.toIndex}`,
       );
     },
     async addPaper(input: AddPaperInput): Promise<AddPaperResult> {

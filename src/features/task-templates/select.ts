@@ -1,3 +1,4 @@
+import type { AppliesFilter } from "./schemas";
 import type { Filter, TemplateTree } from "./tree-schema";
 
 // The Applies-to rule (18 grill decision #4), client-safe: the draft preview uses it now and
@@ -80,6 +81,28 @@ export function itemApplicability(
   const lists = steps.map((s) => normalizeApplies(s.applicability));
   if (lists.some((list) => list.length === 0)) return [];
   return normalizeApplies(lists.flat());
+}
+
+const APPLIES_PARTS = ["route", "visa", "university", "program"] as const;
+const appliesKey = (f: AppliesFilter) =>
+  JSON.stringify(APPLIES_PARTS.map((part) => f[part]?.id ?? null));
+
+/**
+ * A stage's "used in" (35.1), over its items' resolved applies: null = no items; [] = everyone
+ * (an item for everyone); else every item's conditions once each, in first-seen order.
+ */
+export function stageApplicability(
+  items: readonly { applies: readonly AppliesFilter[] }[],
+): AppliesFilter[] | null {
+  if (items.length === 0) return null;
+  const all = items.map((i) => i.applies);
+  if (all.some((applies) => applies.length === 0)) return [];
+  const seen = new Map<string, AppliesFilter>();
+  for (const f of all.flat()) {
+    if (APPLIES_PARTS.every((part) => f[part] === null)) return [];
+    if (!seen.has(appliesKey(f))) seen.set(appliesKey(f), f);
+  }
+  return [...seen.values()];
 }
 
 /** Both conditions as one, or null when no student can meet both. */

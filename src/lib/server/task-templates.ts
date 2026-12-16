@@ -8,7 +8,6 @@ import {
 } from "@/features/task-templates/select";
 import {
   planPreviewQuerySchema,
-  stageSchema,
   type PlanPreview,
   type PageItem,
   type PageNode,
@@ -18,6 +17,8 @@ import {
 import {
   isProtected,
   isSingleItem,
+  stagesOf,
+  taskPerItem,
   templateTreeSchema,
   type Content,
   type TemplateTree,
@@ -137,7 +138,7 @@ async function loadTree(reader: PageReader) {
   };
 }
 
-/** Stage → Item → Sub-item. Documents items are tasks; elsewhere items are the stage's top-level steps. */
+/** Stage → Item → Sub-item, in the tree's stage order. Documents and staff stage items are tasks; elsewhere items are the stage's top-level steps. */
 export async function buildStages(
   reader: Pick<PageReader, "catalog">,
   tree: TemplateTree,
@@ -243,18 +244,18 @@ export async function buildStages(
     };
   };
 
-  return stageSchema.options.map((stage) => {
+  return stagesOf(tree).map(({ key: stage, custom }) => {
     const tasks = tree.tasks
       .filter((task) => task.stage === stage)
       .sort(bySortOrder);
     return {
       stage,
-      items:
-        stage === "documents"
-          ? tasks.map(documentsItem)
-          : tasks.flatMap((task) =>
-              stepsOf(task, null).map((step) => withChildren(task, step)),
-            ),
+      custom,
+      items: taskPerItem(stage)
+        ? tasks.map(documentsItem)
+        : tasks.flatMap((task) =>
+            stepsOf(task, null).map((step) => withChildren(task, step)),
+          ),
     };
   });
 }
@@ -332,6 +333,9 @@ export async function getPlanPreview(
       universityProgramId: universityProgramId ?? null,
     },
     warnings,
-    stages: await buildStages(reader, selectForPlan(loaded.tree, plan)),
+    stages: await buildStages(reader, {
+      ...selectForPlan(loaded.tree, plan),
+      stages: loaded.tree.stages,
+    }),
   };
 }
