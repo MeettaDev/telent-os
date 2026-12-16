@@ -2,6 +2,10 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Small fix: collapsed sidebar icons in one column
+
+- User's report: collapsed, every group after the first sat 8 px to the right of the first group and the footer. The group's divider (`mx-2 border-t`) inset the whole group; it is now a `::before` line inset 8 px on its own (`before:inset-x-2`, border colour set, since the base border colour doesn't reach pseudo-elements). Checked with agent-browser as UAT Admin: all 17 collapsed icons start at the same x, dividers 1 px light grey; expanded unchanged. Lint clean; `npm run build` passed on a clean copy of HEAD plus this change.
+
 ## 2026-12-16 — Small fix: more space between sidebar rows
 
 - User's ask ("add more gaps sidebar"). `AppSidebar.tsx`: 4 px between the rows of each group (`flex flex-col gap-1`, the group title's own bottom margin dropped so it keeps its spacing) and in the footer (Notifications, Settings, profile: `space-y-1`). Checked with agent-browser as UAT Admin at 1440×900, expanded and collapsed. At 900 px tall the list no longer fits by itself: Staffs now needs a short scroll inside the sidebar.

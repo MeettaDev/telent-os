@@ -185,7 +185,12 @@ function SidebarContent({
             key={group.title}
             role="group"
             aria-label={dictionary.sidebar.groups[group.title]}
-            className={cn("flex flex-col gap-1", index > 0 && "mt-5", index > 0 && collapsed && "mx-2 border-t pt-2.5")}
+            // Collapsed: the divider is inset on its own, so the icons stay in one column with the first group's and the footer's.
+            className={cn(
+              "flex flex-col gap-1",
+              index > 0 && "mt-5",
+              index > 0 && collapsed && "relative pt-2.5 before:absolute before:inset-x-2 before:top-0 before:border-t before:border-border",
+            )}
           >
             {!collapsed && (
               <p
