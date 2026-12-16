@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLocale } from "@/providers/locale-provider";
-import { IMAGE_TYPES, uploadImage } from "../image-upload";
+import { IMAGE_TYPES, uploadImage, uploadMessage } from "../image-upload";
 
 /** Cover or thumbnail: pick, resize in the browser, upload. A failure blocks only this field. */
 export function ContentCoverField({
@@ -26,7 +26,7 @@ export function ContentCoverField({
   invalid?: boolean;
   describedBy?: string;
 }) {
-  const t = useLocale().dictionary.content.cover;
+  const { cover: t, upload } = useLocale().dictionary.content;
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,13 +41,7 @@ export function ContentCoverField({
     setBusy(false);
     onBusyChange(false);
     if (!result.ok) {
-      setError(
-        result.reason === "type"
-          ? t.wrongType
-          : result.reason === "large"
-            ? t.tooLarge
-            : t.failed,
-      );
+      setError(uploadMessage(result.reason, upload));
       return;
     }
     setName(result.name);

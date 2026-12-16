@@ -1,10 +1,12 @@
 import "server-only";
 import { z } from "zod";
 import { deadlineStatus } from "@/features/content/deadline-status";
-import { publishProblems } from "@/features/content/publish-rules";
+import { consentOk, needsSource, publishProblems } from "@/features/content/publish-rules";
 import {
+  CHECKLIST_KEYS,
   CONTENT_CATEGORIES,
   CONTENT_CTAS,
+  CONTENT_EVENT_ACTIONS,
   CONTENT_GOALS,
   CONTENT_KINDS,
   CONTENT_LANGUAGES,
@@ -53,7 +55,7 @@ import {
   isForeignKeyViolation,
   isLockTimeout,
   isRaised,
-  isUniqueViolation,
+  prop,
 } from "./pg-errors";
 import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
 import { staffJson } from "./staff-json";
@@ -109,29 +111,26 @@ const listRow = z.object({
   sourceUrl: z.string().nullable(),
   applicationsOpenOn: dateText,
   deadlineOn: dateText,
-  studentShown: z.boolean(),
-  consentSigned: z.boolean(),
+  studentShown: z.string().nullable(),
+  consentSignedOn: dateText,
   version: z.number().int(),
 });
 
 /** The list's Trust column: the first that applies. */
-export function trustOf(row: z.output<typeof listRow>, today: string): ContentTrust {
-  const needsSource =
-    row.category === "scholarships" ||
-    row.category === "study_guide" ||
-    row.deadlineOn !== null ||
-    row.applicationsOpenOn !== null;
-  if (needsSource && row.sourceUrl === null) return { kind: "source_missing" };
-  if (row.studentShown && row.consentSigned) return { kind: "consent" };
+function trustOf(row: z.output<typeof listRow>, today: string): ContentTrust {
+  if (needsSource(row) && row.sourceUrl === null) return { kind: "source_missing" };
+  if (row.studentShown !== null && consentOk(row)) return { kind: "consent" };
   if (row.deadlineOn === null) return null;
   return deadlineStatus(row, today) === "closed" ? { kind: "closed" } : { kind: "deadline", date: row.deadlineOn };
 }
 
 /** One page of 20, newest update first; counts follow the search only; total follows the search, kind and status. */
+/** Read options: the runner (a rolled-back one in a probe), the public image base, and today in Yangon. */
+type ReadOptions = { run?: RunSql; imageBase?: string | null; today?: string };
+
 export async function listContent(
   query: ContentListQuery,
-  run: RunSql = runDb,
-  today: string = yangonToday(),
+  { run = runDb, today = yangonToday() }: ReadOptions = {},
 ): Promise<ContentList> {
   const where = searchWhere(query.q);
   const kind = sql`${kindWhere(query.kind)} AND ${statusWhere(query.status)}`;
@@ -162,7 +161,7 @@ export async function listContent(
                 WHERE cr.content_id = c.id ORDER BY 1) AS routes,
               c.show_for_goals AS goals, u.university_name::text AS "universityName", c.source_url AS "sourceUrl",
               c.applications_open_on::text AS "applicationsOpenOn", c.deadline_on::text AS "deadlineOn",
-              c.student_shown IS NOT NULL AS "studentShown", c.consent_signed_on IS NOT NULL AS "consentSigned",
+              c.student_shown AS "studentShown", c.consent_signed_on::text AS "consentSignedOn",
               c.version
             FROM content_items c JOIN users e ON e.id = c.updated_by
               LEFT JOIN universities u ON u.id = c.university_id
@@ -221,17 +220,16 @@ const detailRow = z.object({
   everPublished: z.boolean(),
 });
 
-const checklistShape = z.object({
-  consent: z.literal(true),
-  style: z.literal(true),
-  cta: z.literal(true),
-  facts: z.literal(true),
-  promises: z.literal(true),
-});
+const checklistShape = z.object(
+  Object.fromEntries(CHECKLIST_KEYS.map((key) => [key, z.literal(true)])) as Record<
+    (typeof CHECKLIST_KEYS)[number],
+    z.ZodLiteral<true>
+  >,
+);
 const eventRow = z.object({
   id: z.string(),
   actorId: z.number().int(),
-  action: z.enum(["created", "sent_to_review", "changes_requested", "published", "updated", "archived", "restored"]),
+  action: z.enum(CONTENT_EVENT_ACTIONS),
   actorName: z.string(),
   version: z.number().int(),
   comment: z.string().nullable(),
@@ -242,9 +240,7 @@ const eventRow = z.object({
 /** One item with its history (newest first); null for a bad or unknown id. */
 export async function getContent(
   id: string,
-  run: RunSql = runDb,
-  imageBase: string | null = null,
-  today: string = yangonToday(),
+  { run = runDb, imageBase = null, today = yangonToday() }: ReadOptions = {},
 ): Promise<ContentDetail | null> {
   if (!contentIdSchema.safeParse(id).success) return null;
   const [row] = z
@@ -400,16 +396,6 @@ async function replaceRoutes(run: RunSql, id: string, ids: string[]) {
       SELECT ${id}::bigint, route FROM unnest(${ids}::text[]) AS route ON CONFLICT DO NOTHING`);
 }
 
-const ACTIONS: Record<ContentEventAction, Sql> = {
-  created: sql`'created'`,
-  sent_to_review: sql`'sent_to_review'`,
-  changes_requested: sql`'changes_requested'`,
-  published: sql`'published'`,
-  updated: sql`'updated'`,
-  archived: sql`'archived'`,
-  restored: sql`'restored'`,
-};
-
 async function event(
   run: RunSql,
   input: {
@@ -423,7 +409,7 @@ async function event(
 ) {
   const checklist = input.checklist ? JSON.stringify(input.checklist) : null;
   await run(sql`INSERT INTO content_item_events (content_id, action, actor_id, version, checklist, comment)
-    VALUES (${input.id}::bigint, ${ACTIONS[input.action]}, ${input.userId}::int, ${input.version}::int,
+    VALUES (${input.id}::bigint, ${input.action}::text, ${input.userId}::int, ${input.version}::int,
       ${checklist}::jsonb, ${input.comment ?? null}::text)`);
 }
 
@@ -443,6 +429,14 @@ const kindLocked = (row: Locked, v: ContentFields | null) =>
   v !== null && row.everPublished && (row.kind === "post") !== (v.kind === "post")
     ? fail("INVALID", { kind: "kindLocked" })
     : null;
+
+/** A 23503 on content_items.university_id: the plain driver's constraint name or the Neon adapter's column. */
+function universityGone(error: unknown) {
+  const cause = prop(prop(prop(error, "meta"), "driverAdapterError"), "cause");
+  const constraint = prop(cause, "constraint");
+  const named = [prop(error, "constraint"), prop(constraint, "index"), prop(constraint, "fields")].flat();
+  return named.some((name) => typeof name === "string" && name.includes("university_id"));
+}
 
 /** Thrown (not returned) so the transaction rolls back work already done; mapped answers STALE. */
 class StaleWrite extends Error {}
@@ -499,10 +493,11 @@ export function createContentWriter(
     } catch (error) {
       if (error instanceof StaleWrite) return fail("STALE");
       const code = errorCodeToken(error);
-      // A university or route gone, a CHECK, a duplicate link: the input no longer fits.
-      if (isForeignKeyViolation(error) || isCheckViolation(error) || isUniqueViolation(error)) {
+      // A university or route gone, or a CHECK: the input no longer fits. (No unique key can be hit: create_key and
+      // route links are ON CONFLICT DO NOTHING.)
+      if (isForeignKeyViolation(error) || isCheckViolation(error)) {
         log(`content.refused code=${code}`);
-        return fail("INVALID");
+        return universityGone(error) ? fail("INVALID", { universityId: "invalid" }) : fail("INVALID");
       }
       // A trigger refusal (the state moved), a lock wait or a deadlock: nothing committed.
       if (isRaised(error) || isLockTimeout(error) || isDeadlock(error)) {
@@ -676,11 +671,11 @@ export const dbContentWriter: ContentWriter = createContentWriter(dbTransact);
 
 // ---------------------------------------------------------------- actions
 
-/** Field (or checklist) → content.errors key from a zod error on an action input. */
 /** A real field name (own key, never a prototype name such as "toString"). */
 export const isFieldKey = (key: unknown): key is ContentFieldKey =>
   typeof key === "string" && Object.hasOwn(contentFieldsSchema.shape, key);
 
+/** Field (or checklist, or comment) → content.errors key from a zod error on an action input. */
 function fieldErrors(error: z.ZodError): ContentFieldErrors | undefined {
   const out: ContentFieldErrors = {};
   for (const issue of error.issues) {
@@ -788,21 +783,21 @@ export function createContentActions(deps: {
     archiveContent: (input: ContentVersionInput) =>
       guarded("archive", idOf(input), async (userId) => {
         const parsed = contentVersionInputSchema.safeParse(input);
-        if (!parsed.success) return fail("INVALID");
+        if (!parsed.success) return invalid(parsed.error);
         return deps.writer.archive({ ...parsed.data, userId });
       }),
 
     restoreContent: (input: ContentVersionInput) =>
       guarded("restore", idOf(input), async (userId) => {
         const parsed = contentVersionInputSchema.safeParse(input);
-        if (!parsed.success) return fail("INVALID");
+        if (!parsed.success) return invalid(parsed.error);
         return deps.writer.restore({ ...parsed.data, userId });
       }),
 
     deleteContentDraft: (input: ContentVersionInput) =>
       guarded<ContentDeleteResult>("delete", idOf(input), async () => {
         const parsed = contentVersionInputSchema.safeParse(input);
-        if (!parsed.success) return fail("INVALID");
+        if (!parsed.success) return invalid(parsed.error);
         return deps.writer.remove(parsed.data);
       }),
   };

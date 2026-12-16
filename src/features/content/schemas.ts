@@ -21,7 +21,17 @@ export const CONTENT_GOALS = ["degree", "job", "scholar", "fast", "family"] as c
 export const CONTENT_CTAS = ["find_my_path", "scholarship_options", "learn_korean", "free_consultation"] as const;
 /** The five publish ticks (Q10), stored on the published event in this shape. */
 export const CHECKLIST_KEYS = ["consent", "style", "cta", "facts", "promises"] as const;
-export const MAX_ROUTES = 20;
+/** History actions; must match the SQL CHECK on content_item_events.action. */
+export const CONTENT_EVENT_ACTIONS = [
+  "created",
+  "sent_to_review",
+  "changes_requested",
+  "published",
+  "updated",
+  "archived",
+  "restored",
+] as const;
+const MAX_ROUTES = 20;
 export const CONTENT_PAGE_SIZE = 20;
 
 export type ContentKind = (typeof CONTENT_KINDS)[number];
@@ -30,6 +40,7 @@ export type ContentLanguage = (typeof CONTENT_LANGUAGES)[number];
 export type ContentCategory = (typeof CONTENT_CATEGORIES)[number];
 export type ContentGoal = (typeof CONTENT_GOALS)[number];
 export type ContentCta = (typeof CONTENT_CTAS)[number];
+export type ContentEventAction = (typeof CONTENT_EVENT_ACTIONS)[number];
 
 const VIDEO_HOSTS = /^https:\/\/((www|m|web|vt|vm)\.)?(youtube\.com|youtu\.be|facebook\.com|fb\.watch|tiktok\.com)\//i;
 const SOURCE_URL = /^https:\/\/[^\s/]+\.\S*$/i;
@@ -152,9 +163,9 @@ export const requestChangesInputSchema = z.object({
   id: contentIdSchema,
   version,
   comment: z
-    .string({ error: "required" })
+    .string({ error: "commentRequired" })
     .transform((v) => v.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ""))
-    .pipe(z.string().min(1, "required").max(1000, "tooLong")),
+    .pipe(z.string().min(1, "commentRequired").max(1000, "commentTooLong")),
 });
 
 export type ContentFieldsInput = z.input<typeof contentFieldsSchema>;
@@ -173,7 +184,6 @@ export const CONTENT_KIND_FILTERS = ["all", ...CONTENT_KINDS] as const;
 export type ContentKindFilter = (typeof CONTENT_KIND_FILTERS)[number];
 /** 30.2: the In review chip (?status=in_review). */
 export const CONTENT_STATUS_FILTERS = ["all", "in_review"] as const;
-export type ContentStatusFilter = (typeof CONTENT_STATUS_FILTERS)[number];
 /** The In review chip stands alone: with it, the kind falls back to all (server and URL agree). */
 export const contentListQuerySchema = z
   .object({

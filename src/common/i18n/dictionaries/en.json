@@ -109,8 +109,6 @@
       "title": "Review: {title}",
       "checklistTitle": "Before you publish",
       "commentPlaceholder": "Comment to the editor (shown with \"Request changes\")",
-      "commentRequired": "Write what to change before you request changes.",
-      "commentTooLong": "The comment can be up to 1000 characters.",
       "sendToReview": "Send to review",
       "sending": "Sending…",
       "requestChanges": "Request changes",
@@ -227,15 +225,17 @@
       "pickDate": "Pick a date",
       "clearDate": "Clear date"
     },
+    "upload": {
+      "failed": "Couldn't upload the image. Try again.",
+      "wrongType": "Choose a JPEG, PNG or WebP image.",
+      "tooLarge": "This image is too large. Choose one under 20 MB."
+    },
     "cover": {
       "empty": "No image yet",
       "current": "Current image",
       "upload": "Upload",
       "replace": "Replace",
-      "uploading": "Uploading…",
-      "failed": "Couldn't upload the image. Try again.",
-      "wrongType": "Choose a JPEG, PNG or WebP image.",
-      "tooLarge": "This image is too large. Choose one under 20 MB."
+      "uploading": "Uploading…"
     },
     "body": {
       "label": "Post body",
@@ -248,11 +248,7 @@
       "image": "Image",
       "linkAddress": "Link address",
       "linkApply": "Apply link",
-      "linkRemove": "Remove link",
-      "linkInvalid": "Links must start with https://",
-      "uploadFailed": "Couldn't upload the image. Try again.",
-      "wrongType": "Choose a JPEG, PNG or WebP image.",
-      "tooLarge": "This image is too large. Choose one under 20 MB."
+      "linkRemove": "Remove link"
     },
     "editor": {
       "createTitle": "Create content",
@@ -360,6 +356,9 @@
       "kindLocked": "A published item can't switch to or from a post.",
       "imageTooLarge": "This image is too large.",
       "imageHasExif": "This image carries location data. Upload a resized copy.",
+      "commentRequired": "Write what to change before you request changes.",
+      "commentTooLong": "The comment can be up to 1000 characters.",
+      "universityGone": "This university no longer exists. Pick another.",
       "coverRequired": "Add a cover image to publish.",
       "ctaRequired": "Choose a next-step button to publish.",
       "videoRequired": "Add a video link to publish.",

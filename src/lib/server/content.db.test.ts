@@ -142,12 +142,12 @@ test("the full life: create, save, publish, edit live, archive, restore; version
       ["created@1", "published@3", "updated@4", "archived@5", "restored@6"],
     );
     assert.deepEqual(history[1]?.checklist, checklist);
-    const detail = await m.content.getContent(id, run, "https://content.example.com");
+    const detail = await m.content.getContent(id, { run, imageBase: "https://content.example.com" });
     assert.equal(detail?.item.status, "draft");
     assert.equal(detail?.item.everPublished, true);
     assert.equal(detail?.item.canDelete, false);
     assert.equal(detail?.history[0]?.action, "restored");
-    const list = await m.content.listContent({ page: 1, q: "UAT 30 db test", kind: "video", status: "all" }, run);
+    const list = await m.content.listContent({ page: 1, q: "UAT 30 db test", kind: "video", status: "all" }, { run });
     assert.ok(list.items.some((i) => i.id === id));
   });
 });
@@ -265,7 +265,7 @@ test("30.2 review loop: send, request changes (note on the draft), send again, p
       fields: { sourceUrl: "sourceRequired" },
     });
     assert.deepEqual(await w.sendToReview({ id, version: 1, values: values({ title: "UAT 30 review", routeIds: [routeId] }), userId: staffId }), { ok: true, id, version: 2 });
-    let detail = await m.content.getContent(id, run);
+    let detail = await m.content.getContent(id, { run });
     assert.equal(detail?.item.status, "in_review");
     assert.equal(detail?.item.title, "UAT 30 review");
     assert.equal(detail?.review?.sentBy.id, staffId);
@@ -276,7 +276,7 @@ test("30.2 review loop: send, request changes (note on the draft), send again, p
     assert.deepEqual(await w.requestChanges({ id, version: 1, comment: "Fix", userId: staffId }), { ok: false, error: "STALE" });
     // The sender may request changes too.
     assert.deepEqual(await w.requestChanges({ id, version: 2, comment: "Add the scholarship page link.", userId: staffId }), { ok: true, id, version: 3 });
-    detail = await m.content.getContent(id, run);
+    detail = await m.content.getContent(id, { run });
     assert.equal(detail?.item.status, "draft");
     assert.equal(detail?.review, null);
     assert.equal(detail?.changesNote?.comment, "Add the scholarship page link.");
@@ -285,17 +285,17 @@ test("30.2 review loop: send, request changes (note on the draft), send again, p
     assert.deepEqual(await w.requestChanges({ id, version: 3, comment: "Again", userId: staffId }), { ok: false, error: "INVALID" });
     // A save clears the note (version moves on); then send again.
     assert.deepEqual(await w.save({ id, version: 3, values: values({ title: "UAT 30 review v2", routeIds: [routeId] }), userId: staffId }), { ok: true, id, version: 4 });
-    assert.equal((await m.content.getContent(id, run))?.changesNote, null);
+    assert.equal((await m.content.getContent(id, { run }))?.changesNote, null);
     assert.deepEqual(await w.sendToReview({ id, version: 4, values: values({ title: "UAT 30 review v2", routeIds: [routeId] }), userId: staffId }), { ok: true, id, version: 5 });
     // The In review chip count follows the search and matches the filtered rows.
-    const list = await m.content.listContent({ page: 1, q: "UAT 30 review v2", kind: "all", status: "in_review" }, run);
+    const list = await m.content.listContent({ page: 1, q: "UAT 30 review v2", kind: "all", status: "in_review" }, { run });
     assert.equal(list.counts.inReview, list.total);
     assert.ok(list.items.some((i) => i.id === id && i.status === "in_review"));
     // Publish from review: changed fields refused (frozen); stale refused; the stored row publishes as is.
     assert.deepEqual(await w.publish({ id, version: 5, values: values({ title: "UAT 30 changed" }), checklist, userId: staffId }), { ok: false, error: "INVALID" });
     assert.deepEqual(await w.publish({ id, version: 4, values: null, checklist, userId: staffId }), { ok: false, error: "STALE" });
     assert.deepEqual(await w.publish({ id, version: 5, values: null, checklist, userId: staffId }), { ok: true, id, version: 6 });
-    detail = await m.content.getContent(id, run);
+    detail = await m.content.getContent(id, { run });
     assert.equal(detail?.item.status, "published");
     assert.equal(detail?.item.title, "UAT 30 review v2");
     assert.deepEqual(detail?.item.routeIds, [routeId]);

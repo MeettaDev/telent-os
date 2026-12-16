@@ -3,6 +3,7 @@ import type {
   ContentCategory,
   ContentChecklist,
   ContentCta,
+  ContentEventAction,
   ContentFieldKey,
   ContentGoal,
   ContentKind,
@@ -90,14 +91,7 @@ export type ContentItem = {
   canDelete: boolean;
 };
 
-export type ContentEventAction =
-  | "created"
-  | "sent_to_review"
-  | "changes_requested"
-  | "published"
-  | "updated"
-  | "archived"
-  | "restored";
+export type { ContentEventAction };
 
 export type ContentEvent = {
   id: string;
@@ -110,7 +104,7 @@ export type ContentEvent = {
 };
 
 /** A staff member as the review page and the draft note show them. */
-export type ContentActor = { id: number; name: string };
+type ContentActor = { id: number; name: string };
 
 /** GET /api/content/[id]: history newest first. */
 export type ContentDetail = {
@@ -128,7 +122,7 @@ export type ContentOptions = {
   universities: { id: string; name: string }[];
 };
 
-export type ContentErrorCode = "UNAUTHORIZED" | "INVALID" | "NOT_READY" | "STALE" | "NOT_FOUND" | "FAILED";
+type ContentErrorCode = "UNAUTHORIZED" | "INVALID" | "NOT_READY" | "STALE" | "NOT_FOUND" | "FAILED";
 
 /** Field (or "checklist", or requestChanges' "comment") → content.errors key. INVALID: a field rule; NOT_READY: a publish rule. */
 export type ContentFieldErrors = Partial<Record<ContentFieldKey | "checklist" | "comment", string>>;

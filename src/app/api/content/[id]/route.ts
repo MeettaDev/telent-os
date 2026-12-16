@@ -6,6 +6,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   return contentItemResponse(id, {
     getStaff,
-    get: (itemId) => getContent(itemId, undefined, contentPublicUrl()),
+    get: (itemId) => getContent(itemId, { imageBase: contentPublicUrl() }),
   });
 }

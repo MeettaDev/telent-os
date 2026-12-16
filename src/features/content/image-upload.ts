@@ -1,4 +1,6 @@
+import type { Dictionary } from "@/common/i18n/dictionaries";
 import { uploadContentImage } from "./actions";
+import { signInAgain } from "./queries";
 
 // Browser side of 30.1 uploads (cover and body images): pick JPEG/PNG/WebP, resize to a JPEG with its long edge at
 // most 1600 px (EXIF rotation applied, metadata dropped), at most 2 MB, then the server action. Same resize as area 29.
@@ -39,6 +41,12 @@ async function toJpeg(file: File): Promise<File | null> {
   return blob && new File([blob], "image.jpg", { type: "image/jpeg" });
 }
 
+/** The message for a failed upload (content.upload in the dictionaries), shared by the cover and the post body. */
+export const uploadMessage = (
+  reason: Extract<ImageUploadResult, { ok: false }>["reason"],
+  t: Dictionary["content"]["upload"],
+) => (reason === "type" ? t.wrongType : reason === "large" ? t.tooLarge : t.failed);
+
 /** Never throws: a failed resize or upload comes back as a reason. */
 export async function uploadImage(file: File): Promise<ImageUploadResult> {
   if (!(IMAGE_TYPES as readonly string[]).includes(file.type))
@@ -50,7 +58,17 @@ export async function uploadImage(file: File): Promise<ImageUploadResult> {
     const form = new FormData();
     form.set("file", jpeg);
     const result = await uploadContentImage(form);
-    if (!result.ok) return { ok: false, reason: "failed" };
+    if (!result.ok) {
+      if (result.error === "UNAUTHORIZED") {
+        signInAgain();
+        return { ok: false, reason: "failed" };
+      }
+      const why = result.fields?.coverKey;
+      if (why === "imageTooLarge") return { ok: false, reason: "large" };
+      if (why === "imageInvalid" || why === "imageHasExif")
+        return { ok: false, reason: "type" };
+      return { ok: false, reason: "failed" };
+    }
     return { ok: true, key: result.key, url: result.url, name: file.name };
   } catch {
     return { ok: false, reason: "failed" };

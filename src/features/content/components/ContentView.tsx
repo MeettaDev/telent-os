@@ -15,12 +15,15 @@ import { useLocale } from "@/providers/locale-provider";
 import { formatDate, formatTimestamp } from "@/features/universities/format";
 import { contentHref, parseContentParams } from "../list-params";
 import { useContentList } from "../queries";
-import type { ContentKindFilter, ContentListQuery } from "../schemas";
+import {
+  CONTENT_KIND_FILTERS,
+  type ContentKindFilter,
+  type ContentListQuery,
+} from "../schemas";
 import type { ContentListItem } from "../types";
 import { ContentKindChips } from "./ContentKindChips";
 import { ContentTable, type ContentTableRow } from "./ContentTable";
 
-const FILTERS = ["all", "video", "short", "post"] as const satisfies readonly ContentKindFilter[];
 type ChipKey = ContentKindFilter | "in_review";
 
 export function ContentView() {
@@ -116,7 +119,7 @@ export function ContentView() {
   };
 
   const chips: { key: ChipKey; label: string; count: number | undefined }[] = [
-    ...FILTERS.map((key) => ({
+    ...CONTENT_KIND_FILTERS.map((key) => ({
       key,
       label: t.filters[key],
       count: data?.counts[key],

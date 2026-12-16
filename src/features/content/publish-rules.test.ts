@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { publishProblems, type PublishFields } from "./publish-rules";
+import { consentOk, needsSource, publishProblems, type PublishFields } from "./publish-rules";
 
 const KEY = "content/0b6f5a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg";
 const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }] };
@@ -54,4 +54,19 @@ test("scholarships, study guides and dated items need the official source", () =
 test("a named student needs the consent date", () => {
   assert.deepEqual(publishProblems({ ...video, studentShown: "Ko Aung" }), { consentSignedOn: "consentRequired" });
   assert.deepEqual(publishProblems({ ...video, studentShown: "Ko Aung", consentSignedOn: "2026-12-01" }), {});
+});
+
+test("needsSource: scholarships, study guide, or any date set", () => {
+  const plain = { category: "student_stories", applicationsOpenOn: null, deadlineOn: null } as const;
+  assert.equal(needsSource(plain), false);
+  assert.equal(needsSource({ ...plain, category: "scholarships" }), true);
+  assert.equal(needsSource({ ...plain, category: "study_guide" }), true);
+  assert.equal(needsSource({ ...plain, deadlineOn: "2027-03-01" }), true);
+  assert.equal(needsSource({ ...plain, applicationsOpenOn: "2027-01-01" }), true);
+});
+
+test("consentOk: no student shown, or a student with a signed consent date", () => {
+  assert.equal(consentOk({ studentShown: null, consentSignedOn: null }), true);
+  assert.equal(consentOk({ studentShown: "Ko Aung", consentSignedOn: null }), false);
+  assert.equal(consentOk({ studentShown: "Ko Aung", consentSignedOn: "2026-12-01" }), true);
 });

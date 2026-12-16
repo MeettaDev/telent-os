@@ -9,7 +9,7 @@ import FileHandler from "@tiptap/extension-file-handler";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLocale } from "@/providers/locale-provider";
-import { IMAGE_TYPES, uploadImage } from "../image-upload";
+import { IMAGE_TYPES, uploadImage, uploadMessage } from "../image-upload";
 import {
   contentEditorFrameClass,
   contentProseClass,
@@ -37,7 +37,7 @@ export function ContentBodyEditor({
   invalid?: boolean;
   describedBy?: string;
 }) {
-  const t = useLocale().dictionary.content.body;
+  const { body: t, upload, errors } = useLocale().dictionary.content;
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [href, setHref] = useState("https://");
@@ -107,13 +107,7 @@ export function ContentBodyEditor({
     const result = await uploadImage(picked);
     setRunning((n) => n - 1);
     if (!result.ok) {
-      setUploadError(
-        result.reason === "type"
-          ? t.wrongType
-          : result.reason === "large"
-            ? t.tooLarge
-            : t.uploadFailed,
-      );
+      setUploadError(uploadMessage(result.reason, upload));
       return;
     }
     if (current.isDestroyed) return;
@@ -242,7 +236,7 @@ export function ContentBodyEditor({
             )}
             {linkError && (
               <p role="alert" className="w-full text-xs text-destructive">
-                {t.linkInvalid}
+                {errors.linkNotHttps}
               </p>
             )}
           </div>

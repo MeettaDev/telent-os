@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
@@ -30,7 +29,11 @@ import {
   sendToReview,
 } from "../actions";
 import { deadlineStatus } from "../deadline-status";
-import { publishProblems } from "../publish-rules";
+import {
+  consentOk as consentOkRule,
+  needsSource as needsSourceRule,
+  publishProblems,
+} from "../publish-rules";
 import {
   contentKeys,
   ContentNotFoundError,
@@ -41,34 +44,30 @@ import {
 import {
   CONTENT_KINDS,
   contentFieldsSchema,
+  requestChangesInputSchema,
   type ContentChecklist,
   type ContentFieldKey,
   type ContentFields,
   type ContentFieldsInput,
   type ContentKind,
 } from "../schemas";
-import type {
-  ContentDeleteResult,
-  ContentDetail,
-  ContentFailure,
-  ContentItem,
-  ContentWriteResult,
-} from "../types";
+import type { ContentDetail, ContentFieldErrors, ContentItem, ContentWriteResult } from "../types";
 import { BasicsSection } from "./editor/BasicsSection";
 import { BodySection } from "./editor/BodySection";
 import { ConsentSection } from "./editor/ConsentSection";
 import { TopicSection } from "./editor/TopicSection";
 import { TrustSection } from "./editor/TrustSection";
 import { WhereSection } from "./editor/WhereSection";
-import {
-  ContentActionBar,
-} from "./ContentFormSection";
+import { ContentEditorActions } from "./ContentEditorActions";
+import { EditorBanner } from "./EditorBanner";
+import { useContentWrite } from "./useContentWrite";
+import { useLeaveGuard } from "./useLeaveGuard";
 import { ContentHistory } from "./ContentHistory";
 import { ContentKindChips } from "./ContentKindChips";
 import { ContentStatusBadge } from "./ContentStatusBadge";
 import { ContentChangesNote } from "./ContentChangesNote";
 import { ContentReviewHeader } from "./ContentReviewHeader";
-import { ContentReviewPanel, REVIEW_CHECKLIST_ID } from "./ContentReviewPanel";
+import { ContentReviewPanel } from "./ContentReviewPanel";
 import {
   checklistReady,
   FULL_CHECKLIST,
@@ -77,16 +76,11 @@ import {
 } from "./PublishChecklist";
 import { PublishDialog } from "./PublishDialog";
 
-type Pending =
-  | "save"
-  | "publish"
-  | "review"
-  | "changes"
-  | "archive"
-  | "restore"
-  | "delete"
-  | null;
-type Banner = "stale" | "failed" | "status" | "kindLocked" | null;
+/** The "Back to Content" link, in the page language. */
+const useBack = () => ({
+  href: "/content",
+  label: useLocale().dictionary.sidebar.content,
+});
 
 /** /content/new (no id) and /content/[id]. */
 export function ContentEditor({ id }: { id?: string }) {
@@ -96,7 +90,7 @@ export function ContentEditor({ id }: { id?: string }) {
   const { data, error, refetch } = useContentItem(id);
   const [reloadKey, setReloadKey] = useState(0);
   const [gone, setGone] = useState(false);
-  const back = { href: "/content", label: dictionary.sidebar.content };
+  const back = useBack();
 
   // The item is only fetched for an existing one; "new" has no query.
   if (!id)
@@ -198,6 +192,7 @@ function EditorForm({
   const { dictionary } = useLocale();
   const t = dictionary.content;
   const f = t.fields;
+  const back = useBack();
   const router = useRouter();
   const queryClient = useQueryClient();
   const prefix = useId();
@@ -244,10 +239,6 @@ function EditorForm({
   // The version this form was opened on (a save moves it); a stale one stays refused until Reload.
   const [version, setVersion] = useState(item?.version ?? 0);
   const createKey = useRef(crypto.randomUUID());
-  const guard = useRef(false); // sync guard against a double click
-  const leaving = useRef(false);
-  const [pending, setPending] = useState<Pending>(null);
-  const [banner, setBanner] = useState<Banner>(null);
   const [uploads, setUploads] = useState({ cover: false, body: false });
   const setCoverBusy = useCallback(
     (busy: boolean) => setUploads((u) => ({ ...u, cover: busy })),
@@ -265,7 +256,6 @@ function EditorForm({
   const [publishSent, setPublishSent] = useState<ContentFieldsInput | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [leaveHref, setLeaveHref] = useState<string | null>(null);
   const [ticks, setTicks] = useState<ManualTicks>(NO_TICKS);
   const [comment, setComment] = useState("");
   const [commentError, setCommentError] = useState<string | undefined>();
@@ -284,58 +274,36 @@ function EditorForm({
   const student = useWatch({ control, name: "studentShown" });
   const consentOn = useWatch({ control, name: "consentSignedOn" });
   const post = kind === "post";
-  const needsSource =
-    category === "scholarships" ||
-    category === "study_guide" ||
-    !!opensOn ||
-    !!deadline;
-  const consentOk = !student?.trim() || !!consentOn;
   const dates = {
     applicationsOpenOn: opensOn || null,
     deadlineOn: deadline || null,
   };
+  const needsSource = needsSourceRule({ category, ...dates });
+  const consentOk = consentOkRule({
+    studentShown: student?.trim() || null,
+    consentSignedOn: consentOn || null,
+  });
   const siteStatus = deadlineStatus(dates, today);
 
-  // Leaving with unsaved changes (or a running upload) asks first.
-  const guardOn =
+  // Leaving with unsaved changes (or a running upload, or a typed review comment) asks first.
+  const { leaving, dialog: leaveDialog } = useLeaveGuard(
     ((isDirty || uploading) && !readOnly) ||
-    (inReview && comment.trim() !== "");
-  useEffect(() => {
-    if (!guardOn) return;
-    const before = (event: BeforeUnloadEvent) => {
-      if (!leaving.current) event.preventDefault();
-    };
-    const click = (event: MouseEvent) => {
-      if (leaving.current || event.defaultPrevented || event.button !== 0)
-        return;
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-        return;
-      const target = event.target instanceof Element ? event.target : null;
-      const link = target?.closest<HTMLAnchorElement>("a[href]");
-      if (!link || link.target === "_blank") return;
-      if (link.origin !== window.location.origin) return;
-      if (
-        link.pathname === window.location.pathname &&
-        link.search === window.location.search
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      setLeaveHref(link.pathname + link.search + link.hash);
-    };
-    window.addEventListener("beforeunload", before);
-    document.addEventListener("click", click, true);
-    return () => {
-      window.removeEventListener("beforeunload", before);
-      document.removeEventListener("click", click, true);
-    };
-  }, [guardOn]);
+      (inReview && comment.trim() !== ""),
+  );
+  const { pending, banner, setBanner, act } = useContentWrite({
+    onGone,
+    onFieldErrors: (fields) => showFieldErrors(fields),
+    onCommentError: (key) => setCommentError(errorText(key)),
+    onFailed: () => setPublishFields(null),
+  });
+  const errorText = (key: string) =>
+    (t.errors as Record<string, string>)[key] ?? t.errors.invalid;
 
   const message = (key: ContentFieldKey) => {
     const m = errors[key]?.message;
-    return m
-      ? ((t.errors as Record<string, string>)[m] ?? t.errors.invalid)
-      : undefined;
+    // A deleted university comes back as plain "invalid" on its own field.
+    if (m === "invalid" && key === "universityId") return t.errors.universityGone;
+    return m ? errorText(m) : undefined;
   };
   const aria = (key: ContentFieldKey) => ({
     id: prefix + key,
@@ -344,10 +312,10 @@ function EditorForm({
   });
 
   /** Server (or publish-rule) field messages become inline errors; the first one gets focus. */
-  function showFieldErrors(fields: Record<string, string | undefined>) {
-    const keys = Object.keys(fields).filter(
-      (k) => k !== "checklist" && fields[k],
-    ) as ContentFieldKey[];
+  function showFieldErrors(fields: ContentFieldErrors) {
+    const keys = (Object.keys(fields) as (keyof ContentFieldErrors)[]).filter(
+      (k): k is ContentFieldKey => k !== "checklist" && k !== "comment" && !!fields[k],
+    );
     keys.forEach((key) =>
       setError(key, { type: "server", message: fields[key] }),
     );
@@ -363,51 +331,6 @@ function EditorForm({
       }
       // setFocus does nothing without a registered ref: focus the control by id.
       document.getElementById(prefix + visible[0])?.focus();
-    }
-  }
-
-  function failed(result: ContentFailure) {
-    if (result.error === "UNAUTHORIZED") {
-      queryClient.clear();
-      window.location.replace(
-        `/login?next=${encodeURIComponent(window.location.pathname)}`,
-      );
-    } else if (result.fields?.comment) {
-      const key = result.fields.comment === "tooLong" ? "commentTooLong" : "commentRequired";
-      setCommentError(t.review[key]);
-    } else if (result.error === "STALE") setBanner("stale");
-    else if (result.error === "NOT_FOUND") onGone();
-    else if (
-      (result.error === "INVALID" || result.error === "NOT_READY") &&
-      result.fields
-    )
-      showFieldErrors(result.fields);
-    else if (result.error === "INVALID" || result.error === "NOT_READY")
-      setBanner("status");
-    else setBanner("failed");
-  }
-
-  async function act<R extends ContentWriteResult | ContentDeleteResult>(
-    kindOfAction: Exclude<Pending, null>,
-    call: () => Promise<R>,
-    onOk: (result: Extract<R, { ok: true }>) => Promise<void> | void,
-  ) {
-    if (guard.current) return;
-    guard.current = true;
-    setPending(kindOfAction);
-    setBanner(null);
-    try {
-      const result = await call().catch(
-        (): ContentFailure => ({ ok: false, error: "FAILED" }),
-      );
-      if (result.ok) await onOk(result as Extract<R, { ok: true }>);
-      else {
-        failed(result);
-        setPublishFields(null);
-      }
-    } finally {
-      guard.current = false;
-      setPending(null);
     }
   }
 
@@ -508,9 +431,10 @@ function EditorForm({
 
   function onRequestChanges() {
     if (!id) return;
-    const text = comment.trim();
-    if (!text) return setCommentError(t.review.commentRequired);
-    if (text.length > 1000) return setCommentError(t.review.commentTooLong);
+    const checked = requestChangesInputSchema.shape.comment.safeParse(comment);
+    if (!checked.success)
+      return setCommentError(errorText(checked.error.issues[0]?.message ?? "invalid"));
+    const text = checked.data;
     setCommentError(undefined);
     void act(
       "changes",
@@ -536,7 +460,7 @@ function EditorForm({
     );
   }
 
-  const run = (
+  const moveStatus = (
     which: "archive" | "restore",
     call: (input: { id: string; version: number }) => Promise<ContentWriteResult>,
     done: string,
@@ -614,93 +538,23 @@ function EditorForm({
       : f.onPublish;
 
   const actions = (
-    <ContentActionBar>
-      {inReview && (
-        <>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={onRequestChanges}
-          >
-            {pending === "changes" && (
-              <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-            )}
-            {pending === "changes" ? t.review.requesting : t.review.requestChanges}
-          </Button>
-          <Button
-            type="button"
-            aria-describedby={REVIEW_CHECKLIST_ID}
-            disabled={busy || !checklistReady(consentOk, ticks)}
-            onClick={onPublishFromReview}
-          >
-            {pending === "publish" && (
-              <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-            )}
-            {pending === "publish"
-              ? t.publishDialog.publishing
-              : t.buttons.publish}
-          </Button>
-        </>
-      )}
-      {!readOnly && (
-        <Button
-          type="button"
-          variant={status === "published" ? "default" : "outline"}
-          disabled={busy}
-          onClick={() => void saveDraftOrChanges()}
-        >
-          {pending === "save" && (
-            <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-          )}
-          {pending === "save"
-            ? t.buttons.saving
-            : status === "published"
-              ? t.buttons.saveChanges
-              : t.buttons.saveDraft}
-        </Button>
-      )}
-      {status === "draft" && !isNew && (
-        <>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void startSendToReview()}
-          >
-            {pending === "review" && (
-              <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-            )}
-            {pending === "review" ? t.review.sending : t.review.sendToReview}
-          </Button>
-          <Button type="button" disabled={busy} onClick={() => void startPublish()}>
-            {t.buttons.publish}
-          </Button>
-        </>
-      )}
-      {status === "published" && (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || isDirty}
-          onClick={() => setArchiveOpen(true)}
-        >
-          {t.buttons.archive}
-        </Button>
-      )}
-      {status === "archived" && (
-        <Button
-          type="button"
-          disabled={busy}
-          onClick={() => run("restore", restoreContent, t.messages.restored)}
-        >
-          {pending === "restore" && (
-            <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-          )}
-          {t.buttons.restore}
-        </Button>
-      )}
-    </ContentActionBar>
+    <ContentEditorActions
+      status={status}
+      isNew={isNew}
+      pending={pending}
+      busy={busy}
+      isDirty={isDirty}
+      canPublishFromReview={checklistReady(consentOk, ticks)}
+      on={{
+        save: () => void saveDraftOrChanges(),
+        sendToReview: () => void startSendToReview(),
+        publish: () => void startPublish(),
+        requestChanges: onRequestChanges,
+        publishFromReview: onPublishFromReview,
+        archive: () => setArchiveOpen(true),
+        restore: () => moveStatus("restore", restoreContent, t.messages.restored),
+      }}
+    />
   );
 
   return (
@@ -721,7 +575,7 @@ function EditorForm({
             )}
           </span>
         }
-        back={{ href: "/content", label: dictionary.sidebar.content }}
+        back={back}
         actions={actions}
       />
       <div className="space-y-5 px-4 pb-32 md:px-6 md:pb-10 xl:px-8">
@@ -736,34 +590,15 @@ function EditorForm({
             value={kind}
             onChange={(next) => !readOnly && !busy && requestKind(next)}
           />
-          {banner && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive-tint px-3 py-2 text-sm"
+          {banner && <EditorBanner banner={banner} onReload={() => void onReload()} />}
+          {inReview && item && (
+            <ContentReviewHeader
+              senderName={detail?.review?.sentBy.name}
+              sentAt={detail?.review?.sentAt}
+              kind={item.kind}
+              category={item.category}
+              language={item.language}
             >
-              <span className="min-w-0">
-                {banner === "stale"
-                  ? t.editor.stale
-                  : banner === "kindLocked"
-                    ? t.errors.kindLocked
-                    : banner === "status"
-                    ? t.editor.wrongStatus
-                    : t.editor.failed}
-              </span>
-              {banner !== "failed" && banner !== "kindLocked" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void onReload()}
-                >
-                  {t.editor.reload}
-                </Button>
-              )}
-            </div>
-          )}
-          {inReview && item && (() => {
-            const panel = (
               <ContentReviewPanel
                 consentOk={consentOk}
                 ticks={ticks}
@@ -776,19 +611,8 @@ function EditorForm({
                 commentError={commentError}
                 disabled={pending !== null}
               />
-            );
-            return (
-              <ContentReviewHeader
-                senderName={detail?.review?.sentBy.name}
-                sentAt={detail?.review?.sentAt}
-                kind={item.kind}
-                category={item.category}
-                language={item.language}
-              >
-                {panel}
-              </ContentReviewHeader>
-            );
-          })()}
+            </ContentReviewHeader>
+          )}
           {status === "draft" && detail?.changesNote && (
             <ContentChangesNote
               comment={detail.changesNote.comment}
@@ -889,7 +713,7 @@ function EditorForm({
         confirmLabel={t.buttons.archive}
         pendingLabel={t.buttons.archiving}
         isPending={pending === "archive"}
-        onConfirm={() => run("archive", archiveContent, t.messages.archived)}
+        onConfirm={() => moveStatus("archive", archiveContent, t.messages.archived)}
       />
       <ConfirmDialog
         open={deleteOpen}
@@ -919,20 +743,7 @@ function EditorForm({
         tone="default"
         onConfirm={() => switchTo && applyKind(switchTo)}
       />
-      <ConfirmDialog
-        open={leaveHref !== null}
-        onOpenChange={(open) => !open && setLeaveHref(null)}
-        title={t.leave.title}
-        description={t.leave.body}
-        cancelLabel={t.leave.stay}
-        confirmLabel={t.leave.leave}
-        onConfirm={() => {
-          leaving.current = true;
-          const href = leaveHref;
-          setLeaveHref(null);
-          if (href) router.push(href);
-        }}
-      />
+      {leaveDialog}
     </main>
   );
 }

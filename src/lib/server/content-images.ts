@@ -13,11 +13,11 @@ import { errorCodeToken } from "./pg-errors";
 
 export const CONTENT_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 const CACHE_CONTROL = "public, max-age=31536000, immutable";
-export const CONTENT_WRITE_TIMEOUT_MS = 30_000;
+const CONTENT_WRITE_TIMEOUT_MS = 30_000;
 
 type Env = Record<string, string | undefined>;
 
-export type Sniffed =
+type Sniffed =
   | { ok: true; ext: "jpg" | "webp"; contentType: "image/jpeg" | "image/webp" }
   | { ok: false; reason: "imageInvalid" | "imageHasExif" };
 

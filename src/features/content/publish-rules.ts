@@ -19,6 +19,14 @@ export type PublishFields = Pick<
   | "consentSignedOn"
 >;
 
+/** An official source link is required: Scholarships or Study guide, or either date set. */
+export const needsSource = (v: Pick<PublishFields, "category" | "applicationsOpenOn" | "deadlineOn">) =>
+  v.category === "scholarships" || v.category === "study_guide" || v.deadlineOn !== null || v.applicationsOpenOn !== null;
+
+/** No student shown, or a student shown with a signed consent date. */
+export const consentOk = (v: Pick<PublishFields, "studentShown" | "consentSignedOn">) =>
+  v.studentShown === null || v.consentSignedOn !== null;
+
 /** Field → content.errors key for each rule the item breaks; {} when it can be published. */
 export function publishProblems(item: PublishFields): Partial<Record<ContentFieldKey, string>> {
   const out: Partial<Record<ContentFieldKey, string>> = {};
@@ -27,12 +35,7 @@ export function publishProblems(item: PublishFields): Partial<Record<ContentFiel
   if (item.kind === "post") {
     if (item.body === null || tiptapIsEmpty(item.body)) out.body = "bodyRequired";
   } else if (item.videoUrl === null) out.videoUrl = "videoRequired";
-  const needsSource =
-    item.category === "scholarships" ||
-    item.category === "study_guide" ||
-    item.deadlineOn !== null ||
-    item.applicationsOpenOn !== null;
-  if (needsSource && item.sourceUrl === null) out.sourceUrl = "sourceRequired";
-  if (item.studentShown !== null && item.consentSignedOn === null) out.consentSignedOn = "consentRequired";
+  if (needsSource(item) && item.sourceUrl === null) out.sourceUrl = "sourceRequired";
+  if (!consentOk(item)) out.consentSignedOn = "consentRequired";
   return out;
 }

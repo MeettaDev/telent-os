@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Area 30 review fixes (Content)
+
+- Whole-area review (edge-cases): 0 blocking, 13 non-blocking; fixed except N7 (one transition table for the writer, logged). Publish rules `needsSource` / `consentOk` shared by the server, the list trust column and the editor; event actions and checklist keys from one list; comment errors and a deleted university map to field errors (`content.errors.commentRequired`, `commentTooLong`, `universityGone`); `getContent` / `listContent` take an options object; unused exports dropped.
+- Editor split (938 → 749 lines): `useLeaveGuard`, `useContentWrite`, `ContentEditorActions`, `EditorBanner`. Uploads keep the server's reason (`uploadMessage`, one `content.upload` string group) and an expired session goes to sign-in. The deadline-status test uses the same case table as the website (`meetta-landing/tests/content.test.mjs`).
+- Checks: content tests 78/78, content DB test 7/7 rolled back, typecheck, lint, build on a clean copy. Signed in: save, leave guard, send to review, request changes on item 7. Next: area 30 UAT (publish and uploads wait for the content bucket).
+
 ## 2026-12-16 — Small fix: sidebar in six titled groups
 
 - User: more categories, and every item in a titled group. Overview (Today, Inbox), Students (Students, Consultations, TOPIK calendar), Outreach (Announcements, Content), Catalog (Programs, Routes, Universities, Departments, Employers), Templates (Task templates, Guides, Templates), Team (Staffs); Myanmar titles reuse the existing Students, Templates, Catalog and Team words. To keep the 800 px fit (user's choice): titles lose their underline, rows are 28 px on mouse screens (touch keeps 44 px), Notifications and Settings match. Collapsed, groups are split by a line. `AppSidebar.tsx`, `NotificationBell.tsx`, `en.json`/`my.json` (`sidebar.groups`).

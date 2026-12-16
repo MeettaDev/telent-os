@@ -3,6 +3,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { contentHref } from "./list-params";
 import type { ContentListQuery } from "./schemas";
 import type { ContentDetail, ContentList, ContentOptions } from "./types";
 
@@ -26,7 +27,15 @@ export function invalidateContent(queryClient: QueryClient, id?: string) {
 }
 
 export class ContentNotFoundError extends Error {}
-export class ContentSessionError extends Error {}
+class ContentSessionError extends Error {}
+
+/** The session ended: forget what was cached and sign in again, coming back to this page. */
+export function signInAgain(queryClient?: QueryClient) {
+  queryClient?.clear();
+  window.location.replace(
+    `/login?next=${encodeURIComponent(window.location.pathname)}`,
+  );
+}
 
 // A missing item or an ended session will not change on retry.
 const retry = (count: number, error: Error) =>
@@ -53,11 +62,7 @@ const quiet = { ...live, refetchOnWindowFocus: false } as const;
 async function getJson<T>(queryClient: QueryClient, url: string): Promise<T> {
   const response = await fetch(url, { cache: "no-store" });
   if (response.status === 401) {
-    // The session ended: clear the cache and sign in again.
-    queryClient.clear();
-    window.location.replace(
-      `/login?next=${encodeURIComponent(window.location.pathname)}`,
-    );
+    signInAgain(queryClient);
     throw new ContentSessionError("Session ended");
   }
   if (response.status === 404) throw new ContentNotFoundError(url);
@@ -68,14 +73,10 @@ async function getJson<T>(queryClient: QueryClient, url: string): Promise<T> {
 /** GET /api/content, one page; a page not cached yet shows the skeleton. */
 export function useContentList(params: ContentListQuery) {
   const queryClient = useQueryClient();
-  const search = new URLSearchParams({ page: String(params.page) });
-  if (params.q) search.set("q", params.q);
-  if (params.kind !== "all") search.set("kind", params.kind);
-  if (params.status !== "all") search.set("status", params.status);
   return useQuery({
     ...live,
     queryKey: contentKeys.list(params),
-    queryFn: () => getJson<ContentList>(queryClient, `/api/content?${search}`),
+    queryFn: () => getJson<ContentList>(queryClient, contentHref("/api/content", params)),
   });
 }
 

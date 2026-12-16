@@ -153,7 +153,7 @@ test("create: one insert with the session user as creator, routes, a created eve
   assert.ok(insert?.values.includes(7));
   assert.equal(ran(/INSERT INTO content_item_routes/).length, 1);
   const [event] = ran(EVENT);
-  assert.match(event?.text ?? "", /'created'/);
+  assert.ok(event?.values.includes("created"));
   assert.deepEqual(logs, ["content.create actor=7 item=12 version=1"]);
 });
 
@@ -261,7 +261,7 @@ test("save a published item: an updated event with the new version", async () =>
   ];
   assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: true, id: "12", version: 4 });
   const [event] = ran(EVENT);
-  assert.match(event?.text ?? "", /'updated'/);
+  assert.ok(event?.values.includes("updated"));
   assert.ok(event?.values.includes(4));
 });
 
@@ -323,6 +323,41 @@ test("database refusals map to codes; the message never reaches the log", async 
     assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: false, error }, code);
     assert.ok(logs.every((l) => !/secret/.test(l)), logs.join());
   }
+  // A university gone: named on the field (plain driver constraint name, or the Neon adapter's column).
+  for (const error of [
+    Object.assign(new Error("secret"), { code: "23503", constraint: "content_items_university_id_fkey" }),
+    Object.assign(new Error("secret"), {
+      code: "P2010",
+      meta: {
+        driverAdapterError: {
+          cause: { originalCode: "23503", kind: "ForeignKeyConstraintViolation", constraint: { fields: ["university_id"] } },
+        },
+      },
+    }),
+  ]) {
+    rules = [
+      [LOCK, [locked()]],
+      [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+      [
+        UPDATE,
+        () => {
+          throw error;
+        },
+      ],
+    ];
+    assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), {
+      ok: false,
+      error: "INVALID",
+      fields: { universityId: "invalid" },
+    });
+  }
+  // No unique key can be hit by these writes (create_key and route links are ON CONFLICT DO NOTHING): FAILED.
+  rules = [
+    [LOCK, [locked()]],
+    [ROUTES_ACTIVE, [{ id: "gks_u" }]],
+    [UPDATE, pgError("23505")],
+  ];
+  assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: false, error: "FAILED" });
   logs = [];
   rules = [[LOCK, pgError("XX000")]];
   assert.deepEqual(await actions().saveContent({ id: "12", version: 3, fields }), { ok: false, error: "FAILED" });
@@ -345,7 +380,7 @@ test("publish a draft: fields saved and status published in one update, publishe
   assert.equal(ran(UPDATE).length, 1);
   assert.match(ran(UPDATE)[0]?.text ?? "", /status = 'published'/);
   const [event] = ran(EVENT);
-  assert.match(event?.text ?? "", /'published'/);
+  assert.ok(event?.values.includes("published"));
   assert.ok(event?.values.includes(JSON.stringify(checklist)));
   assert.ok(event?.values.includes(4));
 });
@@ -388,7 +423,7 @@ test("publish: a draft needs fields; from review fields are refused and the stor
   assert.equal(ran(/content_item_routes/).length, 0);
 });
 
-test("two publishes at once: the second is STALE; published or archived can't publish", async () => {
+test("publish with an old version: STALE; published or archived can't publish", async () => {
   rules = [[LOCK, [locked({ version: 4, status: "published" })]]];
   assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist, fields }), { ok: false, error: "STALE" });
   for (const status of ["published", "archived"]) {
@@ -406,7 +441,7 @@ test("archive a published item and restore it to a draft: version bump and event
   ];
   assert.deepEqual(await actions().archiveContent({ id: "12", version: 3 }), { ok: true, id: "12", version: 4 });
   assert.match(ran(UPDATE)[0]?.text ?? "", /status = 'archived'[\s\S]*version = version \+ 1/);
-  assert.match(ran(EVENT)[0]?.text ?? "", /'archived'/);
+  assert.ok(ran(EVENT)[0]?.values.includes("archived"));
   statements = [];
   rules = [
     [LOCK, [locked({ status: "archived", everPublished: true })]],
@@ -414,7 +449,7 @@ test("archive a published item and restore it to a draft: version bump and event
   ];
   assert.deepEqual(await actions().restoreContent({ id: "12", version: 3 }), { ok: true, id: "12", version: 5 });
   assert.match(ran(UPDATE)[0]?.text ?? "", /status = 'draft'/);
-  assert.match(ran(EVENT)[0]?.text ?? "", /'restored'/);
+  assert.ok(ran(EVENT)[0]?.values.includes("restored"));
 });
 
 test("archive and restore from the wrong status: INVALID; stale: STALE; gone: NOT_FOUND", async () => {
@@ -461,8 +496,8 @@ const listRow = {
   sourceUrl: "https://gks.go.kr",
   applicationsOpenOn: null,
   deadlineOn: "2027-03-01",
-  studentShown: false,
-  consentSigned: false,
+  studentShown: null,
+  consentSignedOn: null,
   version: 3,
 };
 
@@ -471,7 +506,7 @@ test("list: 20 per page newest first, counts follow the search not the chip, sea
     [/AS "inReview"/, [{ all: 3, video: 1, short: 1, post: 1, inReview: 0, total: 1 }]],
     [/ORDER BY c\.updated_at DESC, c\.id DESC/, [listRow]],
   ];
-  const page = await content.listContent({ page: 1, q: "50%_off", kind: "post", status: "all" }, run, "2026-12-15");
+  const page = await content.listContent({ page: 1, q: "50%_off", kind: "post", status: "all" }, { run, today: "2026-12-15" });
   assert.deepEqual(page, {
     total: 1,
     page: 1,
@@ -512,11 +547,13 @@ test("list trust: source missing, consent, deadline, closed, none", async () => 
       [/AS "inReview"/, [{ all: 1, video: 0, short: 0, post: 1, inReview: 0, total: 1 }]],
       [/ORDER BY/, [{ ...listRow, ...over }]],
     ];
-    return (await content.listContent({ page: 1, q: "", kind: "all", status: "all" }, run, "2026-12-15")).items[0]?.trust;
+    return (await content.listContent({ page: 1, q: "", kind: "all", status: "all" }, { run, today: "2026-12-15" })).items[0]?.trust;
   };
   assert.deepEqual(await trust({ sourceUrl: null }), { kind: "source_missing" });
   assert.deepEqual(await trust({ sourceUrl: null, category: "student_stories", deadlineOn: null }), null);
-  assert.deepEqual(await trust({ studentShown: true, consentSigned: true }), { kind: "consent" });
+  assert.deepEqual(await trust({ studentShown: "Ko Aung", consentSignedOn: "2026-12-01" }), { kind: "consent" });
+  // A student shown without consent is no consent mark.
+  assert.deepEqual(await trust({ studentShown: "Ko Aung", consentSignedOn: null }), { kind: "deadline", date: "2027-03-01" });
   assert.deepEqual(await trust({ deadlineOn: "2026-12-14" }), { kind: "closed" });
   assert.deepEqual(await trust({ deadlineOn: null, category: "study_guide" }), null);
 });
@@ -526,17 +563,17 @@ test("list: a page past the end shows the last page; nothing found skips the row
     [/AS "inReview"/, [{ all: 25, video: 25, short: 0, post: 0, inReview: 0, total: 25 }]],
     [/ORDER BY/, [listRow]],
   ];
-  const page = await content.listContent({ page: 9, q: "", kind: "all", status: "all" }, run, "2026-12-15");
+  const page = await content.listContent({ page: 9, q: "", kind: "all", status: "all" }, { run, today: "2026-12-15" });
   assert.equal(page.page, 2);
   assert.ok(statements[1]?.values.includes(20));
   statements = [];
   rules = [[/AS "inReview"/, [{ all: 0, video: 0, short: 0, post: 0, inReview: 0, total: 0 }]]];
-  assert.deepEqual((await content.listContent({ page: 1, q: "", kind: "all", status: "all" }, run, "2026-12-15")).items, []);
+  assert.deepEqual((await content.listContent({ page: 1, q: "", kind: "all", status: "all" }, { run, today: "2026-12-15" })).items, []);
   assert.equal(statements.length, 1);
 });
 
 test("detail: null for a bad id without SQL; cover URL from the public base; history newest first", async () => {
-  assert.equal(await content.getContent("abc", run, BASE, "2026-12-15"), null);
+  assert.equal(await content.getContent("abc", { run, imageBase: BASE, today: "2026-12-15" }), null);
   assert.equal(statements.length, 0);
   rules = [
     [
@@ -558,13 +595,13 @@ test("detail: null for a bad id without SQL; cover URL from the public base; his
       [{ id: "2", action: "created", actorId: 7, actorName: "A", version: 1, comment: null, checklist: null, createdAt: new Date("2026-12-15T01:00:00Z") }],
     ],
   ];
-  const detail = await content.getContent("12", run, BASE, "2026-12-15");
+  const detail = await content.getContent("12", { run, imageBase: BASE, today: "2026-12-15" });
   assert.equal(detail?.item.coverUrl, `${BASE}/${KEY}`);
   assert.equal(detail?.item.canDelete, true);
   assert.equal(detail?.item.deadlineStatus, "open");
   assert.equal(detail?.history[0]?.createdAt, "2026-12-15T01:00:00.000Z");
   assert.match(ran(/FROM content_item_events/)[0]?.text ?? "", /ORDER BY e\.id DESC/);
-  assert.equal((await content.getContent("12", run, null, "2026-12-15"))?.item.coverUrl, null);
+  assert.equal((await content.getContent("12", { run, imageBase: null, today: "2026-12-15" }))?.item.coverUrl, null);
 });
 
 test("options: active routes plus the item's linked ones; a bad item id is ignored", async () => {
@@ -605,7 +642,7 @@ test("send to review: the form saved and status in_review in one update, sent_to
   const routesAt = statements.findLastIndex((st) => /content_item_routes/.test(st.text) && !LINKED.test(st.text));
   assert.ok(routesAt >= 0 && routesAt < statements.findIndex((st) => UPDATE.test(st.text)));
   const [event] = ran(EVENT);
-  assert.match(event?.text ?? "", /'sent_to_review'/);
+  assert.ok(event?.values.includes("sent_to_review"));
   assert.ok(event?.values.includes(4));
   assert.ok(event?.values.includes(7));
   assert.ok(logs.includes("content.send_to_review actor=7 item=12 version=4"), logs.join());
@@ -664,7 +701,7 @@ test("request changes: in_review back to draft, content untouched, changes_reque
   assert.doesNotMatch(update, /title = /);
   assert.equal(ran(/content_item_routes/).length, 0);
   const [event] = ran(EVENT);
-  assert.match(event?.text ?? "", /'changes_requested'/);
+  assert.ok(event?.values.includes("changes_requested"));
   assert.ok(event?.values.includes("Add the source link."), JSON.stringify(event?.values));
   assert.ok(event?.values.includes(4));
   assert.ok(logs.includes("content.request_changes actor=7 item=12 version=4"), logs.join());
@@ -673,9 +710,9 @@ test("request changes: in_review back to draft, content untouched, changes_reque
 
 test("request changes: comment required 1-1000 after trimming; only from review; stale; gone", async () => {
   for (const [comment, key] of [
-    [" \n\t ", "required"],
-    ["", "required"],
-    ["x".repeat(1001), "tooLong"],
+    [" \n\t ", "commentRequired"],
+    ["", "commentRequired"],
+    ["x".repeat(1001), "commentTooLong"],
   ] as const) {
     assert.deepEqual(await actions().requestChanges({ id: "12", version: 3, comment }), {
       ok: false,
@@ -727,7 +764,7 @@ test("detail in review: review shows the latest sender; no changes note", async 
       ],
     ],
   ];
-  const detail = await content.getContent("12", run, BASE, "2026-12-15");
+  const detail = await content.getContent("12", { run, imageBase: BASE, today: "2026-12-15" });
   assert.deepEqual(detail?.review, { sentBy: { id: 8, name: "Hsu Wai" }, sentAt: "2026-12-15T05:00:00.000Z" });
   assert.equal(detail?.changesNote, null);
   // History keeps its 30.1 shape; the comment shows on changes_requested.
@@ -744,7 +781,7 @@ test("detail of a draft: the changes note shows while the version matches, and g
     [/FROM content_items c[\s\S]*WHERE c\.id = /, [detailOf({ status: "draft", version: 4 })]],
     [/FROM content_item_events/, history],
   ];
-  const detail = await content.getContent("12", run, BASE, "2026-12-15");
+  const detail = await content.getContent("12", { run, imageBase: BASE, today: "2026-12-15" });
   assert.deepEqual(detail?.changesNote, {
     comment: "Add a source",
     by: { id: 9, name: "Ko Ko" },
@@ -755,7 +792,7 @@ test("detail of a draft: the changes note shows while the version matches, and g
     [/FROM content_items c[\s\S]*WHERE c\.id = /, [detailOf({ status: "draft", version: 5 })]],
     [/FROM content_item_events/, history],
   ];
-  assert.equal((await content.getContent("12", run, BASE, "2026-12-15"))?.changesNote, null);
+  assert.equal((await content.getContent("12", { run, imageBase: BASE, today: "2026-12-15" }))?.changesNote, null);
 });
 
 test("list status=in_review: the rows and total follow it; counts still follow only the search", async () => {
@@ -771,7 +808,7 @@ test("list status=in_review: the rows and total follow it; counts still follow o
     [/AS "inReview"/, [{ all: 3, video: 2, short: 0, post: 1, inReview: 1, total: 1 }]],
     [/ORDER BY c\.updated_at DESC/, [{ ...listRow, status: "in_review" }]],
   ];
-  const page = await content.listContent({ page: 1, q: "gks", kind: "all", status: "in_review" }, run, "2026-12-15");
+  const page = await content.listContent({ page: 1, q: "gks", kind: "all", status: "in_review" }, { run, today: "2026-12-15" });
   assert.deepEqual(page.counts, { all: 3, video: 2, short: 0, post: 1, inReview: 1 });
   assert.equal(page.total, 1);
   const [counts, rows] = statements;
