@@ -36,7 +36,10 @@ export function ItemRowActions({ step, studentId }: { step: ChecklistStep; stude
   const [open, setOpen] = useState<Action>();
   const item = step.item;
   const actions = itemActions(step);
-  const reviewable = !!item?.latestAttempt;
+  // 36.1 Q7: an open step staff can upload on (`uploadable`, current or changes_requested) opens its review page with no attempt too.
+  const reviewable =
+    !!item?.latestAttempt ||
+    (step.uploadable === true && (step.status === "current" || step.status === "changes_requested"));
   if (!item || (actions.length === 0 && !reviewable)) return null;
   const title = localized(step.content.title, locale);
   const dialog = { studentId, stepId: step.id, title, item, onClose: () => setOpen(undefined) };

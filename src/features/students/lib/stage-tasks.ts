@@ -4,6 +4,7 @@ import type {
   WorkflowStatus,
 } from "../types/checklist";
 import type { JourneyStage } from "../types/list";
+import { reviewDocumentOfStep, taskRowDocuments } from "../review-documents";
 
 // The stage card on the student detail page (feature doc 02.5): one stage's checklist tasks,
 // grouped by who has to act. Pure, so it is tested without the UI.
@@ -78,6 +79,25 @@ export function taskGroup(task: ChecklistTask): TaskGroup {
 export const canRemind = (task: ChecklistTask): boolean =>
   taskGroup(task) === "todo" && task.latestAttempt === null;
 
+/** 36.1 Q7: the review pages staff can upload on from a task row (the others have their own card or step). */
+const uploadDocuments: readonly string[] = ["passport", "photo-x2", "application-form", "topik", "tb-test"];
+
+const openStatus = (status: WorkflowStatus) => status === "current" || status === "changes_requested";
+
+function findOpenUpload(steps: ChecklistStep[], rowDocs: readonly string[]): string | null {
+  for (const step of steps) {
+    const doc = openStatus(step.status) ? reviewDocumentOfStep(step.stepKey) : null;
+    if (doc && uploadDocuments.includes(doc) && rowDocs.includes(doc)) return doc;
+    const inner = findOpenUpload(step.steps, rowDocs);
+    if (inner) return inner;
+  }
+  return null;
+}
+
+/** 36.1 Q7: the review page of an in-scope upload step that is current or changes_requested (Open review shows with no attempt yet). */
+export const openUploadDocument = (task: ChecklistTask): string | null =>
+  findOpenUpload(task.steps, taskRowDocuments(task.taskKey));
+
 export type Action = "openReview" | "view" | "remind" | "skip" | "undoSkip";
 
 /** The action pills: Open review (latest attempt not approved), View (approved), Skip or Undo skip (28.1, long-term, not completed; beside a review pill), Remind (to do, not sent yet). */
@@ -85,6 +105,7 @@ export function actionsFor(task: ChecklistTask | undefined, readOnly: boolean): 
   const attempt = task?.latestAttempt ?? null;
   const pills: Action[] = [];
   if (attempt) pills.push(attempt.status === "approved" ? "view" : "openReview");
+  else if (task && openUploadDocument(task)) pills.push("openReview");
   // skip is null outside long-term tasks; staff-side, so a deactivated student gets none.
   if (task?.skip && task.status !== "completed" && !readOnly)
     pills.push(task.skip.skipped ? "undoSkip" : "skip");

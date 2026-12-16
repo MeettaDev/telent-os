@@ -222,6 +222,7 @@ test("checklist: content is mapped by name; the snapshot and extra keys never le
   ]);
   assert.deepEqual(Object.keys(raw.checklist.tasks[1].steps[0]).sort(), [
     "actor", "completedAt", "content", "dueAt", "id", "item", "kind", "opensOn", "papers", "status", "stepKey", "steps",
+    "uploadable",
   ]);
   assert.deepEqual(Object.keys(raw.checklist).sort(), [
     "assignedAt", "id", "planVersion", "program", "readOnly", "school", "tasks", "templateRevision", "view",
@@ -490,4 +491,30 @@ test("35.4 (edge-cases N5): the previous checklist shows no item data (records a
   const page = await body(await get("21", "http://x/api/students/21/checklist?view=previous"));
   assert.equal(page.checklist?.readOnly, true);
   assert.equal(page.checklist?.tasks[0]?.steps[0]?.item, null);
+});
+
+test("36.1 (edge-cases N-a): uploadable is staffUploadStep: a review upload yes, complete-on-send, paper scope and non-upload no", async () => {
+  tree = {
+    ...sampleTree,
+    tasks: [{ ...sampleTree.tasks[1], id: "t-items", task_key: "passport-copy" }],
+    steps: [
+      step({ id: "s-rev", task_id: "t-items", step_key: "uat36-review", kind: "upload", completion: "review", status: "current" }),
+      step({ id: "s-send", task_id: "t-items", step_key: "uat36-send", kind: "upload", completion: "submission", status: "current" }),
+      step({ id: "s-paper", task_id: "t-items", step_key: "uat36-paper", kind: "upload", completion: "review", review_scope: "paper", status: "current" }),
+      step({ id: "s-conf", task_id: "t-items", step_key: "uat36-confirm", kind: "confirmation", completion: "manual", status: "current" }),
+      step({ id: "s-pass", task_id: "t-items", step_key: "passport-copy:upload", kind: "upload", completion: "review", status: "current" }),
+      step({ id: "s-old", task_id: "t-items", step_key: "uat36-old", kind: "upload", status: "current" }),
+    ],
+    papers: [],
+    attempts: [],
+  };
+  const steps = (await body(await get())).checklist?.tasks[0]?.steps ?? [];
+  assert.deepEqual(steps.map((s) => [s.stepKey, s.uploadable]), [
+    ["uat36-review", true],
+    ["uat36-send", false],
+    ["uat36-paper", false],
+    ["uat36-confirm", false],
+    ["passport-copy:upload", true],
+    ["uat36-old", false],
+  ]);
 });

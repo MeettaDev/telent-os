@@ -10,6 +10,7 @@ import {
   canRemind,
   groupStageTasks,
   hasLongTermStep,
+  openUploadDocument,
   stageDueDates,
   taskGroup,
 } from "./stage-tasks";
@@ -281,5 +282,24 @@ describe("actionsFor (28.1 pills)", () => {
     assert.deepEqual(actionsFor(lt("current", false), true), []);
     assert.deepEqual(actionsFor(lt("current", true), true), []);
     assert.deepEqual(actionsFor(lt("submitted", true, attempt("submitted")), true), ["openReview"]); // Open review is not a write: read-only keeps it
+  });
+});
+
+describe("36.1 Q7: Open review with no attempt", () => {
+  const passport = (status: WorkflowStatus) =>
+    task("passport-copy", status, { steps: [step("passport-copy:upload", status)] });
+  it("an in-scope upload step that is current or changes_requested", () => {
+    assert.deepEqual(actionsFor(passport("current"), false), ["openReview", "remind"]);
+    assert.deepEqual(actionsFor(passport("changes_requested"), false), ["openReview", "remind"]);
+    assert.equal(openUploadDocument(passport("current")), "passport");
+  });
+  it("not locked, submitted or completed, nor a step outside the scope", () => {
+    for (const status of ["locked", "submitted", "completed"] as const)
+      assert.equal(openUploadDocument(passport(status)), null);
+    assert.equal(openUploadDocument(task("other", "current", { steps: [step("other:upload", "current")] })), null);
+  });
+  it("TOPIK: the upload step, found among its sub-steps", () => {
+    const topik = task("topik", "current", { steps: [step("topik:study", "completed", "task", [step("topik:upload", "current")])] });
+    assert.equal(openUploadDocument(topik), "topik");
   });
 });

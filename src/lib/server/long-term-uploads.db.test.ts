@@ -17,6 +17,8 @@ type Mods = {
   up: typeof import("./long-term-uploads");
   review: typeof import("./evidence-review");
   tx: typeof import("./evidence-review-tx");
+  steps: typeof import("./staff-upload-steps");
+  actions: typeof import("./evidence-review-actions");
   Prisma: typeof import("./generated/prisma/client").Prisma;
 };
 let m: Mods;
@@ -27,6 +29,8 @@ before(async () => {
     up: await import("./long-term-uploads"),
     review: await import("./evidence-review"),
     tx: await import("./evidence-review-tx"),
+    steps: await import("./staff-upload-steps"),
+    actions: await import("./evidence-review-actions"),
     Prisma: (await import("./generated/prisma/client")).Prisma,
   };
 });
@@ -352,4 +356,142 @@ test("inbox ask-for-a-file: an optional paper closed by a replacement review on 
     }),
     Rollback,
   );
+});
+
+// --- 36.1: staff upload from a review page (documentId) -------------------------------------------
+
+/** A student's attempt-scope send on `key` (as the mobile send writes it), step submitted. */
+async function attemptSend(c: Awaited<ReturnType<typeof setup>>, key: string) {
+  const s = await c.stepOf(key);
+  const [ins] = await c.run(c.sql`
+    INSERT INTO submission (task_id, task_step_id, attempt, acknowledgments, request_id, submitted_by)
+    SELECT ${s.taskId}::uuid, ${s.id}::uuid, COALESCE(MAX(attempt), 0) + 1, '[]'::jsonb, ${randomUUID()}::uuid, ${STUDENT}::int
+    FROM submission WHERE task_step_id = ${s.id}::uuid RETURNING id::text`);
+  const attemptId = z.object({ id: z.string() }).parse(ins).id;
+  const f = await c.file(key, STUDENT);
+  await c.run(c.sql`INSERT INTO submission_file (submission_id, task_id, journey_id, evidence_file_id, sort_order)
+    VALUES (${attemptId}::uuid, ${s.taskId}::uuid, ${c.journey.id}, ${f}::uuid, 0) RETURNING id`);
+  await c.run(c.sql`UPDATE task_steps SET status = 'submitted' WHERE id = ${s.id}::uuid RETURNING id`);
+  return attemptId;
+}
+
+const docUpload = async (c: Awaited<ReturnType<typeof setup>>, documentId: string, key: string, over: Record<string, unknown> = {}) => ({
+  studentId: STUDENT, documentId, expectedStepId: (await c.stepOf(key)).id,
+  files: [{ fileId: await c.file(key, c.staff.id), paperId: null }], requestId: randomUUID(), ...over,
+});
+const block = async (c: Awaited<ReturnType<typeof setup>>, documentId: string) => {
+  const facts = await m.steps.readReviewUploadFacts(c.run, STUDENT, documentId);
+  return facts && m.steps.reviewUploadBlock(facts);
+};
+
+test("36.1 Passport over a waiting send: block, STUDENT_SEND_WAITING, Upload anyway replaces her send; a Request fix on it is STALE_ATTEMPT and writes nothing", opts, async () => {
+  await rolledBack(async (c) => {
+    await c.open("passport-copy:upload");
+    const waiting = await attemptSend(c, "passport-copy:upload");
+    const shown = await block(c, "passport");
+    assert.deepEqual([shown?.stepId, shown?.waitingAttemptId, shown?.canUpload, shown?.refusal], [(await c.stepOf("passport-copy:upload")).id, waiting, true, null]);
+    const input = await docUpload(c, "passport", "passport-copy:upload");
+    assert.deepEqual(await m.up.uploadForStudent(input, c.deps), { ok: false, error: "STUDENT_SEND_WAITING", waitingAttemptId: waiting });
+    const done = await m.up.uploadForStudent({ ...input, replaceAttemptId: waiting }, c.deps);
+    assert.equal(done.ok, true);
+    assert.deepEqual(await m.up.uploadForStudent({ ...input, replaceAttemptId: waiting }, c.deps), done, "replay");
+    const [staffAttempt, hers] = await c.attempts("passport-copy:upload");
+    assert.deepEqual([hers.id, hers.status, hers.replaced], [waiting, "changes_requested", true]);
+    assert.deepEqual([staffAttempt.status, staffAttempt.submittedBy.role], ["approved", "staff"]);
+    assert.equal((await c.stepOf("passport-copy:upload")).status, "completed");
+    assert.equal((await block(c, "passport"))?.canUpload, false, "completed: hidden");
+
+    // The same staff's stale Request fix on her replaced send (page opened before or after the upload).
+    const state = async () => c.run(c.sql`
+      SELECT (SELECT count(*)::int FROM submission_reviews r JOIN submission a ON a.id = r.submission_id
+          WHERE a.task_step_id = s.id) AS reviews,
+        (SELECT count(*)::int FROM notifications n WHERE n.student_id = ${STUDENT}::int) AS notes,
+        s.status::text AS step, (SELECT a.status::text FROM submission a WHERE a.id = ${waiting}::uuid) AS hers
+      FROM task_steps s WHERE s.id = ${(await c.stepOf("passport-copy:upload")).id}::uuid`);
+    const before = await state();
+    const store = { transact: <T>(fn: (tx: import("./evidence-review-tx").DecideTx) => Promise<T>) => fn(m.tx.sqlDecideTx(c.run)) };
+    for (const expectedSequence of [0, 1]) {
+      const r = await m.actions.decideSubmission(
+        {
+          studentId: STUDENT, submissionId: waiting, expectedSequence, decision: "changes_requested",
+          checks: { "guidance-1": "fix" }, reasons: ["guidance-1"], feedback: "Please send it again.",
+        },
+        { getStaff: async () => ({ userId: c.staff.id }), store, postEvent: async () => "skipped" as const, push: () => {} },
+      );
+      assert.deepEqual(r, { ok: false, code: "STALE_ATTEMPT" }, `expectedSequence ${expectedSequence}`);
+    }
+    assert.deepEqual(await state(), before, "no review, notification or status change");
+  });
+});
+
+for (const [documentId, key] of [["self-introduction", "self-introduction"], ["study-plan", "study-plan"], ["topik", "topik:upload"]] as const) {
+  test(`36.1 ${documentId} from its review page: a stale step id is STALE, then approved at once`, opts, async () => {
+    await rolledBack(async (c) => {
+      await c.open(key);
+      assert.equal((await block(c, documentId))?.canUpload, true);
+      const input = await docUpload(c, documentId, key);
+      assert.deepEqual(await m.up.uploadForStudent({ ...input, expectedStepId: randomUUID() }, c.deps), { ok: false, error: "STALE" });
+      assert.equal((await m.up.uploadForStudent(input, c.deps)).ok, true);
+      assert.equal((await c.stepOf(key)).status, "completed");
+      const [staffAttempt] = await c.attempts(key);
+      assert.deepEqual([staffAttempt.status, staffAttempt.submittedBy.role], ["approved", "staff"]);
+    });
+  });
+}
+
+test("36.1 TB: without a tb_hospital record the block refuses and the upload is HOSPITAL_REQUIRED; with one it is approved", opts, async () => {
+  await rolledBack(async (c) => {
+    await c.open("tb-test");
+    assert.deepEqual([(await block(c, "tb-test"))?.canUpload, (await block(c, "tb-test"))?.refusal], [false, "HOSPITAL_REQUIRED"]);
+    const input = await docUpload(c, "tb-test", "tb-test");
+    assert.deepEqual(await m.up.uploadForStudent(input, c.deps), { ok: false, error: "HOSPITAL_REQUIRED" });
+    const s = await c.stepOf("tb-test");
+    await c.run(c.sql`
+      INSERT INTO step_records (task_step_id, task_id, journey_id, kind, outcome, details, recorded_by, request_id)
+      VALUES (${s.id}::uuid, ${s.taskId}::uuid, ${c.journey.id}, 'tb_hospital', NULL, '{"hospitalId":"nine-star"}'::jsonb,
+        ${STUDENT}::int, gen_random_uuid())
+      RETURNING id`);
+    assert.deepEqual([(await block(c, "tb-test"))?.canUpload, (await block(c, "tb-test"))?.refusal], [true, null]);
+    assert.equal((await m.up.uploadForStudent(input, c.deps)).ok, true);
+    assert.equal((await c.stepOf("tb-test")).status, "completed");
+  });
+});
+
+test("36.1 staff-added upload step (item-): approved; a duplicate key on two tasks, paper scope or not review: NOT_FOUND and no block", opts, async () => {
+  await rolledBack(async (c) => {
+    const passport = await c.stepOf("passport-copy:upload");
+    const topik = await c.stepOf("topik:upload");
+    const add = (taskId: string, key: string, completion: string, config: object) =>
+      c.run(c.sql`
+        INSERT INTO task_steps (task_id, step_key, sort_order, kind, actor, completion, required, content, config, status)
+        VALUES (${taskId}::uuid, ${key}, 90, 'upload', 'student', ${completion}::completion_mode, true,
+          '{"title":{"en":"UAT36 letter"}}'::jsonb, ${JSON.stringify(config)}::jsonb, 'current')
+        RETURNING id::text`);
+    await add(passport.taskId, "uat36-dbtest-letter", "review", { formats: ["pdf"] });
+    await c.run(c.sql`
+      INSERT INTO task_papers (task_step_id, task_id, paper_code, requirement, config)
+      SELECT s.id, s.task_id, 'letter', 'required', '{"title":{"en":"Letter"}}'::jsonb FROM task_steps s
+      WHERE s.task_id = ${passport.taskId}::uuid AND s.step_key = 'uat36-dbtest-letter' RETURNING id`);
+    const shown = await block(c, "item-uat36-dbtest-letter");
+    assert.deepEqual([shown?.canUpload, shown?.formats, shown?.papers], [true, ["pdf"], [{ code: "letter", title: { en: "Letter", mm: "Letter" }, required: true }]]);
+    const input = await docUpload(c, "item-uat36-dbtest-letter", "uat36-dbtest-letter");
+    assert.equal((await m.up.uploadForStudent(input, c.deps)).ok, true);
+    assert.equal((await c.stepOf("uat36-dbtest-letter")).status, "completed");
+
+    await add(passport.taskId, "uat36-dbtest-twice", "review", { formats: ["pdf"] });
+    await add(topik.taskId, "uat36-dbtest-twice", "review", { formats: ["pdf"] });
+    await add(passport.taskId, "uat36-dbtest-paper", "review", { formats: ["pdf"], reviewScope: "paper" });
+    await add(passport.taskId, "uat36-dbtest-send", "submission", { formats: ["pdf"] });
+    for (const key of ["uat36-dbtest-twice", "uat36-dbtest-paper", "uat36-dbtest-send"]) {
+      assert.equal(await block(c, `item-${key}`), null, key);
+      assert.equal(await m.steps.resolveUploadStep(c.run, c.journey.checklistId, `item-${key}`), null, key);
+      assert.deepEqual(
+        await m.up.uploadForStudent({ ...input, documentId: `item-${key}`, requestId: randomUUID() }, c.deps),
+        { ok: false, error: "NOT_FOUND" },
+        key,
+      );
+    }
+    for (const documentId of ["bank-balance", "legalized-papers", "embassy-receipt", "item-passport-copy:upload"])
+      assert.equal(await block(c, documentId), null, documentId);
+  });
 });

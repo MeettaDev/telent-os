@@ -159,6 +159,25 @@ export const reviewSideSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/**
+ * 36.1: the staff upload on an attempt-scope review page (null: no upload here). `canUpload` is
+ * display-only; uploadForStudent re-derives everything under the journey lock.
+ */
+export const reviewUploadSchema = z.object({
+  /** Sent back as uploadForStudent's expectedStepId and createStaffUpload's stepId. */
+  stepId: z.string(),
+  formats: z.array(z.enum(["image", "pdf"])),
+  maxBytes: z.number().int(),
+  minFiles: z.number().int(),
+  maxFiles: z.number().int(),
+  /** The step's papers (staff-added steps list them; read-only in the dialog). */
+  papers: z.array(z.object({ code: z.string(), title: textSchema, required: z.boolean() })),
+  /** A student send waiting for review: the dialog asks "Upload anyway" (replaceAttemptId). */
+  waitingAttemptId: z.string().nullable(),
+  canUpload: z.boolean(),
+  refusal: z.enum(["HOSPITAL_REQUIRED"]).nullable(),
+});
+
 /** GET /api/students/[id]/review/(passport|photo-x2|application-form) */
 export const documentReviewSchema = z.object({
   student: studentSchema,
@@ -168,6 +187,7 @@ export const documentReviewSchema = z.object({
   /** 09.0: false on a read-only page (embassy receipt): no decide buttons. */
   decide: z.boolean().default(true),
   side: reviewSideSchema.nullable().default(null),
+  upload: reviewUploadSchema.nullable().default(null),
 });
 
 /** 09.0 visa papers: where a reused paper's approval lives (the dictionary labels each source). */
@@ -346,6 +366,7 @@ export const decideCodes = [
 ] as const;
 
 export type ReviewText = z.infer<typeof textSchema>;
+export type ReviewUpload = z.infer<typeof reviewUploadSchema>;
 export type ReviewSide = z.infer<typeof reviewSideSchema>;
 export type IssueDateWindow = z.infer<typeof issueDateWindowSchema>;
 export type ReuseSource = (typeof reuseSources)[number];

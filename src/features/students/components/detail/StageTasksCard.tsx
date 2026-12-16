@@ -12,6 +12,7 @@ import { SkipLongTermDialog } from "@/features/students/components/detail/SkipLo
 import { stageKey } from "@/features/students/lib/detail-labels";
 import {
   actionsFor,
+  openUploadDocument,
   groupStageTasks,
   type StageTaskGroup,
   type StageTaskRow,
@@ -142,7 +143,7 @@ function TaskRow({
   const due = row.dueAt ? date(row.dueAt) : "—";
   const attempt = task?.latestAttempt ?? null;
   // The server feeds latestAttempt only from registry review steps, and names the page to open.
-  const reviewHref = `/students/${studentId}/review/${attempt?.documentId ?? ""}`;
+  const reviewHref = `/students/${studentId}/review/${attempt?.documentId ?? (task ? openUploadDocument(task) : null) ?? ""}`;
   const actions = actionsFor(task, readOnly);
   // A completed task can still carry an old skip: no badge for it.
   const skipped = row.status === "completed" ? null : (task?.skip?.skipped ?? null);

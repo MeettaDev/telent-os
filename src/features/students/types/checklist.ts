@@ -32,6 +32,8 @@ export type ChecklistStep = {
   opensOn?: string | null;
   /** 35.4: a staff-added step's actions data; null on a protected (built-in) step. */
   item?: StaffItem | null;
+  /** 36.1: a staff upload is allowed on its review page (staffUploadStep; staff read only). */
+  uploadable?: boolean;
   /** Sub-steps, in order; nest to any depth. */
   steps: ChecklistStep[];
 };
@@ -48,6 +50,7 @@ export const checklistStepSchema: z.ZodType<ChecklistStep> = z.object({
   papers: z.array(checklistPaperSchema),
   opensOn: z.string().nullable().optional(),
   item: z.lazy(() => staffItemSchema).nullable().optional(),
+  uploadable: z.boolean().optional(),
   steps: z.array(z.lazy(() => checklistStepSchema)),
 });
 

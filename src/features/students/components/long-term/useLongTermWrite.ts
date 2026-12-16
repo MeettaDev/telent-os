@@ -49,6 +49,8 @@ export function useLongTermWrite(
         return t.issueDate;
       case "FILE_NOT_OWNED":
         return t.fileNotOwned;
+      case "HOSPITAL_REQUIRED":
+        return dictionary.reviewUpload.hospitalFirst;
       case "STUDENT_SEND_WAITING":
         return ""; // the upload dialog asks first and resends
       case "REQUEST_REUSED":

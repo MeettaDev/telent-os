@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
@@ -16,6 +17,8 @@ import {
 } from "@/features/students/queries";
 import type { ReviewAttempt } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
+import { pillActionClass } from "./detail/ConsultationSteps";
+import { UploadDialog, type ReviewUpload } from "./long-term/UploadDialog";
 import { ReviewDecisionPanel } from "./review/ReviewDecisionPanel";
 import { ReviewFiles } from "./review/ReviewFiles";
 import { ReviewHistory } from "./review/ReviewHistory";
@@ -72,6 +75,8 @@ export function DocumentReviewView({
     null,
   );
   const latestKey = useRef("");
+  // 36.1: the dialog keeps the upload block read at click; a refetch while it is open changes nothing it sends.
+  const [uploading, setUploading] = useState<ReviewUpload | null>(null);
   if (id === null || (isError && isNotFoundError(error))) notFound();
 
   const step = data?.step ?? null;
@@ -100,6 +105,25 @@ export function DocumentReviewView({
         ?.url ?? current
     );
   };
+  // Staff upload (36.1): the pill shows while the server says the step takes one (or why not); never on a read-only page.
+  const upload = data?.upload ?? null;
+  const uploadPill =
+    data && data.decide && upload && (upload.canUpload || upload.refusal) ? (
+      <Button
+        type="button"
+        variant="outline"
+        className={cn(pillActionClass, "border-primary/60")}
+        onClick={() => setUploading(upload)}
+      >
+        {dictionary.reviewUpload.button}
+      </Button>
+    ) : null;
+  const withUpload = (badge: React.ReactNode) => (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {badge}
+      {uploadPill}
+    </div>
+  );
   const header = (actions?: React.ReactNode) => (
     <WorkspacePageHeader
       title={docName ? t.review.title + " · " + docName : t.review.title}
@@ -120,6 +144,18 @@ export function DocumentReviewView({
     />
   );
 
+  const uploadDialog =
+    uploading && data ? (
+      <UploadDialog
+        kind="attempt"
+        studentId={data.student.id}
+        studentName={data.student.name}
+        documentId={page}
+        documentName={docName}
+        upload={uploading}
+        onClose={() => setUploading(null)}
+      />
+    ) : null;
   if (isError && !data)
     return (
       <main id="main-content">
@@ -171,7 +207,9 @@ export function DocumentReviewView({
   if (!attempt)
     return (
       <main id="main-content">
-        {header(<Badge variant={badge.variant}>{badge.label}</Badge>)}
+        {/* First child in both branches: the dialog keeps its place (and its state) when a refetch switches branch. */}
+        {uploadDialog}
+        {header(withUpload(<Badge variant={badge.variant}>{badge.label}</Badge>))}
         <div className="px-4 pb-10 md:px-6 xl:px-8">
           <Card>
             <CardContent className="py-10 text-center text-sm text-muted-foreground">
@@ -190,7 +228,8 @@ export function DocumentReviewView({
     );
   return (
     <main id="main-content">
-      {header(<Badge variant={badge.variant}>{badge.label}</Badge>)}
+      {uploadDialog}
+      {header(withUpload(<Badge variant={badge.variant}>{badge.label}</Badge>))}
       {shownNotice && (
         <div className="px-4 pb-5 md:px-6 xl:px-8">
           <p

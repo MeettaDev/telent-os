@@ -4734,5 +4734,16 @@
         "confirm": "Upload anyway"
       }
     }
+  },
+  "reviewUpload": {
+    "button": "Upload for student",
+    "title": "Upload {document} for {name}",
+    "files": "Files",
+    "addAnother": "Add another file",
+    "filesHint": "Up to {max} files",
+    "needMore": "Add at least {min} files.",
+    "papers": "Papers in this step",
+    "optional": "Optional",
+    "hospitalFirst": "Choose the TB hospital first. The student picks it in the app."
   }
 }

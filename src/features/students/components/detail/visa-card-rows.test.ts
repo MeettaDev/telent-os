@@ -65,7 +65,8 @@ test("TB: Open review while submitted or sent back, View when done", () => {
   assert.equal(row(visaRows(tb("changes_requested", attempt("changes_requested", 2)), 7), "tb")?.badge, "fixNeeded");
   assert.equal(row(visaRows(tb("changes_requested", attempt("changes_requested", 2)), 7), "tb")?.action?.kind, "openReview");
   assert.deepEqual(row(visaRows(tb("completed", attempt("approved")), 7), "tb")?.action, { kind: "view", href: "/students/7/review/tb-test" });
-  assert.equal(row(visaRows(tb("current", null), 7), "tb")?.action, null);
+  // 36.1 Q7: an open TB step opens its review page with no attempt (staff upload there); locked stays empty.
+  assert.deepEqual(row(visaRows(tb("current", null), 7), "tb")?.action, { kind: "openReview", href: "/students/7/review/tb-test" });
   assert.deepEqual(row(visaRows(tb("completed", attempt("approved", 2)), 7), "tb")?.detail, { kind: "tb", hospitalId: "nine-star", attempt: 2 });
 });
 

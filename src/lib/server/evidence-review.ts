@@ -14,6 +14,7 @@ import {
   isDecidable,
   isReviewDocument,
   reviewDocuments,
+  staffItemDocumentId,
   staffItemStepKey,
   type ReviewDocumentId,
 } from "@/features/students/review-documents";
@@ -35,6 +36,7 @@ import { prop } from "./pg-errors";
 import { defaultR2, viewLink, type R2Reader } from "./r2";
 import type { Staff } from "./staff";
 import { runDb, type RunSql } from "./sql";
+import { readReviewUploadFacts, reviewUploadBlock } from "./staff-upload-steps";
 import { fillPlaceholders } from "./student-checklist";
 
 // Document review read (staff session): the active checklist's document step, its attempts newest
@@ -78,6 +80,8 @@ export type ReviewReader = {
   ): Promise<VisaFacts | null>;
   /** Today in Asia/Yangon. */
   today(): string;
+  /** 36.1: the staff upload's facts for this review page (staff-upload-steps), or null. */
+  upload(studentId: number, documentId: string): Promise<unknown>;
 };
 
 const sql = Prisma.sql;
@@ -95,6 +99,7 @@ export function sqlReviewReader(run: RunSql): ReviewReader {
       return loadVisaFacts(run, { ...at, stepId }, attempts);
     },
     today: () => yangonToday(),
+    upload: (studentId, documentId) => readReviewUploadFacts(run, studentId, documentId),
     async student(studentId) {
       const [row] = await run(
         sql`SELECT u.id, u.name::text AS name FROM users u WHERE u.id = ${studentId}::int AND u.role = 'student'`,
@@ -367,11 +372,16 @@ export async function readDocumentReview(
     const attempts = z
       .array(attemptRow)
       .parse(await deps.reader.attempts(step.id));
+    // 36.1: staff upload (staff route only); a decide:false page never has one.
+    const uploadFacts = decide
+      ? await deps.reader.upload(studentId, item ? staffItemDocumentId(documentId.stepKey) : documentId)
+      : null;
     return anyDocumentReviewSchema.parse({
       student,
       scope: "attempt",
       decide,
       side,
+      upload: uploadFacts ? reviewUploadBlock(uploadFacts) : null,
       step: {
         id: step.id,
         status: step.status,

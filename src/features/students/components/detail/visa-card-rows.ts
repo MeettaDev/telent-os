@@ -79,7 +79,9 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
       badge: badgeOfStatus[tbTest.status],
       detail: { kind: "tb", hospitalId: tbTest.hospitalId, attempt: attempt?.attempt ?? null },
       action:
-        attempt && (attempt.status === "submitted" || attempt.status === "changes_requested")
+        (attempt && (attempt.status === "submitted" || attempt.status === "changes_requested")) ||
+        // 36.1 Q7: an open TB step opens its review page with no attempt too (staff upload there).
+        (!attempt && (tbTest.status === "current" || tbTest.status === "changes_requested"))
           ? { kind: "openReview", href }
           : tbTest.status === "completed" && attempt
             ? { kind: "view", href }

@@ -27,7 +27,7 @@ function fakes(over: { step?: Partial<StaffStep> | null; head?: ObjectHead | nul
     step: async () =>
       over.step === null
         ? null
-        : { id: STEP, taskId: "t1", taskKey: "university-application", stepKey: "acceptance-tuition", journeyId: "j1", status: "current", resultStatus: null, studentDeactivated: false, ...over.step },
+        : { id: STEP, taskId: "t1", taskKey: "university-application", stepKey: "acceptance-tuition", kind: "record", completion: "manual", journeyId: "j1", status: "current", resultStatus: null, studentDeactivated: false, ...over.step },
     folder: async () => "42-aung-aung",
     pendingCount: async () => [...files.values()].filter((f) => !f.completedAt).length,
     insert: async (f) => void files.set(f.id, { ...f, completedAt: null }),
@@ -236,28 +236,40 @@ test("16.1: create and complete on a deactivated student → STUDENT_DEACTIVATED
 
 // 28.3: the long-term upload steps take the step's own file rules and stay open while a student send waits.
 const uploadStep = (stepKey: string, over: Partial<StaffStep> = {}) =>
-  ({ stepKey, taskKey: stepKey.split(":")[0], config: { formats: ["pdf"], maxFileBytes: 2000 }, ...over });
+  ({ stepKey, taskKey: stepKey.split(":")[0], kind: "upload", completion: "review", config: { formats: ["pdf"], maxFileBytes: 2000 }, ...over });
 
-for (const stepKey of ["topik:upload", "bank-balance:upload"]) {
+// 36.1: the review-page upload steps take the same rules (staffUploadStep, staff-upload-steps.ts).
+const reviewSteps: [string, Partial<StaffStep>][] = [
+  ["topik:upload", {}],
+  ["bank-balance:upload", {}],
+  ["passport-copy:upload", { taskKey: "passport-copy" }],
+  ["photo-x2:upload", { taskKey: "photo-x2" }],
+  ["application-form:upload", { taskKey: "application-form" }],
+  ["self-introduction", { taskKey: "university-application" }],
+  ["study-plan", { taskKey: "university-application" }],
+  ["tb-test", { taskKey: "visa-application" }],
+  ["police-letter", { taskKey: "passport-copy" }],
+];
+for (const [stepKey, extra] of reviewSteps) {
   test(`create on ${stepKey}: current, changes_requested and submitted are open; the step's formats and size rule`, async () => {
     for (const status of ["current", "changes_requested", "submitted"]) {
-      const f = fakes({ step: uploadStep(stepKey, { status }) });
+      const f = fakes({ step: uploadStep(stepKey, { ...extra, status }) });
       const r = await mod.createStaffUpload(create, { getStaff: staffIn, ...f });
       assert.equal(r.ok, true, status);
       assert.equal(f.files.get(FILE)?.uploadedBy, STAFF, "the acting staff, on the step's journey (store.step scopes it)");
     }
     for (const status of ["locked", "completed"]) {
-      const f = fakes({ step: uploadStep(stepKey, { status }) });
+      const f = fakes({ step: uploadStep(stepKey, { ...extra, status }) });
       assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...f }), { ok: false, code: "STEP_NOT_OPEN" }, status);
       assert.equal(f.files.size, 0);
     }
-    const image = fakes({ step: uploadStep(stepKey, { status: "current" }) });
+    const image = fakes({ step: uploadStep(stepKey, { ...extra, status: "current" }) });
     assert.deepEqual(
       await mod.createStaffUpload({ ...create, name: "a.jpg", mimeType: "image/jpeg" }, { getStaff: staffIn, ...image }),
       { ok: false, code: "UNSUPPORTED_TYPE" },
       "not in the step's formats",
     );
-    const big = fakes({ step: uploadStep(stepKey, { status: "current" }) });
+    const big = fakes({ step: uploadStep(stepKey, { ...extra, status: "current" }) });
     assert.deepEqual(
       await mod.createStaffUpload({ ...create, sizeBytes: 2001 }, { getStaff: staffIn, ...big }),
       { ok: false, code: "FILE_TOO_LARGE" },
@@ -266,6 +278,21 @@ for (const stepKey of ["topik:upload", "bank-balance:upload"]) {
     assert.equal(image.files.size + big.files.size, 0, "nothing written");
   });
 }
+
+test("create 36.1: steps outside staffUploadStep are NOT_FOUND (complete-on-send, paper scope, protected, not review)", async () => {
+  for (const s of [
+    uploadStep("embassy-submit", { taskKey: "visa-application", completion: "submission" }),
+    uploadStep("visa-papers", { taskKey: "visa-application", config: { reviewScope: "paper", formats: ["pdf"] } }),
+    uploadStep("legalized-papers:stage-notary", { taskKey: "legalized-papers", config: { reviewScope: "paper", formats: ["pdf"] } }),
+    uploadStep("book-flight", { taskKey: "arrival" }),
+    uploadStep("police-letter", { taskKey: "passport-copy", completion: "submission" }),
+    uploadStep("police-letter", { taskKey: "passport-copy", config: { reviewScope: "paper", formats: ["pdf"] } }),
+  ]) {
+    const f = fakes({ step: { ...s, status: "current" } });
+    assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...f }), { ok: false, code: "NOT_FOUND" }, s.stepKey);
+    assert.equal(f.files.size, 0);
+  }
+});
 
 test("evidenceStepRules: formats to MIME types; size capped at the stored limit; no formats allow nothing", () => {
   assert.deepEqual(mod.evidenceStepRules({ formats: ["image", "pdf"], maxFileBytes: 100 * 1024 * 1024 }), {

@@ -18,6 +18,7 @@ import { topikTarget } from "@/shared/goals/targets";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
+import { staffUploadStep } from "./staff-upload-steps";
 import { inRun, sameApplicationRun } from "./step-records";
 import { currentRegistrations } from "./topik-current-registrations";
 
@@ -70,6 +71,9 @@ type StepRow = {
   content: unknown;
   /** config->>'opensAt' (09.0). */
   opens_at?: string | null;
+  /** 36.1: task_steps.completion and config->>'reviewScope' (staffUploadStep). */
+  completion?: string;
+  review_scope?: string | null;
 };
 
 type PaperRow = {
@@ -180,7 +184,8 @@ export const sqlChecklistStore = (client: Pick<typeof db, "$queryRaw">): Checkli
       client.$queryRaw<StepRow[]>`
         SELECT s.id::text AS id, s.task_id::text AS task_id, s.step_key,
           s.parent_step_id::text AS parent_step_id, s.kind::text AS kind, s.actor::text AS actor, s.status::text AS status,
-          s.due_at, s.completed_at, s.content->'title' AS content, s.config->>'opensAt' AS opens_at
+          s.due_at, s.completed_at, s.content->'title' AS content, s.config->>'opensAt' AS opens_at,
+          s.completion::text AS completion, s.config->>'reviewScope' AS review_scope
         FROM task_steps s
         JOIN student_checklist_tasks ct ON ct.task_id = s.task_id
         WHERE ${member(checklistId, journeyId)}
@@ -398,6 +403,15 @@ export function buildChecklistPage(
     }));
   };
   const stepsByParent = Map.groupBy(rows.steps, (step) => step.parent_step_id ?? `task:${step.task_id}`);
+  // 36.1 (edge-cases N-a): the step takes a staff upload on its review page (never on the previous checklist).
+  const taskKeyById = new Map(rows.tasks.map((t) => [t.id, t.task_key]));
+  const uploadable = (step: StepRow) =>
+    !header.is_previous &&
+    step.completion !== undefined &&
+    staffUploadStep({
+      taskKey: taskKeyById.get(step.task_id) ?? "", stepKey: step.step_key, kind: step.kind,
+      completion: step.completion, config: { reviewScope: step.review_scope ?? undefined },
+    });
   // Rows arrive in SQL order (sort_order, step_key); grouping keeps it.
   const toSteps = (key: string): ChecklistStep[] =>
     (stepsByParent.get(key) ?? []).map((step) =>
@@ -416,6 +430,7 @@ export function buildChecklistPage(
         })),
         opensOn: stepOpensOn(step.opens_at, rows.session, rows.today),
         item: itemOf(step),
+        uploadable: uploadable(step),
         steps: toSteps(step.id),
       })),
     );

@@ -38,7 +38,8 @@ const step = (key: string, taskId: string, status: ChecklistStep["status"], over
 });
 const fresh = (): Checklist => ({
   tasks: [task("topik"), task("bank-balance"), { ...task("university-application"), stage: "application", status: "locked",
-    prerequisites: [{ key: "topik", state: "completed" }, { key: "bank-balance", state: "completed" }] }],
+    prerequisites: [{ key: "topik", state: "completed" }, { key: "bank-balance", state: "completed" }] },
+    task("passport-copy"), task("visa-application")],
   steps: [
     step("topik:score", "topik", "completed"),
     step("topik:upload", "topik", "current", { completion: "review" }),
@@ -46,6 +47,9 @@ const fresh = (): Checklist => ({
     step("bank-balance:certificate", "bank-balance", "current"),
     step("bank-balance:upload", "bank-balance", "current", { completion: "review" }),
     step("ua:pick", "university-application", "locked"),
+    // 36.1 review-page uploads (PASSPORT_STEP, TB_STEP).
+    step(u(50), "passport-copy", "current", { completion: "review" }),
+    step(u(51), "visa-application", "current", { completion: "review" }),
   ],
   skipped: [],
 });
@@ -66,15 +70,19 @@ let notes: ReviewNotification[];
 let pushes: StudentPush[];
 let lines: { studentId: number; kind: string; reviewId: string }[];
 let staff: { userId: number } | null;
+let hospital: boolean;
+let reviewTargets: Map<string, UploadTarget>;
+let resolved: string[];
+let logs: string[];
 
 const topik = (over: Partial<UploadTarget> = {}): UploadTarget => ({
-  stepId: "topik:upload", taskId: "topik", journeyId: "j-1", status: "current",
+  stepId: "topik:upload", stepKey: "topik:upload", taskId: "topik", journeyId: "j-1", status: "current", minimumFiles: 1,
   formats: ["image", "pdf"], mimeTypes: ["image/jpeg", "application/pdf"], maxFileBytes: 1000,
   paperScope: false, waiting: null, papers: [], stepPaperIds: [], decisions: [], undecided: new Map(), ...over,
 });
 const bank = (over: Partial<UploadTarget> = {}): UploadTarget =>
   topik({
-    stepId: "bank-balance:upload", taskId: "bank-balance", paperScope: true,
+    stepId: "bank-balance:upload", stepKey: "bank-balance:upload", taskId: "bank-balance", paperScope: true,
     papers: [paper(CERT, "bank-certificate"), paper(STATEMENT, "bank-statement")], stepPaperIds: [CERT, STATEMENT, PARENT], ...over,
   });
 
@@ -91,6 +99,10 @@ beforeEach(() => {
   pushes = [];
   lines = [];
   staff = { userId: STAFF };
+  hospital = false;
+  reviewTargets = new Map();
+  resolved = [];
+  logs = [];
 });
 
 const unused = () => {
@@ -101,7 +113,7 @@ const tx: UploadTx = {
   async lockJourney(studentId) {
     if (!journey || studentId !== STUDENT) return null;
     if (studentOff) throw new deactivated.StudentDeactivatedError();
-    return { journeyId: "j-1", activeChecklistId: "c-1", currentStage: "documents" };
+    return { journeyId: "j-1", activeChecklistId: "c-1", currentStage: "documents", currentStageKey: null };
   },
   attempt: unused,
   reviewAt: unused,
@@ -113,7 +125,10 @@ const tx: UploadTx = {
   async outcomes() {
     return () => null;
   },
-  hasRecord: unused,
+  async hasRecord(journeyId, stepKey, kind) {
+    events.push(`hasRecord:${journeyId}:${stepKey}:${kind}`);
+    return hospital;
+  },
   attemptCount: unused,
   visaFacts: unused,
   today: () => "2027-05-01",
@@ -136,6 +151,11 @@ const tx: UploadTx = {
   },
   async uploadTarget() {
     return target && structuredClone(target);
+  },
+  async reviewUploadTarget(checklistId, documentId) {
+    resolved.push(`${checklistId}:${documentId}`);
+    const t = reviewTargets.get(documentId);
+    return t ? structuredClone(t) : null;
   },
   async attemptByRequest() {
     return prior;
@@ -177,7 +197,7 @@ const deps = () => ({
     lines.push({ studentId, kind: event.kind, reviewId: "reviewId" in event ? event.reviewId : "" });
   },
   push: (p: StudentPush) => void pushes.push(p),
-  log: () => {},
+  log: (line: string) => void logs.push(line),
 });
 
 const topikInput = (over: Record<string, unknown> = {}) => ({
@@ -188,7 +208,7 @@ const bankInput = (over: Record<string, unknown> = {}) => ({
   files: [{ fileId: F1, paperId: CERT }, { fileId: F2, paperId: STATEMENT }],
   issuedOn: "2027-04-20", requestId: REQ, ...over,
 });
-const wrote = () => events.filter((e) => !e.startsWith("requirement")).length > 0;
+const wrote = () => events.filter((e) => !e.startsWith("requirement") && !e.startsWith("hasRecord")).length > 0;
 
 test("UNAUTHORIZED without staff; INVALID input; nothing read", async () => {
   staff = null;
@@ -393,4 +413,122 @@ test("uploadPapers: approved papers left out; parent-support by the latest repor
   assert.deepEqual(mod.uploadPapers(rows, [], { id: "r2", owner: "mine" }).map((p) => p.code), ["bank-certificate", "bank-statement"]);
   assert.deepEqual(mod.uploadPapers(rows, [], null).map((p) => [p.code, p.required]), [["bank-certificate", true], ["bank-statement", true], ["parent-support", false]]);
   assert.deepEqual(mod.uploadPapers(rows, [], null)[0].title, { en: "Certificate", mm: "Certificate" });
+});
+
+// --- 36.1: staff upload from a review page (documentId) -------------------------------------------
+
+const PASSPORT_STEP = u(50);
+const TB_STEP = u(51);
+const passport = (over: Partial<UploadTarget> = {}) =>
+  topik({ stepId: PASSPORT_STEP, stepKey: "passport-copy:upload", taskId: "passport-copy", ...over });
+const tb = (over: Partial<UploadTarget> = {}) => topik({ stepId: TB_STEP, stepKey: "tb-test", taskId: "visa-application", ...over });
+const docInput = (over: Record<string, unknown> = {}) => ({
+  studentId: STUDENT, documentId: "passport", expectedStepId: PASSPORT_STEP,
+  files: [{ fileId: F1, paperId: null }], requestId: REQ, ...over,
+});
+
+test("36.1 INVALID: taskKey and documentId both or neither, a long id, no expectedStepId, an issue date, 0 or 6 files", async () => {
+  reviewTargets.set("passport", passport());
+  const six = [1, 2, 3, 4, 5, 6].map((n) => ({ fileId: u(100 + n), paperId: null }));
+  for (const bad of [
+    docInput({ taskKey: "topik" }),
+    { studentId: STUDENT, files: [{ fileId: F1, paperId: null }], requestId: REQ },
+    docInput({ documentId: "x".repeat(111) }),
+    docInput({ documentId: "x".repeat(500) }),
+    docInput({ expectedStepId: undefined }),
+    docInput({ expectedStepId: "passport-copy:upload" }),
+    docInput({ issuedOn: "2027-04-20" }),
+    docInput({ files: [] }),
+    docInput({ files: six }),
+    docInput({ documentId: 5 }),
+  ])
+    assert.deepEqual(await mod.uploadForStudent(bad, deps()), { ok: false, error: "INVALID" }, JSON.stringify(bad).slice(0, 80));
+  assert.deepEqual(resolved, [], "nothing read");
+  assert.equal(wrote(), false);
+});
+
+test("36.1 NOT_FOUND when the resolver has no step for the document (out of scope, duplicate key, refused step)", async () => {
+  for (const documentId of ["bank-balance", "embassy-receipt", "legalized-papers", "item-passport-copy:upload", "toString", "item-twice"])
+    assert.deepEqual(await mod.uploadForStudent(docInput({ documentId }), deps()), { ok: false, error: "NOT_FOUND" }, documentId);
+  assert.deepEqual(resolved.at(-1), "c-1:item-twice", "resolved on the locked journey's active checklist");
+  assert.equal(wrote(), false);
+});
+
+test("36.1 Passport current, no attempt: approved at once, step completes, review_approved pushed, audit line has doc and step", async () => {
+  reviewTargets.set("passport", passport());
+  const r = await mod.uploadForStudent(docInput(), deps());
+  assert.deepEqual(r, { ok: true, attemptId: "staff-attempt" });
+  assert.deepEqual(events, [`attempt:${F1}`, "review:attempt", "notify"]);
+  assert.deepEqual([writes[0].attemptStatus, writes[0].stepStatus, writes[0].review.status], ["approved", "completed", "approved"]);
+  assert.deepEqual(writes[0].tasks, [{ id: "passport-copy", status: "completed" }]);
+  assert.equal(notes[0].eventCode, "review_approved");
+  assert.equal(pushes.length, 1);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], new RegExp(`doc=passport step=${PASSPORT_STEP}`));
+});
+
+test("36.1 the 28.3 detail-page input logs doc=<taskKey>", async () => {
+  assert.equal((await mod.uploadForStudent(topikInput(), deps())).ok, true);
+  assert.match(logs[0], /doc=topik step=topik:upload/);
+});
+
+test("36.1 STALE when the resolved step is not the dialog's (plan re-confirmed while open); nothing written", async () => {
+  reviewTargets.set("passport", passport({ stepId: u(77) }));
+  assert.deepEqual(await mod.uploadForStudent(docInput(), deps()), { ok: false, error: "STALE" });
+  assert.equal(wrote(), false);
+});
+
+test("36.1 fewer files than the step's minimumFiles → INVALID; up to 5 is fine", async () => {
+  reviewTargets.set("passport", passport({ minimumFiles: 2 }));
+  assert.deepEqual(await mod.uploadForStudent(docInput(), deps()), { ok: false, error: "INVALID" });
+  assert.equal(wrote(), false);
+  const five = [1, 2, 3, 4, 5].map((n) => ({ fileId: u(100 + n), paperId: null }));
+  owned = new Set(five.map((f) => f.fileId));
+  assert.equal((await mod.uploadForStudent(docInput({ files: five }), deps())).ok, true);
+});
+
+test("36.1 the step's own formats and size: another type or a bigger file → INVALID", async () => {
+  reviewTargets.set("passport", passport({ mimeTypes: ["image/jpeg"] }));
+  assert.deepEqual(await mod.uploadForStudent(docInput(), deps()), { ok: false, error: "INVALID" });
+  reviewTargets.set("passport", passport({ maxFileBytes: 100 }));
+  assert.deepEqual(await mod.uploadForStudent(docInput(), deps()), { ok: false, error: "INVALID" });
+  assert.equal(wrote(), false);
+});
+
+test("36.1 TB: HOSPITAL_REQUIRED without a tb_hospital record (checked under the lock), approved with one", async () => {
+  reviewTargets.set("tb-test", tb());
+  const input = docInput({ documentId: "tb-test", expectedStepId: TB_STEP });
+  assert.deepEqual(await mod.uploadForStudent(input, deps()), { ok: false, error: "HOSPITAL_REQUIRED" });
+  assert.deepEqual(events, ["hasRecord:j-1:tb-test:tb_hospital"]);
+  assert.equal(wrote(), false);
+  hospital = true;
+  assert.equal((await mod.uploadForStudent(input, deps())).ok, true);
+  // A locked TB step is STEP_NOT_OPEN first.
+  reviewTargets.set("tb-test", tb({ status: "locked" }));
+  hospital = false;
+  assert.deepEqual(await mod.uploadForStudent(input, deps()), { ok: false, error: "STEP_NOT_OPEN" });
+});
+
+test("36.1 Passport over a waiting student send: STUDENT_SEND_WAITING, then Upload anyway replaces it", async () => {
+  reviewTargets.set("passport", passport({ status: "submitted", waiting: { attemptId: WAITING, submittedAt: "2027-04-30T00:00:00.000Z" } }));
+  assert.deepEqual(await mod.uploadForStudent(docInput(), deps()), { ok: false, error: "STUDENT_SEND_WAITING", waitingAttemptId: WAITING });
+  assert.equal(wrote(), false);
+  assert.equal((await mod.uploadForStudent(docInput({ replaceAttemptId: WAITING }), deps())).ok, true);
+  assert.deepEqual(events.slice(0, 2), [`attempt:${F1}`, `replace:${WAITING}:attempt:by:staff-attempt`]);
+});
+
+test("36.1 replay by requestId: the same attempt back, nothing written twice", async () => {
+  reviewTargets.set("passport", passport({ status: "completed" }));
+  prior = { id: "old-attempt", submittedBy: STAFF, fileKeys: [`${F1}:`], current: true };
+  assert.deepEqual(await mod.uploadForStudent(docInput(), deps()), { ok: true, attemptId: "old-attempt" });
+  assert.equal(writes.length + notes.length, 0);
+});
+
+test("36.1 changes_requested is open; locked and completed are STEP_NOT_OPEN", async () => {
+  for (const [status, ok] of [["changes_requested", true], ["locked", false], ["completed", false]] as const) {
+    reviewTargets.set("passport", passport({ status }));
+    const r = await mod.uploadForStudent(docInput(), deps());
+    assert.equal(r.ok, ok, status);
+    if (!ok) assert.deepEqual(r, { ok: false, error: "STEP_NOT_OPEN" });
+  }
 });

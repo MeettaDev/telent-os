@@ -13,6 +13,7 @@ import { Prisma } from "./generated/prisma/client";
 import {
   PAPER_ATTEMPTS,
   paperAttemptSchema,
+  REPLACEMENT_REVIEW,
   type PaperAttempt,
 } from "./plan-confirmation-papers";
 import { insertedNotificationId } from "./notifications";
@@ -110,7 +111,10 @@ export type DecideTx = {
     journeyId: string,
     submissionId: string,
   ): Promise<AttemptState | null>;
-  /** Review `sequence` of an attempt, or null. */
+  /**
+   * Review `sequence` of an attempt, or null. 36.1: null for a replacement review (a staff upload closed
+   * the send): never a reviewer's own decision to replay, so decide answers STALE_ATTEMPT.
+   */
   reviewAt(submissionId: string, sequence: number): Promise<ReviewAt | null>;
   /** Paper scope: the step's papers and attempts. */
   paperStep(stepId: string): Promise<PaperStepState>;
@@ -240,7 +244,8 @@ export function sqlDecideTx(run: RunSql): DecideTx {
         SELECT r.id::text, r.sequence, r.reviewer_id AS "reviewerId", u.name::text AS "reviewerName",
           r.status::text, r.reviewed_at AS "reviewedAt", r.notify_student AS "notifyStudent"
         FROM submission_reviews r JOIN users u ON u.id = r.reviewer_id
-        WHERE r.submission_id = ${submissionId}::uuid AND r.sequence = ${sequence}::int`);
+        WHERE r.submission_id = ${submissionId}::uuid AND r.sequence = ${sequence}::int
+          AND NOT ${REPLACEMENT_REVIEW}`);
       return row ? reviewSchema.parse(row) : null;
     },
     async paperStep(stepId) {

@@ -4734,5 +4734,16 @@
         "confirm": "ဆက်တင်မည်"
       }
     }
+  },
+  "reviewUpload": {
+    "button": "ကျောင်းသားအတွက် တင်ရန်",
+    "title": "{name} အတွက် {document} တင်ရန်",
+    "files": "ဖိုင်များ",
+    "addAnother": "နောက်ဖိုင်တစ်ခု ထည့်ရန်",
+    "filesHint": "ဖိုင် {max} ခုအထိ",
+    "needMore": "အနည်းဆုံး ဖိုင် {min} ခု ထည့်ပါ။",
+    "papers": "ဤအဆင့်ရှိ စာရွက်စာတမ်းများ",
+    "optional": "မဖြစ်မနေမလို",
+    "hospitalFirst": "Choose the TB hospital first. The student picks it in the app."
   }
 }

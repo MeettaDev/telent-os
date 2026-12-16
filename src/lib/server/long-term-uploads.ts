@@ -10,7 +10,7 @@ import { sqlDecideTx, type DecideTx } from "./evidence-review-tx";
 import { Prisma } from "./generated/prisma/client";
 import { txConflict } from "./pg-errors";
 import { PAPER_ATTEMPTS, paperAttemptSchema, REPLACED_FEEDBACK } from "./plan-confirmation-papers";
-import { evidenceStepRules } from "./staff-uploads";
+import { resolveUploadStep, uploadFileRules } from "./staff-upload-steps";
 import { afterPush, storedForPush, type StudentPush } from "./student-push";
 import { issueDateWindow } from "./visa-papers";
 import { dbTransact, type RunSql } from "./sql";
@@ -37,26 +37,43 @@ export type UploadError =
   | "PAPER_MISSING"
   | "ISSUE_DATE_REQUIRED"
   | "ISSUE_DATE_INVALID"
-  | "REQUEST_REUSED";
+  | "REQUEST_REUSED"
+  // 36.1: TB certificate before the student chose a TB hospital (the mobile send's rule).
+  | "HOSPITAL_REQUIRED";
 export type UploadForStudentResult =
   | { ok: true; attemptId: string }
   | { ok: false; error: "STUDENT_SEND_WAITING"; waitingAttemptId: string }
   | { ok: false; error: UploadError };
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
-const uploadSchema = z.strictObject({
-  studentId: z.number().int().positive().max(2147483647),
-  taskKey: z.enum(["topik", "bank-balance"]),
-  files: z
+const distinctFiles = (max: number) =>
+  z
     .array(z.strictObject({ fileId: uuid, paperId: uuid.nullable() }))
     .min(1)
-    .max(30)
-    .refine((fs) => new Set(fs.map((f) => f.fileId)).size === fs.length),
-  issuedOn: z.iso.date().nullish().transform((v) => v ?? null),
+    .max(max)
+    .refine((fs) => new Set(fs.map((f) => f.fileId)).size === fs.length);
+const common = {
+  studentId: z.number().int().positive().max(2147483647),
   replaceAttemptId: uuid.nullish().transform((v) => v ?? null),
   requestId: uuid,
-});
+};
+// 28.3 detail pages (taskKey) xor 36.1 review pages (documentId + the read's upload.stepId); strict, so both or neither is INVALID.
+const uploadSchema = z.union([
+  z.strictObject({
+    ...common,
+    taskKey: z.enum(["topik", "bank-balance"]),
+    files: distinctFiles(30),
+    issuedOn: z.iso.date().nullish().transform((v) => v ?? null),
+  }),
+  z.strictObject({
+    ...common,
+    documentId: z.string().min(1).max(110),
+    expectedStepId: uuid,
+    files: distinctFiles(5),
+  }),
+]);
 export type UploadForStudentInput = z.input<typeof uploadSchema>;
+type UploadInput = z.output<typeof uploadSchema>;
 
 // --- the upload target (shared with the long-term goals read) ------------------------------------
 
@@ -71,12 +88,15 @@ export type UploadPaper = {
 export type PaperDecision = { paperId: string; requirement: "required" | "not_required"; reason: string };
 export type UploadTarget = {
   stepId: string;
+  stepKey: string;
   taskId: string;
   journeyId: string;
   status: string;
   formats: ("image" | "pdf")[];
   mimeTypes: string[];
   maxFileBytes: number;
+  /** 36.1: the step's minimumFiles (1..5; attempt scope). */
+  minimumFiles: number;
   paperScope: boolean;
   /** The newest attempt waiting for review (the student's send), or null. */
   waiting: { attemptId: string; submittedAt: string } | null;
@@ -90,6 +110,7 @@ export type UploadTarget = {
 
 const targetRow = z.object({
   stepId: z.string(),
+  stepKey: z.string(),
   taskId: z.string(),
   journeyId: z.string(),
   status: z.string(),
@@ -109,23 +130,25 @@ const sql = Prisma.sql;
 /**
  * The upload step of the active checklist's task and what a staff upload may carry. Read under the
  * journey lock by the action; read without it by the goals read (a hint the dialog freezes).
+ * `at`: a step key (28.3), or 36.1 the step id resolveUploadStep found on this checklist.
  */
-export async function readUploadTarget(run: RunSql, checklistId: string, stepKey: string): Promise<UploadTarget | null> {
+export async function readUploadTarget(run: RunSql, checklistId: string, at: string | { stepId: string }): Promise<UploadTarget | null> {
   const [row] = await run(sql`
-    SELECT s.id::text AS "stepId", s.task_id::text AS "taskId", t.journey_id AS "journeyId",
+    SELECT s.id::text AS "stepId", s.step_key AS "stepKey", s.task_id::text AS "taskId", t.journey_id AS "journeyId",
       s.status::text AS status, s.config, ${PAPER_ATTEMPTS} AS attempts,
       (SELECT json_build_object('attemptId', a.id, 'submittedAt', a.submitted_at) FROM submission a
         WHERE a.task_step_id = s.id AND a.status = 'submitted' ORDER BY a.attempt DESC LIMIT 1) AS waiting
     FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id
-      JOIN task_steps s ON s.task_id = t.id AND s.step_key = ${stepKey}
+      JOIN task_steps s ON s.task_id = t.id
+        AND ${typeof at === "string" ? sql`s.step_key = ${at}` : sql`s.id = ${at.stepId}::uuid`}
     WHERE ct.checklist_id = ${checklistId}::uuid`);
   if (!row) return null;
   const r = targetRow.parse(row);
-  const rules = evidenceStepRules(r.config);
+  const rules = uploadFileRules(r.config);
   const paperScope = z.object({ reviewScope: z.literal("paper") }).safeParse(r.config).success;
   const base = {
-    stepId: r.stepId, taskId: r.taskId, journeyId: r.journeyId, status: r.status,
-    formats: rules.formats, mimeTypes: rules.mimeTypes, maxFileBytes: rules.maxFileBytes,
+    stepId: r.stepId, stepKey: r.stepKey, taskId: r.taskId, journeyId: r.journeyId, status: r.status,
+    formats: rules.formats, mimeTypes: rules.mimeTypes, maxFileBytes: rules.maxFileBytes, minimumFiles: rules.minimumFiles,
     paperScope, waiting: r.waiting, papers: [], stepPaperIds: [] as string[], decisions: [], undecided: new Map<string, string[]>(),
   };
   if (!paperScope) return base;
@@ -193,6 +216,8 @@ export type PriorUpload = {
 
 export type UploadTx = DecideTx & {
   uploadTarget(checklistId: string, stepKey: string): Promise<UploadTarget | null>;
+  /** 36.1: the review page's upload step on this checklist (resolveUploadStep), or null. */
+  reviewUploadTarget(checklistId: string, documentId: string): Promise<UploadTarget | null>;
   attemptByRequest(stepId: string, requestId: string): Promise<PriorUpload | null>;
   /** This attempt's reviews by sequence. */
   reviewsOf(attemptId: string): Promise<{ id: string; paperId: string | null; status: string }[]>;
@@ -217,7 +242,7 @@ type Deps = {
   push?: (p: StudentPush) => void;
   log?: (line: string) => void;
 };
-type Done = UploadForStudentResult & { written?: string };
+type Done = UploadForStudentResult & { written?: { journeyId: string; stepId: string } };
 const fail = (error: UploadError): Done => ({ ok: false, error });
 
 export async function uploadForStudent(raw: unknown, deps: Deps): Promise<UploadForStudentResult> {
@@ -238,18 +263,24 @@ export async function uploadForStudent(raw: unknown, deps: Deps): Promise<Upload
   }
   const { written, ...result } = done;
   // After the commit, ids only (no names or emails).
-  if (written) log(`long_term.upload actor=${staff.userId} student=${input.studentId} journey=${written} attempt=${result.ok ? result.attemptId : ""}`);
+  const doc = "taskKey" in input ? input.taskKey : input.documentId;
+  if (written)
+    log(`long_term.upload actor=${staff.userId} student=${input.studentId} journey=${written.journeyId} doc=${doc} step=${written.stepId} attempt=${result.ok ? result.attemptId : ""}`);
   await Promise.all(sink.lines.map((w) => postEvent(w.studentId, w.event)));
   if (sink.push) push({ ...sink.push, actorId: staff.userId });
   return result;
 }
 
-async function upload(tx: UploadTx, input: z.output<typeof uploadSchema>, staffId: number, sink: DecideSink): Promise<Done> {
+async function upload(tx: UploadTx, input: UploadInput, staffId: number, sink: DecideSink): Promise<Done> {
   const journey = await tx.lockJourney(input.studentId);
   const checklistId = journey?.activeChecklistId;
   if (!journey || !checklistId) return fail("NOT_FOUND");
-  const target = await tx.uploadTarget(checklistId, UPLOAD_STEP[input.taskKey]);
+  const target = "taskKey" in input
+    ? await tx.uploadTarget(checklistId, UPLOAD_STEP[input.taskKey])
+    : await tx.reviewUploadTarget(checklistId, input.documentId);
   if (!target) return fail("NOT_FOUND");
+  // 36.1: the plan was re-confirmed (a new step copy) while the dialog was open.
+  if ("expectedStepId" in input && input.expectedStepId !== target.stepId.toLowerCase()) return fail("STALE");
 
   // Replay: this staff's own attempt with the same files; its lines and stored row go again.
   const prior = await tx.attemptByRequest(target.stepId, input.requestId);
@@ -261,6 +292,9 @@ async function upload(tx: UploadTx, input: z.output<typeof uploadSchema>, staffI
   }
 
   if (!OPEN.includes(target.status)) return fail("STEP_NOT_OPEN");
+  // 36.1: the mobile send's rule (meetta-v3 send-hooks), under the journey lock.
+  if (target.stepKey === "tb-test" && !(await tx.hasRecord(journey.journeyId, "tb-test", "tb_hospital")))
+    return fail("HOSPITAL_REQUIRED");
   if (target.waiting) {
     if (!input.replaceAttemptId) return { ok: false, error: "STUDENT_SEND_WAITING", waitingAttemptId: target.waiting.attemptId };
     if (input.replaceAttemptId !== target.waiting.attemptId) return fail("STALE");
@@ -268,6 +302,8 @@ async function upload(tx: UploadTx, input: z.output<typeof uploadSchema>, staffI
 
   // Papers: attempt scope carries none; paper scope every file on a paper still to approve, every required one covered.
   if (input.files.some((f) => (f.paperId !== null) !== target.paperScope)) return fail("INVALID");
+  // 36.1: attempt scope takes 1..5 files and at least the step's minimumFiles (meetta-v3 stepRules).
+  if (!target.paperScope && (input.files.length > 5 || input.files.length < target.minimumFiles)) return fail("INVALID");
   const sent = new Set(input.files.flatMap((f) => f.paperId ?? []));
   const allowed = new Map(target.papers.map((p) => [p.id, p]));
   if ([...sent].some((id) => !target.stepPaperIds.includes(id))) return fail("INVALID");
@@ -277,11 +313,12 @@ async function upload(tx: UploadTx, input: z.output<typeof uploadSchema>, staffI
 
   // Issue date: only with the bank certificate among the papers (09.3 window, Asia/Yangon).
   const certificate = target.papers.find((p) => p.code === "bank-certificate" && sent.has(p.id));
-  if (!certificate && input.issuedOn) return fail("INVALID");
+  const issuedOn = "issuedOn" in input ? input.issuedOn : null;
+  if (!certificate && issuedOn) return fail("INVALID");
   if (certificate) {
-    if (!input.issuedOn) return fail("ISSUE_DATE_REQUIRED");
+    if (!issuedOn) return fail("ISSUE_DATE_REQUIRED");
     const { min, max } = issueDateWindow(tx.today(), null);
-    if (input.issuedOn < min || input.issuedOn > max) return fail("ISSUE_DATE_INVALID");
+    if (issuedOn < min || issuedOn > max) return fail("ISSUE_DATE_INVALID");
   }
 
   const files = await tx.lockFiles({ journeyId: journey.journeyId, stepId: target.stepId, staffId }, input.files.map((f) => f.fileId));
@@ -314,12 +351,12 @@ async function upload(tx: UploadTx, input: z.output<typeof uploadSchema>, staffI
       attemptStatus: last ? "approved" : null,
       stepStatus: last ? "completed" : null,
       ...(last ? await settleStep(tx, journey, checklistId, target.stepId, "completed") : { tasks: [], steps: [], currentStage: null }),
-      issuedOn: paperId !== null && paperId === certificate?.id && input.issuedOn ? { paperId, date: input.issuedOn } : null,
+      issuedOn: paperId !== null && paperId === certificate?.id && issuedOn ? { paperId, date: issuedOn } : null,
     });
     reviews.push({ id, paperId, status: "approved" });
   }
   await approvedLines(tx, sink, attemptId, staffId, reviews, true);
-  return { ok: true, attemptId, written: journey.journeyId };
+  return { ok: true, attemptId, written: { journeyId: journey.journeyId, stepId: target.stepId } };
 }
 
 /** paper_approved lines (one per review) and the attempt's one review_approved row: inserted now, or a replay's stored one. */
@@ -353,6 +390,10 @@ export function sqlUploadTx(run: RunSql): UploadTx {
   return {
     ...sqlDecideTx(run),
     uploadTarget: (checklistId, stepKey) => readUploadTarget(run, checklistId, stepKey),
+    async reviewUploadTarget(checklistId, documentId) {
+      const stepId = await resolveUploadStep(run, checklistId, documentId);
+      return stepId ? readUploadTarget(run, checklistId, { stepId }) : null;
+    },
     async attemptByRequest(stepId, requestId) {
       const [row] = await run(sql`
         SELECT a.id::text, a.submitted_by AS "submittedBy",

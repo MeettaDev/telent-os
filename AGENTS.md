@@ -42,6 +42,7 @@ Read the doc that matches the feature you touch. Each doc lists its area's order
 | University campus photos: Campus photo panel, list thumbnails | [29-university-images](docs/features/29-university-images.md) |
 | Content: website videos, shorts and posts (list, Tiptap editor, review, publish) | [30-content](docs/features/30-content.md) |
 | Template stages: used-in line, moving items between stages, staff stages | [35-template-stages](docs/features/35-template-stages.md) |
+| Staff act for the student: uploads, sends, confirms, bookings and profile for a student | [36-staff-act-for-student](docs/features/36-staff-act-for-student.md) |
 
 Other docs:
 

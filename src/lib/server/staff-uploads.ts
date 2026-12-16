@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Prisma } from "./generated/prisma/client";
 import { defaultR2Writer, type ObjectHead, type R2Writer } from "./r2";
 import { runDb, type RunSql } from "./sql";
+import { staffUploadStep } from "./staff-upload-steps";
 
 // Staff file upload (09.0, feature doc 09 "Staff file upload"): a staff member uploads a file for a
 // step record (tuition invoice, Certificate of Admission, area 10.2). Same storage rules as the
@@ -13,10 +14,12 @@ import { runDb, type RunSql } from "./sql";
 // taken from the client. Files are linked to a record through step_record_files (step-records.ts);
 // an unattached one is removed by the meetta-v3 24 h cleanup.
 
-/** Steps whose staff records take files; 28.3: the two long-term upload steps (staff uploads, long-term-uploads.ts). */
-export const STAFF_FILE_STEPS = ["acceptance-tuition", "topik:upload", "bank-balance:upload"] as const;
-/** 28.3 steps that take the step's own file rules (config formats / maxFileBytes), as the student's upload. */
-const EVIDENCE_UPLOAD_STEPS = ["topik:upload", "bank-balance:upload"] as const;
+/**
+ * Staff file steps: acceptance-tuition (a step record's files, by key) and every step staffUploadStep
+ * accepts (28.3 TOPIK and Bank balance, 36.1 review uploads), which take the step's own file rules
+ * (config formats / maxFileBytes), as the student's upload.
+ */
+const RECORD_FILE_STEP = "acceptance-tuition";
 /** Open for a staff upload: a waiting student send (submitted) is replaced on confirm (28.3). */
 const UPLOAD_OPEN = ["current", "changes_requested", "submitted"];
 export const STAFF_FILE_MAX_BYTES = 25 * 1024 * 1024;
@@ -119,6 +122,8 @@ export type { ObjectHead, R2Writer } from "./r2";
 
 export type StaffStep = {
   id: string; taskId: string; taskKey: string; stepKey: string; journeyId: string; status: string;
+  /** 36.1: task_steps.kind and completion (staffUploadStep). */
+  kind: string; completion: string;
   /** The copied step's config (28.3 upload steps: formats, maxFileBytes). */
   config?: unknown;
   /** Status of application-result on the same task (null: none). */
@@ -160,7 +165,7 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
     async step(studentId, stepId) {
       const [row] = await run(sql`
         SELECT s.id::text, s.task_id::text AS "taskId", t.task_key AS "taskKey", s.step_key AS "stepKey",
-          t.journey_id AS "journeyId", s.status::text AS status, s.config,
+          s.kind::text AS kind, s.completion::text AS completion, t.journey_id AS "journeyId", s.status::text AS status, s.config,
           (SELECT r.status::text FROM task_steps r WHERE r.task_id = t.id AND r.step_key = 'application-result'
             LIMIT 1) AS "resultStatus", u."deactivatedAt" IS NOT NULL AS "studentDeactivated"
         FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
@@ -171,7 +176,7 @@ export function sqlStaffUploadStore(run: RunSql): StaffUploadStore {
       return row
         ? z.object({
             id: z.string(), taskId: z.string(), taskKey: z.string(), stepKey: z.string(),
-            journeyId: z.string(), status: z.string(), config: z.unknown(), resultStatus: z.string().nullable(),
+            kind: z.string(), completion: z.string(), journeyId: z.string(), status: z.string(), config: z.unknown(), resultStatus: z.string().nullable(),
             studentDeactivated: z.boolean(),
           }).parse(row)
         : null;
@@ -246,11 +251,12 @@ export async function createStaffUpload(input: unknown, deps: Deps): Promise<Cre
   const { studentId, stepId, name, mimeType, sizeBytes } = parsed.data;
   const store = deps.store ?? sqlStaffUploadStore(runDb);
   const step = await store.step(studentId, stepId);
-  if (!step || !(STAFF_FILE_STEPS as readonly string[]).includes(step.stepKey)) return fail("NOT_FOUND");
+  const record = step?.stepKey === RECORD_FILE_STEP;
+  if (!step || !(record || staffUploadStep(step))) return fail("NOT_FOUND");
   // 16.1: a plain read, no lock: an upload is only staged; the record that attaches it is refused
   // under the journey lock (step-records), and the 24 h cleanup removes an unattached row.
   if (step.studentDeactivated) return fail("STUDENT_DEACTIVATED");
-  if ((EVIDENCE_UPLOAD_STEPS as readonly string[]).includes(step.stepKey)) {
+  if (!record) {
     if (!UPLOAD_OPEN.includes(step.status)) return fail("STEP_NOT_OPEN");
     const rules = evidenceStepRules(step.config);
     if (fileTypeIssue(name, mimeType) || !rules.mimeTypes.includes(mimeType)) return fail("UNSUPPORTED_TYPE");

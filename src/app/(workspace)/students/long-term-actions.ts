@@ -62,7 +62,10 @@ export async function removeBankReport(input: RemoveBankReportInput): Promise<Lo
   return entries.removeBankReport(input, { getStaff });
 }
 
-/** 28.3: staff upload of the TOPIK certificate or the bank papers, approved at once. */
+/**
+ * 28.3: staff upload of the TOPIK certificate or the bank papers (taskKey), approved at once; 36.1: from a
+ * review page ({ documentId, expectedStepId }: the read's upload.stepId).
+ */
 export async function uploadForStudent(input: UploadForStudentInput): Promise<UploadForStudentResult> {
   return upload(input, { getStaff });
 }

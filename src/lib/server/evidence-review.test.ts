@@ -58,7 +58,13 @@ let papers: unknown[];
 /** 09.0: the side box and the visa derivation facts the fake returns. */
 let side: unknown;
 let visaFacts: VisaFacts | null;
+/** 36.1: the upload facts the fake returns (null: no upload). */
+let uploadFacts: unknown;
 const reader: ReviewReader = {
+  async upload(id, documentId) {
+    calls.push(`upload:${id}:${documentId}`);
+    return uploadFacts;
+  },
   async side() {
     return side;
   },
@@ -100,6 +106,7 @@ const r2: R2Reader = {
 };
 
 beforeEach(() => {
+  uploadFacts = null;
   side = null;
   visaFacts = null;
   calls = [];
@@ -206,6 +213,7 @@ test("read: no Passport step on the active checklist gives step null", async () 
     step: null,
     decide: true,
     side: null,
+    upload: null,
   });
   assert.deepEqual(calls, [
     "student:13",
@@ -378,7 +386,7 @@ test("read: photo-x2 and application-form use the attempt page; copied text is f
   });
   assert.equal(calls[1], "steps:13:application-form:application-form:upload");
   await get("13", "photo-x2");
-  assert.equal(calls.at(-2), "steps:13:photo-x2:photo-x2:upload");
+  assert.equal(calls.at(-3), "steps:13:photo-x2:photo-x2:upload", "then attempts and (36.1) upload");
 });
 
 const stage = (id: string, key: string, status: string, title: string) => ({
@@ -728,4 +736,58 @@ test("35.4: an item id for a protected key, a malformed key, or a step not on th
   assert.deepEqual(calls, []);
   step = null;
   assert.equal((await get("13", "item-uat35-upload")).status, 404);
+});
+
+// --- 36.1: the staff upload block -----------------------------------------------------------------
+
+const passportFacts = (over: Record<string, unknown> = {}) => ({
+  stepId: "step-1", stepKey: "passport-copy:upload", status: "current",
+  config: { formats: ["image", "pdf"], maxFileBytes: 10485760 }, waitingAttemptId: null, hospital: false, papers: [], ...over,
+});
+
+test("36.1: Passport current with no attempt gets the upload block", async () => {
+  uploadFacts = passportFacts();
+  attempts = [];
+  const body = documentReviewSchema.parse(await (await get()).json());
+  assert.deepEqual(body.upload, {
+    stepId: "step-1", formats: ["image", "pdf"], maxBytes: 10485760, minFiles: 1, maxFiles: 5, papers: [],
+    waitingAttemptId: null, canUpload: true, refusal: null,
+  });
+  assert.ok(calls.includes("upload:13:passport"));
+});
+
+test("36.1: TB without a hospital: shown off with HOSPITAL_REQUIRED", async () => {
+  step = { ...(step as object), key: "tb-test" };
+  uploadFacts = passportFacts({ stepKey: "tb-test" });
+  const body = documentReviewSchema.parse(await (await get("13", "tb-test")).json());
+  assert.deepEqual([body.upload?.canUpload, body.upload?.refusal], [false, "HOSPITAL_REQUIRED"]);
+});
+
+test("36.1: upload null when the reader has none (out of scope, deactivated, refused step), on a decide:false page, without a step", async () => {
+  assert.equal(documentReviewSchema.parse(await (await get()).json()).upload, null);
+  uploadFacts = passportFacts();
+  step = { ...(step as object), key: "embassy-submit" };
+  calls = [];
+  assert.equal(documentReviewSchema.parse(await (await get("13", "embassy-receipt")).json()).upload, null);
+  assert.ok(!calls.some((c) => c.startsWith("upload:")), "a decide:false page never reads it");
+  step = null;
+  calls = [];
+  assert.equal(documentReviewSchema.parse(await (await get()).json()).upload, null);
+  assert.ok(!calls.some((c) => c.startsWith("upload:")));
+});
+
+test("36.1: a staff-added page reads the upload by its item- id", async () => {
+  step = { ...(step as object), key: "uat35-upload" };
+  uploadFacts = passportFacts({ stepKey: "uat35-upload", papers: [{ code: "letter", requirement: "required", config: { title: { en: "Letter" } } }] });
+  const body = documentReviewSchema.parse(await (await get("13", "item-uat35-upload")).json());
+  assert.ok(calls.includes("upload:13:item-uat35-upload"));
+  assert.deepEqual(body.upload?.papers, [{ code: "letter", title: { en: "Letter", mm: "Letter" }, required: true }]);
+});
+
+test("36.1: paper-scope pages carry no upload key", async () => {
+  uploadFacts = passportFacts();
+  step = { ...(step as object), key: "bank-balance:upload" };
+  const raw = await (await get("13", "bank-balance")).json();
+  assert.equal("upload" in raw, false);
+  assert.ok(!calls.some((c) => c.startsWith("upload:")));
 });

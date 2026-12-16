@@ -49,9 +49,15 @@ export const reviewHref = (studentId: number, documentId: string) =>
 
 const reviewId = { selfIntroduction: "self-introduction", studyPlan: "study-plan" } as const;
 
-function writingButton(studentId: number, doc: keyof typeof reviewId, attempt: Attempt | null): RowButton | null {
-  if (!attempt) return null;
+/** 36.1 Q7: with no attempt yet, a current or changes_requested step still opens its review page (staff upload there). */
+function writingButton(
+  studentId: number,
+  doc: keyof typeof reviewId,
+  attempt: Attempt | null,
+  stepStatus: ApplicationStepRead["status"] | undefined,
+): RowButton | null {
   const href = reviewHref(studentId, reviewId[doc]);
+  if (!attempt) return stepStatus === "current" || stepStatus === "changes_requested" ? { id: "openReview", href } : null;
   return attempt.status === "approved" ? { id: "view", href } : { id: "openReview", href };
 }
 
@@ -84,8 +90,8 @@ export function applicationRows(task: ApplicationCase, studentId: number): CardR
   rows.push({
     key: "writing", step: intro, done: done(intro), records: [], buttons: [],
     lines: [
-      { kind: "writing", doc: "selfIntroduction", attempt: selfIntroduction, button: writingButton(studentId, "selfIntroduction", selfIntroduction) },
-      { kind: "writing", doc: "studyPlan", attempt: studyPlan, button: writingButton(studentId, "studyPlan", studyPlan) },
+      { kind: "writing", doc: "selfIntroduction", attempt: selfIntroduction, button: writingButton(studentId, "selfIntroduction", selfIntroduction, step("self-introduction")?.status) },
+      { kind: "writing", doc: "studyPlan", attempt: studyPlan, button: writingButton(studentId, "studyPlan", studyPlan, step("study-plan")?.status) },
     ],
   });
 

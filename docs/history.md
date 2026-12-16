@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 36.1 Staff upload on review steps (admin)
+
+- The review page of Passport, Photo ×2, Application form, Self-introduction, Study plan, TB certificate, TOPIK certificate and staff-added upload steps (`item-<key>`) has an **Upload for student** pill in its header (`DocumentReviewView`); the dialog (`UploadDialog` kind `attempt`) takes 1–5 files with the step's own formats and size, shows a staff-added step's papers read-only, and moves to **Upload anyway** over a waiting student send (her send is replaced, the upload approves at once: Q1, Q4).
+- Server: `staff-upload-steps.ts` holds the one rule (`staffUploadStep`) for `createStaffUpload` and `uploadForStudent`, the exact documentId → one-step resolver and the review read's `upload` block; `uploadForStudent` takes `taskKey` xor `{documentId, expectedStepId}` (stale dialog → STALE), refuses TB before a hospital (`HOSPITAL_REQUIRED`, the app's rule, under the lock), logs `doc=`/`step=`. `reviewAt` skips replacement reviews, so a Request fix on a send a staff upload replaced is STALE_ATTEMPT, not a false replay. Steps outside the rule stay NOT_FOUND until 36.2/36.3.
+- Rows (Q7): an in-scope step that is current or changes_requested shows Open review with no attempt (`stage-tasks` `openUploadDocument`, `application-rows`, `visa-card-rows`, `ItemRowActions` via the staff checklist's new `uploadable`).
+- Reviews: docs (security 2 blocking, edge-cases 2 blocking, folded in), code (security 0, edge-cases 0 blocking; dialog kept mounted across a refetch, `uploadable` added; paper-scope replay carried to 36.3).
+- Checks on a clean copy of HEAD plus these lines: typecheck, lint, 2105 tests (2 timing tests failed under load, pass alone), DB tests (`REVIEW_DB_TEST=1`, serial) 27/27, build. Live uploads on UAT Student 2 run in the area 36 UAT (an upload approves for good). Next: 36.2.
+
 ## 2026-12-16 — Area 31 review: one path-line limit
 
 - `PATH_LINE_MAX` exported from `schemas.ts` and used by the editor counter (no `maxLength`, since it counts UTF-16 units); the content DB test now checks the `content_path_lines` CHECK holds the same limit and refused characters, so SQL and zod can't drift.
