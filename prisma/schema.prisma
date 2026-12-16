@@ -794,24 +794,25 @@ model student_contacts {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model submission {
-  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  task_id            String               @db.Uuid
-  task_step_id       String               @db.Uuid
-  attempt            Int
-  status             submission_status    @default(submitted)
-  acknowledgments    Json                 @default("[]")
-  request_id         String               @db.Uuid
-  submitted_by       Int
-  submitted_at       DateTime             @default(now()) @db.Timestamptz(6)
-  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
-  carried_from_id    String?              @db.Uuid
-  submission         submission?          @relation("submissionTosubmission", fields: [carried_from_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  other_submission   submission[]         @relation("submissionTosubmission")
-  users              users                @relation(fields: [submitted_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  task_steps         task_steps           @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
-  submission_file    submission_file[]
-  submission_papers  submission_papers[]
-  submission_reviews submission_reviews[]
+  id                                                                                               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id                                                                                          String               @db.Uuid
+  task_step_id                                                                                     String               @db.Uuid
+  attempt                                                                                          Int
+  status                                                                                           submission_status    @default(submitted)
+  acknowledgments                                                                                  Json                 @default("[]")
+  request_id                                                                                       String               @db.Uuid
+  submitted_by                                                                                     Int
+  submitted_at                                                                                     DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at                                                                                       DateTime             @default(now()) @db.Timestamptz(6)
+  carried_from_id                                                                                  String?              @db.Uuid
+  submission                                                                                       submission?          @relation("submissionTosubmission", fields: [carried_from_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  other_submission                                                                                 submission[]         @relation("submissionTosubmission")
+  users                                                                                            users                @relation(fields: [submitted_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task_steps                                                                                       task_steps           @relation(fields: [task_step_id, task_id], references: [id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  submission_file                                                                                  submission_file[]
+  submission_papers                                                                                submission_papers[]
+  submission_reviews_submission_reviews_replaced_by_submission_id_task_step_id_task_idTosubmission submission_reviews[] @relation("submission_reviews_replaced_by_submission_id_task_step_id_task_idTosubmission")
+  submission_reviews                                                                               submission_reviews[]
 
   @@unique([id, task_id])
   @@unique([id, task_step_id, task_id])
@@ -841,23 +842,25 @@ model submission_file {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model submission_reviews {
-  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  submission_id     String             @db.Uuid
-  task_step_id      String             @db.Uuid
-  task_id           String             @db.Uuid
-  sequence          Int
-  status            review_status
-  checks            Json               @default("{}")
-  reasons           Json               @default("[]")
-  feedback          String?
-  staff_note        String?
-  reviewer_id       Int
-  reviewed_at       DateTime           @default(now()) @db.Timestamptz(6)
-  paper_id          String?            @db.Uuid
-  notify_student    Boolean            @default(false)
-  submission_papers submission_papers? @relation(fields: [submission_id, paper_id], references: [submission_id, paper_id], onDelete: NoAction, onUpdate: NoAction, map: "submission_reviews_paper_fk")
-  users             users              @relation(fields: [reviewer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  submission        submission         @relation(fields: [submission_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction)
+  id                                                                                       String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submission_id                                                                            String             @db.Uuid
+  task_step_id                                                                             String             @db.Uuid
+  task_id                                                                                  String             @db.Uuid
+  sequence                                                                                 Int
+  status                                                                                   review_status
+  checks                                                                                   Json               @default("{}")
+  reasons                                                                                  Json               @default("[]")
+  feedback                                                                                 String?
+  staff_note                                                                               String?
+  reviewer_id                                                                              Int
+  reviewed_at                                                                              DateTime           @default(now()) @db.Timestamptz(6)
+  paper_id                                                                                 String?            @db.Uuid
+  notify_student                                                                           Boolean            @default(false)
+  replaced_by_submission_id                                                                String?            @db.Uuid
+  submission_papers                                                                        submission_papers? @relation(fields: [submission_id, paper_id], references: [submission_id, paper_id], onDelete: NoAction, onUpdate: NoAction, map: "submission_reviews_paper_fk")
+  submission_submission_reviews_replaced_by_submission_id_task_step_id_task_idTosubmission submission?        @relation("submission_reviews_replaced_by_submission_id_task_step_id_task_idTosubmission", fields: [replaced_by_submission_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction, map: "submission_reviews_replaced_by_fk")
+  users                                                                                    users              @relation(fields: [reviewer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  submission                                                                               submission         @relation(fields: [submission_id, task_step_id, task_id], references: [id, task_step_id, task_id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([submission_id, sequence])
   @@index([submission_id, paper_id, sequence], map: "submission_reviews_paper", where: raw("(paper_id IS NOT NULL)"))

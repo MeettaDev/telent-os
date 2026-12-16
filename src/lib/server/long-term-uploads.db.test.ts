@@ -9,9 +9,8 @@ import { z } from "zod";
 const enabled = process.env.REVIEW_DB_TEST === "1";
 const opts = { skip: !enabled && "set REVIEW_DB_TEST=1 (npm run review:db-test)", concurrency: false };
 const STUDENT = 1868;
-/** The UAT admin (the staff that uploads); OTHER_ADMIN reviews in the "not the next submitter" case. */
+/** The UAT admin (the staff that uploads). */
 const UAT_ADMIN = 200;
-const OTHER_ADMIN = 8;
 
 type Mods = {
   db: typeof import("./db").db;
@@ -176,6 +175,10 @@ test("Bank: waiting send → STUDENT_SEND_WAITING, then the confirm replaces onl
       { paper: "bank-certificate", status: "approved", checks: {}, notify: false },
       { paper: "bank-statement", status: "changes_requested", checks: {}, notify: false },
     ], "only the undecided paper closed");
+    // 28.4: the replacement review (only it) points at the staff attempt.
+    const by = await c.run(c.sql`
+      SELECT r.replaced_by_submission_id::text AS by FROM submission_reviews r WHERE r.submission_id = ${waiting}::uuid ORDER BY r.sequence`);
+    assert.deepEqual(by, [{ by: null }, { by: staffAttempt.id }]);
     assert.deepEqual(await c.notes(), [...before, { code: "review_approved", notified: true }], "no row for the replacement");
     // The 05 carry and the paper rules (PAPER_ATTEMPTS / LATEST_PAPER_REVIEWS) skip the replacement review.
     const { attempts: carried } = await m.tx.sqlDecideTx(c.run).paperStep(s.id);
@@ -188,9 +191,19 @@ test("Bank: waiting send → STUDENT_SEND_WAITING, then the confirm replaces onl
 
 test("Bank: PAPER_MISSING without a required parent-support; issued_on lands on the certificate's files only", opts, async () => {
   await rolledBack(async (c) => {
-    await c.open("bank-balance:upload");
     await c.report("father");
     const ids = await c.papers();
+    // Independent of 1868's live papers: her send, Fix on both (as the review page writes it), so both are to upload again.
+    const sent = await c.studentSend(["bank-certificate", "bank-statement"]);
+    const s = await c.stepOf("bank-balance:upload");
+    for (const [i, code] of ["bank-certificate", "bank-statement"].entries())
+      await m.tx.sqlDecideTx(c.run).write({
+        journeyId: c.journey.id, attempt: { id: sent, taskId: s.taskId, stepId: s.id },
+        review: { sequence: i + 1, paperId: ids[code], status: "changes_requested", checks: {}, reasons: ["other"], feedback: "Fix", staffNote: null, reviewerId: c.staff.id, notifyStudent: false },
+        attemptStatus: i === 1 ? "changes_requested" : null, stepStatus: i === 1 ? "changes_requested" : null,
+        tasks: [], steps: [], currentStage: null, issuedOn: null,
+      });
+    await c.open("bank-balance:upload");
     const [cert, statement, parent] = [await c.file("bank-balance:upload", c.staff.id), await c.file("bank-balance:upload", c.staff.id), await c.file("bank-balance:upload", c.staff.id)];
     const base = { studentId: STUDENT, taskKey: "bank-balance", issuedOn: null as string | null, requestId: randomUUID() };
     const two = [{ fileId: cert, paperId: ids["bank-certificate"] }, { fileId: statement, paperId: ids["bank-statement"] }];
@@ -239,28 +252,30 @@ test("an ordinary Fix with notify unticked (even the same feedback text), then a
   });
 });
 
-test("staff A's review (the exact replaced pattern, same now()) then staff B's upload: not replaced (reviewer is not the next submitter)", opts, async () => {
+test("28.4: the exact old replaced pattern (text, notify false, the uploading staff, same now()) with a null column: not replaced, paper status counts it", opts, async () => {
   await rolledBack(async (c) => {
     await c.report("mine");
     const ids = await c.papers();
     const sent = await c.studentSend(["bank-certificate", "bank-statement"]);
     const s = await c.stepOf("bank-balance:upload");
-    // Staff A closes her send with the replacement text, notify false and reviewed_at = now() (same as B's submitted_at).
     for (const [i, code] of ["bank-certificate", "bank-statement"].entries())
       await c.run(c.sql`INSERT INTO submission_reviews (submission_id, task_step_id, task_id, sequence, status, checks, reasons,
           feedback, reviewer_id, paper_id, notify_student)
         VALUES (${sent}::uuid, ${s.id}::uuid, ${s.taskId}::uuid, ${i + 1}::int, 'changes_requested', '{}'::jsonb, '[]'::jsonb,
-          ${m.up.REPLACED_FEEDBACK}, ${OTHER_ADMIN}::int, ${ids[code]}::uuid, false) RETURNING id`);
+          ${m.up.REPLACED_FEEDBACK}, ${c.staff.id}::int, ${ids[code]}::uuid, false) RETURNING id`);
     await c.run(c.sql`UPDATE submission SET status = 'changes_requested' WHERE id = ${sent}::uuid RETURNING id`);
     await c.run(c.sql`UPDATE task_steps SET status = 'changes_requested' WHERE id = ${s.id}::uuid RETURNING id`);
     const [cert, statement] = [await c.file("bank-balance:upload", c.staff.id), await c.file("bank-balance:upload", c.staff.id)];
+    const decide = m.tx.sqlDecideTx(c.run);
     const done = await m.up.uploadForStudent({
-      studentId: STUDENT, taskKey: "bank-balance", issuedOn: m.tx.sqlDecideTx(c.run).today(), requestId: randomUUID(),
+      studentId: STUDENT, taskKey: "bank-balance", issuedOn: decide.today(), requestId: randomUUID(),
       files: [{ fileId: cert, paperId: ids["bank-certificate"] }, { fileId: statement, paperId: ids["bank-statement"] }],
     }, c.deps);
     assert.equal(done.ok, true);
     const [, hers] = await c.attempts("bank-balance:upload");
     assert.deepEqual([hers.id, hers.replaced], [sent, false]);
+    const { attempts } = await decide.paperStep(s.id);
+    assert.deepEqual(attempts.find((a) => a.id === sent)?.reviews.map((r) => r.status), ["changes_requested", "changes_requested"]);
   });
 });
 
@@ -276,9 +291,9 @@ test("carried copies (fixture CTEs over the real review read): a replaced origin
       (${A2}::uuid, 2, 'approved', ${at(2)}::timestamptz, '[]'::jsonb, NULL::uuid, ${OLD}::uuid, ${UAT_ADMIN}),
       (${C1}::uuid, 1, 'changes_requested', ${at(3)}::timestamptz, '[]'::jsonb, ${A1}::uuid, ${NEW}::uuid, ${STUDENT}),
       (${C2}::uuid, 2, 'approved', ${at(3)}::timestamptz, '[]'::jsonb, ${A2}::uuid, ${NEW}::uuid, ${UAT_ADMIN})),
-    submission_reviews (id, submission_id, sequence, status, checks, reasons, feedback, staff_note, reviewer_id, reviewed_at, paper_id, notify_student) AS (VALUES
-      (${id(31)}::uuid, ${A1}::uuid, 1, 'changes_requested', '{}'::jsonb, '[]'::jsonb, ${m.up.REPLACED_FEEDBACK}, NULL::text, ${UAT_ADMIN}, ${at(2)}::timestamptz, NULL::uuid, false),
-      (${id(32)}::uuid, ${A2}::uuid, 1, 'approved', '{}'::jsonb, '[]'::jsonb, NULL::text, NULL::text, ${UAT_ADMIN}, ${at(2)}::timestamptz, NULL::uuid, true)),
+    submission_reviews (id, submission_id, sequence, status, checks, reasons, feedback, staff_note, reviewer_id, reviewed_at, paper_id, notify_student, replaced_by_submission_id) AS (VALUES
+      (${id(31)}::uuid, ${A1}::uuid, 1, 'changes_requested', '{}'::jsonb, '[]'::jsonb, ${m.up.REPLACED_FEEDBACK}, NULL::text, ${UAT_ADMIN}, ${at(2)}::timestamptz, NULL::uuid, false, ${A2}::uuid),
+      (${id(32)}::uuid, ${A2}::uuid, 1, 'approved', '{}'::jsonb, '[]'::jsonb, NULL::text, NULL::text, ${UAT_ADMIN}, ${at(2)}::timestamptz, NULL::uuid, true, NULL::uuid)),
     users (id, role, name) AS (VALUES (${STUDENT}, 'student', 'Student'), (${UAT_ADMIN}, 'admin', 'Staff')),
     task_papers (id, paper_code, config) AS (SELECT NULL::uuid, NULL::text, NULL::jsonb WHERE false),
     submission_papers (submission_id, paper_id) AS (SELECT NULL::uuid, NULL::uuid WHERE false),
@@ -314,10 +329,10 @@ test("inbox ask-for-a-file: an optional paper closed by a replacement review on 
       (${fx.P_YOUR}::uuid, 'your-nrc', '{}'::jsonb), (${fx.P_FATHER}::uuid, 'fathers-nrc', '{}'::jsonb)),
     submission_papers (submission_id, paper_id) AS (VALUES
       (${A1}::uuid, ${fx.P_YOUR}::uuid), (${A1}::uuid, ${fx.P_FATHER}::uuid), (${A2}::uuid, ${fx.P_YOUR}::uuid)),
-    submission_reviews (submission_id, sequence, status, reviewer_id, paper_id, feedback, notify_student, reviewed_at) AS (VALUES
-      (${A1}::uuid, 1, 'changes_requested', ${UAT_ADMIN}, ${fx.P_YOUR}::uuid, ${m.up.REPLACED_FEEDBACK}, false, ${at(2)}::timestamptz),
-      (${A1}::uuid, 2, 'changes_requested', ${UAT_ADMIN}, ${fx.P_FATHER}::uuid, ${m.up.REPLACED_FEEDBACK}, false, ${at(2)}::timestamptz),
-      (${A2}::uuid, 1, 'approved', ${UAT_ADMIN}, ${fx.P_YOUR}::uuid, NULL::text, true, ${at(3)}::timestamptz)),
+    submission_reviews (submission_id, sequence, status, reviewer_id, paper_id, feedback, notify_student, reviewed_at, replaced_by_submission_id) AS (VALUES
+      (${A1}::uuid, 1, 'changes_requested', ${UAT_ADMIN}, ${fx.P_YOUR}::uuid, ${m.up.REPLACED_FEEDBACK}, false, ${at(2)}::timestamptz, ${A2}::uuid),
+      (${A1}::uuid, 2, 'changes_requested', ${UAT_ADMIN}, ${fx.P_FATHER}::uuid, ${m.up.REPLACED_FEEDBACK}, false, ${at(2)}::timestamptz, ${A2}::uuid),
+      (${A2}::uuid, 1, 'approved', ${UAT_ADMIN}, ${fx.P_YOUR}::uuid, NULL::text, true, ${at(3)}::timestamptz, NULL::uuid)),
     users (id, role) AS (VALUES (${STUDENT}, 'student'), (${UAT_ADMIN}, 'admin'))`;
   await assert.rejects(
     m.db.$transaction(async (t) => {

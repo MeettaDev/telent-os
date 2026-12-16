@@ -149,8 +149,8 @@ const tx: UploadTx = {
   async setRequirement(_s, paperId, requirement) {
     events.push(`requirement:${paperId}:${requirement}`);
   },
-  async replace(attemptId, paperIds) {
-    events.push(`replace:${attemptId}:${paperIds.map((p) => p ?? "attempt").join(",")}`);
+  async replace(attemptId, paperIds, _staffId, byAttemptId) {
+    events.push(`replace:${attemptId}:${paperIds.map((p) => p ?? "attempt").join(",")}:by:${byAttemptId}`);
   },
   async insertAttempt(a) {
     events.push(`attempt:${a.files.map((f) => f.fileId).join(",")}`);
@@ -321,7 +321,8 @@ test("send waiting: STUDENT_SEND_WAITING with its id and nothing written; the co
   assert.equal(wrote(), false);
   assert.deepEqual(await mod.uploadForStudent(bankInput({ replaceAttemptId: u(22) }), deps()), { ok: false, error: "STALE" });
   assert.equal((await mod.uploadForStudent(bankInput({ replaceAttemptId: WAITING }), deps())).ok, true);
-  assert.equal(events[0], `replace:${WAITING}:${STATEMENT}`, "only its undecided papers, before the staff attempt");
+  // 28.4: the staff attempt first, then the replacement pointing at it (replaced_by_submission_id).
+  assert.deepEqual(events.slice(0, 2), [`attempt:${F1},${F2}`, `replace:${WAITING}:${STATEMENT}:by:staff-attempt`], "only its undecided papers, after the staff attempt");
   assert.equal(notes.length, 1, "no row for the replacement, one review_approved");
   assert.ok(lines.every((l) => l.kind === "paper_approved"), "no chat line for the replacement");
 
@@ -334,7 +335,7 @@ test("send waiting: STUDENT_SEND_WAITING with its id and nothing written; the co
 test("send waiting, attempt scope: one replacement review (no paper)", async () => {
   target = topik({ status: "submitted", waiting: { attemptId: WAITING, submittedAt: "2027-04-30T00:00:00.000Z" } });
   assert.equal((await mod.uploadForStudent(topikInput({ replaceAttemptId: WAITING }), deps())).ok, true);
-  assert.equal(events[0], `replace:${WAITING}:attempt`);
+  assert.deepEqual(events.slice(0, 2), [`attempt:${F1}`, `replace:${WAITING}:attempt:by:staff-attempt`]);
 });
 
 test("replay: same staff and files → ok with the stored row pushed again, nothing written; else REQUEST_REUSED", async () => {

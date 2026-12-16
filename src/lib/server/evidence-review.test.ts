@@ -656,6 +656,27 @@ test("read: visa papers show reuse, a stale bank as To do with the renewal line,
   assert.deepEqual(byCode.get("bank")?.issueDate, { min: "2026-11-20", max: "2026-12-03", anchor: { kind: "embassy", date: "2026-12-20" } });
 });
 
+test("28.4: the replaced text on a review the reader does not flag (null replaced_by column) is an ordinary Fix", async () => {
+  step = {
+    id: "step-1", key: "bank-balance:upload", status: "changes_requested", content: { title: { en: "Bank papers", mm: "" }, guidance: [] },
+    config: { reviewScope: "paper" }, school: null, course: null, level: null,
+  };
+  papers = [{ id: "p1", code: "bank-statement", requirement: "required", config: null }];
+  attempts = [
+    {
+      id: "a1", attempt: 1, status: "changes_requested", submittedAt: "2026-12-02T05:00:00Z", acknowledgments: [], carriedFrom: null,
+      expectedSequence: 1, papers: ["bank-statement"], files: [],
+      reviews: [review({ id: "r1", status: "changes_requested", checks: {}, reasons: [], feedback: "Replaced by Meetta's upload.", paperCode: "bank-statement" })],
+    },
+  ];
+  const response = await mod.documentReviewResponse("13", "bank-balance", { getStaff: async () => ({ userId: 7 }), reader, r2: () => r2, logError: () => {} });
+  const body = await response.json();
+  const [hers] = body.step.attempts;
+  assert.deepEqual([hers.replaced, hers.reviews[0].replacement], [false, false]);
+  const status = Object.fromEntries(body.step.papers.map((p: { code: string; status: string }) => [p.code, p.status]));
+  assert.notEqual(status["bank-statement"], "to_do", "counted as a decision, not skipped");
+});
+
 test("28.3: a staff attempt carries submittedBy staff; a replaced one stays in the history; its replacement review is left out of the paper status", async () => {
   step = {
     id: "step-1", key: "bank-balance:upload", status: "completed", content: { title: { en: "Bank papers", mm: "" }, guidance: [] },

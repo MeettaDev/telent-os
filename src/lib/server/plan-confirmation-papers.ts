@@ -133,26 +133,19 @@ export function carryPaperAttempt(
 
 const sql = Prisma.sql;
 
-/**
- * 28.3: review `r` closed its attempt because staff uploaded over it (long-term-uploads.ts writes it with
- * the staff attempt in one transaction, both times left to now()): changes_requested, not notified, the
- * exact feedback, and the step's next attempt is by the reviewer, staff, sent at reviewed_at. Same rule as
- * meetta-v3 server/evidence/attempts.ts replacementReview. Paper status reads and the carry skip it.
- */
-/** 28.3: the feedback a replacement review carries (long-term-uploads.ts writes it). */
+/** 28.3: the feedback a replacement review carries (long-term-uploads.ts writes it); stored text only, never matched. */
 export const REPLACED_FEEDBACK = "Replaced by Meetta's upload.";
-export const REPLACEMENT_REVIEW = sql`(r.status = 'changes_requested' AND r.notify_student = false
-  AND r.feedback = ${Prisma.raw(`'${REPLACED_FEEDBACK.replaceAll("'", "''")}'`)}
-  AND EXISTS (SELECT 1 FROM submission ro JOIN submission rn ON rn.task_step_id = ro.task_step_id
-    JOIN users ru ON ru.id = rn.submitted_by AND ru.role IN ('admin', 'super_admin')
-    WHERE ro.id = r.submission_id AND rn.submitted_by = r.reviewer_id AND rn.submitted_at = r.reviewed_at
-      AND rn.attempt = (SELECT min(rx.attempt) FROM submission rx
-        WHERE rx.task_step_id = ro.task_step_id AND rx.attempt > ro.attempt)))`;
+/**
+ * 28.4: review `r` closed its attempt because staff uploaded over it: long-term-uploads.ts sets
+ * replaced_by_submission_id to the staff attempt. Same rule as meetta-v3 server/evidence/attempt-sql.ts.
+ * Paper status reads, the carry and the inbox rule skip it.
+ */
+export const REPLACEMENT_REVIEW = sql`(r.replaced_by_submission_id IS NOT NULL)`;
 
 /**
  * The paper decisions of attempt `a` (alias required) and of every original it was carried
  * from, as a json array of { paperCode, status }, oldest first (chain depth, then sequence).
- * The same chain as the mobile read: meetta-v3 `server/evidence/attempts.ts` (attemptsSql,
+ * The same chain as the mobile read: meetta-v3 `server/evidence/attempt-sql.ts` (attemptsSql,
  * "paperReviews"), whose latest-per-code rule is `server/evidence/papers.ts`. 08.3 reuses this.
  */
 export const LATEST_PAPER_REVIEWS = sql`COALESCE((

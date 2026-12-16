@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 28.4 Database clean-up (admin)
+
+- `long-term-uploads.ts`: the staff upload inserts its attempt first, then `replace()` writes the replacement reviews with `replaced_by_submission_id` (same text, notify false, one transaction under the journey lock). `REPLACEMENT_REVIEW` (`plan-confirmation-papers.ts`) is now the column, so paper status, the plan carry, the review page flags and the inbox rule all read it; the text / timestamp rule is gone. `prisma db pull`: the column and its relation only.
+- Tests: upload order and the column in `long-term-uploads.test.ts` / `.db.test.ts` (7/7; the PAPER_MISSING test builds its own bank state; the 28.3 "not the next submitter" test removed as a duplicate of the null-column case); a null-column review with the replaced text is an ordinary Fix (`evidence-review.test.ts`).
+- Checks on a clean copy of HEAD plus these files: typecheck, lint, 2213 tests (0 fail), build passed. Security and edge-cases: no blocking findings. Next: lift the staff-upload pause; UAT of 28.4 is the label check on UAT Student 4 in both apps.
+
 ## 2026-12-16 — Small fix: collapsed sidebar icons in one column
 
 - User's report: collapsed, every group after the first sat 8 px to the right of the first group and the footer. The group's divider (`mx-2 border-t`) inset the whole group; it is now a `::before` line inset 8 px on its own (`before:inset-x-2`, border colour set, since the base border colour doesn't reach pseudo-elements). Checked with agent-browser as UAT Admin: all 17 collapsed icons start at the same x, dividers 1 px light grey; expanded unchanged. Lint clean; `npm run build` passed on a clean copy of HEAD plus this change.

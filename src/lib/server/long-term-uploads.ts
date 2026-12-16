@@ -17,8 +17,8 @@ import { dbTransact, type RunSql } from "./sql";
 
 // 28.3 staff uploads (feature doc 28 "28.3 Staff uploads"): staff upload the TOPIK certificate (attempt
 // scope) or the bank papers still not approved (paper scope) for a student, approved at once. One
-// transaction under the journey lock: a waiting student send is closed as replaced (confirm only), then
-// a new staff submission with its files and papers, its approval reviews (issued_on on the bank
+// transaction under the journey lock: a new staff submission with its files and papers, then a waiting
+// student send closed as replaced by it (confirm only; 28.4 replaced_by_submission_id), its approval reviews (issued_on on the bank
 // certificate), and the same completion as an approval on the review page (settleStep, the
 // review_approved row and push, paper_approved chat lines).
 
@@ -200,8 +200,8 @@ export type UploadTx = DecideTx & {
   lockFiles(at: { journeyId: string; stepId: string; staffId: number }, ids: string[]): Promise<{ id: string; mimeType: string; sizeBytes: number }[]>;
   /** task_papers.requirement / requirement_reason as the mobile send writes them. */
   setRequirement(stepId: string, paperId: string, requirement: string, reason: string): Promise<void>;
-  /** Closes the waiting attempt as replaced: a review per paper (null: attempt scope), reviewed_at left to now(). */
-  replace(attemptId: string, paperIds: (string | null)[], staffId: number): Promise<void>;
+  /** Closes the waiting attempt as replaced by `byAttemptId` (the staff attempt): a review per paper (null: attempt scope). */
+  replace(attemptId: string, paperIds: (string | null)[], staffId: number, byAttemptId: string): Promise<void>;
   /** The staff submission (submitted_at left to now()), its files and, paper scope, its papers. */
   insertAttempt(a: {
     taskId: string; stepId: string; journeyId: string; requestId: string; staffId: number;
@@ -292,13 +292,13 @@ async function upload(tx: UploadTx, input: z.output<typeof uploadSchema>, staffI
   // A waiting attempt always has an undecided paper; none means it changed under us.
   if (replaced && replaced.length === 0) return fail("STALE");
 
-  // Writes: the replacement, the owner-rule decision, the attempt, its approvals, then the completion.
-  if (target.waiting && replaced) await tx.replace(target.waiting.attemptId, replaced, staffId);
+  // Writes: the owner-rule decision, the attempt, the replacement pointing at it (28.4), its approvals, then the completion.
   for (const d of target.decisions) await tx.setRequirement(target.stepId, d.paperId, d.requirement, d.reason);
   const attemptId = await tx.insertAttempt({
     taskId: target.taskId, stepId: target.stepId, journeyId: journey.journeyId, requestId: input.requestId, staffId,
     files: input.files,
   });
+  if (target.waiting && replaced) await tx.replace(target.waiting.attemptId, replaced, staffId, attemptId);
   const decided: (string | null)[] = target.paperScope ? target.papers.filter((p) => sent.has(p.id)).map((p) => p.id) : [null];
   const reviews: { id: string; paperId: string | null; status: string }[] = [];
   const attempt = { id: attemptId, taskId: target.taskId, stepId: target.stepId };
@@ -390,15 +390,16 @@ export function sqlUploadTx(run: RunSql): UploadTx {
           AND (requirement::text, requirement_reason) IS DISTINCT FROM (${requirement}::text, ${reason}::text)
         RETURNING id`);
     },
-    async replace(attemptId, paperIds, staffId) {
+    async replace(attemptId, paperIds, staffId, byAttemptId) {
       if (paperIds.length === 0) throw new Error("replace: no paper to close");
-      // reviewed_at left to its now() default: equal to the staff submission's submitted_at (the replaced rule).
+      // 28.4: replaced_by_submission_id marks it (same step and task: composite FK); the text is for the history.
       await run(sql`
         INSERT INTO submission_reviews (submission_id, task_step_id, task_id, sequence, status, checks, reasons,
-          feedback, reviewer_id, paper_id, notify_student)
+          feedback, reviewer_id, paper_id, notify_student, replaced_by_submission_id)
         SELECT a.id, a.task_step_id, a.task_id,
           (SELECT count(*)::int FROM submission_reviews r WHERE r.submission_id = a.id) + p.ord::int,
-          'changes_requested', '{}'::jsonb, '[]'::jsonb, ${REPLACED_FEEDBACK}, ${staffId}::int, p.id, false
+          'changes_requested', '{}'::jsonb, '[]'::jsonb, ${REPLACED_FEEDBACK}, ${staffId}::int, p.id, false,
+          ${byAttemptId}::uuid
         FROM submission a, unnest(${paperIds}::uuid[]) WITH ORDINALITY AS p(id, ord)
         WHERE a.id = ${attemptId}::uuid
         RETURNING id`);

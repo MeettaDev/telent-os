@@ -130,6 +130,10 @@ Removed reports are left out everywhere, including `review-side.ts` (review page
 - [ ] Missing issue date, bad file type, too large → refused, nothing written.
 - [ ] A file id that is the student's draft, another step's, or already attached → `FILE_NOT_OWNED`; deactivated student → `READ_ONLY`.
 
+### 28.4 Database clean-up (admin)
+
+Spec and SQL: [meetta-v3 28.4](../../../meetta-v3/docs/features/28-long-term-tasks.md#284-database-clean-up). Admin part: `long-term-uploads.ts` `replace()` sets `submission_reviews.replaced_by_submission_id`; `REPLACEMENT_REVIEW` (`plan-confirmation-papers.ts`) reads the column; `evidence-review.ts` `replaced` / `replacement` from it; tests in `long-term-uploads.db.test.ts`, `evidence-review.test.ts` rewritten on the column; `prisma db pull`. No UI change. Base commit telent-os `191e651`.
+
 ## Status table (staff side)
 
 | State | Card row | Detail page | Staff can do |
