@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { z } from "zod";
 import type { ContentFieldsInput } from "@/features/content/schemas";
-import { contentFieldsSchema } from "@/features/content/schemas";
+import { PATH_LINE_MAX, contentFieldsSchema } from "@/features/content/schemas";
 
 const enabled = process.env.REVIEW_DB_TEST === "1";
 const opts = { skip: !enabled && "set REVIEW_DB_TEST=1 (npm run review:db-test)", concurrency: false };
@@ -397,5 +397,9 @@ test("31.1 Paths: a tick without a summary maps the CHECK to summary: requiredFo
     );
     const seen = await run(S`SELECT path_after FROM published_content WHERE id = ${id}::bigint`);
     assert.deepEqual(seen, [{ path_after: "GKS-U scholarship" }]);
+    // The SQL CHECK holds the same limit and refused class as the zod schema.
+    const [check] = (await run(S`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'content_path_lines'`)) as { def: string }[];
+    assert.ok(check?.def.includes(`<= ${PATH_LINE_MAX}`), "limit");
+    assert.ok(/u200b/i.test(check?.def ?? "") && /u2066/i.test(check?.def ?? ""), "refused class");
   });
 });

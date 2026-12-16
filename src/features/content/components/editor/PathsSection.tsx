@@ -5,9 +5,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useLocale } from "@/providers/locale-provider";
 import { ContentField, ContentFormSection } from "../ContentFormSection";
+import { PATH_LINE_MAX } from "../../schemas";
 import { compactInput, type SectionProps } from "./types";
 
-const LINE_MAX = 80;
 
 /** 31.1 "Home page": the Paths tick and its two lines. The lines always show and are kept when unticked. */
 export function PathsSection({ control, register, message, aria }: SectionProps) {
@@ -25,9 +25,10 @@ export function PathsSection({ control, register, message, aria }: SectionProps)
       requiredLabel={t.fields.requiredChip}
       error={message(name)}
     >
+      {/* No maxLength: it counts UTF-16 units, the limit counts code points; the zod schema answers. */}
       <Input {...aria(name)} className={compactInput} autoComplete="off" {...register(name)} />
       <p aria-hidden="true" className="text-end text-xs tabular-nums text-muted-foreground">
-        {p.counter.replace("{n}", String(Array.from(value ?? "").length)).replace("{max}", String(LINE_MAX))}
+        {p.counter.replace("{n}", String(Array.from(value ?? "").length)).replace("{max}", String(PATH_LINE_MAX))}
       </p>
     </ContentField>
   );

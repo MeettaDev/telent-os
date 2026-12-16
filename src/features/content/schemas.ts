@@ -61,6 +61,8 @@ const optionalText = (max: number) =>
 
 /** 31.1: characters a Paths line refuses, the same class as the SQL CHECK content_path_lines (NUL, control characters
  * and line breaks, zero-width space, direction marks and overrides, line separators, BOM; ZWNJ and ZWJ pass). */
+/** 31.1: longest Paths line, in code points (the SQL char_length in content_path_lines). */
+export const PATH_LINE_MAX = 80;
 const PATH_LINE_REFUSED = /[\u0000-\u001f\u007f\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
 /** Trimmed as the SQL btrim, blank is null; 1–80 code points (the SQL char_length); needs a letter or number (zod
  * only, so a line of only NBSP, ZWNJ or ZWJ is refused). */
@@ -68,7 +70,7 @@ const pathLine = z
   .string({ error: "invalid" })
   .nullable()
   .transform((v) => (v === null ? null : v.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "") || null))
-  .refine((v) => v === null || Array.from(v).length <= 80, "tooLong")
+  .refine((v) => v === null || Array.from(v).length <= PATH_LINE_MAX, "tooLong")
   .refine((v) => v === null || (!PATH_LINE_REFUSED.test(v) && /[\p{L}\p{N}]/u.test(v)), "invalid");
 
 /** 31.1: what a Paths tick is missing (SQL CHECK content_paths_ready): both lines and a summary. {} when unticked. */

@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Area 31 review: one path-line limit
+
+- `PATH_LINE_MAX` exported from `schemas.ts` and used by the editor counter (no `maxLength`, since it counts UTF-16 units); the content DB test now checks the `content_path_lines` CHECK holds the same limit and refused characters, so SQL and zod can't drift.
+- Checks: content tests, content DB test (rolled back), typecheck, `npm test` (0 fail), build on a clean copy.
+
 ## 2026-12-16 — Area 29 retro (University images)
 
 - Kept: the docs review in the grill (edge-cases caught 4 blocking design issues before code; the code reviews found 1 blocking all area).
