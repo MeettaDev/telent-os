@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Area 29 review fixes and UAT (University campus photos)
+
+- Area review (edge-cases): nothing blocking. Fixed in `3f6678d`: photo actions return `{ ok: true } | { ok: false, error }` and no longer sign an unused link (swap is one statement, no users join); the history tint follows the current university `version` across loaded pages; a JPEG still over 2 MB after re-encoding shows `failed`, not `wrongType`. Build passed on a clean copy; tests 2211 (0 fail); held-lock DB test 2/2 rolled back.
+- UAT (uat, 2026-12-16) passed: Universities list thumbnail, empty panel in the workspace shell (1280/375, English/Myanmar), upload to Cheongam College (140) → shown in UAT Student's application campus box on mobile and steady across refocus, two-tab stale refusal and refresh, remove → grey box again. 140 ends with no photo and the bucket holds only Ajou's object (old objects removed after replace/remove). History rows on 140 kept (append-only). Admin dark not re-checked in this UAT (checked in 29.1). The user skipped the iOS simulator walkthrough.
+- The shared admin dev server's sign-in hung mid-UAT (stale database connections); area 28 restarted it. A production copy on :3002 failed uploads (storage settings not loaded); use the dev server for upload checks.
+
 ## 2026-12-16 — Sidebar rows 32 px so every group fits
 
 - `AppSidebar.tsx`: nav rows `min-h-8 py-1.5` (were `min-h-9 py-2`); touch screens keep 44 px. With the Content item (area 30) the Team group had dropped below the fold at 900 px tall.
