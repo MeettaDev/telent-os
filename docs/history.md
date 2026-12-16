@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Sidebar rows 32 px so every group fits
+
+- `AppSidebar.tsx`: nav rows `min-h-8 py-1.5` (were `min-h-9 py-2`); touch screens keep 44 px. With the Content item (area 30) the Team group had dropped below the fold at 900 px tall.
+- Checks: lint. Signed in at 1280×900: English light expanded and collapsed, Myanmar dark; Staffs shows with room to spare.
+
 ## 2026-12-15 — Page header: title no longer squashed by many buttons
 
 - `WorkspacePageHeader.tsx` (32 pages): from `xl` the title block keeps at least 16rem and the actions wrap, right-aligned, instead of never shrinking. The student detail header (seven buttons since the Message button) had squeezed the name to one letter per line at 1280 px.

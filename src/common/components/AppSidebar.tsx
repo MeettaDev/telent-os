@@ -207,7 +207,7 @@ function SidebarContent({
                   aria-label={collapsed || count > 0 ? labelWithCount : undefined}
                   title={collapsed ? labelWithCount : undefined}
                   className={cn(
-                    "relative flex min-h-9 items-center gap-2.5 rounded-full py-2 text-sm font-medium transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative flex min-h-8 items-center gap-2.5 rounded-full py-1.5 text-sm font-medium transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     "px-[13px]",
                     active
                       ? "bg-primary-tint font-semibold text-primary-hover"
