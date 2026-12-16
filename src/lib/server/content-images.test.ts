@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import {
+  campusPhotoUrl,
   CONTENT_IMAGE_MAX_BYTES,
   contentPublicUrl,
+  createCampusPhotoWriter,
   createContentImageWriter,
   createContentImageUpload,
   sniffContentImage,
@@ -200,4 +202,68 @@ test("the content client needs its own R2_CONTENT_* env and writes only generate
   assert.equal(headers.get("content-type"), "image/jpeg");
   assert.equal(headers.get("cache-control"), "public, max-age=31536000, immutable");
   assert.equal(calls[0]?.init?.method, "PUT");
+});
+
+// ---- 30.4 campus photos in the content bucket ----
+
+const PHOTO_KEY = `universities/140/${ID}.jpg`;
+const contentEnv = {
+  R2_ACCOUNT_ID: "acct",
+  R2_BUCKET: "private",
+  R2_CONTENT_BUCKET: "public-content",
+  R2_CONTENT_ACCESS_KEY_ID: "k",
+  R2_CONTENT_SECRET_ACCESS_KEY: "s",
+  R2_CONTENT_PUBLIC_URL: "https://pub.example.r2.dev",
+};
+
+test("campus photo writer: same content bucket and env, only universities/<id>/<uuid>.jpg keys, put and remove", async () => {
+  assert.throws(() => createCampusPhotoWriter({ ...contentEnv, R2_CONTENT_BUCKET: "private" }), /R2_CONTENT_BUCKET/);
+  assert.throws(() => createCampusPhotoWriter({ R2_ACCOUNT_ID: "a", R2_BUCKET: "private" }), /R2_CONTENT_/);
+  // No public URL: a photo could be stored but never shown, so the writer refuses (upload_failed).
+  assert.throws(() => createCampusPhotoWriter({ ...contentEnv, R2_CONTENT_PUBLIC_URL: undefined }), /R2_CONTENT_PUBLIC_URL/);
+  assert.throws(() => createCampusPhotoWriter({ ...contentEnv, R2_CONTENT_PUBLIC_URL: "http://x.r2.dev" }), /R2_CONTENT_PUBLIC_URL/);
+  const calls: { url: string; init: RequestInit | undefined }[] = [];
+  let status = 200;
+  const client = createCampusPhotoWriter(contentEnv, async (url, init) => {
+    calls.push({ url, init });
+    return new Response(null, { status });
+  });
+  for (const key of [
+    `content/${ID}.jpg`,
+    `universities/0/${ID}.jpg`,
+    `universities/140/${ID}.webp`,
+    `universities/140/../${ID}.jpg`,
+    `universities/x/${ID}.jpg`,
+    "students/1/passport.jpg",
+  ]) {
+    await assert.rejects(client.put(key, jpeg, "image/jpeg"), /campus photo key/);
+    await assert.rejects(client.remove(key), /campus photo key/);
+  }
+  assert.equal(calls.length, 0);
+  await client.put(PHOTO_KEY, jpeg, "image/jpeg");
+  await client.remove(PHOTO_KEY);
+  assert.deepEqual(
+    calls.map((c) => [c.init?.method, c.url]),
+    [
+      ["PUT", `https://acct.r2.cloudflarestorage.com/public-content/${PHOTO_KEY}`],
+      ["DELETE", `https://acct.r2.cloudflarestorage.com/public-content/${PHOTO_KEY}`],
+    ],
+  );
+  assert.equal(new Headers(calls[0]?.init?.headers).get("content-type"), "image/jpeg");
+  // A missing object is already removed; other failures throw.
+  status = 404;
+  await client.remove(PHOTO_KEY);
+  status = 500;
+  await assert.rejects(client.remove(PHOTO_KEY), /DELETE failed: 500/);
+  await assert.rejects(client.put(PHOTO_KEY, jpeg, "image/jpeg"), /PUT failed: 500/);
+});
+
+test("campus photo URL: public URL + key; null when the env is empty or the key is not a campus photo key", () => {
+  const env = { R2_CONTENT_PUBLIC_URL: "https://pub.example.r2.dev/" };
+  assert.equal(campusPhotoUrl(PHOTO_KEY, env), `https://pub.example.r2.dev/${PHOTO_KEY}`);
+  assert.equal(campusPhotoUrl(PHOTO_KEY, {}), null);
+  assert.equal(campusPhotoUrl(PHOTO_KEY, { R2_CONTENT_PUBLIC_URL: "" }), null);
+  assert.equal(campusPhotoUrl(`content/${ID}.jpg`, env), null);
+  assert.equal(campusPhotoUrl(`universities/140/../${ID}.jpg`, env), null);
+  assert.equal(campusPhotoUrl("universities/140/a.jpg", env), null);
 });

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import { testEnv } from "./auth-test-utils";
-import type { R2PhotoWriter, R2Reader } from "./r2";
+import type { CampusPhotoWriter } from "./content-images";
 import type { PhotoStore } from "./university-photos";
 
-// 29.1 campus photo: the JPEG check, the link signer, the two actions on an in-memory store and
-// R2, and the store's SQL on a fake runner. The row lock on the real database is in
+// 29.1 campus photo: the JPEG check, the two actions on an in-memory store and
+// the content bucket (30.4; its URL and key checks are in content-images.test.ts), and the store's SQL on a fake runner. The row lock on the real database is in
 // university-photos.db.test.ts (REVIEW_DB_TEST=1).
 
 let mod: typeof import("./university-photos");
@@ -66,44 +66,6 @@ test("jpegDimensions reads the first SOF0, SOF1 or SOF2 frame header", () => {
   assert.equal(mod.jpegDimensions(jpeg(0, 100)), null);
 });
 
-// ---- the link signer ----
-
-const reader = (fail = false): R2Reader => ({
-  async presignGet(key, contentType, seconds) {
-    if (fail)
-      throw Object.assign(new TypeError("R2_BUCKET is required"), {
-        code: "ENV",
-      });
-    return {
-      url: `https://r2.test/${key}?type=${contentType}&expires=${seconds}`,
-      expiresAt: "x",
-    };
-  },
-  async exists() {
-    return true;
-  },
-});
-
-test("photo links are signed for 24 h as image/jpeg; a signing failure is null and logs id, name and code only", async () => {
-  const logged: string[] = [];
-  const log = (line: string) => void logged.push(line);
-  const ok = mod.createPhotoLink(() => reader(), log);
-  assert.equal(
-    await ok("140", "universities/140/a.jpg"),
-    "https://r2.test/universities/140/a.jpg?type=image/jpeg&expires=86400",
-  );
-  const broken = mod.createPhotoLink(() => reader(true), log);
-  assert.equal(await broken("140", "universities/140/a.jpg"), null);
-  const missingEnv = mod.createPhotoLink(() => {
-    throw new Error("R2_ACCOUNT_ID is required");
-  }, log);
-  assert.equal(await missingEnv("174", "universities/174/b.jpg"), null);
-  assert.deepEqual(logged, [
-    "photo.link_failed university=140 name=TypeError code=ENV",
-    "photo.link_failed university=174 name=Error code=-",
-  ]);
-});
-
 // ---- the actions on an in-memory store and R2 ----
 
 type Row = { key: string | null; updatedAt: Date | null; by: number | null };
@@ -145,7 +107,7 @@ const store: PhotoStore = {
   },
 };
 
-const r2: R2PhotoWriter = {
+const r2: CampusPhotoWriter = {
   async put(key, bytes, type) {
     if (failPut) throw new Error("R2 PUT failed: 500");
     puts.push({ key, type, size: bytes.length });
@@ -340,6 +302,28 @@ test("invalid files are refused before any read or put: not JPEG bytes, wrong ty
   assert.equal(edge.ok, true);
 });
 
+test("30.4 EXIF: a JPEG with an APP1 Exif or XMP segment (phone GPS) is invalid_file; nothing read or put", async () => {
+  const withApp1 = (payload: string) => {
+    const base = jpeg(800, 600);
+    const text = new TextEncoder().encode(payload);
+    const seg = [0xff, 0xe1, (text.length + 2) >> 8, (text.length + 2) & 0xff, ...text];
+    const out = new Uint8Array(base.length + seg.length);
+    out.set(base.slice(0, 2));
+    out.set(seg, 2);
+    out.set(base.slice(2), 2 + seg.length);
+    return out;
+  };
+  for (const payload of ["Exif\0\0MM\0*", "http://ns.adobe.com/xap/1.0/\0<x/>"])
+    assert.deepEqual(
+      await actions.setUniversityPhoto(
+        form("140", "", new File([withApp1(payload)], "x.jpg", { type: "image/jpeg" })),
+      ),
+      { ok: false, error: "invalid_file" },
+    );
+  assert.deepEqual(puts, []);
+  assert.deepEqual(history, []);
+});
+
 test("remove: clears the row, history {photo: key} -> {photo: null}, object removed after commit", async () => {
   const result = await actions.removeUniversityPhoto({
     universityId: 174,
@@ -441,43 +425,38 @@ test("store.swap locks the row, compares, and writes the three columns and a his
 
 // ---- 29.1 review fixes ----
 
-test("B1: an R2 put that never answers is aborted at the writer's timeout (TimeoutError); so is remove", async () => {
-  const { createR2Writer } = await import("./r2");
-  const realFetch = globalThis.fetch;
+test("B1: a content-bucket put that never answers is aborted at the writer's timeout (TimeoutError); so is remove", async () => {
+  const { createCampusPhotoWriter } = await import("./content-images");
   let calls = 0;
   // Never answers; only the request's own signal ends it, as with a real fetch.
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const hang = async (_url: string, init?: RequestInit) => {
     calls += 1;
-    const signal = input instanceof Request ? input.signal : init?.signal;
+    const signal = init?.signal;
     return new Promise<Response>((_, reject) => {
       if (signal?.aborted) reject(signal.reason);
       signal?.addEventListener("abort", () => reject(signal.reason));
     });
   };
-  try {
-    const writer = createR2Writer(
-      {
-        R2_ACCOUNT_ID: "acct",
-        R2_ACCESS_KEY_ID: "id",
-        R2_SECRET_ACCESS_KEY: "secret",
-        R2_BUCKET: "bucket",
-      },
-      Date.now,
-      50,
-    );
-    const started = Date.now();
-    await assert.rejects(
-      writer.put("universities/1/a.jpg", jpeg(10, 10), "image/jpeg"),
-      { name: "TimeoutError" },
-    );
-    await assert.rejects(writer.remove("universities/1/a.jpg"), {
-      name: "TimeoutError",
-    });
-    assert.ok(Date.now() - started < 2000);
-    assert.equal(calls, 2);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  const writer = createCampusPhotoWriter(
+    {
+      R2_ACCOUNT_ID: "acct",
+      R2_BUCKET: "private",
+      R2_CONTENT_BUCKET: "public-content",
+      R2_CONTENT_ACCESS_KEY_ID: "id",
+      R2_CONTENT_SECRET_ACCESS_KEY: "secret",
+      R2_CONTENT_PUBLIC_URL: "https://pub.example.r2.dev",
+    },
+    hang,
+    50,
+  );
+  const key = newKey(1, 1);
+  const started = Date.now();
+  await assert.rejects(writer.put(key, jpeg(10, 10), "image/jpeg"), {
+    name: "TimeoutError",
+  });
+  await assert.rejects(writer.remove(key), { name: "TimeoutError" });
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(calls, 2);
 });
 
 test("B1: a timed-out put is upload_failed, logged with name=TimeoutError; nothing written", async () => {

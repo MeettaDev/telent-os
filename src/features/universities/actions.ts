@@ -16,7 +16,7 @@ import {
   createImportActions,
   dbImportStore,
 } from "@/lib/server/catalog-import";
-import { defaultR2Writer } from "@/lib/server/r2";
+import { defaultCampusPhotoWriter } from "@/lib/server/content-images";
 import { requireStaff } from "@/lib/server/staff";
 import {
   createUniversityPhotoActions,
@@ -73,7 +73,7 @@ const types = createProgramTypeActions({
 const photos = createUniversityPhotoActions({
   requireStaff,
   store: dbPhotoStore,
-  r2: defaultR2Writer,
+  r2: defaultCampusPhotoWriter,
   log: (line) => console.info(line),
   later: (task) => after(task),
 });

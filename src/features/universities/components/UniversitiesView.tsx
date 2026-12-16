@@ -51,7 +51,7 @@ function UniversityThumb({
   const base = "size-10 shrink-0 rounded-md";
   if (photoUrl && !failed)
     return (
-      // eslint-disable-next-line @next/next/no-img-element -- signed storage link, no loader configured
+      // eslint-disable-next-line @next/next/no-img-element -- public content-bucket link, no loader configured
       <img
         src={photoUrl}
         alt=""

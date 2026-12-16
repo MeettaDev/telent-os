@@ -10,18 +10,15 @@ import {
 import { oneRow } from "./catalog-history";
 import { Prisma } from "./generated/prisma/client";
 import { errorCodeToken } from "./pg-errors";
-import {
-  defaultR2,
-  PHOTO_LINK_SECONDS,
-  type R2PhotoWriter,
-  type R2Reader,
-} from "./r2";
+import { sniffContentImage, type CampusPhotoWriter } from "./content-images";
 import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
 
-// 29.1 campus photo: one JPEG per university in private R2 at universities/<id>/<uuid>.jpg (key
-// built here, never taken from a client). Every action carries the key the staff member saw and
+// 29.1 campus photo: one JPEG per university at universities/<id>/<uuid>.jpg (key built here, never
+// taken from a client; the DB CHECK universities_photo_key and, since 30.4, the content bucket writer and
+// campusPhotoUrl all check its shape). Since 30.4 it lives in the public content bucket (content-images.ts)
+// and reads return its public URL. Every action carries the key the staff member saw and
 // re-checks it under a row lock, so of two simultaneous actions the second is refused as stale.
-// Logs carry the university id, error name and code only: never a signed URL or the bytes.
+// Logs carry the university id, error name and code only: never a URL or the bytes.
 
 const sql = Prisma.sql;
 
@@ -70,29 +67,8 @@ export function jpegDimensions(
   return null;
 }
 
-/** A 24 h link to a campus photo, or null (logged) when signing fails, e.g. R2 env missing. */
-export type PhotoLink = (
-  universityId: string | number,
-  key: string,
-) => Promise<string | null>;
-
-export function createPhotoLink(
-  r2: () => R2Reader,
-  log: (line: string) => void,
-): PhotoLink {
-  return async (universityId, key) => {
-    try {
-      return (await r2().presignGet(key, PHOTO_TYPE, PHOTO_LINK_SECONDS)).url;
-    } catch (error) {
-      log(`photo.link_failed university=${universityId} ${why(error)}`);
-      return null;
-    }
-  };
-}
-
-export const dbPhotoLink: PhotoLink = createPhotoLink(defaultR2, (line) =>
-  console.error(line),
-);
+/** A campus photo's URL from its key, or null (no URL configured, or not a campus photo key). */
+export type PhotoUrl = (key: string) => string | null;
 
 export type PhotoStore = {
   /** The university's photo key (null: none), or undefined when it does not exist. No lock. */
@@ -145,11 +121,14 @@ export function createPhotoStore(run: RunSql, transact: Transact): PhotoStore {
 
 export const dbPhotoStore: PhotoStore = createPhotoStore(runDb, dbTransact);
 
-/** The JPEG bytes when the file passes the server rule (type, FF D8 FF, ≤ 2 MB, ≤ 1600 px), else null. */
+/** The JPEG bytes when the file passes the server rule (type, FF D8 FF, no EXIF/XMP, ≤ 2 MB, ≤ 1600 px), else null. */
 async function checkedJpeg(file: FormDataEntryValue | null) {
   if (!(file instanceof File)) return null;
   if (file.type !== PHOTO_TYPE || file.size > PHOTO_MAX_BYTES) return null;
   const bytes = new Uint8Array(await file.arrayBuffer());
+  // 30.4: the bucket is public, so an EXIF or XMP segment (phone GPS) is refused like content images.
+  const sniffed = sniffContentImage(bytes);
+  if (!sniffed.ok || sniffed.ext !== "jpg") return null;
   const size = jpegDimensions(bytes);
   if (!size || size.width > PHOTO_MAX_EDGE || size.height > PHOTO_MAX_EDGE)
     return null;
@@ -160,7 +139,7 @@ async function checkedJpeg(file: FormDataEntryValue | null) {
 export function createUniversityPhotoActions(deps: {
   requireStaff: () => Promise<{ userId: number }>;
   store: PhotoStore;
-  r2: () => R2PhotoWriter;
+  r2: () => CampusPhotoWriter;
   log: (line: string) => void;
   /** Runs work after the response; its errors and slowness never change the result. */
   later: (task: () => Promise<void>) => void;

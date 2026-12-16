@@ -68,7 +68,8 @@ import {
   type Saved,
 } from "./offerings";
 import { dbTransact, type Transact } from "./sql";
-import { dbPhotoLink, type PhotoLink } from "./university-photos";
+import { CAMPUS_PHOTO_KEY_PATTERN, campusPhotoUrl } from "./content-images";
+import type { PhotoUrl } from "./university-photos";
 
 const sql = Prisma.sql;
 type Sql = Prisma.Sql;
@@ -359,11 +360,21 @@ function universityWhere(query: UniversityListQuery): Sql {
   return sql`(${filter}) AND (name ILIKE ${pattern} OR "nameKo" ILIKE ${pattern} OR city ILIKE ${pattern})`;
 }
 
+/** The photo's public URL, or null logged by university id and reason only (never the key, URL or env). */
+function shownPhotoUrl(universityId: string, key: string, photoUrl: PhotoUrl) {
+  const url = photoUrl(key);
+  if (url === null)
+    console.error(
+      `photo.link_failed university=${universityId} name=${CAMPUS_PHOTO_KEY_PATTERN.test(key) ? "no_public_url" : "bad_key"}`,
+    );
+  return url;
+}
+
 /** One page of universities by name, the total matching the search and filter, and chip counts. */
 export async function listUniversities(
   query: UniversityListQuery,
   reader: CatalogReader = dbReader,
-  link: PhotoLink = dbPhotoLink,
+  photoUrl: PhotoUrl = campusPhotoUrl,
 ): Promise<CatalogUniversityPage> {
   const where = universityWhere(query);
   const offset = (query.page - 1) * query.pageSize;
@@ -379,17 +390,15 @@ export async function listUniversities(
     z.array(z.unknown()).length(1).parse(counts)[0],
   );
   return {
-    // 29.1: links for this page's rows only; signing is local (no request per photo).
-    rows: await Promise.all(
-      z
-        .array(universityListRowSchema)
-        .parse(rows)
-        .map(async ({ photoKey, ...row }) => ({
-          ...row,
-          regionalVisa: row.regionalVisa === true,
-          photoUrl: photoKey === null ? null : await link(row.id, photoKey),
-        })),
-    ),
+    // 30.4: the campus photo's public URL (content bucket); the key never leaves the server here.
+    rows: z
+      .array(universityListRowSchema)
+      .parse(rows)
+      .map(({ photoKey, ...row }) => ({
+        ...row,
+        regionalVisa: row.regionalVisa === true,
+        photoUrl: photoKey === null ? null : shownPhotoUrl(row.id, photoKey, photoUrl),
+      })),
     total,
     page: query.page,
     pageSize: query.pageSize,
@@ -438,7 +447,7 @@ function catalogProgram(program: Program, routes: Route[]): CatalogProgram {
 export async function getUniversity(
   id: string,
   reader: CatalogReader = dbReader,
-  link: PhotoLink = dbPhotoLink,
+  photoUrl: PhotoUrl = campusPhotoUrl,
 ): Promise<CatalogUniversity | null> {
   const universityId = parseId(id);
   if (universityId === null) return null;
@@ -468,13 +477,13 @@ export async function getUniversity(
     version: university.version,
     updatedAt: university.updatedAt,
     updatedByName: university.updatedByName,
-    // 29.1: a failed signing keeps the key (the panel's Replace and Remove send it) with url null.
+    // 29.1: no URL (env unset, bad key) keeps the key (the panel's Replace and Remove send it) with url null.
     photo:
       university.photoKey === null || university.photoUpdatedAt === null
         ? null
         : {
             key: university.photoKey,
-            url: await link(university.id, university.photoKey),
+            url: shownPhotoUrl(university.id, university.photoKey, photoUrl),
             updatedAt: university.photoUpdatedAt,
             updatedByName: university.photoUpdatedByName,
           },

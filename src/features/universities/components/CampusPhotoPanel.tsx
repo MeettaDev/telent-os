@@ -129,7 +129,7 @@ export function CampusPhotoPanel({
       return result.ok ? null : failureText(result.error);
     });
 
-  // A null url (signing failed) or a link that failed to load shows the empty box; Replace and Remove stay on.
+  // A null url (no public URL configured) or a link that failed to load shows the empty box; Replace and Remove stay on.
   const shownUrl = photo?.url && photo.url !== brokenUrl ? photo.url : null;
   const disabled = busy !== null;
 
@@ -165,7 +165,7 @@ export function CampusPhotoPanel({
           }
         >
           {shownUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- a signed R2 link, not a static asset
+            // eslint-disable-next-line @next/next/no-img-element -- a public content-bucket link, not a static asset
             <img
               src={shownUrl}
               alt={fill(p.alt, { name })}
@@ -175,7 +175,7 @@ export function CampusPhotoPanel({
               }}
               onError={() => {
                 setBrokenUrl(shownUrl);
-                // A signed link may have expired in a long-cached page: fetch a fresh one once.
+                // The photo may have changed since this page loaded (old key gone): fetch the detail once.
                 if (refetchedOnce.current) return;
                 refetchedOnce.current = true;
                 void invalidateUniversity(queryClient, id);

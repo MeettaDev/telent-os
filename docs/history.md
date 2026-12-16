@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 30.4 Campus photos in the public content bucket
+
+- Campus photos upload to, replace in and remove from the public content bucket `meetta-website-contents` (`createCampusPhotoWriter`, key `universities/<id>/<uuid>.jpg` only); reads are `R2_CONTENT_PUBLIC_URL/<key>` (`campusPhotoUrl`), no more 24 h signed links. The private bucket keeps only student files (photo put and `PHOTO_LINK_SECONDS` removed from `r2.ts`).
+- Review (security, edge-cases): 0 blocking. Fixed: JPEGs with EXIF/XMP are refused (public now); uploads need an https public URL; `photo.link_failed` logged when no link can be built; comments and the 29 doc reworded.
+- Moved: university 174's photo copied to the content bucket and checked (200 image/jpeg); the private copy stays until the user OKs deleting it. Signed in: upload and remove on university 140 (back to no photo).
+- Checks: content, university and catalog tests, `npm test` on a clean copy (0 fail), typecheck, lint, build. Next: area 30 UAT.
+
 ## 2026-12-16 — Small fix: more space in the sidebar
 
 - User: a gap under the logo and more gaps. 12 px under the logo row, groups 20 px apart (was 14), 4 px above and below each title's line, 12 px above Notifications. `AppSidebar.tsx`.

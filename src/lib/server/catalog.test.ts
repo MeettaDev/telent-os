@@ -4,10 +4,12 @@ import { testEnv } from "./auth-test-utils";
 import type { CatalogReader, SettingsReader } from "./catalog";
 
 let catalog: typeof import("./catalog");
+let publicPhoto: typeof import("./content-images").campusPhotoUrl;
 
 before(async () => {
   Object.assign(process.env, testEnv);
   catalog = await import("./catalog");
+  publicPhoto = (await import("./content-images")).campusPhotoUrl;
 });
 
 // Rows shaped the way the reader's SQL returns them: bigint, numeric and date columns as text.
@@ -1614,68 +1616,73 @@ const withPhotos = (): CatalogReader => ({
     ),
 });
 
-test("getUniversity returns the photo with a signed link, key for expectedKey, and who set it", async () => {
-  const signed: string[] = [];
-  const university = await catalog.getUniversity("2", withPhotos(), async (id, key) => {
-    signed.push(`${id}:${key}`);
-    return `https://r2.test/${key}`;
-  });
+test("getUniversity returns the photo with its public URL, key for expectedKey, and who set it (30.4)", async () => {
+  const university = await catalog.getUniversity("2", withPhotos(), (key) =>
+    publicPhoto(key, { R2_CONTENT_PUBLIC_URL: "https://pub.example.r2.dev" }),
+  );
   assert.deepEqual(university?.photo, {
     key: busanPhoto.photoKey,
-    url: `https://r2.test/${busanPhoto.photoKey}`,
+    url: `https://pub.example.r2.dev/${busanPhoto.photoKey}`,
     updatedAt: "2026-12-15T10:00:00.000Z",
     updatedByName: "Aye",
   });
-  assert.deepEqual(signed, [`2:${busanPhoto.photoKey}`]);
-  const none = await catalog.getUniversity("1", withPhotos(), async () => {
-    throw new Error("no photo, no signing");
+  const none = await catalog.getUniversity("1", withPhotos(), () => {
+    throw new Error("no photo, no URL");
   });
   assert.equal(none?.photo, null);
 });
 
-test("listUniversities signs a photoUrl for the page's rows with a photo; none is null; no key in the rows", async () => {
-  const signed: string[] = [];
-  const page = await catalog.listUniversities(defaults, withPhotos(), async (id, key) => {
-    signed.push(`${id}:${key}`);
-    return `https://r2.test/${key}`;
-  });
+test("listUniversities gives a public photoUrl for rows with a photo; none is null; no key in the rows (30.4)", async () => {
+  const page = await catalog.listUniversities(defaults, withPhotos(), (key) =>
+    publicPhoto(key, { R2_CONTENT_PUBLIC_URL: "https://pub.example.r2.dev/" }),
+  );
   assert.deepEqual(
     page.rows.map((row) => [row.id, row.photoUrl]),
     [
       ["1", null],
-      ["2", `https://r2.test/${busanPhoto.photoKey}`],
+      ["2", `https://pub.example.r2.dev/${busanPhoto.photoKey}`],
     ],
   );
-  assert.deepEqual(signed, [`2:${busanPhoto.photoKey}`]);
   assert.ok(page.rows.every((row) => !("photoKey" in row)));
 });
 
-test("a signing failure never fails a read: list photoUrl null, detail url null with the key kept; logged by id, name and code", async () => {
-  const logged: string[] = [];
-  const { createPhotoLink } = await import("./university-photos");
-  const broken = createPhotoLink(
-    () => {
-      throw new Error("R2_ACCOUNT_ID is required");
-    },
-    (line) => void logged.push(line),
-  );
+test("public URL env empty or a bad key: list photoUrl null, detail url null with the key kept; logged by id and reason only (30.4)", async () => {
   const schemas = await import("@/features/universities/catalog-schemas");
-  const page = await catalog.listUniversities(defaults, withPhotos(), broken);
-  assert.deepEqual(page.rows.map((row) => row.photoUrl), [null, null]);
-  assert.deepEqual(schemas.catalogUniversityPageSchema.parse(page), page);
-  const university = await catalog.getUniversity("2", withPhotos(), broken);
-  assert.deepEqual(university?.photo, {
-    key: busanPhoto.photoKey,
-    url: null,
-    updatedAt: "2026-12-15T10:00:00.000Z",
-    updatedByName: "Aye",
-  });
-  assert.deepEqual(schemas.catalogUniversitySchema.parse(university), university);
+  const logged: string[] = [];
+  const realError = console.error;
+  console.error = (line: string) => void logged.push(line);
+  try {
+    const empty = (key: string) => publicPhoto(key, { R2_CONTENT_PUBLIC_URL: "" });
+    const page = await catalog.listUniversities(defaults, withPhotos(), empty);
+    assert.deepEqual(page.rows.map((row) => row.photoUrl), [null, null]);
+    assert.deepEqual(schemas.catalogUniversityPageSchema.parse(page), page);
+    const university = await catalog.getUniversity("2", withPhotos(), empty);
+    assert.deepEqual(university?.photo, {
+      key: busanPhoto.photoKey,
+      url: null,
+      updatedAt: "2026-12-15T10:00:00.000Z",
+      updatedByName: "Aye",
+    });
+    assert.deepEqual(schemas.catalogUniversitySchema.parse(university), university);
+    const badKey: CatalogReader = {
+      ...withPhotos(),
+      universityRows: async () =>
+        universityRows.map((row) =>
+          row.id === "2" ? { ...row, photoKey: "universities/2/../secret.jpg" } : row,
+        ),
+    };
+    const bad = await catalog.listUniversities(defaults, badKey, (key) =>
+      publicPhoto(key, { R2_CONTENT_PUBLIC_URL: "https://pub.example.r2.dev" }),
+    );
+    assert.deepEqual(bad.rows.map((row) => row.photoUrl), [null, null]);
+  } finally {
+    console.error = realError;
+  }
   assert.deepEqual(logged, [
-    "photo.link_failed university=2 name=Error code=-",
-    "photo.link_failed university=2 name=Error code=-",
+    "photo.link_failed university=2 name=no_public_url",
+    "photo.link_failed university=2 name=no_public_url",
+    "photo.link_failed university=2 name=bad_key",
   ]);
-  assert.ok(logged.every((line) => !line.includes("https")));
 });
 
 test("the university reads select the photo columns; the edit save never writes them (29.1)", async () => {

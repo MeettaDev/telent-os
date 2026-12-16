@@ -187,6 +187,15 @@ Base commits: telent-os `fd1e423` (meetta-v3 `bade91d`, no change expected: the 
 - Server: `sendToReview`, `requestChanges` (`{ id, version, comment }`), `publishContent` from `in_review`.
 - Acceptance: the DB test adds in_review → published (unchanged content) against the trigger; publish from review with changed fields → `INVALID`; send, request changes with a comment (shown on the draft), send again, publish from review; stale review actions refused; the In review chip count matches.
 
+### 30.4 University photos to the public bucket (user's ask 2026-12-16)
+
+Repos: telent-os, meetta-v3. The public content bucket is `meetta-website-contents` (user's choice 2026-12-16); campus photos move there from the private student bucket, because they are public anyway and the website (area 33) will show them.
+
+- OS: the Campus photo panel uploads through the content R2 client (`R2_CONTENT_*`) under the existing key format `universities/<id>/<uuid>.jpg` (DB CHECK unchanged); reads return `R2_CONTENT_PUBLIC_URL + "/" + photo_key` instead of 24 h signed links. The private bucket keeps only student files.
+- Mobile backend (meetta-v3): photo links become the same public URL (env `CONTENT_PUBLIC_URL`, no bucket keys needed).
+- Move: copy each existing photo (1 today) to the public bucket, check it loads, switch the code, then delete the old private copy on the user's OK.
+- Acceptance: upload, replace and remove a campus photo in the OS; the list thumbnail, the onboarding card and the application campus box load from the public URL; no student file is in the public bucket.
+
 ### 30.3 Website read layer
 
 Details in [web 30](../../../meetta-landing/docs/features/30-content.md). Base commits: set when 30.2 commits.
