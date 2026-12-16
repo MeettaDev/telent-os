@@ -129,8 +129,29 @@ test("publish input: all five ticks are true", () => {
   assert.ok(!publishContentInputSchema.safeParse({ id: "0", version: 1, checklist }).success);
 });
 
+test("list query: the In review chip stands alone, so a kind with it is dropped", () => {
+  assert.deepEqual(contentListQuerySchema.parse({ kind: "video", status: "in_review" }), {
+    page: 1,
+    q: "",
+    kind: "all",
+    status: "in_review",
+  });
+  assert.equal(contentListQuerySchema.parse({ kind: "video", status: "nope" }).kind, "video");
+});
+
 test("list query: bad values fall back to defaults", () => {
-  assert.deepEqual(contentListQuerySchema.parse({}), { page: 1, q: "", kind: "all" });
-  assert.deepEqual(contentListQuerySchema.parse({ page: "-2", q: "  gks ", kind: "reel" }), { page: 1, q: "gks", kind: "all" });
-  assert.deepEqual(contentListQuerySchema.parse({ page: "3", kind: "short" }), { page: 3, q: "", kind: "short" });
+  assert.deepEqual(contentListQuerySchema.parse({}), { page: 1, q: "", kind: "all", status: "all" });
+  assert.deepEqual(contentListQuerySchema.parse({ page: "-2", q: "  gks ", kind: "reel", status: "draft" }), {
+    page: 1,
+    q: "gks",
+    kind: "all",
+    status: "all",
+  });
+  assert.deepEqual(contentListQuerySchema.parse({ page: "3", status: "in_review" }), {
+    page: 3,
+    q: "",
+    kind: "all",
+    status: "in_review",
+  });
+  assert.equal(contentListQuerySchema.parse({ kind: "short" }).kind, "short");
 });

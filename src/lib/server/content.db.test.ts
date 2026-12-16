@@ -147,7 +147,7 @@ test("the full life: create, save, publish, edit live, archive, restore; version
     assert.equal(detail?.item.everPublished, true);
     assert.equal(detail?.item.canDelete, false);
     assert.equal(detail?.history[0]?.action, "restored");
-    const list = await m.content.listContent({ page: 1, q: "UAT 30 db test", kind: "video" }, run);
+    const list = await m.content.listContent({ page: 1, q: "UAT 30 db test", kind: "video", status: "all" }, run);
     assert.ok(list.items.some((i) => i.id === id));
   });
 });
@@ -248,5 +248,118 @@ test("status moves: review is frozen and leaves only to draft or published; no s
       .array(z.object({ status: z.string(), version: z.number() }))
       .parse(await run(S`SELECT status, version FROM content_items WHERE id = ${id}::bigint`));
     assert.deepEqual(left, [{ status: "draft", version: 6 }]);
+  });
+});
+
+test("30.2 review loop: send, request changes (note on the draft), send again, publish from review; stale and frozen refused", opts, async () => {
+  await rolledBack(async (run) => {
+    const S = m.Prisma.sql;
+    const w = writerOn(run);
+    const created = await w.create({ createKey: randomUUID(), values: values({ routeIds: [routeId] }), userId: staffId });
+    assert.ok(created.ok);
+    const id = created.id;
+    // Send to review checks the publish rules on the form it saves.
+    assert.deepEqual(await w.sendToReview({ id, version: 1, values: values({ sourceUrl: null }), userId: staffId }), {
+      ok: false,
+      error: "NOT_READY",
+      fields: { sourceUrl: "sourceRequired" },
+    });
+    assert.deepEqual(await w.sendToReview({ id, version: 1, values: values({ title: "UAT 30 review", routeIds: [routeId] }), userId: staffId }), { ok: true, id, version: 2 });
+    let detail = await m.content.getContent(id, run);
+    assert.equal(detail?.item.status, "in_review");
+    assert.equal(detail?.item.title, "UAT 30 review");
+    assert.equal(detail?.review?.sentBy.id, staffId);
+    assert.equal(detail?.changesNote, null);
+    // Stale review actions are refused; a second send from review is not a move.
+    assert.deepEqual(await w.sendToReview({ id, version: 1, values: values(), userId: staffId }), { ok: false, error: "STALE" });
+    assert.deepEqual(await w.sendToReview({ id, version: 2, values: values(), userId: staffId }), { ok: false, error: "INVALID" });
+    assert.deepEqual(await w.requestChanges({ id, version: 1, comment: "Fix", userId: staffId }), { ok: false, error: "STALE" });
+    // The sender may request changes too.
+    assert.deepEqual(await w.requestChanges({ id, version: 2, comment: "Add the scholarship page link.", userId: staffId }), { ok: true, id, version: 3 });
+    detail = await m.content.getContent(id, run);
+    assert.equal(detail?.item.status, "draft");
+    assert.equal(detail?.review, null);
+    assert.equal(detail?.changesNote?.comment, "Add the scholarship page link.");
+    assert.equal(detail?.changesNote?.by.id, staffId);
+    assert.equal(detail?.history[0]?.comment, "Add the scholarship page link.");
+    assert.deepEqual(await w.requestChanges({ id, version: 3, comment: "Again", userId: staffId }), { ok: false, error: "INVALID" });
+    // A save clears the note (version moves on); then send again.
+    assert.deepEqual(await w.save({ id, version: 3, values: values({ title: "UAT 30 review v2", routeIds: [routeId] }), userId: staffId }), { ok: true, id, version: 4 });
+    assert.equal((await m.content.getContent(id, run))?.changesNote, null);
+    assert.deepEqual(await w.sendToReview({ id, version: 4, values: values({ title: "UAT 30 review v2", routeIds: [routeId] }), userId: staffId }), { ok: true, id, version: 5 });
+    // The In review chip count follows the search and matches the filtered rows.
+    const list = await m.content.listContent({ page: 1, q: "UAT 30 review v2", kind: "all", status: "in_review" }, run);
+    assert.equal(list.counts.inReview, list.total);
+    assert.ok(list.items.some((i) => i.id === id && i.status === "in_review"));
+    // Publish from review: changed fields refused (frozen); stale refused; the stored row publishes as is.
+    assert.deepEqual(await w.publish({ id, version: 5, values: values({ title: "UAT 30 changed" }), checklist, userId: staffId }), { ok: false, error: "INVALID" });
+    assert.deepEqual(await w.publish({ id, version: 4, values: null, checklist, userId: staffId }), { ok: false, error: "STALE" });
+    assert.deepEqual(await w.publish({ id, version: 5, values: null, checklist, userId: staffId }), { ok: true, id, version: 6 });
+    detail = await m.content.getContent(id, run);
+    assert.equal(detail?.item.status, "published");
+    assert.equal(detail?.item.title, "UAT 30 review v2");
+    assert.deepEqual(detail?.item.routeIds, [routeId]);
+    assert.equal((await run(S`SELECT 1 FROM published_content WHERE id = ${id}::bigint`)).length, 1);
+    const history = z
+      .array(z.object({ action: z.string(), version: z.number(), comment: z.string().nullable() }))
+      .parse(await run(S`SELECT action, version, comment FROM content_item_events WHERE content_id = ${id}::bigint ORDER BY id`));
+    assert.deepEqual(
+      history.map((e) => `${e.action}@${e.version}`),
+      ["created@1", "sent_to_review@2", "changes_requested@3", "sent_to_review@5", "published@6"],
+    );
+  });
+});
+
+test("30.2 trigger: in_review → published with unchanged content is accepted; the comment CHECK holds", opts, async () => {
+  await rolledBack(async (run, tx) => {
+    const S = m.Prisma.sql;
+    const w = writerOn(run);
+    const created = await w.create({ createKey: randomUUID(), values: values(), userId: staffId });
+    assert.ok(created.ok);
+    const id = created.id;
+    await run(S`UPDATE content_items SET status = 'in_review', version = version + 1, updated_by = ${staffId}::int WHERE id = ${id}::bigint`);
+    await refused(tx, run, S`INSERT INTO content_item_events (content_id, action, actor_id, version, comment)
+      VALUES (${id}::bigint, 'changes_requested', ${staffId}::int, 2, ' padded ')`, /content_event_comment/);
+    await refused(tx, run, S`INSERT INTO content_item_events (content_id, action, actor_id, version)
+      VALUES (${id}::bigint, 'changes_requested', ${staffId}::int, 2)`, /content_event_comment/);
+    await run(S`UPDATE content_items SET status = 'published', version = version + 1, updated_by = ${staffId}::int WHERE id = ${id}::bigint`);
+    const left = z.array(z.object({ status: z.string() })).parse(await run(S`SELECT status FROM content_items WHERE id = ${id}::bigint`));
+    assert.deepEqual(left, [{ status: "published" }]);
+  });
+});
+
+test("30.2 review actions by a student or a deactivated staff member: STALE (trigger), nothing written", opts, async () => {
+  await rolledBack(async (run) => {
+    const S = m.Prisma.sql;
+    const w = writerOn(run);
+    const [gone] = z.array(z.object({ id: z.number() })).parse(
+      await run(S`SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND "deactivatedAt" IS NOT NULL ORDER BY id LIMIT 1`),
+    );
+    const outsiders = [studentId, ...(gone ? [gone.id] : [])];
+    const created = await w.create({ createKey: randomUUID(), values: values({ routeIds: [routeId] }), userId: staffId });
+    assert.ok(created.ok);
+    const id = created.id;
+    const events = async () =>
+      z.array(z.object({ n: z.number() })).parse(
+        await run(S`SELECT count(*)::int AS n FROM content_item_events WHERE content_id = ${id}::bigint`),
+      )[0]?.n;
+    const before = await events();
+    // Each refusal runs in its own savepoint (the writer's statement fails and aborts the transaction otherwise).
+    const attempt = async (fn: () => Promise<unknown>) => {
+      await run(S`SAVEPOINT actor_probe`);
+      const out = await fn();
+      await run(S`ROLLBACK TO SAVEPOINT actor_probe`);
+      return out;
+    };
+    for (const userId of outsiders)
+      assert.deepEqual(await attempt(() => w.sendToReview({ id, version: 1, values: values(), userId })), { ok: false, error: "STALE" }, `send ${userId}`);
+    assert.ok((await w.sendToReview({ id, version: 1, values: values(), userId: staffId })).ok);
+    for (const userId of outsiders)
+      assert.deepEqual(await attempt(() => w.requestChanges({ id, version: 2, comment: "Fix", userId })), { ok: false, error: "STALE" }, `ask ${userId}`);
+    assert.equal(await events(), (before ?? 0) + 1);
+    const left = z.array(z.object({ status: z.string(), version: z.number() })).parse(
+      await run(S`SELECT status, version FROM content_items WHERE id = ${id}::bigint`),
+    );
+    assert.deepEqual(left, [{ status: "in_review", version: 2 }]);
   });
 });

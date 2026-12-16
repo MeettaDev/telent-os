@@ -68,10 +68,10 @@ export function ContentField({
   );
 }
 
-/** Buttons fixed to the bottom on phones (add pb-24 to the page), inline in the header from 768 px up. */
+/** Buttons fixed to the bottom on phones (add pb-32 to the page), inline in the header from 768 px up. */
 export function ContentActionBar({ children }: { children: ReactNode }) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:z-auto md:border-0 md:bg-transparent md:p-0 [&>*]:grow md:[&>*]:grow-0">
+    <div className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap gap-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:z-auto md:border-0 md:bg-transparent md:p-0 md:flex-nowrap [&>*]:grow md:[&>*]:grow-0">
       {children}
     </div>
   );

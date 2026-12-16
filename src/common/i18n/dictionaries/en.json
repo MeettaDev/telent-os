@@ -101,7 +101,22 @@
       "noHit": "No content matches \"{q}\".",
       "emptyKind": "No {kind} yet.",
       "loadError": "Couldn't load content.",
-      "retry": "Try again"
+      "retry": "Try again",
+      "inReview": "In review",
+      "emptyInReview": "Nothing is waiting for review."
+    },
+    "review": {
+      "title": "Review: {title}",
+      "checklistTitle": "Before you publish",
+      "commentPlaceholder": "Comment to the editor (shown with \"Request changes\")",
+      "commentRequired": "Write what to change before you request changes.",
+      "commentTooLong": "The comment can be up to 1000 characters.",
+      "sendToReview": "Send to review",
+      "sending": "Sending…",
+      "requestChanges": "Request changes",
+      "requesting": "Sending back…",
+      "sent": "Sent to review.",
+      "changesRequested": "Sent back to the editor as a draft."
     },
     "columns": {
       "title": "Title",
@@ -253,8 +268,7 @@
       "backToContent": "Back to Content",
       "failed": "Couldn't save. Try again.",
       "wrongStatus": "This item can't be changed that way. Reload to see the latest.",
-      "loadError": "Couldn't load this item.",
-      "inReviewNote": "This item is in review and can't be edited here."
+      "loadError": "Couldn't load this item."
     },
     "buttons": {
       "saveDraft": "Save draft",
@@ -305,6 +319,11 @@
     "deleteDialog": {
       "title": "Delete this draft?",
       "body": "The draft and its history will be deleted for good."
+    },
+    "reviewUi": {
+      "sentBy": "Sent by {name} · {date} · {kind} · {category} · {language}",
+      "changesTitle": "Changes requested",
+      "changesMeta": "{name} · {date}"
     },
     "history": {
       "title": "History",

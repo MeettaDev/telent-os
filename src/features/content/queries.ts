@@ -71,6 +71,7 @@ export function useContentList(params: ContentListQuery) {
   const search = new URLSearchParams({ page: String(params.page) });
   if (params.q) search.set("q", params.q);
   if (params.kind !== "all") search.set("kind", params.kind);
+  if (params.status !== "all") search.set("status", params.status);
   return useQuery({
     ...live,
     queryKey: contentKeys.list(params),

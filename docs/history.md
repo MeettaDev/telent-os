@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 30.2 Content review
+
+- Draft edit page: **Send to review** (same publish rules, saves the form and moves to In review in one write). An In review item opens as the review page: amber card "Sent by {name} · {date} · {kind} · {category} · {language}" holding the five publish ticks and a comment box, read-only form; **Request changes** (comment 1–1000, back to Draft) and **Publish** (all ticks, publishes the stored row unchanged). The draft shows the reviewer's comment in an amber note until its next save. List chip **In review {n}** (`?status=in_review`; exclusive with the kind chips, also on the server).
+- Server: `sendToReview`, `requestChanges` in `src/lib/server/content.ts` and `actions.ts`; GET item adds `review` and `changesNote`; routes are replaced before the status change (the route trigger refuses changes in review). New components `ContentReviewPanel`, `PublishChecklist` (shared with the publish dialog), `ContentReviewHeader`, `ContentChangesNote`. The phone action bar wraps onto two rows.
+- Reviews: security 1 blocking (Send to review was STALE on any item with routes) fixed and rechecked; edge-cases nothing blocking, 6 small items fixed (comment focus, leave guard for a typed comment, kind+status URL, card without a sender, Publish described by the checklist, `$&`-safe placeholders).
+- Checks: content tests, content DB tests 7/7 rolled back, `npm test` 0 failed, typecheck and lint clean, build passed on a clean copy. Signed in: send, request changes, note, send again, stale second tab, focus, leave guard, 375/dark/Myanmar. Not live: publish from review (needs a cover, so the content bucket). The full `review:db-test` run had 4 failures outside content (area 28 long-term tests and 09.4 on students 1868 and 13: their fixtures expect states those students have moved past). Next: 30.3 website read layer.
+
 ## 2026-12-16 — Area 29 review fixes and UAT (University campus photos)
 
 - Area review (edge-cases): nothing blocking. Fixed in `3f6678d`: photo actions return `{ ok: true } | { ok: false, error }` and no longer sign an unused link (swap is one statement, no users join); the history tint follows the current university `version` across loaded pages; a JPEG still over 2 MB after re-encoding shows `failed`, not `wrongType`. Build passed on a clean copy; tests 2211 (0 fail); held-lock DB test 2/2 rolled back.

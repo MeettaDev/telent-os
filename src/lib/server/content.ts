@@ -16,7 +16,9 @@ import {
   contentVersionInputSchema,
   createContentInputSchema,
   publishContentInputSchema,
+  requestChangesInputSchema,
   saveContentInputSchema,
+  sendToReviewInputSchema,
   type ContentChecklist,
   type ContentFieldKey,
   type ContentFields,
@@ -24,7 +26,9 @@ import {
   type ContentVersionInput,
   type CreateContentInput,
   type PublishContentInput,
+  type RequestChangesInput,
   type SaveContentInput,
+  type SendToReviewInput,
 } from "@/features/content/schemas";
 import { tiptapProblem } from "@/features/content/tiptap-schema";
 import type {
@@ -54,7 +58,7 @@ import {
 import { dbTransact, runDb, type RunSql, type Transact } from "./sql";
 import { staffJson } from "./staff-json";
 
-// 30.1 content (docs/features/30-content.md; SQL meetta-v3/docs/sql/30.1-content.sql). Any active staff member
+// 30.1 and 30.2 content (docs/features/30-content.md; SQL meetta-v3/docs/sql/30.1-content.sql). Any active staff member
 // reads and writes; actors come from the session only. Every write locks the item FOR UPDATE, compares its version
 // (else STALE), bumps it by one, replaces routes in the same transaction and writes the matching history row with
 // the new version. The triggers in Neon back every rule here. Logs: ids, action and error code only.
@@ -77,6 +81,8 @@ function searchWhere(q: string): Sql {
 }
 
 const kindWhere = (kind: ContentListQuery["kind"]): Sql => (kind === "all" ? sql`TRUE` : sql`c.kind = ${kind}`);
+const statusWhere = (status: ContentListQuery["status"]): Sql =>
+  status === "all" ? sql`TRUE` : sql`c.status = ${status}`;
 
 const countsRow = z.object({
   all: z.number().int(),
@@ -121,14 +127,14 @@ export function trustOf(row: z.output<typeof listRow>, today: string): ContentTr
   return deadlineStatus(row, today) === "closed" ? { kind: "closed" } : { kind: "deadline", date: row.deadlineOn };
 }
 
-/** One page of 20, newest update first; counts follow the search and ignore the kind chip; total follows both. */
+/** One page of 20, newest update first; counts follow the search only; total follows the search, kind and status. */
 export async function listContent(
   query: ContentListQuery,
   run: RunSql = runDb,
   today: string = yangonToday(),
 ): Promise<ContentList> {
   const where = searchWhere(query.q);
-  const kind = kindWhere(query.kind);
+  const kind = sql`${kindWhere(query.kind)} AND ${statusWhere(query.status)}`;
   const [counts] = z
     .array(countsRow)
     .length(1)
@@ -224,6 +230,7 @@ const checklistShape = z.object({
 });
 const eventRow = z.object({
   id: z.string(),
+  actorId: z.number().int(),
   action: z.enum(["created", "sent_to_review", "changes_requested", "published", "updated", "archived", "restored"]),
   actorName: z.string(),
   version: z.number().int(),
@@ -262,11 +269,16 @@ export async function getContent(
     );
   if (!row) return null;
   const history = z.array(eventRow).parse(
-    await run(sql`SELECT e.id::text AS id, e.action, a.name::text AS "actorName", e.version, e.comment, e.checklist,
+    await run(sql`SELECT e.id::text AS id, e.action, e.actor_id AS "actorId", a.name::text AS "actorName", e.version,
+        e.comment, e.checklist,
         e.created_at AS "createdAt"
       FROM content_item_events e JOIN users a ON a.id = e.actor_id
       WHERE e.content_id = ${id}::bigint ORDER BY e.id DESC`),
   );
+  // 30.2: who sent the item to review, and the editor's note until the next save bumps the version.
+  const sent = row.status === "in_review" ? history.find((e) => e.action === "sent_to_review") : undefined;
+  const asked = history.find((e) => e.action === "changes_requested");
+  const note = asked && asked.version === row.version && asked.comment !== null ? asked : undefined;
   return {
     item: {
       ...row,
@@ -274,7 +286,19 @@ export async function getContent(
       deadlineStatus: deadlineStatus(row, today),
       canDelete: row.status === "draft" && !row.everPublished,
     },
-    history,
+    history: history.map((e) => ({
+      id: e.id,
+      action: e.action,
+      actorName: e.actorName,
+      version: e.version,
+      comment: e.comment,
+      checklist: e.checklist,
+      createdAt: e.createdAt,
+    })),
+    review: sent ? { sentBy: { id: sent.actorId, name: sent.actorName }, sentAt: sent.createdAt } : null,
+    changesNote: note
+      ? { comment: note.comment ?? "", by: { id: note.actorId, name: note.actorName }, at: note.createdAt }
+      : null,
   };
 }
 
@@ -296,7 +320,7 @@ export async function listContentOptions(itemId: string | null, run: RunSql = ru
 // Route handlers: any staff member; 401 JSON (not a redirect) without one, before any read.
 type GetStaff = () => Promise<{ userId: number } | null>;
 
-/** GET /api/content?page&q&kind: bad values fall back to the defaults. */
+/** GET /api/content?page&q&kind&status: bad values fall back to the defaults. */
 export function contentListResponse(
   params: URLSearchParams,
   deps: { getStaff: GetStaff; list: (query: ContentListQuery) => Promise<unknown> },
@@ -376,8 +400,10 @@ async function replaceRoutes(run: RunSql, id: string, ids: string[]) {
       SELECT ${id}::bigint, route FROM unnest(${ids}::text[]) AS route ON CONFLICT DO NOTHING`);
 }
 
-const ACTIONS: Record<Exclude<ContentEventAction, "sent_to_review" | "changes_requested">, Sql> = {
+const ACTIONS: Record<ContentEventAction, Sql> = {
   created: sql`'created'`,
+  sent_to_review: sql`'sent_to_review'`,
+  changes_requested: sql`'changes_requested'`,
   published: sql`'published'`,
   updated: sql`'updated'`,
   archived: sql`'archived'`,
@@ -386,11 +412,19 @@ const ACTIONS: Record<Exclude<ContentEventAction, "sent_to_review" | "changes_re
 
 async function event(
   run: RunSql,
-  input: { id: string; action: keyof typeof ACTIONS; userId: number; version: number; checklist?: ContentChecklist },
+  input: {
+    id: string;
+    action: ContentEventAction;
+    userId: number;
+    version: number;
+    checklist?: ContentChecklist;
+    comment?: string;
+  },
 ) {
   const checklist = input.checklist ? JSON.stringify(input.checklist) : null;
-  await run(sql`INSERT INTO content_item_events (content_id, action, actor_id, version, checklist)
-    VALUES (${input.id}::bigint, ${ACTIONS[input.action]}, ${input.userId}::int, ${input.version}::int, ${checklist}::jsonb)`);
+  await run(sql`INSERT INTO content_item_events (content_id, action, actor_id, version, checklist, comment)
+    VALUES (${input.id}::bigint, ${ACTIONS[input.action]}, ${input.userId}::int, ${input.version}::int,
+      ${checklist}::jsonb, ${input.comment ?? null}::text)`);
 }
 
 /** The content columns as SET assignments (identical list for save and publish). */
@@ -410,7 +444,11 @@ const kindLocked = (row: Locked, v: ContentFields | null) =>
     ? fail("INVALID", { kind: "kindLocked" })
     : null;
 
-/** Saves values onto a locked item (route checks); returns the new version or a failure. */
+/** Thrown (not returned) so the transaction rolls back work already done; mapped answers STALE. */
+class StaleWrite extends Error {}
+
+/** Saves values onto a locked item (route checks); returns the new version or a failure. Routes are replaced
+ * before the UPDATE: the routes guard trigger refuses route changes once the status is in_review (30.2). */
 async function writeFields(
   run: RunSql,
   input: { id: string; version: number; values: ContentFields; userId: number; status: Sql },
@@ -419,14 +457,14 @@ async function writeFields(
   const linked = await linkedRoutes(run, id);
   if (!(await newRoutesActive(run, v.routeIds.filter((r) => !linked.includes(r)))))
     return fail("INVALID", { routeIds: "routeInactive" });
+  await replaceRoutes(run, id, v.routeIds);
   const [saved] = bumped.parse(
     await run(sql`UPDATE content_items SET ${setFields(v)}, status = ${input.status},
         version = version + 1, updated_by = ${input.userId}::int
       WHERE id = ${id}::bigint AND version = ${input.version}::int RETURNING version`),
   );
-  // Backstop only: the row is locked FOR UPDATE and its version checked.
-  if (!saved) return fail("STALE");
-  await replaceRoutes(run, id, v.routeIds);
+  // Backstop only: the row is locked FOR UPDATE and its version checked. Thrown so the route change rolls back.
+  if (!saved) throw new StaleWrite();
   return saved.version;
 }
 
@@ -442,6 +480,8 @@ export type ContentWriter = {
     checklist: ContentChecklist;
     userId: number;
   }): Promise<ContentWriteResult>;
+  sendToReview(input: { id: string; version: number; values: ContentFields; userId: number }): Promise<ContentWriteResult>;
+  requestChanges(input: { id: string; version: number; comment: string; userId: number }): Promise<ContentWriteResult>;
   archive(input: { id: string; version: number; userId: number }): Promise<ContentWriteResult>;
   restore(input: { id: string; version: number; userId: number }): Promise<ContentWriteResult>;
   remove(input: { id: string; version: number }): Promise<ContentDeleteResult>;
@@ -457,6 +497,7 @@ export function createContentWriter(
     try {
       return await work();
     } catch (error) {
+      if (error instanceof StaleWrite) return fail("STALE");
       const code = errorCodeToken(error);
       // A university or route gone, a CHECK, a duplicate link: the input no longer fits.
       if (isForeignKeyViolation(error) || isCheckViolation(error) || isUniqueViolation(error)) {
@@ -485,7 +526,8 @@ export function createContentWriter(
     input: { id: string; version: number; userId: number },
     from: Locked["status"],
     to: Sql,
-    action: "archived" | "restored",
+    action: "archived" | "restored" | "changes_requested",
+    comment?: string,
   ) {
     return mapped(() =>
       transact(async (run) => {
@@ -497,7 +539,7 @@ export function createContentWriter(
             WHERE id = ${input.id}::bigint AND version = ${input.version}::int RETURNING version`),
         );
         if (!saved) return fail("STALE");
-        await event(run, { id: input.id, action, userId: input.userId, version: saved.version });
+        await event(run, { id: input.id, action, userId: input.userId, version: saved.version, comment });
         return ok(input.id, saved.version);
       }),
     );
@@ -593,6 +635,26 @@ export function createContentWriter(
         }),
       ),
 
+    sendToReview: ({ id, version, values, userId }) =>
+      mapped(() =>
+        transact(async (run) => {
+          const row = await opened(run, id, version);
+          if (isFailure(row)) return row;
+          if (row.status !== "draft") return fail("INVALID");
+          const locked = kindLocked(row, values);
+          if (locked) return locked;
+          const problems = publishProblems(values);
+          if (Object.keys(problems).length > 0) return fail("NOT_READY", problems);
+          const saved = await writeFields(run, { id, version, values, userId, status: sql`'in_review'` });
+          if (isFailure(saved)) return saved;
+          await event(run, { id, action: "sent_to_review", userId, version: saved });
+          return ok(id, saved);
+        }),
+      ),
+
+    // Any staff member, the sender included (review is optional, not two-person). Content stays as it was.
+    requestChanges: ({ comment, ...input }) => move(input, "in_review", sql`'draft'`, "changes_requested", comment),
+
     archive: (input) => move(input, "published", sql`'archived'`, "archived"),
     restore: (input) => move(input, "archived", sql`'draft'`, "restored"),
 
@@ -625,6 +687,7 @@ function fieldErrors(error: z.ZodError): ContentFieldErrors | undefined {
     const [head, field] = issue.path;
     if (head === "fields" && isFieldKey(field)) out[field] ??= issue.message;
     if (head === "checklist") out.checklist = "checklistIncomplete";
+    if (head === "comment") out.comment ??= issue.message;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -705,6 +768,21 @@ export function createContentActions(deps: {
           bodyProblem(fields) ??
           deps.writer.publish({ id, version, checklist, values: fields ?? null, userId })
         );
+      }),
+
+    sendToReview: (input: SendToReviewInput) =>
+      guarded("send_to_review", idOf(input), async (userId) => {
+        const parsed = sendToReviewInputSchema.safeParse(input);
+        if (!parsed.success) return invalid(parsed.error);
+        const { id, version, fields: values } = parsed.data;
+        return bodyProblem(values) ?? deps.writer.sendToReview({ id, version, values, userId });
+      }),
+
+    requestChanges: (input: RequestChangesInput) =>
+      guarded("request_changes", idOf(input), async (userId) => {
+        const parsed = requestChangesInputSchema.safeParse(input);
+        if (!parsed.success) return invalid(parsed.error);
+        return deps.writer.requestChanges({ ...parsed.data, userId });
       }),
 
     archiveContent: (input: ContentVersionInput) =>

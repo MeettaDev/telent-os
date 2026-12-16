@@ -24,8 +24,10 @@ import {
   createContent,
   deleteContentDraft,
   publishContent,
+  requestChanges,
   restoreContent,
   saveContent,
+  sendToReview,
 } from "../actions";
 import { deadlineStatus } from "../deadline-status";
 import { publishProblems } from "../publish-rules";
@@ -64,9 +66,26 @@ import {
 import { ContentHistory } from "./ContentHistory";
 import { ContentKindChips } from "./ContentKindChips";
 import { ContentStatusBadge } from "./ContentStatusBadge";
+import { ContentChangesNote } from "./ContentChangesNote";
+import { ContentReviewHeader } from "./ContentReviewHeader";
+import { ContentReviewPanel, REVIEW_CHECKLIST_ID } from "./ContentReviewPanel";
+import {
+  checklistReady,
+  FULL_CHECKLIST,
+  NO_TICKS,
+  type ManualTicks,
+} from "./PublishChecklist";
 import { PublishDialog } from "./PublishDialog";
 
-type Pending = "save" | "publish" | "archive" | "restore" | "delete" | null;
+type Pending =
+  | "save"
+  | "publish"
+  | "review"
+  | "changes"
+  | "archive"
+  | "restore"
+  | "delete"
+  | null;
 type Banner = "stale" | "failed" | "status" | "kindLocked" | null;
 
 /** /content/new (no id) and /content/[id]. */
@@ -247,10 +266,14 @@ function EditorForm({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
+  const [ticks, setTicks] = useState<ManualTicks>(NO_TICKS);
+  const [comment, setComment] = useState("");
+  const [commentError, setCommentError] = useState<string | undefined>();
 
   const status = item?.status ?? "draft";
   const isNew = !item;
-  const readOnly = status === "archived" || status === "in_review";
+  const inReview = status === "in_review";
+  const readOnly = status === "archived" || inReview;
   const everPublished = item?.everPublished ?? false;
 
   const kind = useWatch({ control, name: "kind" });
@@ -274,7 +297,9 @@ function EditorForm({
   const siteStatus = deadlineStatus(dates, today);
 
   // Leaving with unsaved changes (or a running upload) asks first.
-  const guardOn = (isDirty || uploading) && !readOnly;
+  const guardOn =
+    ((isDirty || uploading) && !readOnly) ||
+    (inReview && comment.trim() !== "");
   useEffect(() => {
     if (!guardOn) return;
     const before = (event: BeforeUnloadEvent) => {
@@ -347,6 +372,9 @@ function EditorForm({
       window.location.replace(
         `/login?next=${encodeURIComponent(window.location.pathname)}`,
       );
+    } else if (result.fields?.comment) {
+      const key = result.fields.comment === "tooLong" ? "commentTooLong" : "commentRequired";
+      setCommentError(t.review[key]);
     } else if (result.error === "STALE") setBanner("stale");
     else if (result.error === "NOT_FOUND") onGone();
     else if (
@@ -459,6 +487,55 @@ function EditorForm({
     );
   }
 
+  /** Same publish rules as Publish, no checklist; the form is saved with the move. */
+  function onSendToReview(values: ContentFields) {
+    const problems = publishProblems(values);
+    if (Object.keys(problems).length) return showFieldErrors(problems);
+    if (!id) return;
+    const sent = getValues();
+    return act(
+      "review",
+      () => sendToReview({ id, version, fields: values }),
+      async (result) => {
+        saved(result.version, sent);
+        await invalidateContent(queryClient, id);
+        toast.success(t.review.sent);
+        await onReload();
+      },
+    );
+  }
+  const startSendToReview = () => handleSubmit(onSendToReview)();
+
+  function onRequestChanges() {
+    if (!id) return;
+    const text = comment.trim();
+    if (!text) return setCommentError(t.review.commentRequired);
+    if (text.length > 1000) return setCommentError(t.review.commentTooLong);
+    setCommentError(undefined);
+    void act(
+      "changes",
+      () => requestChanges({ id, version, comment: text }),
+      async () => {
+        await invalidateContent(queryClient, id);
+        toast.success(t.review.changesRequested);
+        await onReload();
+      },
+    );
+  }
+
+  function onPublishFromReview() {
+    if (!id || !checklistReady(consentOk, ticks)) return;
+    void act(
+      "publish",
+      () => publishContent({ id, version, checklist: FULL_CHECKLIST }),
+      async () => {
+        await invalidateContent(queryClient, id);
+        toast.success(t.messages.published);
+        await onReload();
+      },
+    );
+  }
+
   const run = (
     which: "archive" | "restore",
     call: (input: { id: string; version: number }) => Promise<ContentWriteResult>,
@@ -532,12 +609,40 @@ function EditorForm({
   const publishedRow =
     (status === "published" || status === "archived") && item?.publishedAt
       ? f.publishedBy
-          .replace("{date}", formatTimestamp(item.publishedAt))
-          .replace("{name}", item.publishedByName ?? "—")
+          .replace("{date}", () => formatTimestamp(item.publishedAt))
+          .replace("{name}", () => item.publishedByName ?? "—")
       : f.onPublish;
 
   const actions = (
     <ContentActionBar>
+      {inReview && (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={onRequestChanges}
+          >
+            {pending === "changes" && (
+              <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+            )}
+            {pending === "changes" ? t.review.requesting : t.review.requestChanges}
+          </Button>
+          <Button
+            type="button"
+            aria-describedby={REVIEW_CHECKLIST_ID}
+            disabled={busy || !checklistReady(consentOk, ticks)}
+            onClick={onPublishFromReview}
+          >
+            {pending === "publish" && (
+              <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+            )}
+            {pending === "publish"
+              ? t.publishDialog.publishing
+              : t.buttons.publish}
+          </Button>
+        </>
+      )}
       {!readOnly && (
         <Button
           type="button"
@@ -556,9 +661,22 @@ function EditorForm({
         </Button>
       )}
       {status === "draft" && !isNew && (
-        <Button type="button" disabled={busy} onClick={() => void startPublish()}>
-          {t.buttons.publish}
-        </Button>
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void startSendToReview()}
+          >
+            {pending === "review" && (
+              <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+            )}
+            {pending === "review" ? t.review.sending : t.review.sendToReview}
+          </Button>
+          <Button type="button" disabled={busy} onClick={() => void startPublish()}>
+            {t.buttons.publish}
+          </Button>
+        </>
       )}
       {status === "published" && (
         <Button
@@ -590,8 +708,12 @@ function EditorForm({
       <WorkspacePageHeader
         title={
           <span className="flex flex-wrap items-center gap-3">
-            {isNew ? t.editor.createTitle : t.editor.editTitle}
-            {item && (
+            {isNew
+              ? t.editor.createTitle
+              : inReview && item
+                ? t.review.title.replace("{title}", () => item.title)
+                : t.editor.editTitle}
+            {item && !inReview && (
               <ContentStatusBadge
                 status={item.status}
                 label={t.status[item.status]}
@@ -602,7 +724,7 @@ function EditorForm({
         back={{ href: "/content", label: dictionary.sidebar.content }}
         actions={actions}
       />
-      <div className="space-y-5 px-4 pb-24 md:px-6 md:pb-10 xl:px-8">
+      <div className="space-y-5 px-4 pb-32 md:px-6 md:pb-10 xl:px-8">
         <div className="space-y-3">
           <ContentKindChips
             label={t.editor.kindLabel}
@@ -640,10 +762,39 @@ function EditorForm({
               )}
             </div>
           )}
-          {status === "in_review" && (
-            <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-              {t.editor.inReviewNote}
-            </p>
+          {inReview && item && (() => {
+            const panel = (
+              <ContentReviewPanel
+                consentOk={consentOk}
+                ticks={ticks}
+                onTicks={setTicks}
+                comment={comment}
+                onComment={(next) => {
+                  setComment(next);
+                  setCommentError(undefined);
+                }}
+                commentError={commentError}
+                disabled={pending !== null}
+              />
+            );
+            return (
+              <ContentReviewHeader
+                senderName={detail?.review?.sentBy.name}
+                sentAt={detail?.review?.sentAt}
+                kind={item.kind}
+                category={item.category}
+                language={item.language}
+              >
+                {panel}
+              </ContentReviewHeader>
+            );
+          })()}
+          {status === "draft" && detail?.changesNote && (
+            <ContentChangesNote
+              comment={detail.changesNote.comment}
+              byName={detail.changesNote.by.name}
+              at={detail.changesNote.at}
+            />
           )}
         </div>
         <Card>

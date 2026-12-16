@@ -53,8 +53,8 @@ export function ContentHistory({ history }: { history: ContentEvent[] }) {
               <li key={event.id}>
                 <p>
                   {t.line
-                    .replace("{action}", t.actions[event.action])
-                    .replace("{name}", event.actorName)}
+                    .replace("{action}", () => t.actions[event.action])
+                    .replace("{name}", () => event.actorName)}
                   <span className="text-muted-foreground">
                     {" · "}
                     {dateTime.format(new Date(event.createdAt))}

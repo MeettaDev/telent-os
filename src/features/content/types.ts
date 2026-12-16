@@ -40,7 +40,7 @@ export type ContentListItem = {
   version: number;
 };
 
-/** GET /api/content?page&q&kind. Counts follow the search, not the kind chip; total follows both. */
+/** GET /api/content?page&q&kind&status. Counts follow the search only; total follows the search, kind and status. */
 export type ContentList = {
   total: number;
   page: number;
@@ -109,8 +109,18 @@ export type ContentEvent = {
   createdAt: string;
 };
 
+/** A staff member as the review page and the draft note show them. */
+export type ContentActor = { id: number; name: string };
+
 /** GET /api/content/[id]: history newest first. */
-export type ContentDetail = { item: ContentItem; history: ContentEvent[] };
+export type ContentDetail = {
+  item: ContentItem;
+  history: ContentEvent[];
+  /** 30.2: while in review, the latest sent_to_review event; else null. */
+  review: { sentBy: ContentActor; sentAt: string } | null;
+  /** 30.2: the latest changes_requested event while its version is the item's version (gone after the next save). */
+  changesNote: { comment: string; by: ContentActor; at: string } | null;
+};
 
 /** GET /api/content/options?item=<id>: active routes plus the item's linked ones (inactive marked). */
 export type ContentOptions = {
@@ -120,8 +130,8 @@ export type ContentOptions = {
 
 export type ContentErrorCode = "UNAUTHORIZED" | "INVALID" | "NOT_READY" | "STALE" | "NOT_FOUND" | "FAILED";
 
-/** Field (or "checklist") → content.errors key. INVALID: a field rule; NOT_READY: a publish rule. */
-export type ContentFieldErrors = Partial<Record<ContentFieldKey | "checklist", string>>;
+/** Field (or "checklist", or requestChanges' "comment") → content.errors key. INVALID: a field rule; NOT_READY: a publish rule. */
+export type ContentFieldErrors = Partial<Record<ContentFieldKey | "checklist" | "comment", string>>;
 
 export type ContentFailure = { ok: false; error: ContentErrorCode; fields?: ContentFieldErrors };
 export type ContentWriteResult = { ok: true; id: string; version: number } | ContentFailure;

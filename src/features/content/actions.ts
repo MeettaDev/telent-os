@@ -11,7 +11,9 @@ import type {
   ContentVersionInput,
   CreateContentInput,
   PublishContentInput,
+  RequestChangesInput,
   SaveContentInput,
+  SendToReviewInput,
 } from "./schemas";
 import type {
   ContentCreateResult,
@@ -20,7 +22,7 @@ import type {
   ContentWriteResult,
 } from "./types";
 
-// 30.1: any active staff member; a student or signed-out session gets UNAUTHORIZED (no redirect).
+// 30.1 and 30.2: any active staff member; a student or signed-out session gets UNAUTHORIZED (no redirect).
 const log = (line: string) => console.info(line);
 const run = createContentActions({
   getStaff,
@@ -48,6 +50,16 @@ export async function saveContent(input: SaveContentInput): Promise<ContentWrite
 /** From a draft with fields (saved and published at once); from in review without fields. All five ticks. */
 export async function publishContent(input: PublishContentInput): Promise<ContentWriteResult> {
   return run.publishContent(input);
+}
+
+/** 30.2: draft → in review with the form saved (publish rules, no ticks: NOT_READY with field keys). */
+export async function sendToReview(input: SendToReviewInput): Promise<ContentWriteResult> {
+  return run.sendToReview(input);
+}
+
+/** 30.2: in review → draft with a comment (trimmed, 1–1000; INVALID fields.comment). Any staff member. */
+export async function requestChanges(input: RequestChangesInput): Promise<ContentWriteResult> {
+  return run.requestChanges(input);
 }
 
 /** Published → archived (off the website). */

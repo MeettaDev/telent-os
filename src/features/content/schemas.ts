@@ -145,6 +145,17 @@ export const publishContentInputSchema = z.object({
   fields: contentFieldsSchema.optional(),
 });
 export const contentVersionInputSchema = z.object({ id: contentIdSchema, version });
+/** 30.2: draft → in review, the form saved with it (publish rules, no ticks). */
+export const sendToReviewInputSchema = saveContentInputSchema;
+/** 30.2: in review → draft with a comment to the editor, trimmed as the SQL btrim, 1–1000. */
+export const requestChangesInputSchema = z.object({
+  id: contentIdSchema,
+  version,
+  comment: z
+    .string({ error: "required" })
+    .transform((v) => v.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ""))
+    .pipe(z.string().min(1, "required").max(1000, "tooLong")),
+});
 
 export type ContentFieldsInput = z.input<typeof contentFieldsSchema>;
 export type ContentFields = z.output<typeof contentFieldsSchema>;
@@ -154,17 +165,26 @@ export type CreateContentInput = z.input<typeof createContentInputSchema>;
 export type SaveContentInput = z.input<typeof saveContentInputSchema>;
 export type PublishContentInput = z.input<typeof publishContentInputSchema>;
 export type ContentVersionInput = z.input<typeof contentVersionInputSchema>;
+export type SendToReviewInput = z.input<typeof sendToReviewInputSchema>;
+export type RequestChangesInput = z.input<typeof requestChangesInputSchema>;
 
-// GET /api/content?page&q&kind: bad values fall back to the defaults.
+// GET /api/content?page&q&kind&status: bad values fall back to the defaults.
 export const CONTENT_KIND_FILTERS = ["all", ...CONTENT_KINDS] as const;
 export type ContentKindFilter = (typeof CONTENT_KIND_FILTERS)[number];
-export const contentListQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).max(1_000_000).catch(1),
-  q: z
-    .string()
-    .catch("")
-    .transform((v) => v.normalize("NFC").trim().slice(0, 100))
-    .default(""),
-  kind: z.enum(CONTENT_KIND_FILTERS).catch("all").default("all"),
-});
+/** 30.2: the In review chip (?status=in_review). */
+export const CONTENT_STATUS_FILTERS = ["all", "in_review"] as const;
+export type ContentStatusFilter = (typeof CONTENT_STATUS_FILTERS)[number];
+/** The In review chip stands alone: with it, the kind falls back to all (server and URL agree). */
+export const contentListQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).max(1_000_000).catch(1),
+    q: z
+      .string()
+      .catch("")
+      .transform((v) => v.normalize("NFC").trim().slice(0, 100))
+      .default(""),
+    kind: z.enum(CONTENT_KIND_FILTERS).catch("all").default("all"),
+    status: z.enum(CONTENT_STATUS_FILTERS).catch("all").default("all"),
+  })
+  .transform((q) => (q.status === "in_review" ? { ...q, kind: "all" as const } : q));
 export type ContentListQuery = z.output<typeof contentListQuerySchema>;

@@ -21,6 +21,7 @@ import { ContentKindChips } from "./ContentKindChips";
 import { ContentTable, type ContentTableRow } from "./ContentTable";
 
 const FILTERS = ["all", "video", "short", "post"] as const satisfies readonly ContentKindFilter[];
+type ChipKey = ContentKindFilter | "in_review";
 
 export function ContentView() {
   const { dictionary } = useLocale();
@@ -30,7 +31,9 @@ export function ContentView() {
   const params = useSearchParams();
   // Everything lives in the URL; replace, so changes add no history entries.
   const state = parseContentParams(params);
-  const { page, q, kind } = state;
+  const { page, q, kind, status } = state;
+  // One chip row: a kind, or In review (a status).
+  const chipValue: ChipKey = status === "in_review" ? "in_review" : kind;
   const go = (patch: Partial<ContentListQuery>) =>
     router.replace(
       contentHref(pathname, {
@@ -86,7 +89,7 @@ export function ContentView() {
           ? t.trust.consent
           : trust.kind === "closed"
             ? t.trust.closed
-            : t.trust.deadline.replace("{date}", formatDate(trust.date));
+            : t.trust.deadline.replace("{date}", () => formatDate(trust.date));
     const results = [
       ...item.routes,
       ...item.goals.map((g) => t.goals[g]),
@@ -101,7 +104,7 @@ export function ContentView() {
         t.languages[item.language],
       ].join(" · "),
       where: item.featured ? t.whereFeatured : t.whereStories,
-      whereMeta: results ? t.whereResults.replace("{names}", results) : "—",
+      whereMeta: results ? t.whereResults.replace("{names}", () => results) : "—",
       trust: trustText,
       trustTone: trust?.kind === "source_missing" ? "warn" : undefined,
       trustMeta: item.updatedByName,
@@ -112,11 +115,14 @@ export function ContentView() {
     };
   };
 
-  const chips = FILTERS.map((key) => ({
-    key,
-    label: t.filters[key],
-    count: data?.counts[key],
-  }));
+  const chips: { key: ChipKey; label: string; count: number | undefined }[] = [
+    ...FILTERS.map((key) => ({
+      key,
+      label: t.filters[key],
+      count: data?.counts[key],
+    })),
+    { key: "in_review", label: t.list.inReview, count: data?.counts.inReview },
+  ];
 
   return (
     <main id="main-content">
@@ -178,9 +184,13 @@ export function ContentView() {
             <ContentKindChips
               label={t.filterLabel}
               chips={chips}
-              value={kind}
+              value={chipValue}
               onChange={(next) => {
-                go({ kind: next });
+                go(
+                  next === "in_review"
+                    ? { kind: "all", status: "in_review" }
+                    : { kind: next, status: "all" },
+                );
                 setLastTotal(null);
               }}
             />
@@ -222,9 +232,11 @@ export function ContentView() {
             ) : data.items.length === 0 ? (
               <div className="px-4 py-10 text-center text-sm text-muted-foreground">
                 {q ? (
-                  t.list.noHit.replace("{q}", q)
+                  t.list.noHit.replace("{q}", () => q)
+                ) : status === "in_review" ? (
+                  t.list.emptyInReview
                 ) : kind !== "all" && data.counts.all > 0 ? (
-                  t.list.emptyKind.replace("{kind}", t.filters[kind].toLowerCase())
+                  t.list.emptyKind.replace("{kind}", () => t.filters[kind].toLowerCase())
                 ) : (
                   <>
                     <p className="font-semibold text-foreground">

@@ -177,7 +177,7 @@ As built: actions take the form values nested as `fields` (`saveContent({ id, ve
 
 ### 30.2 Review
 
-Base commits: set when 30.1 commits.
+Base commits: telent-os `fd1e423` (meetta-v3 `bade91d`, no change expected: the 30.1 SQL already allows `in_review`, `sent_to_review` and `changes_requested`). No grill: every rule below was decided in the area grill.
 
 - Request changes is the only way out of review (any admin, comment required); there is no separate Back to draft.
 - Edit page of a draft gains **Send to review** (same publish-rule validation, no checklist): status In review, `sent_to_review` event.

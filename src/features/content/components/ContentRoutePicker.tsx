@@ -42,7 +42,7 @@ export function ContentRoutePicker({
   const labelOf = (key: string) => {
     const route = byId(key);
     if (!route) return key;
-    return route.active ? route.name : t.inactive.replace("{name}", route.name);
+    return route.active ? route.name : t.inactive.replace("{name}", () => route.name);
   };
 
   return (
@@ -57,7 +57,7 @@ export function ContentRoutePicker({
             {!disabled && (
               <button
                 type="button"
-                aria-label={t.removeRoute.replace("{name}", labelOf(key))}
+                aria-label={t.removeRoute.replace("{name}", () => labelOf(key))}
                 className="rounded-full hover:bg-primary/10"
                 onClick={() => onChange(value.filter((v) => v !== key))}
               >
