@@ -27,6 +27,7 @@ const journeyRow = (overrides: Record<string, unknown> = {}) => ({
   stage: "consultation",
   stageHost: "consultation",
   stages: null,
+  taskStages: null,
   customAction: "Call about TOPIK",
   nextCheck: "2026-12-03",
   turn: "meetta",
@@ -799,6 +800,17 @@ test("GET detail 35.5: the journey's effective stage and the active checklist's 
   const body = studentDetailSchema.parse(await (await get("21")).json());
   assert.equal(body.journey?.stage, "stage-lang");
   assert.deepEqual(body.journey?.stages, stages);
+});
+
+test("GET detail 35.5 (review N6): only the visible stages, as the app shows them; an empty staff stage stays hidden", async () => {
+  const builtIn = (key: string) => ({ key, title: null, icon: null });
+  const lang = { key: "stage-lang", title: { en: "Language course", mm: "" }, icon: "book-open" };
+  const empty = { key: "stage-empty", title: { en: "Nothing yet", mm: "" }, icon: "calendar" };
+  const stages = [builtIn("consultation"), builtIn("documents"), lang, empty, builtIn("application"), builtIn("visa"), builtIn("arrival"), builtIn("study")];
+  found = detailRow(journeyRow({ stage: "stage-lang", stageHost: "documents", stages, taskStages: ["stage-lang", "documents", "visa"] }));
+  const body = studentDetailSchema.parse(await (await get("21")).json());
+  assert.equal(body.journey?.stage, "stage-lang");
+  assert.deepEqual(body.journey?.stages.map((s) => s.key), ["consultation", "documents", "stage-lang", "visa"]);
 });
 
 test("GET detail 35.5 (security N3): an invalid snapshot with a staff current_stage_key shows the stored host, no throw", async () => {

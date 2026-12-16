@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { LoaderCircle, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/common/components/ConfirmDialog";
@@ -15,27 +14,20 @@ import { TableSkeleton } from "@/common/components/TableSkeleton";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { formatTimestamp } from "@/features/universities/format";
 import {
   addItem,
-  addStage,
   addSubItem,
   deleteNode,
-  deleteStage,
   discardDraft,
   moveNode,
-  moveStage,
-  moveToStage,
   setApplies,
   startDraft,
-  updateStage,
 } from "../actions";
 import { draftErrorMessage, useTemplateLabels } from "../labels";
-import { taskPerItem } from "../tree-schema";
-import { useDragged } from "./drag";
 import {
   invalidateTemplates,
   taskTemplateKeys,
@@ -52,9 +44,11 @@ import type { AppliesInput } from "./AppliesPicker";
 import { SamplePlanCard } from "./SamplePlanCard";
 import { NodeDialog } from "./NodeDialog";
 import { PublishDialog } from "./PublishDialog";
-import { StageDialog, type StageInput } from "./StageDialog";
+import { HistoryList, Panel, Rows } from "./MasterPanels";
+import { StageDialogs } from "./StageDialogs";
 import { StageItems, type RowActions } from "./StageItems";
 import { StageList } from "./StageList";
+import { useStageActions } from "./useStageActions";
 import { TextEditDialog } from "./TextEditDialog";
 
 // The dialogs and rows point at a node by ids, so a refetch updates what they show.
@@ -99,152 +93,6 @@ function titleIn(
   return paper && text(paper.title);
 }
 
-function Panel({
-  title,
-  action,
-  children,
-  className,
-  variant = "default",
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  /**
-   * compact: side-column cards, tighter padding and a smaller title.
-   * list: a nav-like card (Stages, History); a small label and rows that run nearly edge to edge.
-   */
-  variant?: "default" | "compact" | "list";
-}) {
-  return (
-    <Card className={cn("min-w-0", className)}>
-      <CardHeader
-        className={cn(
-          "min-h-12 flex-row items-center justify-between gap-2 pb-2",
-          variant === "compact" && "min-h-0 px-4 pt-4",
-          variant === "list" && "min-h-9 px-4 pb-1 pt-3",
-        )}
-      >
-        <CardTitle
-          className={cn(
-            variant === "compact" && "text-base",
-            variant === "list" &&
-              "text-xs font-semibold uppercase tracking-wider text-muted-foreground",
-          )}
-        >
-          {title}
-        </CardTitle>
-        {action}
-      </CardHeader>
-      <CardContent
-        className={cn(
-          "pt-0",
-          variant === "compact" && "px-4 pb-4",
-          variant === "list" && "px-2 pb-2",
-        )}
-      >
-        {children}
-      </CardContent>
-    </Card>
-  );
-}
-
-type Revision = NonNullable<
-  ReturnType<typeof useTemplateHistory>["data"]
->["revisions"][number];
-
-/** Published revisions, newest first; each links to its read-only view. */
-function HistoryList({
-  revisions,
-  current,
-  liveRevision,
-}: {
-  revisions: Revision[];
-  current: number | null;
-  liveRevision: number | undefined;
-}) {
-  const { dictionary } = useLocale();
-  const m = dictionary.taskTemplates.master;
-  const pathname = usePathname();
-  return (
-    <ul aria-label={m.history.label} className="space-y-0.5">
-      {revisions.map((r, i) => (
-        <li key={r.revision} className="relative">
-          {/* Timeline: a dot per revision, joined by a line to the next one. */}
-          {i < revisions.length - 1 && (
-            <span
-              aria-hidden="true"
-              className="absolute start-[0.8125rem] top-6 -bottom-3 w-px bg-border"
-            />
-          )}
-          <span
-            aria-hidden="true"
-            className={cn(
-              "absolute start-2 top-3 size-2.5 rounded-full border-2 border-card ring-1",
-              r.revision === liveRevision
-                ? "bg-primary ring-primary"
-                : "bg-card ring-muted-foreground/50",
-            )}
-          />
-          <Link
-            href={`${pathname}?revision=${r.revision}`}
-            aria-current={r.revision === current || undefined}
-            aria-label={m.history.open.replace(
-              "{revision}",
-              String(r.revision),
-            )}
-            className={cn(
-              "block rounded-lg py-1.5 ps-7 pe-2 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
-              r.revision === current && "bg-primary-tint text-primary-hover",
-            )}
-          >
-            <span className="flex items-center gap-2 font-semibold">
-              v{r.revision}
-              {r.revision === liveRevision && (
-                <Badge variant="tint" className="text-xs">
-                  {m.history.live}
-                </Badge>
-              )}
-            </span>
-            <span className="block text-xs text-muted-foreground wrap-anywhere">
-              {r.publishedByName ?? m.history.seeded}
-            </span>
-            <span className="block text-xs text-muted-foreground wrap-anywhere">
-              {[
-                formatTimestamp(r.publishedAt),
-                r.publishedByName === null
-                  ? null
-                  : (r.changes === 1
-                      ? m.history.changesOne
-                      : m.history.changesMany
-                    ).replace("{count}", String(r.changes)),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Rows({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="divide-y">
-      {rows.map(([label, value]) => (
-        <div
-          key={label}
-          className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 py-2 text-sm first:pt-0 last:pb-0"
-        >
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="font-medium">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export function MasterTemplateView() {
   const { dictionary } = useLocale();
   const l = useTemplateLabels();
@@ -285,10 +133,6 @@ export function MasterTemplateView() {
     node: PageNode | PageItem;
     parent: PageItem | null;
   } | null>(null);
-  const [stageDialog, setStageDialog] = useState<
-    { edit: PageStage } | "add" | null
-  >(null);
-  const [deletingStage, setDeletingStage] = useState<PageStage | null>(null);
   const working = useRef(false);
 
   // Selection lives in the URL: the first stage and no item are the defaults and stay out of it.
@@ -425,9 +269,6 @@ export function MasterTemplateView() {
   function openProblem(key: string | undefined) {
     setPublishing(false);
     const found = data && key ? locate(data, key) : undefined;
-    // A new-stage problem names the stage itself.
-    if (!found && data?.stages.some((s) => s.stage === key))
-      return select({ stage: key as string, items: [] });
     if (!found) return;
     if (found.stage === stage?.stage) expand(found.item.id);
     else select({ stage: found.stage, items: [found.item.id] });
@@ -533,63 +374,26 @@ export function MasterTemplateView() {
     return s ? l.stageTitle(s) : l.stage(key);
   };
 
-  async function submitStage(input: StageInput) {
-    if (!draft || !stageDialog) return false;
-    const t = dictionary.taskTemplates.stages;
-    if (stageDialog !== "add")
-      return act(
-        () =>
-          updateStage({
-            version: draft.version,
-            stage: stageDialog.edit.stage,
-            ...input,
-          }),
-        t.updated,
-      );
-    let id: string | undefined;
-    const done = await act(async () => {
-      const result = await addStage({ version: draft.version, ...input });
-      if (result.ok) id = result.id;
-      return result;
-    }, t.added);
-    // The new stage opens right away.
-    if (done && id) select({ stage: id, items: [] });
-    return done;
-  }
-
-  async function moveStageTo(s: PageStage, toIndex: number) {
-    const version = await ensureDraft();
-    if (version === null) return;
-    await act(
-      () => moveStage({ version, stage: s.stage, toIndex }),
-      dictionary.taskTemplates.stages.moved,
-    );
-  }
-
-  /** Menu or stage-list drop: the item goes to the end of `to`. A failed save leaves it where it was. */
-  async function moveItemToStage(item: PageItem, to: string) {
-    const version = await ensureDraft();
-    if (version === null) return;
-    const name = stageName(to);
-    await act(
-      () => moveToStage({ version, target: targetOf(item), stage: to }),
-      m.toast.movedToStage.replace("{stage}", () => name),
-    );
-  }
-
-  const dragged = useDragged();
-  /** A stage-list drop zone: a staff-added item, not Consultation, not its own stage, and not refused. */
-  const canDropOn = (target: string) =>
-    !readOnly &&
-    busy === null &&
-    dragged !== null &&
-    dragged.canCross &&
-    target !== dragged.stage &&
-    target !== "consultation" &&
-    !(
-      dragged.hasSubItems &&
-      taskPerItem(dragged.stage) !== taskPerItem(target)
-    );
+  const {
+    stageDialog,
+    setStageDialog,
+    deletingStage,
+    setDeletingStage,
+    submitStage,
+    moveStageTo,
+    moveItemToStage,
+    canDropOn,
+    confirmDeleteStage,
+  } = useStageActions({
+    draft,
+    act,
+    ensureDraft,
+    select,
+    stageName,
+    targetOf,
+    readOnly,
+    busy,
+  });
 
   async function submitNew(node: NewNode) {
     const target = adding;
@@ -966,15 +770,10 @@ export function MasterTemplateView() {
           onOpenChange={setPublishing}
           onOpenProblem={(p) => openProblem(p.nodeKey)}
           titleFor={(nodeKey, paperCode) =>
-            titleIn(data, l.text, nodeKey, paperCode) ??
-            (nodeKey ? stageName(nodeKey) : undefined)
+            titleIn(data, l.text, nodeKey, paperCode)
           }
           stageName={stageName}
-          canOpen={(p) =>
-            !!p.nodeKey &&
-            (!!locate(data, p.nodeKey) ||
-              data.stages.some((s) => s.stage === p.nodeKey))
-          }
+          canOpen={(p) => !!p.nodeKey && !!locate(data, p.nodeKey)}
         />
       )}
       <ConfirmDialog
@@ -991,45 +790,15 @@ export function MasterTemplateView() {
         isPending={busy === "start"}
         onConfirm={() => void startFromRevision(true)}
       />
-      {stageDialog && draft && (
-        <StageDialog
-          key={stageDialog === "add" ? "add" : stageDialog.edit.stage}
-          initial={
-            stageDialog !== "add" && stageDialog.edit.custom
-              ? {
-                  title: {
-                    en: stageDialog.edit.custom.title.en,
-                    mm: stageDialog.edit.custom.title.mm ?? "",
-                  },
-                  icon: stageDialog.edit.custom.icon,
-                }
-              : undefined
-          }
-          open
-          onOpenChange={(next) => !next && setStageDialog(null)}
-          onSubmit={submitStage}
-        />
-      )}
-      <ConfirmDialog
-        open={deletingStage !== null}
-        onOpenChange={(next) => !next && setDeletingStage(null)}
-        title={dictionary.taskTemplates.stages.deleteTitle.replace(
-          "{title}",
-          () => (deletingStage ? l.stageTitle(deletingStage) : ""),
-        )}
-        description={dictionary.taskTemplates.stages.deleteDescription}
-        cancelLabel={m.discard.cancel}
-        confirmLabel={dictionary.taskTemplates.stages.deleteConfirm}
-        pendingLabel={dictionary.taskTemplates.stages.deletePending}
-        isPending={busy === "edit"}
-        onConfirm={() => {
-          if (!deletingStage || !draft) return;
-          const key = deletingStage.stage;
-          void act(
-            () => deleteStage({ version: draft.version, stage: key }),
-            dictionary.taskTemplates.stages.deleted,
-          ).then(() => setDeletingStage(null));
-        }}
+      <StageDialogs
+        hasDraft={!!draft}
+        stageDialog={stageDialog}
+        onStageDialogChange={setStageDialog}
+        onSubmit={submitStage}
+        deletingStage={deletingStage}
+        onDeletingStageChange={setDeletingStage}
+        onConfirmDelete={confirmDeleteStage}
+        busy={busy === "edit"}
       />
       <ConfirmDialog
         open={deleting !== null}

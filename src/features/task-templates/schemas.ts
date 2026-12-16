@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STAGE_ICONS } from "@/shared/checklist/status";
 
 // Task template response shapes: the server layer returns these, client hooks parse them.
 // Content is shown in the admin language (`my` → `mm`), falling back to `en` when `mm` is empty.
@@ -163,17 +164,7 @@ export const pageItemSchema = pageNodeSchema.extend({
   subItems: z.array(pageNodeSchema),
 });
 
-/** 35.3: the icons a staff stage can show (lucide names, shared with mobile in 35.4). */
-export const STAGE_ICONS = [
-  "book-open",
-  "briefcase",
-  "graduation-cap",
-  "plane",
-  "house",
-  "file-text",
-  "calendar",
-  "heart-handshake",
-] as const;
+/** 35.3: the icons a staff stage can show (STAGE_ICONS lives in the shared status.ts). */
 export const stageIconSchema = z.enum(STAGE_ICONS);
 
 /**

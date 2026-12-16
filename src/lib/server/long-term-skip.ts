@@ -6,7 +6,7 @@ import { unlockAll, type WorkflowStatus } from "./checklist-status";
 import { Prisma } from "./generated/prisma/client";
 import { txConflict } from "./pg-errors";
 import { dbTransact, type RunSql } from "./sql";
-import { diff, orderOf, outcomesOf, sqlStepRecordTx, stageAfter, stageWrite, type JourneyStage, type StepRecordTx } from "./step-records";
+import { diff, nextStage, orderOf, outcomesOf, sqlStepRecordTx, type JourneyStage, type StepRecordTx } from "./step-records";
 import { assertJourneyStudentActive } from "./student-active";
 
 // 28.1 Skip for now / Undo skip on a long-term task (TOPIK, Bank balance), staff only. Spec:
@@ -106,7 +106,7 @@ async function actInTx(
   const outcomeOf = await outcomesOf(tx, target.journeyId, target.activeChecklistId);
   const after = unlockAll(before, { outcomeOf });
   const order = orderOf(before);
-  const currentStage = stageWrite(target, stageAfter(target, after, order, target.activeChecklistId), order);
+  const currentStage = nextStage(target, after, order, target.activeChecklistId);
   const change = diff(before, after);
   if (change.tasks.length > 0 || change.steps.length > 0 || currentStage)
     await tx.apply({ journeyId: target.journeyId, ...change, currentStage });

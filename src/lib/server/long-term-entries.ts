@@ -11,11 +11,10 @@ import { checklistBankTarget } from "./review-side";
 import { dbTransact, type RunSql } from "./sql";
 import {
   diff,
+  nextStage,
   orderOf,
   outcomesOf,
   recordInTx,
-  stageAfter,
-  stageWrite,
   type JourneyStage,
   type RecordCode,
   type StagedChecklist,
@@ -340,7 +339,7 @@ export const addBankReport = (raw: unknown, deps: Deps) =>
       await ctx.tx.apply({
         journeyId: ctx.journeyId,
         ...diff(ctx.list, after),
-        currentStage: stageWrite(ctx, stageAfter(ctx, after, order, ctx.checklistId), order),
+        currentStage: nextStage(ctx, after, order, ctx.checklistId),
       });
     }
     return wrote(ctx.journeyId);

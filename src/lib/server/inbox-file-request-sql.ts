@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { attemptStatuses, reviewStatuses, type PaperStatus } from "@/features/students/types/review";
-import { parseStages } from "@/shared/checklist/status";
+import { byStageOrder, parseStages } from "@/shared/checklist/status";
 import { yangonDate } from "./consultation-slots";
 import { isoTimestamp } from "./evidence-review";
 import { Prisma } from "./generated/prisma/client";
@@ -110,8 +110,6 @@ async function readRows(run: RunSql, studentId: number, today: string): Promise<
   const member = sql`ct.checklist_id = ${h.checklistId}::uuid AND ct.journey_id = ${h.journeyId}`;
   // 35.5: effective stage keys, sorted by the checklist's order (stable over sort order and key).
   const order = parseStages(stages).map((s) => s.key);
-  // A stage outside the order sorts last, like the other readers.
-  const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
   const tasks = z
     .array(taskRow)
     .parse(
@@ -121,7 +119,7 @@ async function readRows(run: RunSql, studentId: number, today: string): Promise<
         FROM student_checklist_tasks ct JOIN tasks t ON t.id = ct.task_id AND t.journey_id = ct.journey_id
         WHERE ${member} ORDER BY t.sort_order, t.task_key`),
     )
-    .toSorted((a, b) => rank(a.stage) - rank(b.stage));
+    .toSorted(byStageOrder(order)); // a stage outside the order sorts last
   const steps = z.array(stepRow).parse(
     await run(sql`
       SELECT s.id::text AS id, s.task_id::text AS "taskId", s.step_key AS "stepKey", s.kind::text AS kind,

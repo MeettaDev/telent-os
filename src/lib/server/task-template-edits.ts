@@ -17,7 +17,6 @@ import {
   type DeleteStageInput,
   type MoveStageInput,
   type UpdateStageInput,
-  isBuiltInStage,
   MAX_STAGES,
   type MovePaperInput,
   type NodeTarget,
@@ -32,6 +31,7 @@ import {
   type TreeTask,
   type UpdatePaperInput,
 } from "@/features/task-templates/tree-schema";
+import { isBuiltInStage } from "@/shared/checklist/status";
 import {
   itemApplicability,
   normalizeApplies,

@@ -450,6 +450,26 @@ test("35.4: a staff-added step carries its item (newest record id over every kin
   assert.equal(item("passport-copy:upload"), null);
 });
 
+test("35.5 (review N8): Done falls back to the Yangon day the step completed, as the app shows it", async () => {
+  const at = new Date("2026-12-14T20:00:00Z"); // 2026-12-15 02:30 in Yangon
+  tree = {
+    ...sampleTree,
+    tasks: [{ ...sampleTree.tasks[1], id: "t-items", task_key: "uat35-docs" }],
+    steps: [
+      step({ id: "s-conf", task_id: "t-items", step_key: "uat35-confirm", kind: "confirmation", status: "completed", completed_at: at }),
+      step({ id: "s-undone", task_id: "t-items", step_key: "uat35-undone", kind: "external_milestone", status: "completed", completed_at: at }),
+      step({ id: "s-open", task_id: "t-items", step_key: "uat35-open", kind: "external_milestone", status: "current", completed_at: at }),
+    ],
+    papers: [],
+    attempts: [],
+    itemRecords: [{ id: "r-1", step_key: "uat35-undone", kind: "item_done", outcome: "undone", details: {} }],
+  };
+  const steps = (await body(await get())).checklist?.tasks[0]?.steps ?? [];
+  assert.deepEqual(steps.map((s) => [s.stepKey, s.item?.doneOn]), [
+    ["uat35-confirm", "2026-12-15"], ["uat35-undone", "2026-12-15"], ["uat35-open", null],
+  ]);
+});
+
 test("35.4 (security N2): an item record that doesn't fit its kind reads as null and is logged by kind only; the page still loads", async () => {
   tree = {
     ...sampleTree,

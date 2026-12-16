@@ -20,7 +20,7 @@ import { confirmationMethods, planStatuses } from "@/features/students/types/pla
 import { actorSchema } from "@/features/students/types/student";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
-import { googleImage, OPEN_CHANGE_REQUEST, signUpOf } from "./students";
+import { googleImage, OPEN_CHANGE_REQUEST, signUpOf, TASK_STAGES, visibleOf } from "./students";
 import type { ChangeOwnerRow } from "@/features/students/lib/change-owner";
 import { withOwnerHistory } from "./owner-history";
 import { guardedWrite, isStudentDeactivated, STUDENT_DEACTIVATED } from "./student-active";
@@ -116,6 +116,7 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
         (SELECT d.name::text FROM users d WHERE d.id = u."deactivatedById" AND d.id <> u.id) AS "deactivatedByName",
         j.id AS "journeyId", COALESCE(j.current_stage_key, j.current_stage::text) AS stage, j.current_stage::text AS "stageHost",
         (SELECT c.stages FROM student_checklists c WHERE c.id = j.active_checklist_id AND c.journey_id = j.id) AS stages,
+        ${TASK_STAGES},
         j.custom_action AS "customAction",
         to_char(j.next_check, 'YYYY-MM-DD') AS "nextCheck", j.next_actor::text AS turn,
         j.contact_channel AS "contactChannel", j.revision, o.id AS "ownerId", o.name::text AS "ownerName",
@@ -249,6 +250,7 @@ const rawJourney = z
     stage: z.string(),
     stageHost: z.enum(JOURNEY_STAGES),
     stages: z.unknown().transform((raw) => parseStages(raw)),
+    taskStages: z.array(z.string()).nullable(),
     customAction: z.string().nullable(),
     nextCheck: z.string().nullable(),
     turn: actorSchema,
@@ -259,11 +261,13 @@ const rawJourney = z
     intakePhone: z.string().nullable(),
   })
   .extend(studentJourneySchema.pick({ contactPerson: true, cameInBy: true, heardFrom: true }).shape)
-  .transform(({ journeyId, ownerId, ownerName, intakePhone, stageHost, ...journey }) => ({
+  .transform(({ journeyId, ownerId, ownerName, intakePhone, stageHost, taskStages, ...journey }) => ({
     id: journeyId,
     ...journey,
     // 35.5: a staff key outside the (possibly fallback) order shows the stored host, no throw.
     stage: journey.stages.some((s) => s.key === journey.stage) ? journey.stage : stageHost,
+    // Only the stages the app shows (an empty stage hidden), so the stepper and "Step n of m" match.
+    stages: visibleOf(journey.stages, taskStages),
     phone: intakePhone,
     owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
   }));

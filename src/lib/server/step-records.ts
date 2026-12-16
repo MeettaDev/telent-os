@@ -4,14 +4,12 @@ import { z } from "zod";
 import { stageSchema } from "@/features/task-templates/schemas";
 import { prop } from "./pg-errors";
 import {
-  currentStageOf,
   JOURNEY_STAGES,
-  laterStage,
+  nextStoredStage,
   parseStages,
   prerequisitesMet,
   relock,
   settle,
-  stageColumns,
   TOPIK_RETAKE_LOCKS,
   type Checklist,
   type OutcomeOf,
@@ -154,31 +152,26 @@ export type JourneyStage = { currentStage: Stage; currentStageKey: string | null
 /** A checklist with its stage order (student_checklists.stages keys); absent = the six built-ins. */
 export type StagedChecklist = Checklist & { order?: readonly string[] };
 export const orderOf = (list: StagedChecklist): readonly string[] => list.order ?? JOURNEY_STAGES;
-/** The journey's effective stage key. */
-export const effectiveStage = (j: JourneyStage): string => j.currentStageKey ?? j.currentStage;
 const stored = (j: JourneyStage): StoredStage => ({ stage: j.currentStage, stageKey: j.currentStageKey });
 /**
- * Never back: the later of the journey's stage and the first open one in `after`, by `order`.
- * Fail closed: a task stage outside the order leaves the stage unchanged (logs the checklist id and
- * the key only).
+ * The columns to write after a change (shared nextStoredStage: never back from the journey's stage, or
+ * from `floor`), or null when unchanged. Fail closed: a task stage outside the order changes nothing
+ * and logs the checklist id and the key only.
  */
-export function stageAfter(
+export function nextStage(
   j: JourneyStage,
   after: Checklist,
   order: readonly string[],
   checklistId: string,
-  floor?: StoredStage,
-): string {
+  floor?: string,
+): StoredStage | null {
   const unknown = after.tasks.find((t) => !order.includes(t.stage));
   if (unknown) {
     console.warn("checklist.stage_unknown", { checklistId, stage: unknown.stage });
-    return effectiveStage(j);
+    return null;
   }
-  return laterStage(floor ?? stored(j), currentStageOf(after.tasks, new Set(after.skipped), order), order);
+  return nextStoredStage(stored(j), after.tasks, new Set(after.skipped), order, floor);
 }
-/** The columns to write for `next` (both together), or null when the effective stage is unchanged. */
-export const stageWrite = (j: JourneyStage, next: string, order: readonly string[]): StoredStage | null =>
-  next === effectiveStage(j) ? null : stageColumns(next, order);
 
 export type StepRecordTx = {
   /**
@@ -325,14 +318,11 @@ export async function recordInTx(
   {
     fromCompleteBooking = false,
     sharedKind = false,
-    itemAction = false,
     today = yangonToday(),
   }: {
     fromCompleteBooking?: boolean;
     /** 09.4 staff TOPIK actions only (fixed kinds). */
     sharedKind?: boolean;
-    /** 35.4: the item actions (setItemAppointment, markItemDone, undoItemDone). */
-    itemAction?: boolean;
     /** Yangon day for date-dependent effects (a scheduled interview); tests inject it. */
     today?: string;
   } = {},
@@ -372,9 +362,10 @@ export async function recordInTx(
       : fail("REQUEST_REUSED");
 
   // The kind's step; staff confirm only Bank Plan and Hold (28.2, as the writer trigger). 35.4 item
-  // kinds: only from the item actions, on a staff-added step of the matching workflow kind.
+  // kinds: on a staff-added step of the matching workflow kind. Only the item actions pass them
+  // (recordStepOutcome takes actionKinds; every other caller passes its own fixed kinds).
   const item = isItemKind(kind);
-  if (item ? !itemAction || !itemRecordAllowed(kind, outcome, step) : !KIND_STEPS[kind].includes(step.key))
+  if (item ? !itemRecordAllowed(kind, outcome, step) : !KIND_STEPS[kind].includes(step.key))
     return fail("INVALID");
   if (kind === "step_confirmed" && !(STAFF_CONFIRM_STEPS as readonly string[]).includes(step.key)) return fail("INVALID");
   if (!shape.success) return fail("INVALID");
@@ -460,9 +451,8 @@ export async function recordInTx(
     today,
   });
   if (effect) {
-    const { list, stage } = effect;
+    const { list, currentStage } = effect;
     const change = diff(before, list);
-    const currentStage = stageWrite(journey, stage, orderOf(before));
     if (change.tasks.length > 0 || change.steps.length > 0 || currentStage)
       await tx.apply({ journeyId: journey.journeyId, ...change, currentStage });
   }
@@ -496,11 +486,11 @@ const stepIds = (list: Checklist, taskId: string, keys: readonly string[]) =>
 async function effectOf(
   tx: StepRecordTx,
   e: EffectInput,
-): Promise<{ list: Checklist; stage: string } | null> {
+): Promise<{ list: Checklist; currentStage: StoredStage | null } | null> {
   const { list, step, journey, outcomeOf } = e;
   const forward = (next: Checklist) => {
     const after = settle(next, step.id, { unlock: true, outcomeOf });
-    return { list: after, stage: stageAfter(journey, after, orderOf(list), e.checklistId) };
+    return { list: after, currentStage: nextStage(journey, after, orderOf(list), e.checklistId) };
   };
   const complete = () =>
     step.status === "completed" ? null : forward(withStatus(list, step.id, "completed"));
@@ -529,7 +519,7 @@ async function effectOf(
       const locked = relock(reopened, {
         steps: stepIds(list, step.taskId, ["acceptance-tuition", "tuition-receipt", "tuition-invoice"]),
       });
-      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), stage: effectiveStage(journey) };
+      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), currentStage: null };
     }
     case "visa_result":
       return visaResultEffect(tx, e);
@@ -551,7 +541,7 @@ async function effectOf(
       const [register] = stepIds(list, step.taskId, ["topik:register"]);
       if (!register) return null;
       const locked = relock(list, { steps: stepIds(list, step.taskId, TOPIK_RETAKE_LOCKS) });
-      return { list: settle(withStatus(locked, register, "current"), register, { unlock: false, outcomeOf }), stage: effectiveStage(journey) };
+      return { list: settle(withStatus(locked, register, "current"), register, { unlock: false, outcomeOf }), currentStage: null };
     }
     // 35.4 staff-added items: an appointment changes no status; Done completes; Undo done reopens the
     // step, its children parent and task (as the application_result reopen); nothing re-locks, the stage stays.
@@ -561,7 +551,7 @@ async function effectOf(
       if (e.outcome === "done") return complete();
       return {
         list: settle(withStatus(list, step.id, "current"), step.id, { unlock: false, outcomeOf }),
-        stage: effectiveStage(journey),
+        currentStage: null,
       };
     case "topik_score": {
       // outcome is derived by the caller against the active checklist's target (Q19).
@@ -570,7 +560,7 @@ async function effectOf(
       // Q29: a Passed score corrected below target before the certificate is sent: Score reopens, Upload re-locks.
       const reopened = withStatus(list, step.id, "current");
       const locked = relock(reopened, { steps: stepIds(list, step.taskId, ["topik:upload"]) });
-      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), stage: effectiveStage(journey) };
+      return { list: settle(locked, step.id, { unlock: false, outcomeOf }), currentStage: null };
     }
   }
 }
@@ -578,7 +568,7 @@ async function effectOf(
 async function visaResultEffect(
   tx: StepRecordTx,
   e: EffectInput,
-): Promise<{ list: Checklist; stage: string } | null> {
+): Promise<{ list: Checklist; currentStage: StoredStage | null } | null> {
   const { step, journey, outcomeOf } = e;
   let list = e.list;
   const papers = list.steps.find((s) => s.taskId === step.taskId && s.key === "visa-papers");
@@ -604,7 +594,7 @@ async function visaResultEffect(
   // "Never before Visa": Visa's position in this checklist's order.
   return {
     list: after,
-    stage: stageAfter(journey, after, orderOf(e.list), e.checklistId, movedBack ? { stage: "visa", stageKey: null } : undefined),
+    currentStage: nextStage(journey, after, orderOf(e.list), e.checklistId, movedBack ? "visa" : undefined),
   };
 }
 
@@ -853,7 +843,7 @@ async function recordItem<S extends z.ZodType<z.infer<typeof undoItemDoneInput>>
   const { studentId, stepId, requestId, expectedLatestId } = parsed.data;
   const input = { studentId, stepId, requestId, expectedLatestId, ...toRecord(parsed.data) };
   try {
-    return await store.transact((tx) => recordInTx(tx, input, staff.userId, { itemAction: true }));
+    return await store.transact((tx) => recordInTx(tx, input, staff.userId));
   } catch (error) {
     if (isStudentDeactivated(error)) return fail("STUDENT_DEACTIVATED");
     throw error;

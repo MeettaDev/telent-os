@@ -130,6 +130,30 @@ export function laterStage(current: StoredStage, next: string, order: readonly s
   return order.indexOf(key) >= order.indexOf(next) ? key : next;
 }
 
+/**
+ * The journey's stored stage after a change: never back from `current` (or from `floor`, a stage key that
+ * replaces it as the mark, e.g. Visa after a correction moves the student back). Null = no change, and also
+ * null (fail closed) when a task sits in a stage outside the order; the caller logs that.
+ */
+export function nextStoredStage(
+  current: StoredStage,
+  tasks: readonly { key?: string; stage: string; required: boolean; status: string }[],
+  skipped: ReadonlySet<string>,
+  order: readonly string[] = JOURNEY_STAGES,
+  floor?: string,
+): StoredStage | null {
+  if (tasks.some((t) => !order.includes(t.stage))) return null;
+  const mark = floor === undefined ? current : stageColumns(floor, order);
+  const next = stageColumns(laterStage(mark, currentStageOf(tasks, skipped, order), order), order);
+  return next.stage === current.stage && next.stageKey === current.stageKey ? null : next;
+}
+
+/** A sort comparator by stage position in the order; unknown stages last (stable sorts keep the rest). */
+export const byStageOrder = (order: readonly string[] = JOURNEY_STAGES) => {
+  const position = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
+  return (a: { stage: string }, b: { stage: string }) => position(a.stage) - position(b.stage);
+};
+
 type Row = {
   id: string;
   key: string;

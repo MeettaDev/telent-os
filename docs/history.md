@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 35 Template stages: area review fixes (admin)
+
+- Area review (edge-cases thermonuclear, all eight area 35 commits): 1 blocking, 13 non-blocking. `MasterTemplateView.tsx` split (1100 → 869 lines: `useStageActions`, `StageDialogs`, `MasterPanels`; no behaviour change) and its dead stage-problem branches removed.
+- One "next stage" rule and one stage sort in the shared `status.ts` (`nextStoredStage`, `byStageOrder`) replace `stageAfter` / `stageWrite` / `effectiveStage` and four copied comparators (also closes area 28 follow-up (b)). Stage icons, `isBuiltInStage` and the key rule come only from the shared file. `copyRows` takes the order explicitly.
+- Student page, students list and Board count only visible stages, as the app does (an empty staff stage stays hidden); Board stage counts come from one GROUP BY. The admin Done date of a staff-added item falls back to the Yangon day of `completed_at`, as in the app. The `itemAction` flag is gone.
+- Checks on a clean copy of HEAD plus these files: typecheck, lint, tests, build; a read-only probe of the new list and detail SQL (rolled back) and a signed-in look at the list, Board and UAT Student 4. Follow-up (other areas' files): replace `journeyStages` in `features/students/types/list.ts` with the shared stage list.
+
 ## 2026-12-16 — Area 30 UAT fix: post bodies with headings, links and images save
 
 - UAT found that a post body with an H2, a link or an image couldn't be saved: Tiptap's node attributes are null-prototype objects, which the Server Action call sent as `"$T"`, so the server refused the body. `ContentBodyEditor` now hands the form a plain JSON copy (`toPlainDoc`, with a test). `fieldErrors` passes only plain keys, so no raw zod text reaches a response. Myanmar: "Stories & Guides" in the list and the Featured hint now use the website's Myanmar term; the "★ Featured" label no longer truncates.

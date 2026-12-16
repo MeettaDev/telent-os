@@ -5,9 +5,11 @@ import {
   type ChecklistStep,
   type ChecklistTask,
   currentStageOf,
+  byStageOrder,
   DEFAULT_STAGES,
   hostOf,
   laterStage,
+  nextStoredStage,
   notYetOpen,
   parseStages,
   opensOnForRead,
@@ -346,4 +348,31 @@ test('parseStages: null is the default six; extra keys are trimmed; a bad snapsh
   bad(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, title: { en: long, mm: '' } } : s)), 'en over 200');
   bad(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, title: { en: 'ok', mm: long } } : s)), 'mm over 200');
   assert.equal(parseStages(raw.map((s) => (s.key === 'stage-uat-35' ? { ...s, title: { en: 'x'.repeat(200), mm: '' } } : s)))[2].key, 'stage-uat-35');
+});
+
+test('nextStoredStage: both columns for the next stage, null when unchanged', () => {
+  const docs = { stage: 'documents' as const, stageKey: null };
+  assert.deepEqual(nextStoredStage(docs, [req('documents', 'completed'), req('stage-lang')], new Set(), ORDER), { stage: 'documents', stageKey: 'stage-lang' });
+  assert.deepEqual(nextStoredStage({ stage: 'documents', stageKey: 'stage-lang' }, [req('stage-lang', 'completed'), req('application')], new Set(), ORDER), { stage: 'application', stageKey: null });
+  assert.equal(nextStoredStage(docs, [req('documents')], new Set(), ORDER), null, 'no change');
+  assert.equal(nextStoredStage({ stage: 'visa', stageKey: null }, [req('documents')], new Set(), ORDER), null, 'never back');
+  assert.equal(nextStoredStage(docs, [req('documents', 'completed', 'topik')], new Set(['topik']), ORDER), null, 'skipped: nothing open, last visible is documents');
+});
+
+test('nextStoredStage: fails closed (null) when a task sits in a stage outside the order', () => {
+  const docs = { stage: 'documents' as const, stageKey: null };
+  assert.equal(nextStoredStage(docs, [req('documents', 'completed'), req('stage-x'), req('application')], new Set()), null);
+});
+
+test('nextStoredStage: a floor replaces the current stage as the never-back mark', () => {
+  const study = { stage: 'study' as const, stageKey: null };
+  assert.deepEqual(nextStoredStage(study, [req('visa')], new Set(), ORDER, 'visa'), { stage: 'visa', stageKey: null });
+  assert.deepEqual(nextStoredStage(study, [req('documents')], new Set(), ORDER, 'visa'), { stage: 'visa', stageKey: null });
+  assert.equal(nextStoredStage(study, [req('study')], new Set(), ORDER, 'visa'), null, 'derived study = current: no change');
+});
+
+test('byStageOrder: sorts by the order, stable within a stage, unknown stages last', () => {
+  const rows = [{ stage: 'stage-x', n: 1 }, { stage: 'arrival', n: 2 }, { stage: 'study', n: 3 }, { stage: 'documents', n: 4 }, { stage: 'study', n: 5 }];
+  assert.deepEqual(rows.toSorted(byStageOrder(ORDER)).map((r) => r.n), [4, 3, 5, 2, 1]);
+  assert.deepEqual(rows.toSorted(byStageOrder()).map((r) => r.n), [4, 2, 3, 5, 1]);
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
-import type { TemplateTree } from "@/features/task-templates/tree-schema";
+import { stagesOf, type TemplateTree } from "@/features/task-templates/tree-schema";
 import { testEnv } from "./auth-test-utils";
 import type {
   CarriedStep,
@@ -11,6 +11,9 @@ import type {
 } from "./plan-confirmation";
 
 let mod: typeof import("./plan-confirmation");
+/** copyRows with the tree's own stage order (as confirmPlan passes the published tree's). */
+const copy = (tree: TemplateTree, ...rest: CopyRest) => mod.copyRows(tree, stagesOf(tree).map((s) => s.key), ...rest);
+type CopyRest = Parameters<typeof import("./plan-confirmation").copyRows> extends [unknown, unknown, ...infer R] ? R : never;
 
 before(async () => {
   Object.assign(process.env, testEnv);
@@ -68,7 +71,7 @@ const consultation = task(
 
 /** Each copied key's starting status, from the copy itself. */
 const statuses = (tree: TemplateTree) => {
-  const rows = mod.copyRows(tree);
+  const rows = copy(tree);
   return Object.fromEntries([
     ...rows.tasks.map((t) => [t.taskKey, t.status]),
     ...rows.steps.map((s) => [s.stepKey, s.status]),
@@ -183,7 +186,7 @@ test("copyRows: a step whose parent isn't in the copy throws", () => {
       task("application", [step("form-preview", { parentKey: "submit" })]),
     ],
   };
-  assert.throws(() => mod.copyRows(tree), /form-preview/);
+  assert.throws(() => copy(tree), /form-preview/);
 });
 
 // ---- confirmPlan on a fake store (the SQL is proven on Neon in rolled-back transactions) ----
@@ -637,6 +640,15 @@ test("35.5 confirmPlan: writes the stages snapshot, copies stage_key with the ho
   assert.deepEqual(rows.currentStage, { stage: "documents", stageKey: "stage-lang" });
 });
 
+test("35.5 (review N4) copyRows: a staff-stage tree without its stage list copies with the order passed", () => {
+  const tasksOnly: TemplateTree = { ...staged(), stages: undefined };
+  const rows = mod.copyRows(tasksOnly, STAFF_ORDER);
+  const lang = rows.tasks.find((t) => t.taskKey === "lang");
+  assert.deepEqual([lang?.stage, lang?.stageKey], ["documents", "stage-lang"]);
+  const application = rows.tasks.find((t) => t.taskKey === "application");
+  assert.deepEqual([application?.stage, application?.stageKey], ["application", null]);
+});
+
 test("35.5 confirmPlan: a tree without stages writes a NULL snapshot and no stage_key", async () => {
   await mod.confirmPlan(input(), store);
   assert.equal(writes[0].checklist.stages, null);
@@ -745,7 +757,7 @@ const passportTree = (): TemplateTree => ({
 });
 
 const carriedStatuses = (tree: TemplateTree, carried: CarriedStep[]) => {
-  const rows = mod.copyRows(tree, carried);
+  const rows = copy(tree, carried);
   return Object.fromEntries([
     ...rows.tasks.map((t) => [t.taskKey, t.status]),
     ...rows.steps.map((s) => [s.stepKey, s.status]),
@@ -753,7 +765,7 @@ const carriedStatuses = (tree: TemplateTree, carried: CarriedStep[]) => {
 };
 
 test("carry-over: a submitted step keeps its status and dates, and its latest attempt becomes attempt 1", () => {
-  const rows = mod.copyRows(passportTree(), [submittedPassport()]);
+  const rows = copy(passportTree(), [submittedPassport()]);
   const upload = rows.steps.find((s) => s.stepKey === "passport:upload");
   assert.ok(upload);
   assert.equal(upload.status, "submitted");
@@ -806,7 +818,7 @@ test("carry-over: completed steps complete their task, which unlocks what waits 
     }),
     prev("passport", "passport:check", { submittedAt: null, recordedBy: 7 }),
   ];
-  const rows = mod.copyRows(passportTree(), carried);
+  const rows = copy(passportTree(), carried);
   assert.deepEqual(carriedStatuses(passportTree(), carried), {
     consultation: "completed",
     "consultation-call": "completed",
@@ -832,7 +844,7 @@ test("carry-over: completed steps complete their task, which unlocks what waits 
 test("carry-over: only submitted and completed carry; changes_requested, current and locked start fresh", () => {
   for (const status of ["changes_requested", "current", "locked"] as const) {
     const carried = [{ ...submittedPassport(), status, completedAt: null }];
-    const rows = mod.copyRows(passportTree(), carried);
+    const rows = copy(passportTree(), carried);
     const upload = rows.steps.find((s) => s.stepKey === "passport:upload");
     assert.deepEqual(
       [upload?.status, upload?.submittedAt, rows.submissions.length],
@@ -843,7 +855,7 @@ test("carry-over: only submitted and completed carry; changes_requested, current
 });
 
 test("carry-over: matched by task key and step key, else (35.2, a moved item) by step key alone; steps the new copy lacks stay behind", () => {
-  const leftOut = mod.copyRows(passportTree(), [
+  const leftOut = copy(passportTree(), [
     prev("passport", "left-out-step"),
   ]);
   assert.equal(
@@ -852,7 +864,7 @@ test("carry-over: matched by task key and step key, else (35.2, a moved item) by
   );
   assert.equal(leftOut.submissions.length, 0);
   // The same step key under another task key: the item moved stage, so it carries.
-  const rows = mod.copyRows(passportTree(), [
+  const rows = copy(passportTree(), [
     prev("other-task", "passport:upload"),
   ]);
   assert.equal(
@@ -966,7 +978,7 @@ test("carry-over: a task with every required step completed or submitted is subm
 });
 
 test("carry-over: a submitted step with no attempt starts fresh", () => {
-  const rows = mod.copyRows(passportTree(), [
+  const rows = copy(passportTree(), [
     { ...submittedPassport(), attempt: null },
   ]);
   const upload = rows.steps.find((s) => s.stepKey === "passport:upload");
@@ -1088,7 +1100,7 @@ test("paper carry-over: a changes_requested paper step keeps its status and ever
     prev("legalized-papers", "legalized-papers:stage-originals"),
     notaryFixNeeded(),
   ];
-  const rows = mod.copyRows(legalizedTree(), carried);
+  const rows = copy(legalizedTree(), carried);
   const notary = rows.steps.find(
     (s) => s.stepKey === "legalized-papers:stage-notary",
   );
@@ -1117,7 +1129,7 @@ test("paper carry-over: a changes_requested paper step keeps its status and ever
 });
 
 test("paper carry-over: papers map to the new step's papers by paper_code; a dropped code loses its paper and files; new codes start empty", () => {
-  const rows = mod.copyRows(legalizedTree(), [notaryFixNeeded()]);
+  const rows = copy(legalizedTree(), [notaryFixNeeded()]);
   const notary = rows.steps.find(
     (s) => s.stepKey === "legalized-papers:stage-notary",
   );
@@ -1202,7 +1214,7 @@ const originalsDone = () =>
   prev("legalized-papers", "legalized-papers:stage-originals");
 
 test("paper carry-over: Fix needed whose only flagged paper was dropped becomes completed, completing its task", () => {
-  const rows = mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [
+  const rows = copy(legalizedTree([paper("nrc"), paper("household")]), [
     originalsDone(),
     notaryWith(
       "changes_requested",
@@ -1225,7 +1237,7 @@ test("paper carry-over: Fix needed whose only flagged paper was dropped becomes 
 });
 
 test("paper carry-over: Fix needed whose flagged paper was dropped, with a new required code, is current", () => {
-  const rows = mod.copyRows(legalizedTree(), [
+  const rows = copy(legalizedTree(), [
     originalsDone(),
     notaryWith(
       "changes_requested",
@@ -1251,7 +1263,7 @@ test("paper carry-over: the latest decision per paper counts, across attempts", 
     paperAttempt(2, "approved", ["nrc"], { nrc: "approved" }),
   );
   assert.equal(
-    notaryOf(mod.copyRows(tree, [originalsDone(), flaggedThenFixed]))?.status,
+    notaryOf(copy(tree, [originalsDone(), flaggedThenFixed]))?.status,
     "completed",
   );
   // A staff reopen on attempt 1 after attempt 2 closed: its later review wins.
@@ -1268,13 +1280,13 @@ test("paper carry-over: the latest decision per paper counts, across attempts", 
     status: "changes_requested",
   });
   assert.equal(
-    notaryOf(mod.copyRows(tree, [originalsDone(), reopened]))?.status,
+    notaryOf(copy(tree, [originalsDone(), reopened]))?.status,
     "changes_requested",
   );
 });
 
 test("paper carry-over: a completed step with a new required code is current again", () => {
-  const rows = mod.copyRows(legalizedTree(), [
+  const rows = copy(legalizedTree(), [
     originalsDone(),
     notaryWith(
       "completed",
@@ -1299,7 +1311,7 @@ test("paper carry-over: only required papers decide; optional and pending_decisi
     { ...paper("maybe"), requirement: "pending_decision" },
     { ...paper("skip"), requirement: "not_required" },
   ]);
-  const rows = mod.copyRows(tree, [
+  const rows = copy(tree, [
     originalsDone(),
     notaryWith(
       "changes_requested",
@@ -1320,11 +1332,11 @@ test("paper carry-over (08.4): Legalized takes stageStatus: two open attempts an
     paperAttempt(2, "submitted", ["household"]),
   );
   // police (required) was never sent.
-  const rows = mod.copyRows(legalizedTree(), [originalsDone(), open]);
+  const rows = copy(legalizedTree(), [originalsDone(), open]);
   assert.equal(notaryOf(rows)?.status, "current");
   assert.deepEqual(rows.submissions.map((s) => s.status), ["submitted", "submitted"]);
   // Every required paper sent: submitted.
-  const sent = mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open]);
+  const sent = copy(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open]);
   assert.equal(notaryOf(sent)?.status, "submitted");
   // A Fix among them: changes_requested even with another paper open.
   const fix = notaryWith(
@@ -1333,7 +1345,7 @@ test("paper carry-over (08.4): Legalized takes stageStatus: two open attempts an
     paperAttempt(2, "submitted", ["household"]),
   );
   assert.equal(
-    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), fix]))?.status,
+    notaryOf(copy(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), fix]))?.status,
     "changes_requested",
   );
 });
@@ -1345,7 +1357,7 @@ test("paper carry-over (08.4 rule 0): a Legalized stage whose previous stage isn
     paperAttempt(2, "submitted", ["household"]),
   );
   // Originals not carried: it starts current, so Notary's prerequisite is unmet.
-  const rows = mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [open]);
+  const rows = copy(legalizedTree([paper("nrc"), paper("household")]), [open]);
   assert.equal(notaryOf(rows)?.status, "locked");
   assert.equal(rows.submissions.length, 2);
 });
@@ -1359,11 +1371,11 @@ test("paper carry-over: an open submitted attempt keeps the step submitted, unle
     }),
     paperAttempt(2, "submitted", ["nrc"]),
   );
-  const rows = mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open]);
+  const rows = copy(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open]);
   assert.equal(notaryOf(rows)?.status, "submitted");
   assert.equal(rows.submissions.length, 2);
   const tree = legalizedTree([paper("household")]);
-  const orphaned = mod.copyRows(tree, [originalsDone(), open]);
+  const orphaned = copy(tree, [originalsDone(), open]);
   assert.equal(notaryOf(orphaned)?.status, "completed");
   // An attempt left with no papers isn't copied: nothing could ever close it.
   assert.deepEqual(
@@ -1379,14 +1391,14 @@ test("paper carry-over: when every code of every attempt is dropped, no attempt 
     paperAttempt(1, "submitted", ["retired"]),
   );
   // Nothing required remains decided: the step starts by the 05.1 rule.
-  const rows = mod.copyRows(legalizedTree([paper("police")]), [
+  const rows = copy(legalizedTree([paper("police")]), [
     originalsDone(),
     sent,
   ]);
   assert.equal(rows.submissions.length, 0);
   assert.equal(notaryOf(rows)?.status, "current");
   // Only optional papers left: nothing required, and still no attempt.
-  const optional = mod.copyRows(
+  const optional = copy(
     legalizedTree([{ ...paper("police"), requirement: "optional" }]),
     [originalsDone(), sent],
   );
@@ -1396,7 +1408,7 @@ test("paper carry-over: when every code of every attempt is dropped, no attempt 
 
 test("paper carry-over: a paper step with no paper attempts starts fresh unless staff completed it", () => {
   for (const status of ["changes_requested", "submitted"] as const) {
-    const rows = mod.copyRows(legalizedTree(), [
+    const rows = copy(legalizedTree(), [
       // An attempt-scope attempt never lands on a paper step.
       { ...notaryFixNeeded(), status, attempts: [], attempt: approved() },
     ]);
@@ -1408,7 +1420,7 @@ test("paper carry-over: a paper step with no paper attempts starts fresh unless 
     );
     assert.equal(rows.submissions.length, 0);
   }
-  const recorded = mod.copyRows(legalizedTree(), [
+  const recorded = copy(legalizedTree(), [
     prev("legalized-papers", "legalized-papers:stage-originals"),
   ]);
   assert.equal(
@@ -1419,12 +1431,12 @@ test("paper carry-over: a paper step with no paper attempts starts fresh unless 
 });
 
 test("attempt-scope carry-over is unchanged: latest attempt only as attempt 1, no papers; changes_requested starts fresh", () => {
-  const rows = mod.copyRows(passportTree(), [submittedPassport()]);
+  const rows = copy(passportTree(), [submittedPassport()]);
   assert.deepEqual(
     rows.submissions.map((s) => [s.attempt, s.papers, s.carriedFromId]),
     [[1, [], PREV_ATTEMPT]],
   );
-  const fixNeeded = mod.copyRows(passportTree(), [
+  const fixNeeded = copy(passportTree(), [
     { ...submittedPassport(), status: "changes_requested" },
   ]);
   assert.equal(fixNeeded.submissions.length, 0);
@@ -1433,7 +1445,7 @@ test("attempt-scope carry-over is unchanged: latest attempt only as attempt 1, n
 test("paper carry-over: the previous rows passed in are left as they were", () => {
   const carried = [notaryFixNeeded()];
   const before = structuredClone(carried);
-  mod.copyRows(legalizedTree(), carried);
+  copy(legalizedTree(), carried);
   assert.deepEqual(carried, before);
 });
 
@@ -1463,13 +1475,13 @@ test("paper carry-over (08.3): an open attempt whose remaining papers are all de
   ];
   // Every required paper approved → attempt approved, step completed.
   assert.deepEqual(
-    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open(approvedBoth)])),
+    notaryOf(copy(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open(approvedBoth)])),
     { status: "completed", attempts: ["approved"] },
   );
   // A Fix among them → attempt and step changes_requested.
   assert.deepEqual(
     notaryOf(
-      mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [
+      copy(legalizedTree([paper("nrc"), paper("household")]), [
         originalsDone(),
         open([approvedBoth[0], { paperCode: "household", status: "changes_requested" }]),
       ]),
@@ -1478,7 +1490,7 @@ test("paper carry-over (08.3): an open attempt whose remaining papers are all de
   );
   // A paper still undecided keeps the attempt open and the step submitted.
   assert.deepEqual(
-    notaryOf(mod.copyRows(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open([approvedBoth[0]])])),
+    notaryOf(copy(legalizedTree([paper("nrc"), paper("household")]), [originalsDone(), open([approvedBoth[0]])])),
     { status: "submitted", attempts: ["submitted"] },
   );
 });
@@ -1539,14 +1551,14 @@ const statusOf = (rows: ReturnType<typeof import("./plan-confirmation").copyRows
   rows.steps.find((s) => s.stepKey === key)?.status;
 
 test("09.0 same program, targets met: everything carries; visa opens on the admission outcome", () => {
-  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx());
+  const rows = copy(journeyTree(), allPrevious(), ctx());
   for (const k of ["topik:upload", "bank-balance:upload", "acceptance-tuition", "tb-test"]) assert.equal(statusOf(rows, k), "completed", k);
   assert.equal(statusOf(rows, "visa-papers"), "current");
   assert.equal(rows.submissions.length, 1);
 });
 
 test("09.0 rule 1: a new program copies no application step and no visa step except an approved TB", () => {
-  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ newProgram: true, outcomeOf: () => null }));
+  const rows = copy(journeyTree(), allPrevious(), ctx({ newProgram: true, outcomeOf: () => null }));
   assert.equal(statusOf(rows, "application-submit"), "current");
   assert.equal(statusOf(rows, "application-result"), "locked");
   assert.equal(statusOf(rows, "acceptance-tuition"), "locked");
@@ -1556,26 +1568,26 @@ test("09.0 rule 1: a new program copies no application step and no visa step exc
   assert.equal(rows.submissions.length, 1);
   // A TB that was not approved does not carry.
   const notApproved = allPrevious().map((p) => (p.stepKey === "tb-test" ? { ...p, status: "submitted" as const } : p));
-  const again = mod.copyRows(journeyTree(), notApproved, ctx({ newProgram: true, outcomeOf: () => null }));
+  const again = copy(journeyTree(), notApproved, ctx({ newProgram: true, outcomeOf: () => null }));
   assert.equal(statusOf(again, "tb-test"), "locked");
   assert.equal(again.submissions.length, 0);
 });
 
 test("09.0 rules 2–3: a higher TOPIK target reopens Score and drops Upload; a lower one completes a current Score", () => {
-  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ scoreMet: false }));
+  const rows = copy(journeyTree(), allPrevious(), ctx({ scoreMet: false }));
   assert.equal(statusOf(rows, "topik:test"), "completed");
   assert.equal(statusOf(rows, "topik:score"), "current");
   assert.equal(statusOf(rows, "topik:upload"), "locked");
   const current = allPrevious().map((p) =>
     p.stepKey === "topik:score" ? { ...p, status: "current" as const, completedAt: null } : p.stepKey === "topik:upload" ? { ...p, status: "locked" as const } : p,
   );
-  const lower = mod.copyRows(journeyTree(), current, ctx({ scoreMet: true }));
+  const lower = copy(journeyTree(), current, ctx({ scoreMet: true }));
   assert.equal(statusOf(lower, "topik:score"), "completed");
   assert.equal(statusOf(lower, "topik:upload"), "current");
 });
 
 test("09.0 rules 2–3: Save below the new bank target is current and Hold, Certificate, Upload don't carry", () => {
-  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ saveMet: false }));
+  const rows = copy(journeyTree(), allPrevious(), ctx({ saveMet: false }));
   assert.equal(statusOf(rows, "bank-balance:plan"), "completed");
   assert.equal(statusOf(rows, "bank-balance:save"), "current");
   for (const k of ["bank-balance:hold", "bank-balance:certificate", "bank-balance:upload"]) assert.equal(statusOf(rows, k), "locked", k);
@@ -1583,7 +1595,7 @@ test("09.0 rules 2–3: Save below the new bank target is current and Hold, Cert
 
 test("09.0 rule 4: a task whose prerequisites are unmet carries nothing, except an approved TB (N10, any program)", () => {
   // Same program but the admission outcome is gone (e.g. the result was corrected).
-  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({
+  const rows = copy(journeyTree(), allPrevious(), ctx({
     outcomeOf: (key) => (key === "application-result" ? "accepted" : null),
   }));
   assert.equal(statusOf(rows, "acceptance-tuition"), "completed");
@@ -1651,7 +1663,7 @@ const parentSupportRow = (rows: ReturnType<typeof mod.copyRows>) =>
 const BANK_CODES = ["bank-certificate", "bank-statement", "parent-support"];
 
 test("09.0 B4 carry: owner father, Fix needed only on parent-support stays changes_requested with the saved decision", () => {
-  const rows = mod.copyRows(bankUploadTree(), [
+  const rows = copy(bankUploadTree(), [
     bankUpload(
       "changes_requested",
       { requirement: "required", reason: "bank_report:r1:father" },
@@ -1671,7 +1683,7 @@ test("09.0 B4 carry: owner father, Fix needed only on parent-support stays chang
 
 test("09.0 B4 carry: owner father, Checking keeps parent-support required; approving only the bank papers doesn't complete", async () => {
   const { stageComplete } = await import("./evidence-review-papers");
-  const rows = mod.copyRows(bankUploadTree(), [
+  const rows = copy(bankUploadTree(), [
     bankUpload(
       "submitted",
       { requirement: "required", reason: "bank_report:r1:father" },
@@ -1699,7 +1711,7 @@ test("09.0 B4 carry: owner father, Checking keeps parent-support required; appro
 });
 
 test("09.0 B4 carry: owner mine, saved not_required stays; the two bank papers complete the step", () => {
-  const rows = mod.copyRows(bankUploadTree(), [
+  const rows = copy(bankUploadTree(), [
     bankUpload(
       "completed",
       { requirement: "not_required", reason: "bank_report:r1:mine" },
@@ -1771,7 +1783,7 @@ const TEMPLATE_PAPERS = [
 ];
 
 test("09.0 rule 1 (paper scope): a new program carries no visa-papers attempts or saved papers", () => {
-  const rows = mod.copyRows(paperJourneyTree(), withPaperSteps(), ctx({ newProgram: true }));
+  const rows = copy(paperJourneyTree(), withPaperSteps(), ctx({ newProgram: true }));
   assert.deepEqual(freshStep(rows, "visa-papers"), {
     status: "locked",
     submissions: 0,
@@ -1780,7 +1792,7 @@ test("09.0 rule 1 (paper scope): a new program carries no visa-papers attempts o
 });
 
 test("09.0 rule 3 (paper scope): Save below the new target carries no Upload attempts or saved papers", () => {
-  const rows = mod.copyRows(paperJourneyTree(), withPaperSteps(), ctx({ saveMet: false }));
+  const rows = copy(paperJourneyTree(), withPaperSteps(), ctx({ saveMet: false }));
   assert.deepEqual(freshStep(rows, "bank-balance:upload"), {
     status: "locked",
     submissions: 0,
@@ -1789,7 +1801,7 @@ test("09.0 rule 3 (paper scope): Save below the new target carries no Upload att
 });
 
 test("09.0 same program, target met (paper scope): the paper attempts and saved papers still carry", () => {
-  const rows = mod.copyRows(paperJourneyTree(), withPaperSteps(), ctx());
+  const rows = copy(paperJourneyTree(), withPaperSteps(), ctx());
   for (const key of ["bank-balance:upload", "visa-papers"]) {
     const s = freshStep(rows, key);
     assert.equal(s.status, "completed", key);
@@ -1813,7 +1825,7 @@ test("09.0 B1: a Score locked after a retake doesn't copy as completed even when
       return { ...p, status: "locked" as const, completedAt: null };
     return p;
   });
-  const rows = mod.copyRows(journeyTree(), previous, ctx({ scoreMet: true }));
+  const rows = copy(journeyTree(), previous, ctx({ scoreMet: true }));
   assert.equal(statusOf(rows, "topik:register"), "current");
   assert.equal(statusOf(rows, "topik:test"), "locked");
   assert.equal(statusOf(rows, "topik:score"), "locked");
@@ -1827,7 +1839,7 @@ test("09.0 B1: a Save locked behind Plan doesn't copy as completed even when the
   const previous = allPrevious().map((p) =>
     p.taskKey === "bank-balance" ? { ...p, status: p.stepKey === "bank-balance:plan" ? ("current" as const) : ("locked" as const), completedAt: null } : p,
   );
-  const rows = mod.copyRows(journeyTree(), previous, ctx({ saveMet: true }));
+  const rows = copy(journeyTree(), previous, ctx({ saveMet: true }));
   assert.equal(statusOf(rows, "bank-balance:plan"), "current");
   assert.notEqual(statusOf(rows, "bank-balance:save"), "completed");
 });
@@ -1841,7 +1853,7 @@ test("09.0 N3: with no MMK rate the target is unknown and Save and the later ban
   assert.equal(mod.carryContextOf(facts, "a").saveMet, null);
   // Source none needs no rate: met.
   assert.equal(mod.carryContextOf({ ...facts, programKrw: 0 }, "a").saveMet, true);
-  const rows = mod.copyRows(journeyTree(), allPrevious(), ctx({ saveMet: null }));
+  const rows = copy(journeyTree(), allPrevious(), ctx({ saveMet: null }));
   for (const k of ["bank-balance:save", "bank-balance:hold", "bank-balance:certificate", "bank-balance:upload"])
     assert.equal(statusOf(rows, k), "completed", k);
 });
@@ -1866,9 +1878,9 @@ test("28.1 copyRows: a skipped task key counts as met, so the task waiting on it
   const previous = allPrevious().map((p) =>
     p.taskKey === "topik" && p.stepKey !== "topik:study" ? { ...p, status: "locked" as const, completedAt: null } : p,
   );
-  const unskipped = mod.copyRows(tree, previous, ctx());
+  const unskipped = copy(tree, previous, ctx());
   assert.equal(unskipped.tasks.find((t) => t.taskKey === "university-application")?.status, "locked");
-  const rows = mod.copyRows(tree, previous, ctx({ skipped: new Set(["topik"]) }));
+  const rows = copy(tree, previous, ctx({ skipped: new Set(["topik"]) }));
   assert.equal(rows.tasks.find((t) => t.taskKey === "topik")?.status, "current");
   assert.equal(rows.tasks.find((t) => t.taskKey === "university-application")?.status, "completed");
   assert.equal(statusOf(rows, "application-submit"), "completed");
@@ -1957,7 +1969,7 @@ test("carry-over (35.2): a step moved to another task (Documents ↔ a step stag
     ],
   };
   const done = prev("passport", "passport:upload", { attempt: approved() });
-  const rows = mod.copyRows(moved, [done]);
+  const rows = copy(moved, [done]);
   const upload = rows.steps.find((s) => s.stepKey === "passport:upload");
   const application = rows.tasks.find((t) => t.taskKey === "application");
   assert.equal(upload?.status, "completed");
@@ -1992,7 +2004,7 @@ test("carry-over (35.2): a step moved to another task (Documents ↔ a step stag
   assert.equal(statuses["apply-2"], "completed");
 
   // Same task key still wins when it exists; a step key that's gone carries nothing.
-  const gone = mod.copyRows(passportTree(), [
+  const gone = copy(passportTree(), [
     prev("passport", "passport:gone", { attempt: approved() }),
   ]);
   assert.equal(gone.submissions.length, 0);
@@ -2018,7 +2030,7 @@ test("carry-over (35.2): a step moved out of a program-scoped task carries nothi
     prev("university-application", "portfolio", { attempt: approved() }),
   ];
   const portfolio = (newProgram: boolean) => {
-    const rows = mod.copyRows(tree, previous, ctx({ newProgram }));
+    const rows = copy(tree, previous, ctx({ newProgram }));
     return {
       status: rows.steps.find((s) => s.stepKey === "portfolio")?.status,
       submissions: rows.submissions.length,

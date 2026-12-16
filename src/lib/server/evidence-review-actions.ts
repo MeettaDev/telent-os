@@ -20,7 +20,7 @@ import {
   type OutcomeOf,
   type WorkflowStatus,
 } from "./checklist-status";
-import { orderOf, stageAfter, stageWrite } from "./step-records";
+import { nextStage, orderOf } from "./step-records";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { postChatEvent } from "./chat-events";
 import { afterPush, storedForPush, type StudentPush } from "./student-push";
@@ -176,7 +176,7 @@ export async function settleStep(
     tasks: changed(before.tasks, after.tasks, stepId),
     steps: changed(before.steps, after.steps, stepId),
     currentStage: done
-      ? stageWrite(journey, stageAfter(journey, after, orderOf(before), checklistId), orderOf(before))
+      ? nextStage(journey, after, orderOf(before), checklistId)
       : null,
   };
 }

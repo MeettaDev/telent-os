@@ -1,11 +1,10 @@
 import { z } from "zod";
-import { hostOf } from "@/shared/checklist/status";
+import { hostOf, isBuiltInStage, STAGE_ICONS, stagesSchema } from "@/shared/checklist/status";
 import {
   actorSchema,
   completionSchema,
   kindSchema,
   requirementSchema,
-  STAGE_ICONS,
   stageIconSchema,
   stageSchema,
 } from "./schemas";
@@ -189,13 +188,8 @@ export const stepSchema = z.strictObject({
   papers: z.array(paperSchema).max(100),
 });
 
-/** 35.3: a staff stage's key, made once from its English title. */
-const staffStageKey = z
-  .string()
-  .max(60)
-  .regex(/^stage-[a-z0-9]+(?:-[a-z0-9]+)*$/);
-/** A stage key: a built-in (journey_stage) or a staff stage. */
-export const stageKeySchema = z.union([stageSchema, staffStageKey]);
+/** A stage key: a built-in (journey_stage) or a staff stage "stage-<slug>" (the shared rule). */
+export const stageKeySchema = stagesSchema.element.shape.key;
 
 export type StageIcon = z.infer<typeof stageIconSchema>;
 
@@ -303,9 +297,6 @@ export const templateTreeSchema = z
   });
 
 export type TemplateTree = z.infer<typeof templateTreeSchema>;
-
-export const isBuiltInStage = (key: string) =>
-  (stageSchema.options as readonly string[]).includes(key);
 
 /** The tree's stage list; absent = the six built-ins in enum order. */
 export const stagesOf = (tree: { stages?: StageEntry[] }): StageEntry[] =>

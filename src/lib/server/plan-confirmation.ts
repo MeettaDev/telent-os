@@ -380,10 +380,10 @@ const RECHECKED: Record<string, { step: string; met: keyof Pick<CarryContext, "s
  */
 export function copyRows(
   selected: TemplateTree,
+  /** 35.5: the published tree's stage order (selectForPlan keeps tasks only); confirmPlan checked every task's stage is in it. */
+  order: readonly string[],
   previous: CarriedStep[] = [],
   context?: CarryContext,
-  /** 35.5: the published tree's stage order (selectForPlan keeps tasks only); confirmPlan checked every task's stage is in it. */
-  order: readonly string[] = stagesOf(selected).map((s) => s.key),
 ): Pick<CopyRows, "tasks" | "steps" | "papers" | "submissions"> {
   const copied = new Set(
     selected.tasks.flatMap((t) => [t.key, ...t.steps.map((s) => s.key)]),
@@ -721,7 +721,7 @@ export async function confirmPlan(
           universityProgramId,
         )
       : undefined;
-    const rows = copyRows(selected, previous, context, order);
+    const rows = copyRows(selected, order, previous, context);
     await tx.write({
       journeyId,
       checklist: {

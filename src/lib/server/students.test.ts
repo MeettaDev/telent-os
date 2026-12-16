@@ -44,6 +44,7 @@ let staff: { userId: number } | null;
 
 // As the reader's SQL returns rows: dates already "YYYY-MM-DD", timestamps as Date.
 const raw = (overrides: Record<string, unknown> = {}) => ({
+  taskStages: null,
   id: 13,
   name: "Aung",
   email: "aung@gmail.com",
@@ -71,11 +72,11 @@ const raw = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-// The flat row the counts SQL returns ("group.key" aliases).
+// The row the counts SQL returns ("group.key" aliases; stage: one GROUP BY as an object, a stage
+// without students absent: arrival here).
 const rawCounts = {
   all: 12,
-  "stage.consultation": 4, "stage.documents": 3, "stage.application": 1,
-  "stage.visa": 1, "stage.arrival": 0, "stage.study": 1,
+  stage: { consultation: 4, documents: 3, application: 1, visa: 1, study: 1 } as Record<string, number>,
   "turn.all": 12, "turn.meetta": 5, "turn.student": 3, "turn.office": 1, "turn.noOne": 1, "turn.attention": 6,
   "route.e7m": 2, "route.root": 1, "route.caregiver": 3, "route.other": 6,
   plansToConfirm: 2,
@@ -90,16 +91,15 @@ const counts: StudentCounts = {
   deadlineThisWeek: 4,
 };
 let countCalls: StudentFilter[];
-let countKeys: (readonly string[])[];
+let staffCounts: Record<string, number>;
 let staffStageRows: unknown[];
 let boardCalls: { filter: StudentFilter; limit: number }[];
 /** A reader with the given list; counts and board answer the fixtures above. */
 const readerWith = (list: StudentsReader["list"]): StudentsReader => ({
   list,
-  async counts(filter, stageKeys) {
+  async counts(filter) {
     countCalls.push(filter);
-    countKeys.push(stageKeys);
-    return { ...rawCounts, ...Object.fromEntries(stageKeys.filter((k) => k.startsWith("stage-")).map((k) => [`stage.${k}`, 2])) };
+    return { ...rawCounts, stage: { ...rawCounts.stage, ...staffCounts } };
   },
   async staffStages() {
     return staffStageRows;
@@ -152,7 +152,7 @@ const get = (query: string) =>
 beforeEach(() => {
   calls = [];
   countCalls = [];
-  countKeys = [];
+  staffCounts = {};
   staffStageRows = [];
   boardCalls = [];
   staff = { userId: 1 };
@@ -712,7 +712,7 @@ test("23.1 counts SQL: every count is the list filter with its own group swapped
     owner: 7, route: "root", confirm: true, deadline: true,
   };
   const { client, texts } = sqlClient();
-  await sqlStudentReader(client).counts(filter, ["consultation", "documents", "application", "visa", "arrival", "study"]);
+  await sqlStudentReader(client).counts(filter);
   assert.equal(texts.length, 1);
   const text = texts[0];
   const expect = (alias: string, where: Prisma.Sql) =>
@@ -729,14 +729,16 @@ test("23.1 counts SQL: every count is the list filter with its own group swapped
   }
   expect("plansToConfirm", studentsWhere({ ...filter, confirm: true }));
   expect("deadlineThisWeek", studentsWhere({ ...filter, deadline: true }));
-  // Board columns: the full filter, per active-journey stage.
-  for (const stage of ["consultation", "documents", "application", "visa", "arrival", "study"]) {
-    assert.ok(
-      text.includes(`count(*) FILTER (WHERE ${flat(studentsWhere(filter))} AND COALESCE(j.current_stage_key, j.current_stage::text) = ?)::int AS "stage.${stage}"`),
-      stage,
-    );
-  }
-  assert.equal(text.match(/ AS "/g)?.length, 19);
+  // Board columns (35.5 review N7): the full filter, one GROUP BY on the active journey's effective stage.
+  assert.ok(
+    text.includes(
+      `SELECT COALESCE(j.current_stage_key, j.current_stage::text) AS key, count(*)::int AS n FROM users u`,
+    ),
+    "stage group",
+  );
+  assert.ok(text.includes(`WHERE u.role = 'student' AND ${flat(studentsWhere(filter))} AND j.id IS NOT NULL GROUP BY 1`), "stage where");
+  assert.ok(text.includes(`COALESCE((SELECT json_object_agg(g.key, g.n) FROM (`), "stage object");
+  assert.equal(text.match(/ AS "/g)?.length, 14);
 });
 
 test("23.1 a toggled-off group is really off: confirm, deadline and route absent leave no clause", () => {
@@ -753,38 +755,29 @@ test("35.5 list and board: effective stage and the student's stage order; respon
     // A key missing from its (newest) checklist's valid list is dropped.
     { key: "stage-gone", stages: null },
   ];
-  const row = raw({ stage: "stage-lang", stages: order });
+  // review N6: the row's order is the stages the app shows (an empty stage hidden; consultation stays).
+  const row = raw({ stage: "stage-lang", stages: order, taskStages: ["visa", "stage-lang"] });
+  staffCounts = { "stage-lang": 2 };
   const staffReader = {
     ...readerWith(async () => ({ total: 1, rows: [row] })),
     board: async () => ({ rows: [row], total: 1, withoutJourney: 0 }),
   };
   for (const read of [studentsListResponse, studentsBoardResponse]) {
-    countKeys = [];
     const body = await (await read(new URLSearchParams(), { getStaff: async () => staff, reader: staffReader })).json();
     const parsed = (read === studentsListResponse ? studentsListSchema : studentsBoardSchema).parse(body);
     assert.equal(parsed.rows[0].stage, "stage-lang");
-    assert.deepEqual(parsed.rows[0].stageOrder, order.map((s) => s.key));
+    assert.deepEqual(parsed.rows[0].stageOrder, ["consultation", "stage-lang", "visa"]);
     assert.deepEqual(parsed.stages, [builtIn("consultation"), builtIn("documents"), lang, builtIn("application"), builtIn("visa"), builtIn("arrival"), builtIn("study")]);
-    assert.deepEqual(countKeys, [["consultation", "documents", "stage-lang", "application", "visa", "arrival", "study"]]);
     assert.equal(parsed.counts.stage["stage-lang"], 2);
   }
 });
 
-test("35.5 counts SQL: a staff stage key is a bound value and never an identifier; its column maps back to stage.<key>", async () => {
-  const key = `stage-${"a".repeat(54)}`;
-  const texts: string[] = [];
-  const values: unknown[][] = [];
-  const client = {
-    $queryRaw: async (strings: TemplateStringsArray, ...args: unknown[]) => {
-      const query = Prisma.sql(strings, ...args);
-      texts.push(query.sql);
-      values.push(query.values);
-      return [{ all: 1, "stage.consultation": 1, "stage.#1": 3 }];
-    },
-  } as unknown as Parameters<typeof sqlStudentReader>[0];
-  const row = await sqlStudentReader(client).counts({}, ["consultation", key]);
-  assert.deepEqual(row, { all: 1, "stage.consultation": 1, [`stage.${key}`]: 3 });
-  assert.equal(texts[0].includes(key), false);
-  assert.ok(values[0].includes(key));
-  assert.ok(texts[0].includes('AS "stage.#1"'));
+test("35.5 counts (review N7): the stage object maps into counts.stage; every listed stage without students is 0", async () => {
+  staffStageRows = [{ key: "stage-lang", stages: [
+    { key: "consultation", title: null, icon: null }, { key: "documents", title: null, icon: null },
+    { key: "stage-lang", title: { en: "Language course", mm: "" }, icon: "book-open" },
+    ...["application", "visa", "arrival", "study"].map((key) => ({ key, title: null, icon: null })),
+  ] }];
+  const body = studentsListSchema.parse(await (await get("")).json());
+  assert.deepEqual(body.counts.stage, { consultation: 4, documents: 3, "stage-lang": 0, application: 1, visa: 1, arrival: 0, study: 1 });
 });

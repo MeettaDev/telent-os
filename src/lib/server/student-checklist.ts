@@ -12,7 +12,7 @@ import {
 import { actorSchema, kindSchema, requirementSchema, type Text } from "@/features/task-templates/schemas";
 import { reviewDocumentOfStep, staffItemDocumentId, taskRowStepKeys } from "@/features/students/review-documents";
 import { isProtectedKey, PROTECTED_KEYS } from "@/shared/steps/protected-keys";
-import { opensOnForRead, parseStages } from "@/shared/checklist/status";
+import { byStageOrder, opensOnForRead, parseStages } from "@/shared/checklist/status";
 import { topikTarget } from "@/shared/goals/targets";
 import { db } from "./db";
 import { Prisma } from "./generated/prisma/client";
@@ -331,6 +331,7 @@ const iso = (date: Date | null) => date?.toISOString() ?? null;
 // 35.4 stored item record details (shared/steps/record-kinds.ts wrote them).
 const itemAppointment = z.object({ date: z.string(), time: z.string(), place: z.string() });
 const itemDone = z.object({ doneOn: z.string() });
+const yangonDay = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Yangon" }).format(at);
 
 const attemptStatus = z.enum(["submitted", "changes_requested", "approved"]);
 const latestAttemptOf = (
@@ -395,11 +396,14 @@ export function buildChecklistPage(
       if (!parsed.success) logError(`checklist.item_record_invalid kind=${row.kind}`, null);
       return parsed.success ? parsed.data : null;
     };
+    // As the app (step-extras): only while completed; the latest Done date, else the Yangon day it completed.
     const doneDetails = step.status === "completed" && done?.outcome === "done" ? detailsOf(done, itemDone) : null;
+    const doneOn =
+      step.status !== "completed" ? null : (doneDetails?.doneOn ?? (step.completed_at ? yangonDay(step.completed_at) : null));
     return named("item", () => ({
       latestRecordId: records[0]?.id ?? null,
       appointment: detailsOf(appointment, itemAppointment),
-      doneOn: doneDetails?.doneOn ?? null,
+      doneOn,
       latestAttempt: step.kind === "upload" ? latestAttemptOf(itemAttemptByStep.get(step.id), staffItemDocumentId) : null,
     }));
   };
@@ -440,8 +444,7 @@ export function buildChecklistPage(
   const stages = parseStages(header.stages, { warn: () => logError("checklist.stages_invalid", null) });
   const order = stages.map((s) => s.key);
   // A task stage outside the order keeps its key and sorts last (inconsistent data degrades, no throw).
-  const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
-  const byOrder = rows.tasks.toSorted((a, b) => rank(a.stage) - rank(b.stage));
+  const byOrder = rows.tasks.toSorted(byStageOrder(order));
 
   const view: ChecklistView = header.is_previous ? "previous" : "active";
   return {

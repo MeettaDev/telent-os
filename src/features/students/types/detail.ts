@@ -16,8 +16,8 @@ export const studentJourneySchema = z.object({
   id: z.string(),
   /** 35.5: the effective stage key (a built-in or a staff stage). */
   stage: z.string(),
-  /** 35.5: the active checklist's stage order with staff titles and icons (the six built-ins without one). */
-  stages: stagesSchema,
+  /** 35.5: the stages the app shows (visibleStages of the active checklist; all of them without one), in order, with staff titles and icons. */
+  stages: z.array(stagesSchema.element),
   customAction: z.string().nullable(),
   nextCheck: dateSchema.nullable(),
   turn: actorSchema,

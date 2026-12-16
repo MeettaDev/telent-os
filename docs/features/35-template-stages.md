@@ -199,7 +199,7 @@ Team: backend (meetta-v3), backend (telent-os), security, edge-cases, ux, ui. Li
 
 ## Rules
 
-- Everything in 35.1–35.3 lives in the draft's `tree` JSON; no SQL. The live tables never hold a stage the app doesn't know (the 35.3 guard).
+- 35.1–35.3 live in the draft's `tree` JSON; 35.5 adds the stage columns (`stage_key`, `current_stage_key`, `student_checklists.stages`). A task's stage is `COALESCE(stage_key, stage)`; the enum keeps the nearest built-in at or before it.
 - Every edit is versioned (`STALE_VERSION`), role-checked from the session, and returns codes only (area 18 server rules).
 - Built-in stage names stay the app's text; staff rename only their own stages.
 
@@ -208,13 +208,13 @@ Team: backend (meetta-v3), backend (telent-os), security, edge-cases, ux, ui. Li
 | Thing | State | Staff can |
 |---|---|---|
 | Built-in stage | Consultation | Nothing (pinned first, no rename, no delete) |
-| Built-in stage | Other five | Drag to reorder (blocked at Publish until 35.5) |
+| Built-in stage | Other five | Drag to reorder (moves freely since 35.5) |
 | Staff stage | Empty | Rename, change icon, drag, delete |
 | Staff stage | Has items | Rename, change icon, drag; delete disabled |
 | Item | Protected | Reorder within its stage, edit as today |
 | Item | Staff-added | Reorder, drag or "Move to stage…" to any stage |
 
-Example: staff add "Language course" with the book icon, drag it between Documents and Application, and move their own "Korean class" item into it. Publish lists one problem ("Language course: new stages need the app update") until 35.5 ships or the item moves out; the built-ins' order is unchanged.
+Example: staff add "Language course" with the book icon, drag it between Documents and Application, and move their own "Korean class" item into it. Since 35.5 it publishes as is, and a student gets the new stage at their next re-confirm.
 
 - **Stale page or two staff at once:** every drop sends the draft version, checked first; the second gets `STALE_VERSION`, the row snaps back, the toast says the draft changed, and the page refetches (as area 18). This covers a stage deleted while someone drops into it and an item moved into a stage someone deletes.
 - **Discard or Publish during a drag:** `NO_DRAFT`; toast "The draft was discarded or published", refetch.
