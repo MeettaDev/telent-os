@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — Area 28 UAT fixes and acceptance (admin)
+
+- Agent UAT on UAT Student 4 (1868) passed after two fixes: Upload anyway couldn't be clicked (a confirm modal stacked on the form; the waiting warning is now a step inside `UploadDialog.tsx`, focus on Upload anyway), and the paper-scope history showed a replaced send as "Fix requested" (`LegalizedHistory.tsx` skips `replacement` reviews and shows the Replaced / Uploaded-by badges; `ReviewDecisionPanel.tsx` ignores them for the last message). Rerun on TOPIK passed with a real click; Skip dialog in my/dark and the stale toast checked. iOS simulator smoke as another student (screens load, light and dark); labels checked on Expo web on 1868. Real file picker not checked (no open upload step left). Commit `2ba0865`.
+- Checks on a clean copy of HEAD plus these files: typecheck, lint, 2036 tests (0 fail), build passed. The user accepted area 28 on 2026-12-16. 1868 is permanent test data at Application with TOPIK and Bank completed.
+- Next: area 28 retro.
+
 ## 2026-12-16 — 35.1 (admin), 35.2, 35.3 Template stages on the master template
 
 - 35.1: each stage in the Stages card says where it is used, from its items' "Where is it used" (`used-in.ts`, `stageApplicability` in `select.ts`): "All students", "No items" or route names with "+N". The Sample plan numbers its stages and folds an item's sub-items behind "{count} steps". `visibleStages` added to `src/shared/checklist/status.ts` (byte copy of meetta-v3); the student screens that use it follow in the next commit (held during area 28's UAT).
