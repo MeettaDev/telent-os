@@ -70,7 +70,7 @@ export function ReviewDecisionPanel({
   // The most recent message sent back, over every attempt.
   const lastSentBack = step.attempts
     .flatMap((item) => item.reviews)
-    .filter((review) => review.status === "changes_requested" && review.feedback)
+    .filter((review) => review.status === "changes_requested" && review.feedback && !review.replacement)
     .sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt))[0];
   const base = {
     studentId,

@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import {
@@ -26,6 +26,7 @@ export function FormDialog({
   saveLabel,
   isPending,
   disabled = false,
+  focusSave = false,
   error,
   onSubmit,
   onClose,
@@ -36,6 +37,8 @@ export function FormDialog({
   isPending: boolean;
   /** Save is off while a file uploads (the form stays editable). */
   disabled?: boolean;
+  /** Focus lands on the save button when the dialog opens (a confirm step). */
+  focusSave?: boolean;
   error: string;
   onSubmit: () => void;
   onClose: () => void;
@@ -43,9 +46,15 @@ export function FormDialog({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.longTermPage.confirm;
+  const saveRef = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open onOpenChange={(next) => !next && !isPending && onClose()}>
       <DialogContent
+        onOpenAutoFocus={(event) => {
+          if (!focusSave) return;
+          event.preventDefault();
+          saveRef.current?.focus();
+        }}
         closeLabel={dictionary.topikCalendar.students.dialog.close}
         className="flex flex-col max-sm:inset-0 max-sm:h-full max-sm:max-h-none max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
       >
@@ -70,7 +79,7 @@ export function FormDialog({
             <Button type="button" variant="outline" disabled={isPending} onClick={onClose}>
               {t.cancel}
             </Button>
-            <Button type="submit" disabled={isPending || disabled}>
+            <Button ref={saveRef} type="submit" disabled={isPending || disabled}>
               {isPending && <LoaderCircle className="animate-spin motion-reduce:animate-none" />}
               {isPending ? t.saving : saveLabel}
             </Button>

@@ -22,7 +22,8 @@ function PaperBlock({
   const l = t.legalized;
   const paper = step.papers.find((item) => item.code === code);
   const files = attempt.files.filter((file) => file.paperCode === code);
-  const reviews = attempt.reviews.filter((review) => review.paperCode === code);
+  // A replaced send's replacement review is flagged by the server; the attempt badge says it instead.
+  const reviews = attempt.reviews.filter((review) => review.paperCode === code && !review.replacement);
   return (
     <li className="space-y-2 rounded-xl bg-muted/60 p-4 text-sm leading-5">
       <p className="font-semibold wrap-anywhere">
@@ -61,7 +62,7 @@ function PaperBlock({
         </ul>
       )}
       {reviews.length === 0 ? (
-        <p className="text-muted-foreground">{p.awaiting}</p>
+        !attempt.replaced && <p className="text-muted-foreground">{p.awaiting}</p>
       ) : (
         reviews
           .map((review, index) => {
@@ -159,6 +160,15 @@ export function LegalizedHistory({ step }: { step: PaperStep }) {
                     {p.carried.replace("{n}", String(attempt.carriedFrom.attempt))}
                   </Badge>
                 )}
+                {attempt.replaced ? (
+                  <Badge variant="secondary" className="text-xs">
+                    {p.replaced}
+                  </Badge>
+                ) : attempt.submittedBy.role === "staff" ? (
+                  <Badge variant="success" className="text-xs">
+                    {p.uploadedByApproved.replace("{name}", () => attempt.submittedBy.name)}
+                  </Badge>
+                ) : null}
               </div>
               <ul className="space-y-2">
                 {attempt.papers.map((code) => (

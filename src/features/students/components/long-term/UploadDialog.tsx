@@ -1,7 +1,6 @@
 "use client";
 import { useId, useRef, useState } from "react";
 import { uploadForStudent } from "@/app/(workspace)/students/long-term-actions";
-import { ConfirmDialog } from "@/common/components/ConfirmDialog";
 import { FormField } from "@/common/components/FormField";
 import { DatePicker } from "@/components/ui/date-picker";
 import { StaffFileField } from "@/features/students/components/detail/StaffFileField";
@@ -87,36 +86,35 @@ export function UploadDialog({ studentId, studentName, kind, upload: live, onClo
     onClose,
   );
 
+  const waiting = (text: string) => text.replace("{name}", () => studentName);
   return (
     <>
-      {notice && (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => !open && onClose()}
-          title={t.upload.waiting.title.replace("{name}", () => studentName)}
-          description={t.upload.waiting.body.replace("{name}", () => studentName)}
-          confirmLabel={t.upload.waiting.confirm}
-          cancelLabel={t.confirm.cancel}
-          tone="default"
-          onConfirm={() => {
-            const again = notice === "again";
-            setNotice(null);
-            if (again) void submit();
-          }}
-        />
-      )}
+      {/* One dialog: the waiting warning is a step in it (a second modal would block its own button). */}
       <FormDialog
-        title={(kind === "topik" ? t.upload.certificateTitle : t.upload.bankTitle).replace("{name}", () => studentName)}
-        saveLabel={t.upload.save}
+        title={
+          notice
+            ? waiting(t.upload.waiting.title)
+            : (kind === "topik" ? t.upload.certificateTitle : t.upload.bankTitle).replace("{name}", () => studentName)
+        }
+        saveLabel={notice ? t.upload.waiting.confirm : t.upload.save}
+        focusSave={!!notice}
         isPending={isPending}
-        disabled={busy}
+        disabled={!notice && busy}
         error={error}
         onClose={onClose}
         onSubmit={() => {
+          if (notice) {
+            const again = notice === "again";
+            setNotice(null);
+            if (again) void submit();
+            return;
+          }
           setTouched(true);
           if (chosen.length > 0 && missing.length === 0 && !issue) void submit();
         }}
       >
+        {notice && <p className="text-sm">{waiting(t.upload.waiting.body)}</p>}
+        <div hidden={!!notice} className="space-y-4">
         {fields.length === 0 && <p className="text-sm text-muted-foreground">{t.upload.nothingLeft}</p>}
         {fields.map((field) => (
           <StaffFileField
@@ -166,6 +164,7 @@ export function UploadDialog({ studentId, studentName, kind, upload: live, onClo
             {t.upload.pickOne}
           </p>
         )}
+        </div>
       </FormDialog>
     </>
   );
