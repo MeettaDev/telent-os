@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Content editor fixes (admin)
+
+- User's asks 2026-12-17 (side session of Landing Dev Build): the cover image is required to publish only for posts (videos and shorts may go without one; the website already shows a dark card with a play button); the official source link is required to publish for every item (was: scholarships, study guides and dated items; `needsSource` removed, the list's "Source missing" now flags any item without one); pasting a video link shows the player the website will show (`video-embed.ts`, same rules as meetta-landing without autoplay; portrait for shorts; a note for short links); the Related routes picker matches the Departments picker (card list, muted chips, arrow keys and Enter, `aria-activedescendant`).
+- DB: `content_published_ready` replaced by meetta-v3 `docs/sql/30.2-content-publish-rules.sql` (dry run 8/8 rolled back, applied with the user's go; 0 content rows). No Prisma re-pull.
+- Checks (clean copy of `4f9ce1d` plus these files): typecheck, lint, tests 2298 pass, build pass. Editor checked on my own server in English/light and Myanmar/dark (video, short, post, no-preview note, routes list); nothing saved. Not done: no security or edge-cases review (no permission change); the website was not re-checked (it already handles a missing cover).
+
 ## 2026-12-17 — 36.5 Staff bookings and plan (admin)
 
 - Staff cancel a student's open booking at any time (`cancelBookingForStudent`; consultation or practice; the student is told: new code `booking_staff_cancelled`), book and move interview practice under the student's slot rules (`bookPracticeForStudent`, `movePracticeForStudent`: one transaction, a refused new slot leaves the old practice; `booking_staff_practice`), and log a plan change request for the student (`logPlanChangeForStudent`; `route_change_requests.logged_by`, no staff notification, no student notification; declining a staff-logged request sends her nothing). Logic in `staff-bookings.ts` (journey lock then users FOR SHARE, 5 s lock timeout → `BUSY`, `BOOKING_CHANGED` by start time, replay only of the staff member's own stored row), actions in `booking-actions.ts`.

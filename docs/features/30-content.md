@@ -47,7 +47,7 @@ Any active staff member (`admin` or `super_admin`) reads, writes, publishes, arc
 |---|---|
 | Title | title (bold, one line); muted line "{Kind} · {Category} · {Language}" |
 | Where it shows | "Featured" while featured, else "Stories & Guides"; muted line: "Results · {route names or goals}" when it has routes or goals, else "—" |
-| Trust | first that applies: "Source missing" (warning text, a dated, scholarship or study-guide item without `source_url`), "Consent ✓" (student shown and consent date), "Deadline {date}" (Yangon), "Closed" (deadline passed); else "—". Muted line: the last editor's name |
+| Trust | first that applies: "Source missing" (warning text, any item without `source_url`), "Consent ✓" (student shown and consent date), "Deadline {date}" (Yangon), "Closed" (deadline passed); else "—". Muted line: the last editor's name |
 | Status | badge Draft (grey) · In review (amber) · Published (green) · Archived (grey outline); muted line: last update date |
 | Action | **Edit →**; "★ Featured" label beside it while featured |
 
@@ -65,8 +65,8 @@ Header: "Create content" / "Edit content", kind switch **Video · Short · Post*
 | Basics | Title | required, 1–140, one line |
 | | Language | required: Burmese (default) · English · Korean (Q3) |
 | | Summary | optional, ≤300; shown on website cards and under the title |
-| | Cover image or thumbnail | upload (JPEG/PNG/WebP picked, resized in the browser to JPEG ≤1600 px like area 29, ≤2 MB after resize); shows the file name, a preview and **Replace**; required to publish |
-| | Video link | videos and shorts: a `https://` YouTube, Facebook or TikTok link (Q5); required to publish |
+| | Cover image or thumbnail | upload (JPEG/PNG/WebP picked, resized in the browser to JPEG ≤1600 px like area 29, ≤2 MB after resize); shows the file name, a preview and **Replace**; required to publish a post, optional for videos and shorts (user, 2026-12-17: the website shows a dark card with a play button) |
+| | Video link | videos and shorts: a `https://` YouTube, Facebook or TikTok link (Q5); required to publish. Under the field, the player the website will show (same embed rules as meetta-landing `video-embed.ts`, without autoplay; `video-embed.ts` here), or "No preview for this link" for short links and pages that aren't a video (user, 2026-12-17) |
 | | Length (minutes) | videos and shorts, optional, 1–600 |
 | Topic and links | Category | required: Student stories · Career paths · Scholarships · Life in Korea · Study guide · Learn Korean · Inside Meetta |
 | | Related routes | optional, several, searchable multi-select of active routes (name_en); an inactive route already linked shows "{name} (inactive)" and stays unless removed |
@@ -74,7 +74,7 @@ Header: "Create content" / "Edit content", kind switch **Video · Short · Post*
 | Where it shows | Show in results for | optional tick list of onboarding goals: Degree · Job · Scholarship · Fast start · Family (labels from the onboarding goal copy) |
 | | Next-step button | required to publish: Find my path · Check my scholarship options · Learn Korean with HiSeya · Book a free consultation |
 | | Featured until | optional date; featured on Stories & Guides and Home while today (Yangon) ≤ this date |
-| Trust and dates | Official source link | `https://` link; marked **Required** (green chip, as CNT-02) when the category is Scholarships or Study guide, or a date below is set |
+| Trust and dates | Official source link | `https://` link; marked **Required to publish** for every item (user, 2026-12-17; before: only Scholarships, Study guide or a date set) |
 | | Applications open | optional date |
 | | Application deadline | optional date, not before Applications open; the page shows the status the website will show: Upcoming · Applications open · Closing soon (7 days before) · Closed |
 | | Published | read-only: "On publish" or "{date} by {name}" |
@@ -114,7 +114,7 @@ Before the dialog the form is validated against the publish rules; a missing fie
 | 3 | Published | Edit page; **Save changes** (rules and checklist rechecked: a save that breaks a publish rule is refused, no checklist again), **Archive** | shown; edits live on save (Q8) | edit, archive |
 | 4 | Archived | Read-only page; **Restore** | removed | restore (→ Draft) |
 
-Worked examples: (1→3) Hsu Wai writes "GKS scholarship 2027", sets the source and CTA, ticks the checklist, publishes: version 2, on the site. (3) She fixes a typo with **Save changes**: version 3, live at once, `updated` event. (3, refused) She clears the source link and saves: "Scholarship and study-guide items, and items with dates, need an official source link." (3→4→1) She archives it after the deadline; later **Restore** brings it back as a draft, published again only through **Publish**.
+Worked examples: (1→3) Hsu Wai writes "GKS scholarship 2027", sets the source and CTA, ticks the checklist, publishes: version 2, on the site. (3) She fixes a typo with **Save changes**: version 3, live at once, `updated` event. (3, refused) She clears the source link and saves: "Add an official source link to publish." (3→4→1) She archives it after the deadline; later **Restore** brings it back as a draft, published again only through **Publish**.
 
 #### Stale and simultaneous actions
 
@@ -164,7 +164,7 @@ As built: actions take the form values nested as `fields` (`saveContent({ id, ve
 
 - [ ] Content sits in the sidebar under Announcements, highlighted on `/content`, `/content/new`, `/content/[id]`; the 375 drawer opens.
 - [ ] Create a post, a video and a short ("UAT 30 …" titles); Save draft; reopen shows every field as saved; a double-clicked create makes one item.
-- [ ] Publish is refused with named fields for each missing rule (cover, CTA, body or video link, source for scholarship/study guide/dated, consent date); the checklist dialog needs all five ticks; the `published` event stores them.
+- [ ] Publish is refused with named fields for each missing rule (cover for posts, CTA, body or video link, source, consent date); the checklist dialog needs all five ticks; the `published` event stores them.
 - [ ] Save changes on a published item updates it at once; a save that breaks a rule is refused; Archive hides it from `published_content`; Restore returns it as a draft.
 - [ ] Delete draft removes a never-published draft with its history; a published, archived or restored-after-publishing item can't be deleted (button hidden, action and trigger refuse).
 - [ ] Upload: an `.html` file renamed `.jpg` with `type=image/jpeg` is refused; a WebP is stored as `.webp` with `image/webp`; a JPEG with EXIF is refused.
@@ -217,7 +217,7 @@ Details in [web 30](../../../meetta-landing/docs/features/30-content.md). Base c
 12. Test items are titled "UAT 30 …"; after UAT the lead deletes them by id with their routes, history and images in one transaction (`SET LOCAL meetta.content_cleanup = 'on'`; the trigger lets it delete only rows whose title starts "UAT 30"), covered by the user's one OK (Q12 A).
 13. Steps 30.1 basics, 30.2 review, 30.3 website read layer (Q13 A).
 
-Lead decisions (low stakes): categories are a fixed list of seven; shorts show in "Quick answers", videos and posts in "Latest"; featured by date; the website shows the most recently updated featured video (`updated_at`, changed by area 31 decision 3: any save of a published item counts); deadline status computed from dates (Closing soon 7 days before); source required for Scholarships, Study guide and dated items; summary, length and applications-open fields added (the website design shows them); no scheduled publishing (Published shows "On publish"); no autosave; history shown on the edit page (the design's "Settings · SET-03" activity log doesn't exist); a published item can't switch to or from a post (video ↔ short is fine); body image `src` is checked against the current `R2_CONTENT_PUBLIC_URL` (if that URL ever changes, existing bodies need a one-off rewrite: noted, not built); website URLs use the id (`/stories/{id}-{ascii-slug}`, area 32), so no slug column; replaced images stay in the bucket.
+Lead decisions (low stakes): categories are a fixed list of seven; shorts show in "Quick answers", videos and posts in "Latest"; featured by date; the website shows the most recently updated featured video (`updated_at`, changed by area 31 decision 3: any save of a published item counts); deadline status computed from dates (Closing soon 7 days before); source required for Scholarships, Study guide and dated items (since 2026-12-17: every item, and the cover only for posts, SQL `30.2-content-publish-rules.sql`); summary, length and applications-open fields added (the website design shows them); no scheduled publishing (Published shows "On publish"); no autosave; history shown on the edit page (the design's "Settings · SET-03" activity log doesn't exist); a published item can't switch to or from a post (video ↔ short is fine); body image `src` is checked against the current `R2_CONTENT_PUBLIC_URL` (if that URL ever changes, existing bodies need a one-off rewrite: noted, not built); website URLs use the id (`/stories/{id}-{ascii-slug}`, area 32), so no slug column; replaced images stay in the bucket.
 
 ## Links
 

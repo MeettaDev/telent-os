@@ -14,12 +14,10 @@ export function TrustSection({
   prefix,
   message,
   aria,
-  needsSource,
   publishedRow,
   opensOn,
   siteStatus,
 }: SectionProps & {
-  needsSource: boolean;
   publishedRow: string;
   opensOn: string | null | undefined;
   siteStatus: DeadlineStatus | null;
@@ -32,8 +30,8 @@ export function TrustSection({
       <ContentField
         {...aria("sourceUrl")}
         label={f.source}
-        required={needsSource}
-        requiredLabel={f.requiredChip}
+        required
+        requiredLabel={f.requiredToPublish}
         error={message("sourceUrl")}
       >
         <Input

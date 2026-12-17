@@ -31,7 +31,6 @@ import {
 import { deadlineStatus } from "../deadline-status";
 import {
   consentOk as consentOkRule,
-  needsSource as needsSourceRule,
   publishProblems,
 } from "../publish-rules";
 import {
@@ -271,7 +270,6 @@ function EditorForm({
   const everPublished = item?.everPublished ?? false;
 
   const kind = useWatch({ control, name: "kind" });
-  const category = useWatch({ control, name: "category" });
   const coverKey = useWatch({ control, name: "coverKey" });
   const opensOn = useWatch({ control, name: "applicationsOpenOn" });
   const deadline = useWatch({ control, name: "deadlineOn" });
@@ -282,7 +280,6 @@ function EditorForm({
     applicationsOpenOn: opensOn || null,
     deadlineOn: deadline || null,
   };
-  const needsSource = needsSourceRule({ category, ...dates });
   const consentOk = consentOkRule({
     studentShown: student?.trim() || null,
     consentSignedOn: consentOn || null,
@@ -659,7 +656,6 @@ function EditorForm({
                 <PathsSection {...sectionProps} />
                 <TrustSection
                   {...sectionProps}
-                  needsSource={needsSource}
                   publishedRow={publishedRow}
                   opensOn={opensOn}
                   siteStatus={siteStatus}

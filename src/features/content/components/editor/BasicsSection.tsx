@@ -8,6 +8,7 @@ import { useLocale } from "@/providers/locale-provider";
 import { CONTENT_LANGUAGES } from "../../schemas";
 import { ContentCoverField } from "../ContentCoverField";
 import { ContentField, ContentFormSection } from "../ContentFormSection";
+import { VideoLinkPreview } from "./VideoLinkPreview";
 import { compactInput, type SectionProps } from "./types";
 
 export function BasicsSection({
@@ -88,7 +89,7 @@ export function BasicsSection({
       <ContentField
         {...aria("coverKey")}
         label={f.cover}
-        required
+        required={post}
         requiredLabel={f.requiredToPublish}
         error={message("coverKey")}
       >
@@ -124,6 +125,7 @@ export function BasicsSection({
               placeholder="https://"
               {...register("videoUrl")}
             />
+            <VideoLinkPreview control={control} />
           </ContentField>
           <ContentField
             {...aria("videoMinutes")}

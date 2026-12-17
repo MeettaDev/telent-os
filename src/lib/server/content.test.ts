@@ -59,7 +59,7 @@ const fields: ContentFieldsInput = {
   showForGoals: ["degree"],
   cta: "find_my_path",
   featuredUntil: null,
-  sourceUrl: null,
+  sourceUrl: "https://www.studyinkorea.go.kr",
   applicationsOpenOn: null,
   deadlineOn: null,
   studentShown: null,
@@ -90,7 +90,7 @@ const locked = (over: Record<string, unknown> = {}) => ({
   cta: "find_my_path",
   videoUrl: "https://youtu.be/abc",
   body: null,
-  sourceUrl: null,
+  sourceUrl: "https://www.studyinkorea.go.kr",
   applicationsOpenOn: null,
   deadlineOn: null,
   studentShown: null,
@@ -270,7 +270,7 @@ test("save a published item: an updated event with the new version", async () =>
 
 test("save a published item that breaks a publish rule: NOT_READY, no write", async () => {
   rules = [[LOCK, [locked({ status: "published", everPublished: true })]]];
-  const out = await actions().saveContent({ id: "12", version: 3, fields: { ...fields, category: "scholarships" } });
+  const out = await actions().saveContent({ id: "12", version: 3, fields: { ...fields, sourceUrl: null } });
   assert.deepEqual(out, { ok: false, error: "NOT_READY", fields: { sourceUrl: "sourceRequired" } });
   assert.equal(ran(UPDATE).length, 0);
 });
@@ -484,7 +484,7 @@ test("publish refuses missing rules with field names and a missing tick", async 
   assert.deepEqual(out, {
     ok: false,
     error: "NOT_READY",
-    fields: { coverKey: "coverRequired", cta: "ctaRequired", videoUrl: "videoRequired", consentSignedOn: "consentRequired" },
+    fields: { cta: "ctaRequired", videoUrl: "videoRequired", consentSignedOn: "consentRequired" },
   });
   const noTick = await actions().publishContent({ id: "12", version: 3, checklist: { ...checklist, facts: false }, fields });
   assert.deepEqual(noTick, { ok: false, error: "INVALID", fields: { checklist: "checklistIncomplete" } });
@@ -496,11 +496,11 @@ test("publish: a draft needs fields; from review fields are refused and the stor
   assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist }), { ok: false, error: "INVALID" });
   rules = [[LOCK, [locked({ status: "in_review" })]]];
   assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist, fields }), { ok: false, error: "INVALID" });
-  rules = [[LOCK, [locked({ status: "in_review", coverKey: null })]]];
+  rules = [[LOCK, [locked({ status: "in_review", cta: null })]]];
   assert.deepEqual(await actions().publishContent({ id: "12", version: 3, checklist }), {
     ok: false,
     error: "NOT_READY",
-    fields: { coverKey: "coverRequired" },
+    fields: { cta: "ctaRequired" },
   });
   rules = [
     [LOCK, [locked({ status: "in_review" })]],
@@ -638,7 +638,7 @@ test("list trust: source missing, consent, deadline, closed, none", async () => 
     return (await content.listContent({ page: 1, q: "", kind: "all", status: "all" }, { run, today: "2026-12-15" })).items[0]?.trust;
   };
   assert.deepEqual(await trust({ sourceUrl: null }), { kind: "source_missing" });
-  assert.deepEqual(await trust({ sourceUrl: null, category: "student_stories", deadlineOn: null }), null);
+  assert.deepEqual(await trust({ sourceUrl: null, category: "student_stories", deadlineOn: null }), { kind: "source_missing" });
   assert.deepEqual(await trust({ studentShown: "Ko Aung", consentSignedOn: "2026-12-01" }), { kind: "consent" });
   // A student shown without consent is no consent mark.
   assert.deepEqual(await trust({ studentShown: "Ko Aung", consentSignedOn: null }), { kind: "deadline", date: "2027-03-01" });
@@ -744,8 +744,8 @@ test("send to review: the form saved and status in_review in one update, sent_to
 
 test("send to review: publish rules fail with the field map (no ticks needed); nothing written", async () => {
   rules = [[LOCK, [locked()]]];
-  const out = await actions().sendToReview({ id: "12", version: 3, fields: { ...fields, coverKey: null, category: "scholarships" } });
-  assert.deepEqual(out, { ok: false, error: "NOT_READY", fields: { coverKey: "coverRequired", sourceUrl: "sourceRequired" } });
+  const out = await actions().sendToReview({ id: "12", version: 3, fields: { ...post, coverKey: null, sourceUrl: null } });
+  assert.deepEqual(out, { ok: false, error: "NOT_READY", fields: { coverKey: "coverRequired", body: "bodyRequired", sourceUrl: "sourceRequired" } });
   assert.equal(ran(UPDATE).length, 0);
   assert.equal(ran(EVENT).length, 0);
 });

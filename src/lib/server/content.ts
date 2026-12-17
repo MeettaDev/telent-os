@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { deadlineStatus } from "@/features/content/deadline-status";
-import { consentOk, needsSource, publishProblems } from "@/features/content/publish-rules";
+import { consentOk, publishProblems } from "@/features/content/publish-rules";
 import {
   CHECKLIST_KEYS,
   CONTENT_CATEGORIES,
@@ -119,7 +119,7 @@ const listRow = z.object({
 
 /** The list's Trust column: the first that applies. */
 function trustOf(row: z.output<typeof listRow>, today: string): ContentTrust {
-  if (needsSource(row) && row.sourceUrl === null) return { kind: "source_missing" };
+  if (row.sourceUrl === null) return { kind: "source_missing" };
   if (row.studentShown !== null && consentOk(row)) return { kind: "consent" };
   if (row.deadlineOn === null) return null;
   return deadlineStatus(row, today) === "closed" ? { kind: "closed" } : { kind: "deadline", date: row.deadlineOn };
