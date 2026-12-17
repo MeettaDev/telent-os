@@ -370,6 +370,7 @@
       "commentTooLong": "The comment can be up to 1000 characters.",
       "universityGone": "This university no longer exists. Pick another.",
       "coverRequired": "Add a cover image to publish.",
+      "coverRequiredForLink": "Add a cover image to publish. This link gives no thumbnail of its own.",
       "ctaRequired": "Choose a next-step button to publish.",
       "videoRequired": "Add a video link to publish.",
       "bodyRequired": "Write the post body to publish.",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { consentOk, publishProblems, type PublishFields } from "./publish-rules";
+import { consentOk, hasAutoThumbnail, publishProblems, type PublishFields } from "./publish-rules";
 
 const KEY = "content/0b6f5a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg";
 const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }] };
@@ -9,7 +9,7 @@ const video: PublishFields = {
   category: "student_stories",
   coverKey: KEY,
   cta: "find_my_path",
-  videoUrl: "https://youtu.be/abc",
+  videoUrl: "https://youtu.be/dQw4w9WgXcQ",
   body: null,
   sourceUrl: "https://www.studyinkorea.go.kr",
   applicationsOpenOn: null,
@@ -29,6 +29,33 @@ test("next-step button is required; cover only for posts", () => {
   assert.deepEqual(publishProblems({ ...video, coverKey: null, cta: null }), { cta: "ctaRequired" });
   assert.deepEqual(publishProblems({ ...video, kind: "short", coverKey: null }), {});
   assert.deepEqual(publishProblems({ ...post, coverKey: null }), { coverKey: "coverRequired" });
+});
+
+test("a video without a cover needs one unless its link is YouTube", () => {
+  for (const url of [
+    "https://www.facebook.com/watch/?v=123456789",
+    "https://www.tiktok.com/@a/video/1234567890123",
+    "https://vm.tiktok.com/ZMabcdef/",
+    "http://youtu.be/dQw4w9WgXcQ",
+    "https://youtu.be/abc",
+    "not a link",
+  ]) {
+    for (const kind of ["video", "short"] as const)
+      assert.deepEqual(
+        publishProblems({ ...video, kind, coverKey: null, videoUrl: url }),
+        { coverKey: "coverRequiredForLink" },
+        `${kind} ${url}`,
+      );
+    assert.deepEqual(publishProblems({ ...video, coverKey: KEY, videoUrl: url }), {}, url);
+  }
+  for (const url of [
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "https://m.youtube.com/shorts/dQw4w9WgXcQ",
+    "https://youtu.be/dQw4w9WgXcQ?t=3",
+  ])
+    assert.deepEqual(publishProblems({ ...video, coverKey: null, videoUrl: url }), {}, url);
+  assert.equal(hasAutoThumbnail("https://youtube.com.evil.example/watch?v=dQw4w9WgXcQ"), false);
+  assert.equal(hasAutoThumbnail(null), false);
 });
 
 test("videos and shorts need the link; posts need a body with something in it", () => {

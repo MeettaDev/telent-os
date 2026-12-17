@@ -2,6 +2,10 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Cover required for videos whose link gives no thumbnail
+
+- `publishProblems` (shared by the editor and the server) now asks for a cover image on a video or short whose link isn't YouTube (Facebook, TikTok, short links, unparseable links): `coverRequiredForLink`, "Add a cover image to publish. This link gives no thumbnail of its own." (en, my). YouTube videos may still publish without one, because the website shows the YouTube thumbnail (meetta-landing `e4ec46d`). Posts still need a cover. Uses the existing `videoEmbedSrc` YouTube rules, so both repos agree on what counts as YouTube. Code-only (the SQL CHECK is unchanged and looser); an already published video with such a link is asked for a cover on its next save. Tests: `publish-rules.test.ts` (link cases, both kinds); `npm test` 2306 pass, 0 fail; tsc and eslint clean. The Burmese line is a draft for the native read.
+
 ## 2026-12-17 — Content editor fixes (admin)
 
 - User's asks 2026-12-17 (side session of Landing Dev Build): the cover image is required to publish only for posts (videos and shorts may go without one; the website already shows a dark card with a play button); the official source link is required to publish for every item (was: scholarships, study guides and dated items; `needsSource` removed, the list's "Source missing" now flags any item without one); pasting a video link shows the player the website will show (`video-embed.ts`, same rules as meetta-landing without autoplay; portrait for shorts; a note for short links); the Related routes picker matches the Departments picker (card list, muted chips, arrow keys and Enter, `aria-activedescendant`).
