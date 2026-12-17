@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Visas page in the catalog sidebar
+
+- New `/visas` page under Catalog (after Departments): list of the `visas` table with code, label key, active badge and in-use count; add (code, label key, active), edit (label key, active; the code is the id and stays), delete only when no student plan, checklist or university program uses it. Any staff member. Server layer `src/lib/server/visas.ts`, Server Actions in `src/features/visas/actions.ts`, English and Myanmar strings under `visasPage` (Myanmar not yet reviewed by a native speaker).
+- Checks: typecheck, lint (one existing Inbox warning), visa schema and server tests plus the dictionary test pass; the list query ran against the real table. Not clicked through in a browser.
+
 ## 2026-12-16 — 33.1 Website onboarding v2: shared matching copy
 
 - `src/shared/matching/` gains `fit.ts` (+ test) and the `RouteFit` type, copied byte-identical from meetta-v3 (33.1 moved the app's route-fit rule there); the sync test now checks meetta-v3 and meetta-landing and skips a missing sibling. No admin behavior change.

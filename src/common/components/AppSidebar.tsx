@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import {
+  BadgeCheck,
   Building2,
   CalendarCheck,
   CalendarRange,
@@ -73,6 +74,7 @@ const groups = [
       { key: "routes", href: "/routes", icon: Route },
       { key: "universities", href: "/universities", icon: Landmark },
       { key: "departments", href: "/departments", icon: Shapes },
+      { key: "visas", href: "/visas", icon: BadgeCheck },
       { key: "employers", href: "/employers", icon: Building2 },
     ],
   },
