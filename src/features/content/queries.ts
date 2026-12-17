@@ -45,9 +45,11 @@ const retry = (count: number, error: Error) =>
   ) && count < 3;
 
 // The list refreshes on load and on every window focus ("always": staleTime Infinity would otherwise never refetch).
+// refetchOnMount true: a write invalidates the list while the editor is open (inactive, so not refetched then); coming
+// back must refetch it. Only an invalidated query is stale, so nothing else refetches on mount.
 const live = {
   staleTime: Infinity,
-  refetchOnMount: false,
+  refetchOnMount: true,
   refetchOnWindowFocus: "always",
   refetchOnReconnect: false,
   retry,

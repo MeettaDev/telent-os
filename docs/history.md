@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Content list refreshes after a write (admin, small fix)
+
+- User's report: a new or changed content item did not show in the Content list until later. Cause: every write invalidates the list, but the list is not mounted while the editor is open, so TanStack only marks it stale (`refetchType: 'active'`), and `refetchOnMount: false` then never refetched it on the way back. Fix: `refetchOnMount: true` in `src/features/content/queries.ts` (as in Students; with `staleTime: Infinity` only an invalidated query refetches on mount).
+- Checked on the shared admin: created draft 308, went back by the in-app link (list showed it at once, All 1→2), deleted it (list back to 1); content rows, events and route links back to their counts. Clean-copy typecheck, lint, tests and build pass.
+- Open: Employers, Announcements, Departments, Universities, Inbox and TOPIK calendar lists use the same `refetchOnMount: false` and may show the same lag.
+
 ## 2026-12-17 — Cover required for videos whose link gives no thumbnail
 
 - `publishProblems` (shared by the editor and the server) now asks for a cover image on a video or short whose link isn't YouTube (Facebook, TikTok, short links, unparseable links): `coverRequiredForLink`, "Add a cover image to publish. This link gives no thumbnail of its own." (en, my). YouTube videos may still publish without one, because the website shows the YouTube thumbnail (meetta-landing `e4ec46d`). Posts still need a cover. Uses the existing `videoEmbedSrc` YouTube rules, so both repos agree on what counts as YouTube. Code-only (the SQL CHECK is unchanged and looser); an already published video with such a link is asked for a cover on its next save. Tests: `publish-rules.test.ts` (link cases, both kinds); `npm test` 2306 pass, 0 fail; tsc and eslint clean. The Burmese line is a draft for the native read.
