@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — TikTok preview uses TikTok's Embed Player again (admin, small fix)
+
+- Per TikTok's Embed Player docs (developers.tiktok.com/docs/en/embed-player, user's pointer): TikTok links embed `tiktok.com/player/v1/<id>?rel=0` again (replaces `3c1bce0`'s Open-on-TikTok note; `isTikTokVideo` and the two `content.fields` strings removed). The docs say TikTok limits embeds per domain; the 429 `rate_limited` (code 2009) seen on localhost is that limit, and a limited player shows TikTok's own "Watch this video on TikTok / Watch now" card (seen in the editor here), so no fallback of our own. The limited player sends no `onPlayerError` message (checked).
+- Checks: clean-copy typecheck, lint, tests, build. Playback itself not seen: only localhost was available, and it is limited.
+
 ## 2026-12-17 — TikTok videos open on TikTok (admin, small fix)
 
 - User's call after the 429 finding (`8f96553`): TikTok's embed player refused this network for every video while TikTok's own page played, so TikTok links no longer embed anywhere. The editor shows "TikTok videos open on TikTok…" with an **Open on TikTok** link instead of a player and asks staff to upload a cover (`isTikTokVideo` in `video-embed.ts`, two new `content.fields` strings in en and my). The website change is in meetta-landing the same day.

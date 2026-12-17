@@ -3,7 +3,7 @@
 import { useWatch } from "react-hook-form";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
-import { isTikTokVideo, videoEmbedSrc } from "../../video-embed";
+import { videoEmbedSrc } from "../../video-embed";
 import type { SectionProps } from "./types";
 
 /** The player for the pasted video link, as the website will show it; a note when the host can't be embedded. */
@@ -12,15 +12,6 @@ export function VideoLinkPreview({ control }: Pick<SectionProps, "control">) {
   const f = dictionary.content.fields;
   const [link, kind] = useWatch({ control, name: ["videoUrl", "kind"] });
   if (!link || !/^https:\/\/\S+\.\S+\/\S/.test(link.trim())) return null;
-  if (isTikTokVideo(link))
-    return (
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        {f.videoTikTok}{" "}
-        <a href={link.trim()} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">
-          {f.videoOpenTikTok}
-        </a>
-      </p>
-    );
   const src = videoEmbedSrc(link);
   if (!src) return <p className="text-xs leading-relaxed text-muted-foreground">{f.videoNoPreview}</p>;
   return (

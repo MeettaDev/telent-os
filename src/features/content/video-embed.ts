@@ -15,17 +15,6 @@ function youtubeId(url: URL, host: string): string | null {
   return id !== null && YT_ID.test(id) ? id : null;
 }
 
-/** A TikTok video's own address (the website opens it on TikTok instead of embedding it). */
-export function isTikTokVideo(link: string | null | undefined): boolean {
-  try {
-    const url = new URL((link ?? "").trim());
-    const host = url.hostname.replace(/^www\./, "").replace(/^m\./, "");
-    return url.protocol === "https:" && (host === "tiktok.com" || host === "vm.tiktok.com" || host === "vt.tiktok.com");
-  } catch {
-    return false;
-  }
-}
-
 export function videoEmbedSrc(link: string | null | undefined): string | null {
   if (!link) return null;
   let url: URL;
@@ -43,8 +32,13 @@ export function videoEmbedSrc(link: string | null | undefined): string | null {
     const href = encodeURIComponent(`https://www.facebook.com${url.pathname}${url.search}`);
     return `https://www.facebook.com/plugins/video.php?href=${href}&show_text=false`;
   }
-  // TikTok: no embed. Its player refuses some networks (429 from the dev machine in Yangon, 2026-12-17), so the website
-  // shows the cover and opens TikTok instead (user's call, 2026-12-17).
+  if (host === "tiktok.com") {
+    // TikTok's Embed Player (developers.tiktok.com/docs/en/embed-player). rel=0: related videos from the same account.
+    // TikTok limits embeds per domain; a limited player shows its own "Watch on TikTok" card, so no fallback here.
+    const match = /^\/@[^/]+\/video\/(\d{5,25})\/?$/.exec(url.pathname);
+    return match ? `https://www.tiktok.com/player/v1/${match[1]}?rel=0` : null;
+  }
+  // vm.tiktok.com, vt.tiktok.com, fb.watch and anything else: no embed.
   // vm.tiktok.com, vt.tiktok.com, fb.watch and anything else: no embed.
   return null;
 }
