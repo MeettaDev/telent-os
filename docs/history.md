@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Iconly stage icons (admin)
+
+- Staff stage icons are Iconly light drawings, the same paths the app draws (`stage-icons.tsx`, made from meetta-v3 `assets/icons/journey/stage-*.svg`). The Add/Edit stage picker offers twelve (user's pick): Chat, Document, Form, Work, Home, Calendar, Heart, Wallet, Photo, Location, People, Ticket. Built-in Consultation and Documents now show the app's Iconly Chat and Document; Application, Visa, Arrival and Study keep their look-alikes (user's call: free Iconly has no match).
+- `STAGE_ICONS` (shared, byte copy with meetta-v3) gains `chat`, `edit-square`, `wallet`, `image`, `location`, `two-users`; every old key stays valid (`plane` draws Ticket; `book-open` Bookmark and `graduation-cap` Star are no longer offered). No SQL; the live "Test" stage's `heart-handshake` now draws Iconly Heart. Icon labels in both dictionaries.
+- Checks on a clean copy: typecheck, lint, tests 2241 pass, `npm run build` passes. Seen signed in on my own server: stage list and picker in English/light and Myanmar/dark. No data changed.
+
 ## 2026-12-17 — 36.3 Staff upload on per-paper steps (admin)
 
 - Staff upload one paper at a time on the four Legalized stages and Visa papers: `uploadPaperForStudent` (`paper-uploads.ts`, `paper-upload-actions.ts`) writes an approved staff attempt with front/back sides for slot papers, the Visa bank issue date (one shared helper with Approve), and the step status through the shared stage and Visa rules. A Checking paper, a reused paper, a waiting Visa send or a locked step is refused; a staff upload never replaces a student send. Staging uses its own predicate `staffPaperUploadStep`; 36.1 `uploadForStudent` still answers `NOT_FOUND` for these steps.

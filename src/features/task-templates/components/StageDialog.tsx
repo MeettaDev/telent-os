@@ -13,9 +13,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
-import { stageIcons } from "./stage-icons";
+import { pickableStageIcons, stageIcons } from "./stage-icons";
 import {
-  STAGE_ICONS,
   TEXT_LIMITS,
   titleSchema,
   type StageIcon,
@@ -46,7 +45,7 @@ export function StageDialog({
   const pending = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const [title, setTitle] = useState(initial?.title ?? { en: "", mm: "" });
-  const [icon, setIcon] = useState<StageIcon>(initial?.icon ?? STAGE_ICONS[0]);
+  const [icon, setIcon] = useState<StageIcon>(initial?.icon ?? pickableStageIcons[0]);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
@@ -118,7 +117,7 @@ export function StageDialog({
           <fieldset className="space-y-2" disabled={isPending}>
             <legend className="text-sm font-semibold">{t.icon}</legend>
             <div role="radiogroup" className="flex flex-wrap gap-2">
-              {STAGE_ICONS.map((name) => {
+              {pickableStageIcons.map((name) => {
                 const Icon = stageIcons[name];
                 return (
                   <label

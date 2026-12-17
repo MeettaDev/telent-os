@@ -1708,14 +1708,20 @@
       "deletePending": "ဖျက်နေသည်…",
       "deleted": "အဆင့်ကို မူကြမ်းမှ ဖျက်ပြီးပြီ။",
       "icons": {
-        "book-open": "စာအုပ်",
-        "briefcase": "ခရီးဆောင်အိတ်",
-        "graduation-cap": "ဘွဲ့ဦးထုပ်",
-        "plane": "လေယာဉ်ပျံ",
-        "house": "အိမ်",
+        "chat": "စကားပြော",
         "file-text": "စာရွက်စာတမ်း",
+        "edit-square": "ဖောင်",
+        "briefcase": "အလုပ်",
+        "house": "အိမ်",
         "calendar": "ပြက္ခဒိန်",
-        "heart-handshake": "လက်ဆွဲနှုတ်ဆက်"
+        "heart-handshake": "နှလုံး",
+        "wallet": "ပိုက်ဆံအိတ်",
+        "image": "ဓာတ်ပုံ",
+        "location": "တည်နေရာ",
+        "two-users": "လူများ",
+        "plane": "လက်မှတ်",
+        "book-open": "စာညှပ်",
+        "graduation-cap": "ကြယ်"
       },
       "errors": {
         "required": "လိုအပ်သည်။",

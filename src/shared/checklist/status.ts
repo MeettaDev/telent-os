@@ -15,8 +15,8 @@ export type WorkflowStatus = 'locked' | 'current' | 'submitted' | 'changes_reque
 // 35.5: a stage key is a built-in or a staff stage "stage-<slug>"; a checklist's order is its
 // `stages` snapshot (NULL = JOURNEY_STAGES). Spec: telent-os docs/features/35-template-stages.md 35.5.
 
-/** The icons a staff stage can show (lucide names; the admin's STAGE_ICONS). */
-export const STAGE_ICONS = ['book-open', 'briefcase', 'graduation-cap', 'plane', 'house', 'file-text', 'calendar', 'heart-handshake'] as const;
+/** The icons a staff stage can show, drawn with Iconly in both apps (stage-icons.tsx / journey-stage-icon.tsx). The last two are no longer offered but stay valid for stored stages. */
+export const STAGE_ICONS = ['chat', 'file-text', 'edit-square', 'briefcase', 'house', 'calendar', 'heart-handshake', 'wallet', 'image', 'location', 'two-users', 'plane', 'book-open', 'graduation-cap'] as const;
 export type StageIcon = (typeof STAGE_ICONS)[number];
 /** One entry of a checklist's stage list: a built-in has title and icon null (the app names it). */
 export type StageInfo = { key: string; title: { en: string; mm: string } | null; icon: StageIcon | null };

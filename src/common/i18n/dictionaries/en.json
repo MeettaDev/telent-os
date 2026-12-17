@@ -1708,14 +1708,20 @@
       "deletePending": "Deleting\u2026",
       "deleted": "Stage deleted from the draft.",
       "icons": {
-        "book-open": "Book",
-        "briefcase": "Briefcase",
-        "graduation-cap": "Graduation cap",
-        "plane": "Plane",
-        "house": "House",
+        "chat": "Chat",
         "file-text": "Document",
+        "edit-square": "Form",
+        "briefcase": "Work",
+        "house": "Home",
         "calendar": "Calendar",
-        "heart-handshake": "Handshake"
+        "heart-handshake": "Heart",
+        "wallet": "Wallet",
+        "image": "Photo",
+        "location": "Location",
+        "two-users": "People",
+        "plane": "Ticket",
+        "book-open": "Bookmark",
+        "graduation-cap": "Star"
       },
       "errors": {
         "required": "Required.",
