@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { yangonToday } from '../checklist/status';
-import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, SHARED_KINDS, STAFF_CONFIRM_STEPS, STAFF_KINDS, STUDENT_KINDS, isSharedKind, isStaffKind, isStudentKind, itemRecordAllowed, parseRecord } from './record-kinds';
+import { KIND_STEPS, OUTCOME_KINDS, PROGRAM_SCOPED_TASKS, SHARED_KINDS, STAFF_CONFIRM_STEPS, STAFF_KINDS, STAFF_STEP_CONFIRM, STUDENT_KINDS, isSharedKind, isStaffKind, isStudentKind, itemRecordAllowed, parseRecord } from './record-kinds';
 import { PROTECTED_KEYS, isProtectedKey } from './protected-keys';
 
 const ok = (kind: string, outcome: string | null, details: unknown) =>
@@ -24,9 +24,9 @@ test('the writer split matches the SQL step_records_writer lists', () => {
   assert.equal(isStudentKind('progress'), false);
 });
 
-test('shared kinds (09.4, 28.2): student kinds staff may also write, never staff kinds', () => {
+test('shared kinds (09.4, 28.2, 36.4): student kinds staff may also write, never staff kinds', () => {
   assert.deepEqual([...SHARED_KINDS].sort(), [
-    'arrival_itinerary', 'step_confirmed', 'topik_certificate_held', 'topik_registration', 'topik_retake', 'topik_score', 'topik_study', 'topik_test',
+    'arrival_itinerary', 'step_confirmed', 'tb_hospital', 'topik_certificate_held', 'topik_registration', 'topik_retake', 'topik_score', 'topik_study', 'topik_test',
   ]);
   for (const kind of SHARED_KINDS) {
     assert.equal(isStudentKind(kind), true, kind);
@@ -36,13 +36,16 @@ test('shared kinds (09.4, 28.2): student kinds staff may also write, never staff
   assert.equal(isSharedKind('topik_retake'), true);
   assert.equal(isSharedKind('topik_certificate_held'), true);
   assert.equal(isSharedKind('step_confirmed'), true);
-  assert.equal(isSharedKind('tb_hospital'), false);
+  assert.equal(isSharedKind('tb_hospital'), true);
+  assert.deepEqual(KIND_STEPS.tb_hospital, ['tb-test']);
   assert.equal(isSharedKind('visa_result'), false);
 });
 
-test('staff confirm only Bank balance Plan and Hold (28.2, SQL step_records_writer)', () => {
+test('staff confirm Bank Plan and Hold (28.2) and Visa papers, Before flight, Confirm arrival (36.4; SQL step_records_writer)', () => {
   assert.deepEqual([...STAFF_CONFIRM_STEPS], ['bank-balance:plan', 'bank-balance:hold']);
-  for (const key of STAFF_CONFIRM_STEPS) assert.equal(KIND_STEPS.step_confirmed.includes(key), true, key);
+  assert.deepEqual([...STAFF_STEP_CONFIRM], ['visa-papers', 'before-flight', 'confirm-arrival']);
+  // Together they are every step_confirmed step: no student-only confirm step is left over.
+  assert.deepEqual([...STAFF_CONFIRM_STEPS, ...STAFF_STEP_CONFIRM].sort(), [...KIND_STEPS.step_confirmed].sort());
 });
 
 test('a staff registration has no slip; details stay strict (no writer or name keys)', () => {
@@ -192,7 +195,7 @@ test('item_done (35.4): done with doneOn not after Yangon today; undone with not
 });
 
 test('item records sit only on staff-added steps of the matching kind (SQL step_records_writer)', () => {
-  const step = (key: string, kind: string) => ({ key, kind });
+  const step = (key: string, kind: string, actor = 'student', completion = 'manual') => ({ key, kind, actor, completion });
   assert.equal(itemRecordAllowed('item_appointment', null, step('uat35-seed-appointment', 'appointment')), true);
   assert.equal(itemRecordAllowed('item_appointment', null, step('uat35-seed-milestone', 'external_milestone')), false);
   assert.equal(itemRecordAllowed('item_appointment', null, step('visa-number', 'appointment')), false);
@@ -200,7 +203,13 @@ test('item records sit only on staff-added steps of the matching kind (SQL step_
   assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-milestone', 'external_milestone')), true);
   assert.equal(itemRecordAllowed('item_done', 'undone', step('uat35-seed-milestone', 'external_milestone')), true);
   assert.equal(itemRecordAllowed('item_done', 'undone', step('uat35-seed-confirmation', 'confirmation')), true);
-  assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-confirmation', 'confirmation')), false);
+  // 36.4: staff Mark done on a confirmation step the student completes by hand; not on a staff or auto one.
+  assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-confirmation', 'confirmation')), true);
+  assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-confirmation', 'confirmation', 'meetta')), false);
+  assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-confirmation', 'confirmation', 'student', 'review')), false);
+  assert.equal(itemRecordAllowed('item_done', 'undone', step('uat35-seed-confirmation', 'confirmation', 'meetta')), true);
+  assert.equal(itemRecordAllowed('item_done', 'reopened', step('uat35-seed-confirmation', 'confirmation')), false);
+  assert.equal(itemRecordAllowed('item_done', 'done', step('before-flight', 'confirmation')), false);
   assert.equal(itemRecordAllowed('item_done', 'done', step('uat35-seed-upload', 'upload')), false);
   assert.equal(itemRecordAllowed('item_done', 'undone', step('uat35-seed-information', 'information')), false);
   assert.equal(itemRecordAllowed('item_done', 'done', step('school-interview', 'appointment')), false);

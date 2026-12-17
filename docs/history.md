@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — 36.4 Staff confirms and choices (admin)
+
+- Staff finish Visa papers (all required papers approved), Confirm before flight, Confirm arrival, choose the student's TB hospital and Mark done on a staff-added confirmation step: three actions in `confirm-actions.ts` (`confirmForStudent`, `chooseHospitalForStudent`, `markItemDoneForStudent`), logic in `confirm-for-student.ts` (journey lock, replay, STALE before the status gate, explicit status gates, hospital must be in the step's accepted list, same hospital writes nothing). The student gets a `staff_confirmed` notification (and push) with only `{taskId, stepId, title}`; the generic `recordStepOutcome` still refuses these kinds (the `staffConfirm` flag lifts only `step_confirmed` and `tb_hospital`).
+- New staff-only read fields: `latestRecordId` on Visa papers, TB, Before flight and Confirm arrival, `acceptedHospitals`, `openAttempt`, `requiredApproved`, checklist `confirmable`. Screens: Confirm dialog (Alert warning on Confirm arrival), Choose hospital dialog, pills on the Visa and Arrival cards, "Mark done for student" in the ⋯ menu of a staff-added row.
+- Checks: typecheck, lint, tests 2268 pass; rolled-back DB tests 9/9, counts identical before and after (step_records, notifications, submissions, task_steps, journeys). Security: nothing blocking; its two notes fixed (replay push looked up after the commit, `staffConfirm` narrowed with a test). Edge-cases: nothing blocking; fixed the frozen Mark done target, hospital INVALID as a conflict, doc drift. Screens read-only on UAT Student 2 (page loads at 1280 and 375); the new pills, dialogs, Myanmar and dark mode wait for the area UAT. Open: a test where the student's write commits while staff waits on the lock (the timeout path is tested).
+- Next: 36.5 (bookings and plan).
+
 ## 2026-12-17 — Iconly stage icons (admin)
 
 - Staff stage icons are Iconly light drawings, the same paths the app draws (`stage-icons.tsx`, made from meetta-v3 `assets/icons/journey/stage-*.svg`). The Add/Edit stage picker offers twelve (user's pick): Chat, Document, Form, Work, Home, Calendar, Heart, Wallet, Photo, Location, People, Ticket. Built-in Consultation and Documents now show the app's Iconly Chat and Document; Application, Visa, Arrival and Study keep their look-alikes (user's call: free Iconly has no match).

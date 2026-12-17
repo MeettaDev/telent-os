@@ -21,10 +21,10 @@ function make(over: Partial<VisaCase["steps"]> = {}, top: Partial<VisaCase> = {}
     paperOptions: [],
     steps: {
       visaNumber: { stepId: "s1", status: "current", appointment: null },
-      tbTest: { stepId: "s2", status: "locked", hospitalId: null, documentId: "tb-test", latestAttempt: null },
+      tbTest: { stepId: "s2", status: "locked", hospitalId: null, documentId: "tb-test", latestAttempt: null, latestRecordId: null, acceptedHospitals: ["nine-star", "bawga"], openAttempt: false },
       visaPapers: {
         stepId: "s3", status: "locked", documentId: "visa-papers",
-        counts: { approved: 0, total: 3, reused: 0 }, openAttempt: false, flagged: false, latestAttempt: null, bankIssuedOn: null,
+        counts: { approved: 0, total: 3, reused: 0 }, openAttempt: false, flagged: false, latestAttempt: null, bankIssuedOn: null, latestRecordId: null, requiredApproved: false,
       },
       embassySubmit: {
         stepId: "s4", status: "locked", documentId: "embassy-receipt", hasAttempt: false, handedInAt: null, latestAttempt: null, send: null,
@@ -60,7 +60,7 @@ test("embassy details: Change until the student hands in", () => {
 
 test("TB: Open review while submitted or sent back, View when done", () => {
   const tb = (status: "current" | "submitted" | "changes_requested" | "completed", a: ReturnType<typeof attempt> | null) =>
-    make({ tbTest: { stepId: "s2", status, hospitalId: "nine-star", documentId: "tb-test", latestAttempt: a } });
+    make({ tbTest: { stepId: "s2", status, hospitalId: "nine-star", documentId: "tb-test", latestAttempt: a, latestRecordId: null, acceptedHospitals: ["nine-star"], openAttempt: a?.status === "submitted" } });
   assert.deepEqual(row(visaRows(tb("submitted", attempt("submitted")), 7), "tb")?.action, { kind: "openReview", href: "/students/7/review/tb-test" });
   assert.equal(row(visaRows(tb("changes_requested", attempt("changes_requested", 2)), 7), "tb")?.badge, "fixNeeded");
   assert.equal(row(visaRows(tb("changes_requested", attempt("changes_requested", 2)), 7), "tb")?.action?.kind, "openReview");
@@ -76,7 +76,7 @@ test("Visa papers: Open review when open or flagged, View when done, counts as s
       visaPapers: {
         stepId: "s3", status: "current", documentId: "visa-papers",
         counts: { approved: 2, total: 5, reused: 1 }, openAttempt: false, flagged: false, latestAttempt: null, ...over,
-        bankIssuedOn: over.bankIssuedOn ?? null,
+        bankIssuedOn: over.bankIssuedOn ?? null, latestRecordId: null, requiredApproved: false,
       },
     });
   assert.equal(row(visaRows(papers({ openAttempt: true, status: "submitted" }), 7), "papers")?.action?.kind, "openReview");
@@ -133,7 +133,7 @@ test("bank warning: only when papers are completed, a bank date is known and it 
     make({
       visaPapers: {
         stepId: "s3", status, documentId: "visa-papers",
-        counts: { approved: 3, total: 3, reused: 0 }, openAttempt: false, flagged: false, latestAttempt: null, bankIssuedOn,
+        counts: { approved: 3, total: 3, reused: 0 }, openAttempt: false, flagged: false, latestAttempt: null, bankIssuedOn, latestRecordId: null, requiredApproved: true,
       },
     });
   // Window for 2026-12-20 is 2026-11-20 to 2026-12-20.
@@ -167,4 +167,34 @@ test("36.2: the hand-in row offers Send for student only while the server gives 
   const open = make({ embassySubmit: { stepId: "s4", status: "current", documentId: "embassy-receipt", hasAttempt: false, handedInAt: null, latestAttempt: null, send } });
   assert.deepEqual(row(visaRows(open, 7), "handIn")?.action, { kind: "sendForStudent" });
   assert.equal(row(visaRows(make(), 7), "handIn")?.action, null);
+});
+
+test("36.4: Choose hospital shows on an open TB step with no waiting attempt, beside the review link", () => {
+  const tb = (status: "locked" | "current" | "submitted" | "changes_requested" | "completed", openAttempt: boolean) =>
+    make({
+      tbTest: { stepId: "s2", status, hospitalId: null, documentId: "tb-test", latestAttempt: null, latestRecordId: null, acceptedHospitals: ["bawga"], openAttempt },
+    });
+  assert.deepEqual(row(visaRows(tb("current", false), 7), "tb")?.confirm, { kind: "chooseHospital" });
+  assert.equal(row(visaRows(tb("current", false), 7), "tb")?.action?.kind, "openReview");
+  assert.deepEqual(row(visaRows(tb("changes_requested", false), 7), "tb")?.confirm, { kind: "chooseHospital" });
+  for (const hidden of [tb("current", true), tb("submitted", true), tb("locked", false), tb("completed", false)])
+    assert.equal(row(visaRows(hidden, 7), "tb")?.confirm, null);
+});
+
+test("36.4: Finish papers shows on an open papers step with no waiting attempt; disabled until required papers are approved", () => {
+  const papers = (status: "locked" | "current" | "submitted" | "changes_requested" | "completed", openAttempt: boolean, requiredApproved: boolean) =>
+    make({
+      visaPapers: {
+        stepId: "s3", status, documentId: "visa-papers", counts: { approved: 2, total: 5, reused: 0 },
+        openAttempt, flagged: false, latestAttempt: null, bankIssuedOn: null, latestRecordId: "r1", requiredApproved,
+      },
+    });
+  assert.deepEqual(row(visaRows(papers("current", false, true), 7), "papers")?.confirm, { kind: "finishPapers", disabled: false });
+  assert.deepEqual(row(visaRows(papers("changes_requested", false, false), 7), "papers")?.confirm, { kind: "finishPapers", disabled: true });
+  for (const hidden of [papers("current", true, true), papers("submitted", true, true), papers("locked", false, false), papers("completed", false, true)])
+    assert.equal(row(visaRows(hidden, 7), "papers")?.confirm, null);
+});
+
+test("36.4: no other row gets a confirm pill", () => {
+  for (const r of visaRows(make(), 7).filter((r) => r.key !== "tb" && r.key !== "papers")) assert.equal(r.confirm, null);
 });

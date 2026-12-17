@@ -226,7 +226,7 @@ test("checklist: content is mapped by name; the snapshot and extra keys never le
     "completedAt", "content", "dueAt", "id", "latestAttempt", "skip", "stage", "status", "steps", "taskKey",
   ]);
   assert.deepEqual(Object.keys(raw.checklist.tasks[1].steps[0]).sort(), [
-    "actor", "completedAt", "content", "dueAt", "id", "item", "kind", "opensOn", "papers", "status", "stepKey", "steps",
+    "actor", "completedAt", "confirmable", "content", "dueAt", "id", "item", "kind", "opensOn", "papers", "status", "stepKey", "steps",
     "uploadable",
   ]);
   assert.deepEqual(Object.keys(raw.checklist).sort(), [
@@ -578,4 +578,31 @@ test("36.1 (edge-cases N-a): uploadable is staffUploadStep: a review upload yes,
     ["passport-copy:upload", true],
     ["uat36-old", false],
   ]);
+});
+
+test("36.4: confirmable only on a staff-added student confirmation step completed by hand, never on the previous checklist", async () => {
+  tree = {
+    ...sampleTree,
+    tasks: [{ ...sampleTree.tasks[1], id: "t-items", task_key: "uat36-t" }],
+    steps: [
+      step({ id: "s-conf", task_id: "t-items", step_key: "uat36-confirm", kind: "confirmation", completion: "manual", status: "current" }),
+      step({ id: "s-staff", task_id: "t-items", step_key: "uat36-staff", kind: "confirmation", actor: "meetta", completion: "manual", status: "current" }),
+      step({ id: "s-auto", task_id: "t-items", step_key: "uat36-auto", kind: "confirmation", completion: "review", status: "current" }),
+      step({ id: "s-appt", task_id: "t-items", step_key: "uat36-appt", kind: "appointment", completion: "manual", status: "current" }),
+      step({ id: "s-before", task_id: "t-items", step_key: "before-flight", kind: "confirmation", completion: "manual", status: "current" }),
+    ],
+    papers: [],
+    attempts: [],
+  };
+  const steps = (await body(await get())).checklist?.tasks[0]?.steps ?? [];
+  assert.deepEqual(steps.map((s) => [s.stepKey, s.confirmable]), [
+    ["uat36-confirm", true],
+    ["uat36-staff", false],
+    ["uat36-auto", false],
+    ["uat36-appt", false],
+    ["before-flight", false],
+  ]);
+  header = { ...activeHeader, has_previous: true, checklist_id: "c-1", is_previous: true, plan_version: 1 };
+  const previous = (await body(await get("21", "http://x/api/students/21/checklist?view=previous"))).checklist?.tasks[0]?.steps ?? [];
+  assert.equal(previous[0]?.confirmable, false);
 });

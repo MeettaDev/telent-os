@@ -42,11 +42,15 @@ export type ArrivalRowOptions = {
   /** 36.2: the "Send for student" pill's text, and what it opens (the ticket, dorm or ARC row). */
   sendLabel: string;
   openSend: (row: SendRow, element: HTMLElement) => void;
+  /** 36.4: the "Confirm for student" pill's text, and what it opens (the Before flight or Confirm arrival row). */
+  confirmLabel: string;
+  openConfirm: (row: ConfirmRow, element: HTMLElement) => void;
 };
 
 export type SendRow = "ticket" | "dorm" | "arc";
+export type ConfirmRow = "beforeFlight" | "arrived";
 
-export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend }: ArrivalRowOptions): ArrivalRowView[] {
+export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend, confirmLabel, openConfirm }: ArrivalRowOptions): ArrivalRowView[] {
   const { bookFlight, beforeFlight, confirmArrival, schoolCheckIn, alienRegistration } = c.steps;
   const tag = "en-GB";
   const arrived = confirmArrival?.status === "completed" ? confirmArrival.completedAt : null;
@@ -63,6 +67,11 @@ export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend }
   });
   const badge = (key: Badge) => ({ label: t.badge[key], variant: variant[key] });
   const status = (step: { status: WorkflowStatus } | null) => badge(step ? badgeOf[step.status] : "locked");
+
+  const confirmPill = (key: ConfirmRow, title: string, step: { status: WorkflowStatus }) =>
+    step.status === "current"
+      ? { label: confirmLabel, ariaLabel: label(confirmLabel, title), onClick: (element: HTMLElement) => openConfirm(key, element) }
+      : null;
 
   const rows: ArrivalRowView[] = [];
   const upload = (
@@ -111,7 +120,7 @@ export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend }
       title: t.rows.beforeFlight,
       detail: beforeFlight.completedAt ? fill(t.detail.done, { date: day(beforeFlight.completedAt) }) : t.detail.waiting,
       badge: status(beforeFlight),
-      action: null,
+      action: confirmPill("beforeFlight", t.rows.beforeFlight, beforeFlight),
     });
   if (confirmArrival) {
     const time = arrived
@@ -122,7 +131,7 @@ export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend }
       title: t.rows.arrived,
       detail: arrived && time ? fill(t.detail.arrived, { date: day(arrived), time }) : t.detail.waiting,
       badge: status(confirmArrival),
-      action: null,
+      action: confirmPill("arrived", t.rows.arrived, confirmArrival),
     });
   }
   if (schoolCheckIn) {

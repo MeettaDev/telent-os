@@ -19,6 +19,7 @@ import type { AttemptSummary } from "./visa-case";
 const sql = Prisma.sql;
 const ARRIVAL_TASK = "arrival";
 type UploadKey = "book-flight" | "school-check-in" | "alien-registration";
+type ConfirmKey = "before-flight" | "confirm-arrival";
 
 type StepFact = {
   id: string; key: string; status: WorkflowStatus; completedAt: string | null;
@@ -35,6 +36,8 @@ export type ArrivalCaseFacts = {
   itinerary: RecordRow | null;
   /** staff_note of the latest staff-written arrival_itinerary row. */
   staffNote: string | null;
+  /** 36.4: the latest step_confirmed per confirm step (absent: none read). */
+  confirmed?: Record<ConfirmKey, RecordRow | null>;
 };
 
 export type ArrivalCaseReader = {
@@ -55,8 +58,9 @@ export type ArrivalCase = {
   taskStatus: WorkflowStatus;
   steps: {
     bookFlight: Upload<"arrival-ticket"> | null;
-    beforeFlight: Base | null;
-    confirmArrival: Base | null;
+    /** 36.4: latestRecordId is the latest step_confirmed id (Confirm for student's expectedLatestId); null: none. */
+    beforeFlight: (Base & { latestRecordId: string | null }) | null;
+    confirmArrival: (Base & { latestRecordId: string | null }) | null;
     schoolCheckIn: Upload<"arrival-contract"> | null;
     alienRegistration: Upload<"arrival-arc"> | null;
   };
@@ -99,14 +103,18 @@ export function buildArrivalCase(f: ArrivalCaseFacts): ArrivalCase | null {
     if (!parsed.success) throw new ArrivalCaseError("arrival_itinerary");
     itinerary = { id: f.itinerary.id, details: parsed.data.details, recordedAt: f.itinerary.recordedAt, staffNote: f.staffNote };
   }
-  const confirmArrival = step("confirm-arrival");
+  const confirmStep = (key: ConfirmKey) => {
+    const s = step(key);
+    return s && { ...s, latestRecordId: f.confirmed?.[key]?.id ?? null };
+  };
+  const confirmArrival = confirmStep("confirm-arrival");
   const arrivedAt = confirmArrival?.status === "completed" ? confirmArrival.completedAt : null;
   return {
     taskId: f.task.id,
     taskStatus: f.task.status,
     steps: {
       bookFlight: upload("book-flight", "arrival-ticket"),
-      beforeFlight: step("before-flight"),
+      beforeFlight: confirmStep("before-flight"),
       confirmArrival,
       schoolCheckIn: upload("school-check-in", "arrival-contract"),
       alienRegistration: upload("alien-registration", "arrival-arc"),
@@ -188,6 +196,10 @@ export function sqlArrivalCaseReader(run: RunSql): ArrivalCaseReader {
           },
           itinerary: await latestRecord(run, journeyId, "book-flight", "arrival_itinerary"),
           staffNote: note ? z.object({ staffNote: z.string().nullable() }).parse(note).staffNote : null,
+          confirmed: {
+            "before-flight": await latestRecord(run, journeyId, "before-flight", "step_confirmed"),
+            "confirm-arrival": await latestRecord(run, journeyId, "confirm-arrival", "step_confirmed"),
+          },
         },
       };
     },

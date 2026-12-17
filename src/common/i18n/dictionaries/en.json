@@ -4830,6 +4830,47 @@
       "hint": "Optional. Add the student's slip to record it as sent by Meetta."
     }
   },
+  "confirmForStudent": {
+    "finishPapers": "Finish papers for student",
+    "chooseHospital": "Choose hospital for student",
+    "confirm": "Confirm for student",
+    "markDone": "Mark done for student",
+    "papersBlocked": "Papers still to approve",
+    "title": "{action} for {name}",
+    "actions": {
+      "finishPapers": "Finish papers",
+      "chooseHospital": "Choose hospital",
+      "beforeFlight": "Confirm before flight",
+      "arrived": "Confirm arrival",
+      "markDone": "Mark done"
+    },
+    "body": {
+      "finishPapers": "The student's app will show the visa papers as finished by Meetta, and the next step opens.",
+      "chooseHospital": "The student's app will show this hospital as chosen by Meetta. The student can change it until the certificate is sent.",
+      "beforeFlight": "The student's app will show Before flight as confirmed by Meetta.",
+      "arrived": "The student's app will show the arrival as confirmed by Meetta.",
+      "markDone": "The student's app will show {item} as done by Meetta."
+    },
+    "arrivedWarning": "The date you confirm sets the student's ARC deadline and blocks their flight-details edits. A visa result change is refused afterwards.",
+    "notice": "The student gets a notification.",
+    "confirmButton": "Confirm",
+    "saving": "Saving",
+    "cancel": "Cancel",
+    "choose": "Choose",
+    "hospitalsLabel": "Accepted hospitals",
+    "noHospitals": "No accepted hospitals are set for this student's plan.",
+    "toasts": {
+      "done": "Confirmed for the student",
+      "hospital": "Hospital chosen for the student"
+    },
+    "errors": {
+      "conflict": "Someone already did this. The list is refreshed.",
+      "papersMissing": "Every required paper must be approved first.",
+      "invalid": "Check the details and try again.",
+      "unauthorized": "Your session ended. Sign in again.",
+      "failed": "Couldn't save. Try again."
+    }
+  },
   "paperUpload": {
     "button": "Upload for student",
     "title": "Upload {paper} for {name}",

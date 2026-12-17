@@ -12,5 +12,7 @@
   "booking_completed": "Your call is marked as completed",
   "booking_no_show": "Your call was marked as missed",
   "staff_sent": "Meetta sent your {{title}}",
+  "staff_confirmed": "Meetta confirmed your {{title}}",
+  "staff_confirmed_hospital": "Meetta chose your hospital for {{title}}",
   "titleFallback": "Your document"
 }

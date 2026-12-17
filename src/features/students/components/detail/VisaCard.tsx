@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -19,6 +19,8 @@ import { useLocale } from "@/providers/locale-provider";
 import { EmbassyDetailsDialog } from "./EmbassyDetailsDialog";
 import { showsAction } from "./shows-action";
 import { VisaResultDialog } from "./VisaResultDialog";
+import { ChooseHospitalDialog, type HospitalTarget } from "@/features/students/components/long-term/ChooseHospitalDialog";
+import { ConfirmForStudentDialog, type ConfirmTarget } from "@/features/students/components/long-term/ConfirmForStudentDialog";
 import { UploadDialog } from "@/features/students/components/long-term/UploadDialog";
 import { visaRows, type VisaAction, type VisaBadge, type VisaRow } from "./visa-card-rows";
 
@@ -61,7 +63,7 @@ function useVisaCase(studentId: number, enabled: boolean) {
   });
 }
 
-type Open = { kind: "embassy" | "result" | "send"; nonce: number };
+type Open = { kind: "embassy" | "result" | "send" | "papers" | "hospital"; nonce: number };
 
 /** The student page's Visa card (feature doc 11.2): one row per visa step, with its dialogs. */
 export function VisaCard({
@@ -82,6 +84,9 @@ export function VisaCard({
   const studentName = useStudent(stage === "visa" ? studentId : null).data?.name ?? "";
   // 36.2: the hand-in send block at click; the dialog keeps it.
   const [sending, setSending] = useState<SendBlock | null>(null);
+  // 36.4: the confirm's ids and version at click; the dialogs keep them.
+  const [finishing, setFinishing] = useState<ConfirmTarget | null>(null);
+  const [choosing, setChoosing] = useState<HospitalTarget | null>(null);
 
   if (stage !== "visa") return null;
   if (isError)
@@ -120,6 +125,18 @@ export function VisaCard({
   const openDialog = (kind: Open["kind"], element: HTMLElement) => {
     trigger.current = element;
     if (kind === "send") return setSending(visa.steps.embassySubmit?.send ?? null);
+    const { visaPapers, tbTest } = visa.steps;
+    if (kind === "papers")
+      return setFinishing(visaPapers && { kind: "finishPapers", stepId: visaPapers.stepId, expectedLatestId: visaPapers.latestRecordId });
+    if (kind === "hospital")
+      return setChoosing(
+        tbTest && {
+          stepId: tbTest.stepId,
+          accepted: tbTest.acceptedHospitals,
+          current: tbTest.hospitalId,
+          expectedLatestId: tbTest.latestRecordId,
+        },
+      );
     setOpen({ kind, nonce: 0 });
   };
   const close = () => setOpen(null);
@@ -168,6 +185,12 @@ export function VisaCard({
           send={sending}
           onClose={() => setSending(null)}
         />
+      )}
+      {finishing && (
+        <ConfirmForStudentDialog studentId={studentId} studentName={studentName} target={finishing} onClose={() => setFinishing(null)} />
+      )}
+      {choosing && (
+        <ChooseHospitalDialog studentId={studentId} studentName={studentName} target={choosing} onClose={() => setChoosing(null)} />
       )}
       {open?.kind === "embassy" && visaNumber && (
         <EmbassyDetailsDialog
@@ -249,6 +272,7 @@ function VisaRowItem({
   const t = dictionary.studentWorkspace.visa;
   const detail = detailText(row.detail, t, dictionary.studentWorkspace.review.hospitals, locale);
   const title = t.rows[row.key];
+  const actions = [row.action, row.confirm].filter((a): a is VisaAction => a !== null && showsAction(readOnly, a));
 
   return (
     <li
@@ -262,8 +286,12 @@ function VisaRowItem({
       <Badge variant={badgeVariant[row.badge]} className="justify-self-end text-xs @xl:justify-self-start">
         {t.badge[row.badge]}
       </Badge>
-      {row.action && showsAction(readOnly, row.action) ? (
-        <ActionControl action={row.action} title={title} onOpen={onOpen} />
+      {actions.length > 0 ? (
+        <div className="col-span-full flex flex-col gap-2 @xl:col-span-1 @xl:flex-row @xl:items-start @xl:justify-self-end">
+          {actions.map((action) => (
+            <ActionControl key={action.kind} action={action} title={title} onOpen={onOpen} />
+          ))}
+        </div>
       ) : (
         <span aria-hidden="true" className="hidden @xl:block" />
       )}
@@ -282,31 +310,53 @@ function ActionControl({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.visa;
-  const label = action.kind === "sendForStudent" ? dictionary.sendForStudent.button : t.actions[action.kind];
+  const reason = useId();
+  const label =
+    action.kind === "sendForStudent"
+      ? dictionary.sendForStudent.button
+      : action.kind === "finishPapers" || action.kind === "chooseHospital"
+        ? dictionary.confirmForStudent[action.kind]
+        : t.actions[action.kind];
   const accessible = t.actionLabel.replace("{action}", label).replace("{row}", title);
-  // Phone: the action sits last on its own line, full width.
-  const wrap = "col-span-full @xl:col-span-1";
   if ("href" in action)
     return (
       <Link
         href={action.href}
         aria-label={accessible}
-        className={cn(buttonVariants({ variant: "outline" }), actionPill, wrap, "@xl:justify-self-end")}
+        className={cn(buttonVariants({ variant: "outline" }), actionPill)}
       >
         {label}
       </Link>
     );
   const kind =
-    action.kind === "sendForStudent" ? "send" : action.kind === "recordResult" || action.kind === "changeResult" ? "result" : "embassy";
+    action.kind === "sendForStudent"
+      ? "send"
+      : action.kind === "finishPapers"
+        ? "papers"
+        : action.kind === "chooseHospital"
+          ? "hospital"
+          : action.kind === "recordResult" || action.kind === "changeResult"
+            ? "result"
+            : "embassy";
+  const blocked = action.kind === "finishPapers" && action.disabled;
   return (
-    <Button
-      type="button"
-      variant="outline"
-      aria-label={accessible}
-      className={cn(actionPill, wrap, "@xl:justify-self-end")}
-      onClick={(event) => onOpen(kind, event.currentTarget)}
-    >
-      {label}
-    </Button>
+    <div className="flex flex-col items-stretch gap-1 @xl:items-end">
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={accessible}
+        aria-describedby={blocked ? reason : undefined}
+        className={actionPill}
+        disabled={blocked}
+        onClick={(event) => onOpen(kind, event.currentTarget)}
+      >
+        {label}
+      </Button>
+      {blocked && (
+        <span id={reason} className="text-xs text-muted-foreground">
+          {dictionary.confirmForStudent.papersBlocked}
+        </span>
+      )}
+    </div>
   );
 }

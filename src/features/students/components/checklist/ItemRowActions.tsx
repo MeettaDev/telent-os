@@ -9,13 +9,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ConfirmForStudentDialog } from "@/features/students/components/long-term/ConfirmForStudentDialog";
+import { useStudent } from "@/features/students/queries";
 import { staffItemDocumentId } from "@/features/students/review-documents";
 import { localized } from "@/features/task-templates/labels";
 import { useLocale } from "@/providers/locale-provider";
 import type { ChecklistStep } from "../../types/checklist";
 import { MarkDoneDialog, SetAppointmentDialog, UndoDoneDialog } from "./ItemDialogs";
 
-type Action = "appointment" | "done" | "undo";
+type Action = "appointment" | "done" | "doneForStudent" | "undo";
 
 /** What the row menu offers on a staff-added step (the server enforces the same rules). */
 export function itemActions(step: ChecklistStep): Action[] {
@@ -25,6 +27,8 @@ export function itemActions(step: ChecklistStep): Action[] {
   return [
     ...(step.kind === "appointment" && !completed ? (["appointment"] as const) : []),
     ...(timed && !completed ? (["done"] as const) : []),
+    // 36.4: staff mark a student-actor confirmation step done for the student.
+    ...(step.confirmable && step.status === "current" ? (["doneForStudent"] as const) : []),
     ...((timed || step.kind === "confirmation") && completed ? (["undo"] as const) : []),
   ];
 }
@@ -35,6 +39,7 @@ export function ItemRowActions({ step, studentId }: { step: ChecklistStep; stude
   const t = dictionary.students.items;
   const [open, setOpen] = useState<Action>();
   const item = step.item;
+  const studentName = useStudent(studentId).data?.name ?? "";
   const actions = itemActions(step);
   // 36.1 Q7: an open step staff can upload on (`uploadable`, current or changes_requested) opens its review page with no attempt too.
   const reviewable =
@@ -72,6 +77,11 @@ export function ItemRowActions({ step, studentId }: { step: ChecklistStep; stude
           {actions.includes("done") && (
             <DropdownMenuItem onSelect={() => setOpen("done")}>{t.markDone.action}</DropdownMenuItem>
           )}
+          {actions.includes("doneForStudent") && (
+            <DropdownMenuItem onSelect={() => setOpen("doneForStudent")}>
+              {dictionary.confirmForStudent.markDone}
+            </DropdownMenuItem>
+          )}
           {actions.includes("undo") && (
             <DropdownMenuItem onSelect={() => setOpen("undo")}>{t.undo.action}</DropdownMenuItem>
           )}
@@ -79,6 +89,14 @@ export function ItemRowActions({ step, studentId }: { step: ChecklistStep; stude
       </DropdownMenu>
       {open === "appointment" && <SetAppointmentDialog {...dialog} />}
       {open === "done" && <MarkDoneDialog {...dialog} />}
+      {open === "doneForStudent" && (
+        <ConfirmForStudentDialog
+          studentId={studentId}
+          studentName={studentName}
+          target={{ kind: "markDone", stepId: step.id, expectedLatestId: item.latestRecordId, itemTitle: title }}
+          onClose={dialog.onClose}
+        />
+      )}
       {open === "undo" && <UndoDoneDialog {...dialog} />}
     </>
   );

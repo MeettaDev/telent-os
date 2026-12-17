@@ -27,6 +27,7 @@ import {
   SHARED_KINDS,
   STAFF_CONFIRM_STEPS,
   STAFF_KINDS,
+  STAFF_STEP_CONFIRM,
   isSharedKind,
   itemRecordAllowed,
   type SharedKind,
@@ -138,6 +139,9 @@ export type StepOnJourney = {
   status: WorkflowStatus;
   /** On the journey's active checklist. */
   active: boolean;
+  /** 36.4: task_steps.actor and completion (a staff Mark done on a confirmation step checks them). */
+  actor?: string;
+  completion?: string;
 };
 
 export type LockedJourney = JourneyStage & {
@@ -319,12 +323,18 @@ export async function recordInTx(
     fromCompleteBooking = false,
     sharedKind = false,
     today = yangonToday(),
+    staffConfirm = false,
   }: {
     fromCompleteBooking?: boolean;
     /** 09.4 staff TOPIK actions only (fixed kinds). */
     sharedKind?: boolean;
     /** Yangon day for date-dependent effects (a scheduled interview); tests inject it. */
     today?: string;
+    /**
+     * 36.4 confirm-for-student.ts only: step_confirmed on Visa papers, Before flight and Confirm arrival,
+     * tb_hospital on tb-test, item_done done on a staff-added confirmation step.
+     */
+    staffConfirm?: boolean;
   } = {},
 ): Promise<RecordResult> {
   const parsed = recordInputSchema.safeParse(raw);
@@ -335,7 +345,9 @@ export async function recordInTx(
   if (kind === "practice_done" && !fromCompleteBooking) return fail("INVALID");
   // The shared TOPIK kinds are written only by the 09.4 actions (topik-sessions.ts), never generically;
   // GENERIC_SHARED kinds (12.1 flight details) go through recordStepOutcome.
-  if (isSharedKind(kind) && !sharedKind && !isGenericShared(kind)) return fail("INVALID");
+  if (isSharedKind(kind) && !sharedKind && !isGenericShared(kind) && !(staffConfirm && (kind === "step_confirmed" || kind === "tb_hospital"))) return fail("INVALID");
+  // 36.4: tb_hospital only through its own flag (never the TOPIK sharedKind or GENERIC_SHARED).
+  if (kind === "tb_hospital" && !staffConfirm) return fail("INVALID");
 
   const journey = await tx.lockJourneyOfStep(input.stepId, input.studentId, { allowDeactivated: fromCompleteBooking });
   if (!journey) return fail("NOT_FOUND");
@@ -365,9 +377,14 @@ export async function recordInTx(
   // kinds: on a staff-added step of the matching workflow kind. Only the item actions pass them
   // (recordStepOutcome takes actionKinds; every other caller passes its own fixed kinds).
   const item = isItemKind(kind);
-  if (item ? !itemRecordAllowed(kind, outcome, step) : !KIND_STEPS[kind].includes(step.key))
+  const itemStep = { ...step, actor: step.actor ?? "", completion: step.completion ?? "" };
+  if (item ? !itemRecordAllowed(kind, outcome, itemStep) : !KIND_STEPS[kind].includes(step.key))
     return fail("INVALID");
-  if (kind === "step_confirmed" && !(STAFF_CONFIRM_STEPS as readonly string[]).includes(step.key)) return fail("INVALID");
+  // 36.4: Visa papers, Before flight and Confirm arrival only through confirmForStudent.
+  const confirmSteps: readonly string[] = staffConfirm ? [...STAFF_CONFIRM_STEPS, ...STAFF_STEP_CONFIRM] : STAFF_CONFIRM_STEPS;
+  if (kind === "step_confirmed" && !confirmSteps.includes(step.key)) return fail("INVALID");
+  // 36.4: Mark done on a confirmation step only through markItemDoneForStudent (it notifies the student).
+  if (kind === "item_done" && outcome === "done" && step.kind === "confirmation" && !staffConfirm) return fail("INVALID");
   if (!shape.success) return fail("INVALID");
   const { details } = shape.data;
 
@@ -510,6 +527,9 @@ async function effectOf(
       return null;
     // 12.1: flight details only; a staff save never completes book-flight.
     case "arrival_itinerary":
+      return null;
+    // 36.4: the hospital choice changes no status (as the student's choose-hospital).
+    case "tb_hospital":
       return null;
     case "application_result": {
       if (e.outcome === "accepted") return complete();
@@ -701,7 +721,7 @@ export function sqlStepRecordTx(run: RunSql): StepRecordTx {
     async step(journeyId, stepId) {
       const [row] = await run(sql`
         SELECT s.id::text, s.step_key AS key, s.kind::text AS kind, s.task_id::text AS "taskId", t.task_key AS "taskKey",
-          s.status::text AS status,
+          s.status::text AS status, s.actor::text AS actor, s.completion::text AS completion,
           EXISTS (SELECT 1 FROM student_checklist_tasks ct JOIN student_journeys j
             ON j.id = ct.journey_id AND j.active_checklist_id = ct.checklist_id
             WHERE ct.task_id = t.id) AS active
@@ -710,7 +730,7 @@ export function sqlStepRecordTx(run: RunSql): StepRecordTx {
       return row
         ? z.object({
             id: z.string(), key: z.string(), kind: z.string(), taskId: z.string(), taskKey: z.string(),
-            status: statusRow.shape.status, active: z.boolean(),
+            status: statusRow.shape.status, active: z.boolean(), actor: z.string(), completion: z.string(),
           }).parse(row)
         : null;
     },

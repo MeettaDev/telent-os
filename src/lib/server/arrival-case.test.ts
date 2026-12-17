@@ -94,8 +94,8 @@ test("builds the card: steps with dates, attempts for View, itinerary with staff
       taskStatus: "current",
       steps: {
         bookFlight: { stepId: "s-book", status: "completed", completedAt: "2027-02-25T04:10:00.000Z", documentId: "arrival-ticket", latestAttempt: attempt, send: null },
-        beforeFlight: { stepId: "s-before", status: "completed", completedAt: "2027-03-01T16:00:00.000Z" },
-        confirmArrival: { stepId: "s-arr", status: "completed", completedAt: "2027-03-02T14:30:00.000Z" },
+        beforeFlight: { stepId: "s-before", status: "completed", completedAt: "2027-03-01T16:00:00.000Z", latestRecordId: null },
+        confirmArrival: { stepId: "s-arr", status: "completed", completedAt: "2027-03-02T14:30:00.000Z", latestRecordId: null },
         schoolCheckIn: { stepId: "s-school", status: "current", completedAt: null, documentId: "arrival-contract", latestAttempt: null, send: null },
         alienRegistration: { stepId: "s-arc", status: "locked", completedAt: null, documentId: "arrival-arc", latestAttempt: null, send: null },
       },
@@ -168,4 +168,13 @@ test("send: a current upload step with formats gets the send block; no formats (
   });
   assert.equal(r.case.steps.alienRegistration?.send, null, "current with no formats");
   assert.equal(r.case.steps.bookFlight?.send, null, "completed");
+});
+
+test("36.4: Before flight and Confirm arrival carry their latest step_confirmed id (the confirm's expectedLatestId)", async () => {
+  const confirmed = { ...itinerary({}), id: "rec-conf", kind: "step_confirmed", details: {} };
+  loaded = { student: true, facts: facts({ confirmed: { "before-flight": confirmed, "confirm-arrival": null } }) };
+  const r = await mod.getArrivalCase(1111, deps());
+  assert.ok(r.ok && r.case);
+  assert.equal(r.case.steps.beforeFlight?.latestRecordId, "rec-conf");
+  assert.equal(r.case.steps.confirmArrival?.latestRecordId, null);
 });

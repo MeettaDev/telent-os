@@ -6,7 +6,7 @@ import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import { arrivalRows } from "./arrival-card-rows";
 
 const t = dictionaries.en.studentWorkspace.arrival;
-const step = (status: "locked" | "current" | "completed", completedAt: string | null = null) => ({ stepId: "s", status, completedAt });
+const step = (status: "locked" | "current" | "completed", completedAt: string | null = null) => ({ stepId: "s", status, completedAt, latestRecordId: null });
 const upload = <D extends string>(documentId: D, status: "current" | "completed" = "current", submittedAt?: string, send: SendBlock | null = null) => ({
   ...step(status),
   documentId,
@@ -27,8 +27,9 @@ const base: ArrivalCase = {
   arcDueOn: null,
 };
 const opened: string[] = [];
+const confirmed: string[] = [];
 const rows = (c: ArrivalCase) =>
-  arrivalRows({ c, studentId: 7, t, locale: "en", openFlight: () => {}, sendLabel: "Send for student", openSend: (r) => void opened.push(r) });
+  arrivalRows({ c, studentId: 7, t, locale: "en", openFlight: () => {}, sendLabel: "Send for student", openSend: (r) => void opened.push(r), confirmLabel: "Confirm for student", openConfirm: (r) => void confirmed.push(r) });
 const row = (c: ArrivalCase, key: string) => rows(c).find((r) => r.key === key);
 
 test("blank card: not added, not sent, waiting; Add flight details is offered", () => {
@@ -78,4 +79,16 @@ test("36.2: the ticket, dorm and ARC rows show Send for student only with a send
   row(c, "arc")?.action?.onClick?.(null as unknown as HTMLElement);
   assert.deepEqual(opened, ["arc"]);
   assert.equal(row(c, "dorm")?.action, null);
+});
+
+test("36.4: Before flight and Confirm arrival show Confirm for student only while current", () => {
+  assert.equal(row(base, "beforeFlight")?.action?.label, "Confirm for student");
+  assert.equal(row(base, "arrived")?.action, null); // locked
+  row(base, "beforeFlight")?.action?.onClick?.(null as unknown as HTMLElement);
+  assert.deepEqual(confirmed, ["beforeFlight"]);
+  const next: ArrivalCase = { ...base, steps: { ...base.steps, beforeFlight: step("completed", "2027-03-01T00:00:00Z"), confirmArrival: step("current") } };
+  assert.equal(row(next, "beforeFlight")?.action, null);
+  assert.equal(row(next, "arrived")?.action?.ariaLabel, "Confirm for student: Arrived");
+  row(next, "arrived")?.action?.onClick?.(null as unknown as HTMLElement);
+  assert.deepEqual(confirmed, ["beforeFlight", "arrived"]);
 });

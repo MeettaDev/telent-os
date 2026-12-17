@@ -417,6 +417,14 @@ export function buildChecklistPage(
       taskKey: taskKeyById.get(step.task_id) ?? "", stepKey: step.step_key, kind: step.kind,
       completion: step.completion, config: { reviewScope: step.review_scope ?? undefined },
     });
+  // 36.4: staff Mark done for the student on a staff-added confirmation step the student completes by hand
+  // (the student's findRow rule); never on the previous checklist.
+  const confirmable = (step: StepRow) =>
+    !header.is_previous &&
+    !isProtectedKey(step.step_key) &&
+    step.kind === "confirmation" &&
+    step.actor === "student" &&
+    step.completion === "manual";
   // Rows arrive in SQL order (sort_order, step_key); grouping keeps it.
   const toSteps = (key: string): ChecklistStep[] =>
     (stepsByParent.get(key) ?? []).map((step) =>
@@ -436,6 +444,7 @@ export function buildChecklistPage(
         opensOn: stepOpensOn(step.opens_at, rows.session, rows.today),
         item: itemOf(step),
         uploadable: uploadable(step),
+        confirmable: confirmable(step),
         steps: toSteps(step.id),
       })),
     );

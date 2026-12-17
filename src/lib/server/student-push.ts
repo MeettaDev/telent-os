@@ -111,7 +111,7 @@ export function createStudentPush(deps: {
       return;
     }
     if (!row || row.tokens.length === 0) return;
-    const body = studentPushBody(row.eventCode, row.payload);
+    const body = studentPushBody(row.eventCode, row.payload, row.target);
     if (body === null) return;
     const fcm = sender();
     if (!fcm) {

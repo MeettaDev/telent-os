@@ -238,6 +238,64 @@ Base commits: telent-os `112b5b4`, meetta-v3 `a8aa724` (2026-12-16); the build w
 
 Live (area UAT on UAT Student 2, edge-cases N6): Legalized is reachable now (Originals completed, Notary current with `birth-certificate` Checking from the student's send: decide it, or check the "another paper Checking" row live; MOFA and Embassy follow). Visa papers open after Documents, Application, `visa-number` and `tb-test` (36.1/36.2 tools, area 28, staff records, the TB hospital via 36.4); there all 9 reusable papers derive reused, so the uploadable ones are `form` and `bank-statement` (plus `bank` if stale). For the bank freshness check record the `visa_appointment` before any `embassy-submit`, with an embassy date within 30 days of the UAT day. The app shows "Approved · uploaded by Meetta" per staff paper.
 
+### 36.4 Staff confirms and choices
+
+Base commits: telent-os `a1c2a09`, meetta-v3 `8bbef80` (2026-12-17, after 36.3). Docs approved by the user 2026-12-17; SQL approved and applied 2026-12-17 (live dry run 15/15 rolled back; it starts from the live trigger, which had the topik branch the 35.4 file lacks). Grill 2026-12-17 (4 questions). SQL `meetta-v3/docs/sql/36.4-staff-confirms-choices.sql` (draft; the user approves the final text).
+
+**Steps** (staff do what the student does on the same step, with the student's rules):
+
+| Step key | Staff action | Student action it mirrors (`meetta-v3/server/steps/actions.ts`) | Record written |
+|---|---|---|---|
+| `visa-papers` | Finish papers for student | `finish-papers`: step `current`/`changes_requested`, no waiting send, every required paper derives Approved (reuse included) else `REQUIRED_PAPERS_MISSING` | `step_confirmed`, step completed |
+| `before-flight` | Confirm for student | `confirm`: step `current` | `step_confirmed`, step completed |
+| `confirm-arrival` | Confirm for student | `confirm`: step `current` | `step_confirmed`, step completed |
+| `tb-test` | Choose hospital for student | `choose-hospital`: step `current`/`changes_requested`, no waiting send, `hospitalId` in the step config's `acceptedHospitals` else `INVALID` | `tb_hospital {hospitalId}`; no status change |
+| staff-added `confirmation` step (actor student, manual completion) | Mark done for student | `confirm` (35.4 findRow) | `item_done` outcome `done`; step completed |
+
+**Decisions (user, grill 2026-12-17):**
+
+- Q1: same rules as the student, no override. Visa papers finishes only when every required paper is Approved.
+- Q2: lead decides the screens: an outline pill on the checklist row opening a small confirm dialog; the hospital action is a picker dialog listing the step's accepted hospitals.
+- Q3: the student is notified: one notification row and a push per staff confirm or choice (new student event code `staff_confirmed`).
+- Q4: the student can change a hospital Meetta chose until the certificate is sent (the student's own rule; staff and student act the same).
+- Lead: no undo for the four built-in steps (the student has none; a staff-added step keeps 35.4 Undo done). A staff confirm is permanent test data on UAT Student 2 (1286), as in 36.1.
+- Lead: correction of the grill note "staff-added Mark done is already built": 35.4 gave staff Mark done on appointment and milestone steps only; on a confirmation step staff had Undo done only. 36.4 adds Mark done on a staff-added confirmation step (SQL point 1c, `itemRecordAllowed`).
+
+**Server (telent-os, backend):**
+
+- `shared/steps/record-kinds.ts` (mirrored with meetta-v3): new `STAFF_STEP_CONFIRM` list `['visa-papers', 'before-flight', 'confirm-arrival']`; `STAFF_CONFIRM_STEPS` (the Bank list, used by the `confirmBankStep` zod enum) stays exactly as is; `tb_hospital` is allowed for staff on `tb-test`; `itemRecordAllowed` allows `done` on a `confirmation` step. Both mirrored copies and their tests change together.
+- Dedicated Server Actions (security B3), not `recordStepOutcome` / `recordInTx` generic kinds: `confirmForStudent({ studentId, stepId, requestId, expectedLatestId })` for `visa-papers`, `before-flight`, `confirm-arrival` (the kind and step key are fixed on the server: the step's key decides, the client sends no kind) and `chooseHospitalForStudent({ studentId, stepId, hospitalId, requestId, expectedLatestId })`. Strict zod input, `studentId` required, `staffNote` hard-coded null and `fileIds` empty (a `staffNote` in the input is `INVALID`). `getStaff` first, journey lock, active student (`STUDENT_DEACTIVATED`), `tb_hospital` joins `SHARED_KINDS` through its own flag, never `GENERIC_SHARED`; `STAFF_CONFIRM_STEPS` stays Bank-only for `confirmBankStep`, and `recordStepOutcome` keeps refusing `step_confirmed` and `tb_hospital` (tests).
+- Pattern: the 28.2 `confirmBankStep` path in `long-term-entries.ts` (`act` → `stepsOf` → `replay` → status gate → `write`), with its own error mapping (a deactivated student is `STUDENT_DEACTIVATED`). Exact shared changes (mirrored in both repos, tests with them): `tb_hospital` joins `SHARED_KINDS` (own flag, not `GENERIC_SHARED`); `recordInTx` line 370 accepts `STAFF_CONFIRM_STEPS ∪ STAFF_STEP_CONFIRM` only for these actions; `StepRecordTx` gains an open-attempt read (a `submitted` attempt) and `tx.step()` returns `actor` and `completion`.
+- Explicit gates under the lock (the generic "open" check only means "not locked", so a completed step must be refused here, edge-cases B2): `before-flight` and `confirm-arrival` need status `current`; `visa-papers` and `tb-test` need `current` or `changes_requested` and no open attempt (else `STEP_NOT_OPEN`); `expectedLatestId` stale check, checked first, so every "someone did it first" case is `STALE` (the page reads `latestRecordId` per kind: `step_confirmed` for the three confirms, `tb_hospital` for TB, newest record of any kind for the staff-added step; no earlier record → `null`); replay by `requestId` (same writer, kind, outcome, details; else `REQUEST_REUSED`); `visa-papers`: every required paper derives Approved from the same `visa-papers.ts` rules as the Visa card (else `REQUIRED_PAPERS_MISSING`); `tb-test`: `hospitalId` in `acceptedHospitals` (else `INVALID`).
+- Staff Mark done on a staff-added confirmation step: `markItemDone` takes `doneOn`; the confirm dialog has no date, so the server writes Yangon today (the student's own Mark done has no date either). Scope is student-actor, manual-completion steps, as the student's rule; a staff-added confirmation step with actor `staff` gets no new action here (open question to the user, default: out of scope). **As built:** the generic `markItemDone` keeps refusing done on a confirmation step, so telent-os `step-records-items.db.test.ts:113` and `topik-sessions.test.ts:609` are unchanged; the staff write is the dedicated `markItemDoneForStudent` (audit name `mark_done_for_student`), and the open-attempt read sits in `ConfirmTx`, not `StepRecordTx`. Changed tests: both `record-kinds.test.ts` and meetta-v3 `server/steps/items.db.test.ts`. The staff Mark done on a staff-added confirmation step goes through `markItemDoneForStudent` with a new check: step kind `confirmation`, actor `student`, completion `manual` (the student's own `findRow` rule); the trigger enforces the same actor and completion test, and `itemRecordAllowed` and `StepOnJourney` (which selects `actor` and `completion`) match it.
+- One `staff_confirmed` notification row per write, inserted inside the transaction (`ON CONFLICT DO NOTHING`, as 36.2), the push after the commit; a replay re-pushes the stored row and never inserts a second one; a step with no title skips the notification and logs the ids (the 36.2 rule). Row: (audience student, actor = staff id, payload `{ taskId, stepId, title }` (the `notifications_payload_keys` CHECK has no `recordId`; the hospital variant reads `target.stepKey = 'tb-test'`), target `{ kind: 'task', id: taskId, stageKey, stepKey }`, `dedupe_key = 'staff-confirmed-' || recordId`) and a push; text in `student-push-text.ts` ("Meetta confirmed your {title}", hospital variant "Meetta chose your hospital for {title}"). The unique `notifications_dedupe` constraint is the backstop.
+- Audit log entries `confirm_for_student` / `choose_hospital_for_student` with ids only (as 36.2).
+- The reads (`visa-case.ts`, `arrival-case.ts`, `student-checklist.ts`) give each row its `stepId`, status, `latestRecordId` (for `expectedLatestId`), and for `tb-test` the accepted hospitals and the chosen one; `visa-papers` gives whether every required paper is Approved (the pill is disabled with the reason otherwise).
+
+**Screens (telent-os, ux + ui):** pill "Confirm for student" on Before flight and Confirm arrival rows (arrival card), "Finish papers for student" on the Visa papers row (visa card), "Choose hospital for student" on the TB row (visa card; reuses the app-side wording of the student's picker), "Mark done for student" next to Undo done on a staff-added confirmation step. One `requestId` per dialog open (replay is per step). The Confirm arrival dialog warns that the confirm date sets the student's ARC deadline and blocks their flight-details edits; after any arrival confirm a visa result change is refused `LOCKED_AFTER_ARRIVAL`. Each opens `ConfirmForStudentDialog` (title "{action} for {student}", one line saying what the student's app will show, Cancel / Confirm) or the hospital dialog (radio list of accepted hospitals, the current choice preselected). Dictionary keys under `confirmForStudent.*` (en, my). 1280 and 375 px, both themes.
+
+**Status table (the row pill, per step status):**
+
+| State | Pill | Write |
+|---|---|---|
+| step `current` (confirms) | shown | confirmed, step completed |
+| `visa-papers` / `tb-test` `changes_requested`, no waiting send | shown | as the student |
+| `visa-papers` with a required paper not Approved | shown disabled, "Papers still to approve" | `REQUIRED_PAPERS_MISSING` |
+| `visa-papers` / `tb-test` with a waiting send | hidden | `STEP_NOT_OPEN` |
+| step locked or completed | hidden (Undo done only on staff-added steps) | `STEP_NOT_OPEN` |
+| the student or another staff member confirmed first while the dialog was open | – | `STALE` (checked before the status), "Someone already did this" + refetch |
+| `visa-papers` went back to More documents and recomputed `completed` with no record | hidden | `STEP_NOT_OPEN` (explicit status gate) |
+| `tb-test` hospital not in `acceptedHospitals` | – | `INVALID`; a plan re-confirm that changes the list gives `STALE` first; a current hospital no longer in the list is not preselected |
+| `tb-test` same hospital as the latest record | – | no write and no notification, the existing record returned |
+| `tb-test` the student chose in the meantime (`expectedLatestId` differs) | – | `STALE` |
+| replay (same requestId) | – | the first result, one notification |
+| same requestId, other details | – | `REQUEST_REUSED` |
+| plan re-confirmed while open | – | `STALE` |
+| deactivated student | hidden | `STUDENT_DEACTIVATED` |
+| a later visa result change locks the arrival confirms | hidden | `STEP_NOT_OPEN` |
+
+**Acceptance:** rolled-back DB tests (`REVIEW_DB_TEST=1`): each of the five writes (record, status, unlock of the next step, notification row read back through meetta-v3 `listSql` for that student only), the trigger refuses staff `step_confirmed` on any other step and `tb_hospital` off `tb-test`, a student still cannot write `item_done`, replay and `REQUEST_REUSED`, the papers rule with one paper short, a hospital outside the list, a concurrent student write under the journey lock (held transaction) returns `STALE` with no second row, and a completed step returns `STEP_NOT_OPEN` with no second row and no notification; both stage columns asserted after `confirm-arrival` (as 36.2); `recordStepOutcome` still refuses `step_confirmed` and `tb_hospital`. Live loop in the area UAT on UAT Student 2: TB hospital chosen by staff then changed by the student before the certificate; Visa papers finished by staff once the papers are Approved; Before flight and Confirm arrival confirmed by staff; the app shows "by Meetta" notes and the pushes open the steps, English and Myanmar, light and dark, Expo web and the iOS simulator; admin rows at 1280 and 375, both themes.
+
 ## Links
 
 - 28.3 staff uploads: [28](28-long-term-tasks.md); 35.4 staff-added steps: [35](35-template-stages.md).

@@ -21,8 +21,8 @@ function yangonStart(iso: unknown) {
 
 const count = (value: unknown) => (typeof value === "number" && Number.isInteger(value) ? value : 0);
 
-/** The push body for a student row, or null when the event has no push text. */
-export function studentPushBody(eventCode: string, payload: unknown): string | null {
+/** The push body for a student row (36.4: `target` picks the hospital variant), or null when the event has no push text. */
+export function studentPushBody(eventCode: string, payload: unknown, target?: unknown): string | null {
   const en = prop(prop(payload, "title"), "en");
   const title = typeof en === "string" && en ? en : "Your document";
   switch (eventCode) {
@@ -55,6 +55,9 @@ export function studentPushBody(eventCode: string, payload: unknown): string | n
     // 36.2: a staff send on a complete-on-send step.
     case "staff_sent":
       return `Meetta sent your ${title}`;
+    // 36.4: a staff confirm or choice; tb-test is the hospital choice.
+    case "staff_confirmed":
+      return prop(target, "stepKey") === "tb-test" ? `Meetta chose your hospital for ${title}` : `Meetta confirmed your ${title}`;
     case "task_reminder":
       return `Reminder: ${title} is waiting for you`;
     default:

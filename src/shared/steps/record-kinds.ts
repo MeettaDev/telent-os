@@ -17,13 +17,16 @@ export const STAFF_KINDS = [
   'practice_done', 'school_interview', 'application_sent', 'application_result', 'tuition_invoice',
   'admission_certificate', 'visa_appointment', 'visa_result', 'item_appointment', 'item_done',
 ] as const;
-/** Student kinds active staff may also write (09.4 Decisions 20, 12.1, 28.2); never in STAFF_KINDS. */
+/** Student kinds active staff may also write (09.4 Decisions 20, 12.1, 28.2, 36.4); never in STAFF_KINDS. */
 export const SHARED_KINDS = [
   'topik_study', 'topik_registration', 'topik_test', 'topik_score', 'arrival_itinerary',
-  'topik_retake', 'topik_certificate_held', 'step_confirmed',
+  'topik_retake', 'topik_certificate_held', 'step_confirmed', 'tb_hospital',
 ] as const satisfies readonly (typeof STUDENT_KINDS)[number][];
-/** The only steps staff may write step_confirmed on (28.2, SQL step_records_writer); the rest stay student-only. */
+/** Bank Plan and Hold: the steps of the 28.2 staff confirm (confirmBankStep). */
 export const STAFF_CONFIRM_STEPS = ['bank-balance:plan', 'bank-balance:hold'] as const;
+/** 36.4: the steps of the staff confirm for the student (confirmForStudent). With STAFF_CONFIRM_STEPS, the SQL
+ * step_records_writer list of steps staff may write step_confirmed on; every other step stays student-only. */
+export const STAFF_STEP_CONFIRM = ['visa-papers', 'before-flight', 'confirm-arrival'] as const;
 export type StudentKind = (typeof STUDENT_KINDS)[number];
 export type StaffKind = (typeof STAFF_KINDS)[number];
 export type SharedKind = (typeof SHARED_KINDS)[number];
@@ -57,16 +60,22 @@ export const KIND_STEPS: Record<RecordKind, readonly string[]> = {
 };
 
 /**
- * 35.4 (same rule as the SQL step_records_writer trigger): an item record sits only on a staff-added step (key
- * outside PROTECTED_KEYS) of the matching workflow kind. item_appointment: appointment steps. item_done done:
- * appointment and milestone steps; undone: those plus confirmation steps.
+ * 35.4, 36.4 (same rule as the SQL step_records_writer trigger): an item record sits only on a staff-added step (key
+ * outside PROTECTED_KEYS) of the matching workflow kind. item_appointment: appointment steps. item_done done and
+ * undone: appointment, milestone and confirmation steps; done on a confirmation step only when the student completes
+ * it by hand (actor student, completion manual).
  */
-export function itemRecordAllowed(kind: string, outcome: string | null, step: { key: string; kind: string }): boolean {
+export function itemRecordAllowed(
+  kind: string,
+  outcome: string | null,
+  step: { key: string; kind: string; actor: string; completion: string },
+): boolean {
   if (isProtectedKey(step.key)) return false;
   if (kind === 'item_appointment') return step.kind === 'appointment';
-  if (kind !== 'item_done') return false;
-  if (step.kind === 'appointment' || step.kind === 'external_milestone') return outcome === 'done' || outcome === 'undone';
-  return step.kind === 'confirmation' && outcome === 'undone';
+  if (kind !== 'item_done' || (outcome !== 'done' && outcome !== 'undone')) return false;
+  if (step.kind === 'appointment' || step.kind === 'external_milestone') return true;
+  if (step.kind !== 'confirmation') return false;
+  return outcome === 'undone' || (step.actor === 'student' && step.completion === 'manual');
 }
 
 /** Tasks whose records are read per university program (latestRecord scope); the rest are journey-wide. */

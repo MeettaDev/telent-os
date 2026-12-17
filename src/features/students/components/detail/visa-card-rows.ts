@@ -1,6 +1,6 @@
 import type { VisaCase } from "@/lib/server/visa-case";
 import { bankFresh } from "@/shared/visa/reuse";
-import { yangonToday } from "@/shared/checklist/status";
+import { yangonToday, type WorkflowStatus } from "@/shared/checklist/status";
 
 // What the Visa card shows (feature doc 11.2, "Where it lives" and "Badges per state"): one row
 // per step, derived from the case the server sent. Pure, so node --test covers it.
@@ -25,6 +25,8 @@ export type VisaAction =
   | { kind: "view"; href: string }
   | { kind: "viewReceipt"; href: string }
   | { kind: "sendForStudent" }
+  | { kind: "finishPapers"; disabled: boolean }
+  | { kind: "chooseHospital" }
   | { kind: "recordResult" }
   | { kind: "changeResult" };
 
@@ -38,7 +40,8 @@ export type VisaDetail =
   | { kind: "waiting" }
   | null;
 
-export type VisaRow = { key: VisaRowKey; badge: VisaBadge; detail: VisaDetail; action: VisaAction | null };
+/** `confirm` is the 36.4 "for student" pill; it sits beside `action`, never in place of it. */
+export type VisaRow = { key: VisaRowKey; badge: VisaBadge; detail: VisaDetail; action: VisaAction | null; confirm: VisaAction | null };
 
 const badgeOfStatus = {
   locked: "locked",
@@ -53,6 +56,8 @@ const resultBadge = {
   more_documents: "moreDocuments",
   refused: "refused",
 } as const satisfies Record<string, VisaBadge>;
+
+const open = (status: WorkflowStatus) => status === "current" || status === "changes_requested";
 
 const reviewHref = (studentId: number, documentId: string) => `/students/${studentId}/review/${documentId}`;
 
@@ -69,6 +74,7 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
         ? { kind: "embassy", applicationNumber: a.details.applicationNumber, embassyAt: a.details.embassyAt, location: a.details.location }
         : { kind: "notAdded" },
       action: !a ? { kind: "addEmbassy" } : !embassySubmit?.hasAttempt && visaNumber.status !== "locked" ? { kind: "changeEmbassy" } : null,
+      confirm: null,
     });
   }
 
@@ -87,6 +93,8 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
           : tbTest.status === "completed" && attempt
             ? { kind: "view", href }
             : null,
+      // 36.4: Choose hospital while the step is open and no attempt waits.
+      confirm: open(tbTest.status) && !tbTest.openAttempt ? { kind: "chooseHospital" } : null,
     });
   }
 
@@ -102,6 +110,11 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
           : visaPapers.status === "completed"
             ? { kind: "view", href }
             : null,
+      // 36.4: Finish papers, disabled until every required paper is Approved.
+      confirm:
+        open(visaPapers.status) && !visaPapers.openAttempt
+          ? { kind: "finishPapers", disabled: !visaPapers.requiredApproved }
+          : null,
     });
   }
 
@@ -118,6 +131,7 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
           : embassySubmit.send
             ? { kind: "sendForStudent" } // 36.2: the hand-in is current
             : null,
+      confirm: null,
     });
   }
 
@@ -134,6 +148,7 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
         : visaResult.status === "current"
           ? { kind: "recordResult" }
           : null,
+      confirm: null,
     });
   }
 

@@ -45,6 +45,12 @@ test("staff_sent (36.2): Meetta sent your {title}", () => {
   assert.equal(studentPushBody("staff_sent", { title: { en: "Flight ticket", mm: "x" } }), "Meetta sent your Flight ticket");
 });
 
+test("staff_confirmed (36.4): Meetta confirmed your {title}; the hospital variant by target.stepKey tb-test", () => {
+  assert.equal(studentPushBody("staff_confirmed", { title: { en: "Before you fly", mm: "x" } }, { kind: "task", stepKey: "before-flight" }), "Meetta confirmed your Before you fly");
+  assert.equal(studentPushBody("staff_confirmed", { title: { en: "TB test", mm: "x" } }, { kind: "task", stepKey: "tb-test" }), "Meetta chose your hospital for TB test");
+  assert.equal(studentPushBody("staff_confirmed", { title }), "Meetta confirmed your Passport");
+});
+
 test("a missing English title falls back to the app's 'Your document'", () => {
   assert.equal(studentPushBody("review_fix", {}), "Your document needs a fix");
   assert.equal(studentPushBody("review_fix", { title: { en: "", mm: "x" } }), "Your document needs a fix");
@@ -64,7 +70,7 @@ test("drift: every push body matches the app's English row text (student-push-te
   const fill = (key: string, params: Record<string, string | number> = {}) =>
     en[key].replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(params[name]));
   const at = "Mon, Dec 14, 3:30 PM";
-  const cases: [string, unknown, string][] = [
+  const cases: [string, unknown, string, unknown?][] = [
     ["plan_sent", { planVersion: 1 }, fill("plan_sent")],
     ["plan_sent", { planVersion: 2 }, fill("plan_sent_updated")],
     ["review_approved", { title }, fill("review_approved", { title: "Passport" })],
@@ -75,10 +81,12 @@ test("drift: every push body matches the app's English row text (student-push-te
     ["papers_closed", { title, approved: 2, fix: 1 }, fill("papers_closed", { title: "Passport", approved: 2, fix: 1 })],
     ["change_request_declined", {}, fill("change_request_declined")],
     ["staff_sent", { title }, fill("staff_sent", { title: "Passport" })],
+    ["staff_confirmed", { title }, fill("staff_confirmed", { title: "Passport" })],
     ["booking_staff_booked", { startsAt }, fill("booking_staff_booked", { startsAt: at })],
     ["booking_staff_moved", { startsAt }, fill("booking_staff_moved", { startsAt: at })],
     ["booking_completed", { startsAt }, fill("booking_completed")],
     ["booking_no_show", { startsAt }, fill("booking_no_show")],
   ];
-  for (const [code, payload, expected] of cases) assert.equal(studentPushBody(code, payload), expected, code);
+  cases.push(["staff_confirmed", { title }, fill("staff_confirmed_hospital", { title: "Passport" }), { kind: "task", stepKey: "tb-test" }]);
+  for (const [code, payload, expected, target] of cases) assert.equal(studentPushBody(code, payload, target), expected, code);
 });

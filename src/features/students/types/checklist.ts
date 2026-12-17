@@ -34,6 +34,11 @@ export type ChecklistStep = {
   item?: StaffItem | null;
   /** 36.1: a staff upload is allowed on its review page (staffUploadStep; staff read only). */
   uploadable?: boolean;
+  /**
+   * 36.4: a staff-added confirmation step the student completes by hand (actor student, completion manual):
+   * staff may Mark done for the student while it is current (staff read only).
+   */
+  confirmable?: boolean;
   /** Sub-steps, in order; nest to any depth. */
   steps: ChecklistStep[];
 };
@@ -51,6 +56,7 @@ export const checklistStepSchema: z.ZodType<ChecklistStep> = z.object({
   opensOn: z.string().nullable().optional(),
   item: z.lazy(() => staffItemSchema).nullable().optional(),
   uploadable: z.boolean().optional(),
+  confirmable: z.boolean().optional(),
   steps: z.array(z.lazy(() => checklistStepSchema)),
 });
 

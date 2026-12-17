@@ -936,3 +936,14 @@ test("35.5 (security N2): a task stage outside the order leaves the stage unchan
   assert.equal(mod.nextStage(journey, after, order, "c-7"), null);
   assert.deepEqual(warned, [["checklist.stage_unknown", { checklistId: "c-7", stage: "stage-lost" }]]);
 });
+
+test("36.4: staffConfirm lifts the shared-kind gate for step_confirmed and tb_hospital only, never a TOPIK kind", async () => {
+  list = longTermList();
+  const r = await recordInTx(
+    tx,
+    { stepId: sid("topik:score"), kind: "topik_score", outcome: "target_level_reached", details: { level: 3 }, requestId: uuid(990), expectedLatestId: null },
+    STAFF,
+    { staffConfirm: true },
+  );
+  assert.deepEqual(r, { ok: false, code: "INVALID" });
+});

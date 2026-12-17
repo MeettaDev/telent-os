@@ -144,6 +144,9 @@ test("builds the card: records with ids and staff notes, attempts, counts with r
     hospitalId: "nine-star",
     documentId: "tb-test",
     latestAttempt: { id: "a-tb", attempt: 2, status: "approved", submittedAt: "2026-12-02T03:00:00.000Z" },
+    latestRecordId: "rec-h",
+    acceptedHospitals: [],
+    openAttempt: false,
   });
   // passport and tb reused (approved), form in an open attempt (checking); plan not required.
   assert.deepEqual(c.steps.visaPapers, {
@@ -155,6 +158,8 @@ test("builds the card: records with ids and staff notes, attempts, counts with r
     flagged: false,
     latestAttempt: { id: "a-p1", attempt: 1, status: "submitted", submittedAt: "2026-12-05T03:00:00.000Z" },
     bankIssuedOn: null,
+    latestRecordId: null,
+    requiredApproved: false,
   });
   assert.deepEqual(c.steps.embassySubmit, {
     stepId: "s-emb",
@@ -291,4 +296,37 @@ test("embassySubmit.send: current with formats → the send block; no rules read
   loaded = { student: true, facts: facts({ steps: steps("current"), embassyRules: null }) };
   r = await mod.getVisaCase(1111, deps());
   assert.equal(r.ok && r.case?.steps.embassySubmit?.send, null);
+});
+
+test("36.4: the TB row's accepted hospitals, choice and waiting send; Visa papers' confirm id and finish rule", async () => {
+  const tbOpen = { id: "a-tb3", attempt: 3, status: "submitted" as const, submittedAt: "2026-12-06T03:00:00.000Z" };
+  loaded = {
+    student: true,
+    facts: facts({
+      steps: facts().steps.map((s) => (s.key === "tb-test" ? { ...s, status: "current" } : s.key === "visa-papers" ? { ...s, status: "changes_requested" } : s)),
+      tbConfig: { acceptedHospitals: ["nine-star", "bawga"], portalUrl: "https://x" },
+      tbAttempt: tbOpen,
+      papersConfirmed: record("rec-conf", "step_confirmed", null, {}),
+      // form approved in its own attempt; passport and tb reused (approved): every required paper Approved.
+      paperAttempts: [
+        { id: "a-p1", attempt: 1, status: "approved", papers: ["form"], reviews: [{ paperCode: "form", status: "approved" }], submittedAt: "2026-12-05T03:00:00.000Z" },
+      ],
+    }),
+  };
+  const r = await mod.getVisaCase(1111, deps());
+  const c = r.ok ? r.case : null;
+  assert.ok(c);
+  assert.deepEqual(
+    [c.steps.tbTest?.acceptedHospitals, c.steps.tbTest?.hospitalId, c.steps.tbTest?.latestRecordId, c.steps.tbTest?.openAttempt],
+    [["nine-star", "bawga"], "nine-star", "rec-h", true],
+  );
+  assert.deepEqual([c.steps.visaPapers?.latestRecordId, c.steps.visaPapers?.requiredApproved], ["rec-conf", true]);
+
+  // A bad config reads as no hospitals; no record yet: null ids; a required paper short: not approved.
+  loaded = { student: true, facts: facts({ tbConfig: { acceptedHospitals: "x" }, hospital: null, paperAttempts: [] }) };
+  const r2 = await mod.getVisaCase(1111, deps());
+  const c2 = r2.ok ? r2.case : null;
+  assert.ok(c2);
+  assert.deepEqual([c2.steps.tbTest?.acceptedHospitals, c2.steps.tbTest?.latestRecordId, c2.steps.tbTest?.openAttempt], [[], null, false]);
+  assert.deepEqual([c2.steps.visaPapers?.latestRecordId, c2.steps.visaPapers?.requiredApproved], [null, false]);
 });

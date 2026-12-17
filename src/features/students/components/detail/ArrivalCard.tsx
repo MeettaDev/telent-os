@@ -10,12 +10,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
 import { studentKeys, useStudent } from "@/features/students/queries";
+import { ConfirmForStudentDialog, type ConfirmTarget } from "@/features/students/components/long-term/ConfirmForStudentDialog";
 import { UploadDialog } from "@/features/students/components/long-term/UploadDialog";
 import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import type { ArrivalCase } from "@/lib/server/arrival-case";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
-import { arrivalRows, type SendRow } from "./arrival-card-rows";
+import { arrivalRows, type ConfirmRow, type SendRow } from "./arrival-card-rows";
 import { FlightDetailsEditor } from "./FlightDetailsEditor";
 import { showsAction } from "./shows-action";
 
@@ -147,6 +148,9 @@ export function ArrivalCard({
   // 36.2: the row's send block at click; the dialog keeps it.
   const [sending, setSending] = useState<{ row: SendRow; send: SendBlock } | null>(null);
 
+  // 36.4: the confirm's step id and version at click; the dialog keeps them.
+  const [confirming, setConfirming] = useState<ConfirmTarget | null>(null);
+
   if (stage !== "arrival" && stage !== "study") return null;
   if (isError || !data) {
     return (
@@ -198,6 +202,12 @@ export function ArrivalCard({
       const step = { ticket: arrival.steps.bookFlight, dorm: arrival.steps.schoolCheckIn, arc: arrival.steps.alienRegistration }[row];
       if (step?.send) setSending({ row, send: step.send });
     },
+    confirmLabel: dictionary.confirmForStudent.confirm,
+    openConfirm: (row: ConfirmRow, element) => {
+      setTrigger(element);
+      const step = row === "beforeFlight" ? arrival.steps.beforeFlight : arrival.steps.confirmArrival;
+      if (step) setConfirming({ kind: row, stepId: step.stepId, expectedLatestId: step.latestRecordId });
+    },
   });
   const { bookFlight } = arrival.steps;
   const itinerary = arrival.itinerary;
@@ -214,6 +224,14 @@ export function ArrivalCard({
           document={sending.row}
           send={sending.send}
           onClose={() => setSending(null)}
+        />
+      )}
+      {confirming && (
+        <ConfirmForStudentDialog
+          studentId={studentId}
+          studentName={studentName}
+          target={confirming}
+          onClose={() => setConfirming(null)}
         />
       )}
       {open !== null && bookFlight && (

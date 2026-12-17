@@ -47,6 +47,10 @@ export type VisaCaseFacts = {
   tbAttempt: AttemptSummary | null;
   /** Latest attempt on embassy-submit; any attempt means LOCKED_AFTER_HAND_IN. */
   embassyAttempt: AttemptSummary | null;
+  /** 36.4: the latest step_confirmed on visa-papers (Finish papers' expectedLatestId); absent: none. */
+  papersConfirmed?: RecordRow | null;
+  /** 36.4: tb-test's config (acceptedHospitals); absent: none read. */
+  tbConfig?: unknown;
   /** 36.2: embassy-submit's config and content (the send block); absent or null: none read. */
   embassyRules?: { config: unknown; content: unknown } | null;
   /** visa-papers task_papers (config raw: title, order, owner rule). */
@@ -77,7 +81,20 @@ export type VisaCase = {
   arrivalHasActivity: boolean;
   steps: {
     visaNumber: (Base & { appointment: Shown<RecordInput<"visa_appointment">["details"]> | null }) | null;
-    tbTest: (Base & { hospitalId: string | null; documentId: "tb-test"; latestAttempt: AttemptSummary | null }) | null;
+    tbTest:
+      | (Base & {
+          /** The chosen hospital (latest tb_hospital). */
+          hospitalId: string | null;
+          documentId: "tb-test";
+          latestAttempt: AttemptSummary | null;
+          /** 36.4: the latest tb_hospital id (Choose hospital's expectedLatestId); null: none. */
+          latestRecordId: string | null;
+          /** 36.4: the step config's acceptedHospitals (hospital ids, as the app). */
+          acceptedHospitals: string[];
+          /** 36.4: a send waits for review (the pill is hidden). */
+          openAttempt: boolean;
+        })
+      | null;
     visaPapers:
       | (Base & {
           documentId: "visa-papers";
@@ -87,6 +104,10 @@ export type VisaCase = {
           latestAttempt: AttemptSummary | null;
           /** Latest issued_on (YYYY-MM-DD) of the approved `bank` paper: own attempt, else the reused source. */
           bankIssuedOn: string | null;
+          /** 36.4: the latest step_confirmed id (Finish papers' expectedLatestId); null: none. */
+          latestRecordId: string | null;
+          /** 36.4: every required paper derives Approved (the student's finish-papers rule); else the pill is disabled. */
+          requiredApproved: boolean;
         })
       | null;
     embassySubmit:
@@ -170,6 +191,8 @@ function papersOf(f: VisaCaseFacts, status: WorkflowStatus) {
   const derived = f.visaFacts ? deriveVisa(papers, f.paperAttempts, f.visaFacts, status === "completed") : new Map();
   const required = papers.filter((p) => stageRequirement(p.requirement, p.config) === "required");
   const of = (code: string) => derived.get(code);
+  // 36.4: the finish rule derives as an open step (stepCompleted false), as the student's finish-papers.
+  const open = f.visaFacts ? deriveVisa(papers, f.paperAttempts, f.visaFacts, false) : new Map();
   const latest = newestFirst(f.paperAttempts)[0];
   return {
     counts: {
@@ -183,6 +206,8 @@ function papersOf(f: VisaCaseFacts, status: WorkflowStatus) {
       ? { id: latest.id, attempt: latest.attempt, status: latest.status, submittedAt: latest.submittedAt }
       : null,
     bankIssuedOn: bankIssuedOnOf(f),
+    latestRecordId: f.papersConfirmed?.id ?? null,
+    requiredApproved: f.visaFacts !== null && required.every((p) => open.get(p.code)?.status === "approved"),
   };
 }
 
@@ -224,7 +249,15 @@ export function buildVisaCase(f: VisaCaseFacts): VisaCase | null {
     arrivalHasActivity: f.arrivalHasActivity,
     steps: {
       visaNumber: num && { ...num, appointment },
-      tbTest: tb && { ...tb, hospitalId, documentId: "tb-test", latestAttempt: f.tbAttempt },
+      tbTest: tb && {
+        ...tb,
+        hospitalId,
+        documentId: "tb-test",
+        latestAttempt: f.tbAttempt,
+        latestRecordId: f.hospital?.id ?? null,
+        acceptedHospitals: acceptedHospitalsOf(f.tbConfig),
+        openAttempt: f.tbAttempt?.status === "submitted",
+      },
       visaPapers: papersView,
       embassySubmit: embassy && {
         ...embassy,
@@ -239,6 +272,10 @@ export function buildVisaCase(f: VisaCaseFacts): VisaCase | null {
     paperOptions: paperOptionsOf(f.papers),
   };
 }
+
+/** 36.4: tb-test's acceptedHospitals (ids), the student's own parse (meetta-v3 server/steps/actions.ts). */
+const acceptedHospitalsOf = (config: unknown) =>
+  z.object({ acceptedHospitals: z.array(z.string()).default([]) }).safeParse(config ?? {}).data?.acceptedHospitals ?? [];
 
 /** 36.2: a step's config and content (the send block), or null. */
 async function stepRulesOf(run: RunSql, stepId: string | undefined) {
@@ -293,7 +330,7 @@ export function sqlVisaCaseReader(run: RunSql): VisaCaseReader {
       const papersStep = idOf("visa-papers");
       // Arrival: the tasks whose prerequisites name visa-result (the guard's own selection).
       const arrival = list.tasks.filter((t) => t.prerequisites.some((p) => p.key === "visa-result"));
-      const [appointment, hospital, result, tbAttempt, embassyAttempt, papers, paperAttempts, arrivalHasActivity] =
+      const [appointment, hospital, result, tbAttempt, embassyAttempt, papers, paperAttempts, arrivalHasActivity, papersConfirmed] =
         await Promise.all([
           latestRecord(run, journeyId, "visa-number", "visa_appointment"),
           latestRecord(run, journeyId, "tb-test", "tb_hospital"),
@@ -309,6 +346,7 @@ export function sqlVisaCaseReader(run: RunSql): VisaCaseReader {
             : [],
           papersStep ? visaAttemptsOf(run, papersStep) : [],
           tx.taskActivity(arrival.map((t) => t.id)),
+          latestRecord(run, journeyId, "visa-papers", "step_confirmed"),
         ]);
       return {
         student: true,
@@ -321,6 +359,8 @@ export function sqlVisaCaseReader(run: RunSql): VisaCaseReader {
           tbAttempt,
           embassyAttempt,
           embassyRules: await stepRulesOf(run, idOf("embassy-submit")),
+          papersConfirmed,
+          tbConfig: (await stepRulesOf(run, idOf("tb-test")))?.config ?? null,
           papers,
           paperAttempts,
           // Needs the attempts: reuse sources and issue dates of the papers they hold.
