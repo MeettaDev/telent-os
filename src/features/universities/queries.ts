@@ -151,7 +151,7 @@ const retry = (count: number, error: Error) =>
 // Reuse the cached data across page switches; fetch only with no data, or after a write invalidates it.
 const cached = {
   staleTime: Infinity,
-  refetchOnMount: false,
+  refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
   retry,

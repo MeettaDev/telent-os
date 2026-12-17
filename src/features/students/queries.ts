@@ -237,7 +237,7 @@ export function useStaffOptions(q: string) {
   return useQuery({
     queryKey: studentKeys.staffOptions(search),
     staleTime: Infinity,
-    refetchOnMount: false,
+    refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: noRetry4xx,

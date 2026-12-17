@@ -105,7 +105,7 @@ export type InboxBooking = z.infer<typeof inboxBookingSchema>;
 const noRefetch = {
   // Fetch only with no data, after an invalidation, or on a full reload (repo rule).
   staleTime: Infinity,
-  refetchOnMount: false,
+  refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;

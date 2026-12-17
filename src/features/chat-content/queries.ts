@@ -37,7 +37,8 @@ async function getPage<T extends z.ZodType>(
   return contentPageSchema(row).parse(await response.json());
 }
 
-const noRefetch = { staleTime: Infinity, refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
+// refetchOnMount true: only an invalidated query is stale, so this refetches after a write and nothing else.
+const noRefetch = { staleTime: Infinity, refetchOnMount: true, refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
 
 /** One page of guides (GET /api/guides?page&pageSize&q&filter=active|archived). */
 export function useGuides(params: ContentListParams, enabled = true) {

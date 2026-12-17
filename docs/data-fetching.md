@@ -4,7 +4,7 @@ Read before building any screen that shows server data, a table, search, filters
 
 
 - Every screen that shows server data reads it through TanStack Query (`@tanstack/react-query`, provider in `src/providers/query-provider.tsx`).
-- Cached data is reused when staff switch pages: set `staleTime: Infinity` on each area's queries (no refetch on mount, focus, or reconnect). A query fetches only when it has no data, after a write invalidates it, or on a full page reload.
+- Cached data is reused when staff switch pages: set `staleTime: Infinity` and `refetchOnMount: true` on each area's queries (no refetch on focus or reconnect). A query fetches only when it has no data, after a write invalidates it, or on a full page reload. Keep `refetchOnMount: true`: a write made on another page invalidates a list that is not on screen, which TanStack only marks stale, and `false` would never refetch it when staff come back (2026-12-17).
 - One key factory per area in `src/features/<area>/queries.ts` (for example `staffKeys.all`, `staffKeys.list()`), next to that area's query hooks. Never build query keys inline.
 - The page's Server Component runs the guard only; data loads in the client through the area's query hook, from a guarded route handler (`src/app/api/<area>/route.ts`, `requireStaff()`-equivalent check first, 401 JSON when not allowed, `Cache-Control: no-store`). Don't prefetch on the server: it would hit the database on every page switch.
 - Writes stay Server Actions. After a successful action the client invalidates every key the action touched (`queryClient.invalidateQueries({ queryKey: staffKeys.all })`); the action may also `revalidatePath`.

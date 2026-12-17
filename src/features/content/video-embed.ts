@@ -34,7 +34,7 @@ export function videoEmbedSrc(link: string | null | undefined): string | null {
   }
   if (host === "tiktok.com") {
     const match = /^\/@[^/]+\/video\/(\d{5,25})\/?$/.exec(url.pathname);
-    return match ? `https://www.tiktok.com/embed/v2/${match[1]}` : null;
+    return match ? `https://www.tiktok.com/player/v1/${match[1]}` : null; // TikTok's current player (its oEmbed returns it); embed/v2 is the old one
   }
   // vm.tiktok.com, vt.tiktok.com, fb.watch and anything else: no embed.
   return null;

@@ -19,7 +19,7 @@ test("Facebook video and TikTok video links embed", () => {
     videoEmbedSrc("https://www.facebook.com/meetta/videos/123456"),
     "https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Fmeetta%2Fvideos%2F123456&show_text=false",
   );
-  assert.equal(videoEmbedSrc("https://www.tiktok.com/@meetta/video/7212345678901234567"), "https://www.tiktok.com/embed/v2/7212345678901234567");
+  assert.equal(videoEmbedSrc("https://www.tiktok.com/@meetta/video/7212345678901234567"), "https://www.tiktok.com/player/v1/7212345678901234567");
 });
 
 test("no preview for short links, other hosts, http, bad ids or half-typed text", () => {

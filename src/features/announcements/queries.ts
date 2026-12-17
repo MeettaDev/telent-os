@@ -54,7 +54,7 @@ async function getJson<T extends z.ZodType>(
 // Cached across page switches; refreshed on load and when the window gets focus again.
 const cached = {
   staleTime: Infinity,
-  refetchOnMount: false,
+  refetchOnMount: true, // only an invalidated query is stale, so this refetches after a write and nothing else
   refetchOnWindowFocus: "always",
   refetchOnReconnect: false,
   retry: (count: number, error: Error) =>

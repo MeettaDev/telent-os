@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Admin lists refresh after a write; TikTok player (admin, small fix)
+
+- Same cause as the Content list fix (`8e93aca`): Announcements, Consultations, Departments, Employers, Guides and Templates (`chat-content`), Inbox, Staff, the Students staff picker, TOPIK calendar and Universities had `refetchOnMount: false`, so a list invalidated while staff were on another page kept showing the old cached data when they came back. All now `refetchOnMount: true` (only an invalidated query is stale, so nothing else refetches on mount). `docs/data-fetching.md` states the rule.
+- Content video preview: TikTok links now embed `tiktok.com/player/v1/<id>` (what TikTok's oEmbed returns) instead of the old `embed/v2`; the website helper changed with it (meetta-landing). On this machine's network TikTok's embed API answers 429 for every video (TikTok's own page plays), so the preview shows TikTok's "Watch this video on TikTok" card here; not fixable on our side. Facebook full video links preview fine; share links (`/share/v/`, `fb.watch`) still show the "no preview" note.
+- Checks: clean-copy typecheck, lint, tests 2299 pass, build pass. The list change was checked in the browser only on Content (same setting, same mechanism); no other list was exercised with a write.
+
 ## 2026-12-17 — Content list refreshes after a write (admin, small fix)
 
 - User's report: a new or changed content item did not show in the Content list until later. Cause: every write invalidates the list, but the list is not mounted while the editor is open, so TanStack only marks it stale (`refetchType: 'active'`), and `refetchOnMount: false` then never refetched it on the way back. Fix: `refetchOnMount: true` in `src/features/content/queries.ts` (as in Students; with `staleTime: Infinity` only an invalidated query refetches on mount).
