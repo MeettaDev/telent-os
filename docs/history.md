@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Visa names on the Visas page
+
+- `visas` gained nullable `name_en` and `name_mm` (meetta-v3 `docs/sql/38.0-visa-names.sql`, same pattern and CHECKs as route names; the five visas backfilled: D-2-1 Associate degree (college), D-2-2 Bachelor's, D-2-3 Master's, D-2-4 Doctoral (PhD), D-4-1 Korean language program). The names are my reading of the Korean visa types, so the user should confirm them and the Myanmar text.
+- Visas page: a Name column (English, Myanmar underneath); the add and edit form takes English (required) and Myanmar (optional) instead of the label key. A new visa's `label_key` is derived from its code (`catalog.visas.d_2_1` style); edits leave it alone. The mobile app does not show these names yet.
+- Checks: typecheck, lint, visa schema and server tests, dictionary test; list query read the real rows. Not clicked through in a browser.
+
 ## 2026-12-17 — Visas page in the catalog sidebar
 
 - New `/visas` page under Catalog (after Departments): list of the `visas` table with code, label key, active badge and in-use count; add (code, label key, active), edit (label key, active; the code is the id and stays), delete only when no student plan, checklist or university program uses it. Any staff member. Server layer `src/lib/server/visas.ts`, Server Actions in `src/features/visas/actions.ts`, English and Myanmar strings under `visasPage` (Myanmar not yet reviewed by a native speaker).

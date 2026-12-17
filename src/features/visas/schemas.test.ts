@@ -6,33 +6,34 @@ import {
   updateVisaInputSchema,
 } from "./schemas";
 
+const base = { nameEn: "Bachelor's degree", nameMm: "", active: true };
+
 test("a code is trimmed and limited to 20 letters, digits and dashes", () => {
-  const ok = createVisaInputSchema.parse({
-    code: " D-2-1 ",
-    labelKey: "catalog.visas.d_2_1",
-    active: true,
-  });
+  const ok = createVisaInputSchema.parse({ ...base, code: " D-2-1 " });
   assert.equal(ok.code, "D-2-1");
   for (const code of ["", "-D", "D 2", "D".repeat(21), "D_2"])
     assert.equal(
-      createVisaInputSchema.safeParse({ code, labelKey: "k", active: true })
-        .success,
+      createVisaInputSchema.safeParse({ ...base, code }).success,
       false,
       code,
     );
 });
 
-test("a label key needs letters, digits, dots, dashes or underscores", () => {
+test("English name is required, one line and 120 characters at most; Myanmar is optional", () => {
+  const ok = createVisaInputSchema.parse({
+    ...base,
+    code: "F-1",
+    nameMm: "  ",
+  });
+  assert.equal(ok.nameMm, null);
+  for (const nameEn of ["", "  ", "a\nb", "a".repeat(121)])
+    assert.equal(
+      updateVisaInputSchema.safeParse({ id: "D-2-1", ...base, nameEn }).success,
+      false,
+      nameEn,
+    );
   assert.equal(
-    updateVisaInputSchema.safeParse({
-      id: "D-2-1",
-      labelKey: "a b",
-      active: true,
-    }).success,
-    false,
-  );
-  assert.equal(
-    updateVisaInputSchema.safeParse({ id: "D-2-1", labelKey: "", active: true })
+    updateVisaInputSchema.safeParse({ id: "D-2-1", ...base, nameMm: "a\nb" })
       .success,
     false,
   );

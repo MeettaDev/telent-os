@@ -19,17 +19,16 @@ import { useLocale } from "@/providers/locale-provider";
 import { createVisaAction, updateVisaAction } from "../actions";
 import {
   MAX_VISA_CODE,
-  MAX_VISA_LABEL_KEY,
-  defaultLabelKey,
+  MAX_VISA_NAME,
   visaCodeSchema,
-  visaLabelKeySchema,
+  visaNameSchema,
   type VisaRow,
 } from "../schemas";
 
 export type VisaDialogTarget =
   { kind: "add" } | { kind: "edit"; visa: VisaRow };
 
-/** Add a visa (code, label key, active) or edit one; the code is the id other tables use, so an edit keeps it. */
+/** Add a visa (code, English and Myanmar name, active) or edit one; the code is the id other tables use, so an edit keeps it. */
 export function VisaDialog({
   target,
   onClose,
@@ -81,26 +80,23 @@ function VisaForm({
   const t = useLocale().dictionary.visasPage;
   const router = useRouter();
   const codeId = useId();
-  const keyId = useId();
+  const nameEnId = useId();
+  const nameMmId = useId();
   const activeId = useId();
   const editing = target.kind === "edit" ? target.visa : null;
   const [code, setCode] = useState(editing?.code ?? "");
-  const [labelKey, setLabelKey] = useState(editing?.labelKey ?? "");
-  // Until the label key is typed by hand it follows the code (D-2-1 → catalog.visas.d_2_1).
-  const [keyTouched, setKeyTouched] = useState(editing !== null);
+  const [nameEn, setNameEn] = useState(editing?.nameEn ?? "");
+  const [nameMm, setNameMm] = useState(editing?.nameMm ?? "");
   const [active, setActive] = useState(editing?.active ?? true);
   const [showErrors, setShowErrors] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [formError, setFormError] = useState("");
   const [takenCode, setTakenCode] = useState<string | null>(null);
 
-  const shownKey = keyTouched
-    ? labelKey
-    : code.trim()
-      ? defaultLabelKey(code)
-      : "";
   const codeCheck = visaCodeSchema.safeParse(code);
-  const keyCheck = visaLabelKeySchema.safeParse(shownKey);
+  const enCheck = visaNameSchema.safeParse(nameEn);
+  const mmTooLong = nameMm.trim().length > MAX_VISA_NAME;
+  const mmNeedsEn = nameMm.trim() !== "" && !enCheck.success;
   const taken = takenCode !== null && takenCode === code.trim().toLowerCase();
   const codeError = taken
     ? t.errors.duplicate
@@ -109,41 +105,45 @@ function VisaForm({
         ? t.errors.codeInvalid.replace("{max}", String(MAX_VISA_CODE))
         : t.errors.codeRequired
       : undefined;
-  const keyError =
-    showErrors && !keyCheck.success
-      ? shownKey.trim()
-        ? t.errors.keyInvalid.replace("{max}", String(MAX_VISA_LABEL_KEY))
-        : t.errors.keyRequired
+  const enError =
+    showErrors && !enCheck.success
+      ? nameEn.trim()
+        ? t.errors.nameInvalid.replace("{max}", String(MAX_VISA_NAME))
+        : t.errors.nameRequired
+      : undefined;
+  const mmError =
+    showErrors && mmTooLong
+      ? t.errors.nameInvalid.replace("{max}", String(MAX_VISA_NAME))
       : undefined;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (pendingRef.current) return;
     setShowErrors(true);
-    if ((!editing && !codeCheck.success) || !keyCheck.success) {
-      requestAnimationFrame(() =>
-        document
-          .getElementById(codeError || !editing ? codeId : keyId)
-          ?.focus(),
-      );
+    if (
+      (!editing && !codeCheck.success) ||
+      !enCheck.success ||
+      mmTooLong ||
+      mmNeedsEn
+    ) {
+      const firstBad =
+        !editing && !codeCheck.success
+          ? codeId
+          : !enCheck.success
+            ? nameEnId
+            : nameMmId;
+      requestAnimationFrame(() => document.getElementById(firstBad)?.focus());
       return;
     }
     pendingRef.current = true;
     setIsPending(true);
     setFormError("");
     try {
+      const names = { nameEn: enCheck.data, nameMm, active };
       const result = editing
-        ? await updateVisaAction({
-            id: editing.id,
-            labelKey: keyCheck.data,
-            active,
-          })
+        ? await updateVisaAction({ id: editing.id, ...names })
         : codeCheck.success
-          ? await createVisaAction({
-              code: codeCheck.data,
-              labelKey: keyCheck.data,
-              active,
-            })
+          ? await createVisaAction({ code: codeCheck.data, ...names })
           : null;
       if (result?.ok) {
         router.refresh();
@@ -185,21 +185,29 @@ function VisaForm({
             onChange={(event) => setCode(event.target.value)}
           />
         </FormField>
-        <FormField id={keyId} label={t.labelKeyLabel} error={keyError}>
+        <FormField id={nameEnId} label={t.nameEnLabel} error={enError}>
           <Input
-            id={keyId}
+            id={nameEnId}
             autoFocus={editing !== null}
-            value={shownKey}
-            maxLength={MAX_VISA_LABEL_KEY + 20}
+            value={nameEn}
+            maxLength={MAX_VISA_NAME + 20}
             autoComplete="off"
-            aria-invalid={keyError ? true : undefined}
-            aria-describedby={keyError ? `${keyId}-error` : undefined}
-            onChange={(event) => {
-              setKeyTouched(true);
-              setLabelKey(event.target.value);
-            }}
+            aria-invalid={enError ? true : undefined}
+            aria-describedby={enError ? `${nameEnId}-error` : undefined}
+            onChange={(event) => setNameEn(event.target.value)}
           />
-          <p className="text-sm text-muted-foreground">{t.labelKeyHelp}</p>
+        </FormField>
+        <FormField id={nameMmId} label={t.nameMmLabel} error={mmError}>
+          <Input
+            id={nameMmId}
+            value={nameMm}
+            maxLength={MAX_VISA_NAME + 20}
+            autoComplete="off"
+            aria-invalid={mmError ? true : undefined}
+            aria-describedby={mmError ? `${nameMmId}-error` : undefined}
+            onChange={(event) => setNameMm(event.target.value)}
+          />
+          <p className="text-sm text-muted-foreground">{t.nameMmHelp}</p>
         </FormField>
         <div className="flex items-center gap-2">
           <Checkbox

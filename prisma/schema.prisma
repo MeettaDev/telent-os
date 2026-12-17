@@ -665,6 +665,8 @@ model visas {
   id                  String                @id(map: "visa_pkey")
   code                String                @unique(map: "visa_code_key") @db.VarChar(20)
   label_key           String
+  name_en             String?
+  name_mm             String?
   active              Boolean               @default(true)
   student_checklists  student_checklists[]
   student_plans       student_plans[]

@@ -19,12 +19,15 @@ const rows =
 
 test("create: a taken code (any case) is DUPLICATE_CODE", async () => {
   assert.deepEqual(
-    await createVisa({ code: "d-2-1", labelKey: "k", active: true }, rows([])),
+    await createVisa(
+      { code: "d-2-1", nameEn: "Name", nameMm: "", active: true },
+      rows([]),
+    ),
     { ok: false, code: "DUPLICATE_CODE" },
   );
   assert.deepEqual(
     await createVisa(
-      { code: "F-1", labelKey: "k", active: true },
+      { code: "F-1", nameEn: "Name", nameMm: "", active: true },
       rows([{ id: "F-1" }]),
     ),
     { ok: true },
@@ -34,18 +37,27 @@ test("create: a taken code (any case) is DUPLICATE_CODE", async () => {
 test("create and update refuse invalid input without touching the database", async () => {
   const never: RunSql = async () => assert.fail("no query");
   assert.deepEqual(
-    await createVisa({ code: "bad code", labelKey: "k", active: true }, never),
+    await createVisa(
+      { code: "bad code", nameEn: "Name", nameMm: "", active: true },
+      never,
+    ),
     { ok: false, code: "INVALID" },
   );
   assert.deepEqual(
-    await updateVisa({ id: "D-2-1", labelKey: "", active: true }, never),
+    await updateVisa(
+      { id: "D-2-1", nameEn: "", nameMm: "", active: true },
+      never,
+    ),
     { ok: false, code: "INVALID" },
   );
 });
 
 test("update: an unknown id is NOT_FOUND", async () => {
   assert.deepEqual(
-    await updateVisa({ id: "X", labelKey: "k", active: false }, rows([])),
+    await updateVisa(
+      { id: "X", nameEn: "Name", nameMm: "", active: false },
+      rows([]),
+    ),
     { ok: false, code: "NOT_FOUND" },
   );
 });

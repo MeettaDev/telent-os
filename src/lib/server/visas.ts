@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import {
   createVisaInputSchema,
+  defaultLabelKey,
   deleteVisaInputSchema,
   updateVisaInputSchema,
   type VisaResult,
@@ -20,6 +21,8 @@ const visaRow = z.object({
   id: z.string(),
   code: z.string(),
   labelKey: z.string(),
+  nameEn: z.string().nullable(),
+  nameMm: z.string().nullable(),
   active: z.boolean(),
   usedCount: z.number().int(),
 });
@@ -32,7 +35,8 @@ const unused = sql`NOT EXISTS (SELECT 1 FROM student_plans x WHERE x.visa_id = v
 /** Every visa by code, with how many records use it. */
 export async function listVisas(run: RunSql = runDb): Promise<VisaRow[]> {
   const rows = await run(sql`
-    SELECT v.id, v.code::text AS code, v.label_key AS "labelKey", v.active,
+    SELECT v.id, v.code::text AS code, v.label_key AS "labelKey", v.name_en AS "nameEn",
+      v.name_mm AS "nameMm", v.active,
       ((SELECT count(*) FROM student_plans x WHERE x.visa_id = v.id)
        + (SELECT count(*) FROM student_checklists x WHERE x.visa_id = v.id)
        + (SELECT count(*) FROM university_programs x WHERE x.visa_id = v.id))::int AS "usedCount"
@@ -48,11 +52,11 @@ export async function createVisa(
 ): Promise<VisaResult> {
   const parsed = createVisaInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, code: "INVALID" };
-  const { code, labelKey, active } = parsed.data;
+  const { code, nameEn, nameMm, active } = parsed.data;
   try {
     const rows = await run(sql`
-      INSERT INTO visas (id, code, label_key, active)
-      SELECT ${code}, ${code}, ${labelKey}, ${active}
+      INSERT INTO visas (id, code, label_key, name_en, name_mm, active)
+      SELECT ${code}, ${code}, ${defaultLabelKey(code)}, ${nameEn}, ${nameMm}, ${active}
       WHERE NOT EXISTS (SELECT 1 FROM visas WHERE lower(code) = lower(${code}))
       RETURNING id`);
     return rows.length > 0
@@ -64,16 +68,16 @@ export async function createVisa(
   }
 }
 
-/** Changes the label key and the active flag; the code stays. */
+/** Changes the names and the active flag; the code and label key stay. */
 export async function updateVisa(
   input: unknown,
   run: RunSql = runDb,
 ): Promise<VisaResult> {
   const parsed = updateVisaInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, code: "INVALID" };
-  const { id, labelKey, active } = parsed.data;
+  const { id, nameEn, nameMm, active } = parsed.data;
   const rows = await run(sql`
-    UPDATE visas SET label_key = ${labelKey}, active = ${active}
+    UPDATE visas SET name_en = ${nameEn}, name_mm = ${nameMm}, active = ${active}
     WHERE id = ${id} RETURNING id`);
   return rows.length > 0 ? { ok: true } : { ok: false, code: "NOT_FOUND" };
 }

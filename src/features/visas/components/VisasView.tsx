@@ -28,7 +28,7 @@ import { deleteVisaAction } from "../actions";
 import type { VisaRow } from "../schemas";
 import { VisaDialog, type VisaDialogTarget } from "./VisaDialog";
 
-/** Visas: the visa catalog (D-2-1, D-4-1 …). Add, edit the label key or active flag, delete a visa nothing uses. */
+/** Visas: the visa catalog (D-2-1, D-4-1 …). Add, edit the names or active flag, delete a visa nothing uses. */
 export function VisasView({ visas }: { visas: VisaRow[] }) {
   const { dictionary } = useLocale();
   const t = dictionary.visasPage;
@@ -81,7 +81,7 @@ export function VisasView({ visas }: { visas: VisaRow[] }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t.columns.code}</TableHead>
-                  <TableHead>{t.columns.labelKey}</TableHead>
+                  <TableHead>{t.columns.name}</TableHead>
                   <TableHead>{t.columns.status}</TableHead>
                   <TableHead numeric>{t.columns.inUse}</TableHead>
                   <TableHead className="w-12">
@@ -93,8 +93,17 @@ export function VisasView({ visas }: { visas: VisaRow[] }) {
                 {visas.map((visa) => (
                   <TableRow key={visa.id}>
                     <TableCell className="font-semibold">{visa.code}</TableCell>
-                    <TableCell className="wrap-anywhere text-muted-foreground">
-                      {visa.labelKey}
+                    <TableCell className="wrap-anywhere">
+                      {visa.nameEn ?? (
+                        <span className="text-muted-foreground">
+                          {t.noName}
+                        </span>
+                      )}
+                      {visa.nameMm && (
+                        <span className="block text-sm text-muted-foreground">
+                          {visa.nameMm}
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Badge variant={visa.active ? "success" : "secondary"}>
