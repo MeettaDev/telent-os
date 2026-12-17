@@ -14,7 +14,6 @@ import {
 } from "@/features/students/review-documents";
 import { isLegalizedStage } from "@/shared/evidence/stage-status";
 import { isProtectedKey } from "@/shared/steps/protected-keys";
-import { bankFresh } from "@/shared/visa/reuse";
 import {
   settle,
   type OutcomeOf,
@@ -35,7 +34,8 @@ import {
 } from "./evidence-review-paper-decision";
 import {
   deriveVisa,
-  issueDateWindow,
+  issueDateIssue,
+  visaBankIssueDate,
   visaStepStatus,
   type VisaAttempt,
 } from "./visa-papers";
@@ -385,13 +385,13 @@ async function decidePaper(
       (attempt.stepKey === "bank-balance:upload" && code === "bank-certificate") ||
       (visa && code === "bank");
     if (needsDate && input.intent === "decide" && input.decision === "approved") {
-      if (!input.issuedOn) return fail("ISSUE_DATE_REQUIRED");
       const today = tx.today();
-      const { min, max } = issueDateWindow(today, null);
-      if (input.issuedOn > max || input.issuedOn < min)
-        return fail("ISSUE_DATE_INVALID");
-      if (facts && !bankFresh(input.issuedOn, facts.anchor, today))
-        return fail("EVIDENCE_TOO_OLD");
+      // 36.3: the visa bank's rule is shared with the staff upload (visaBankIssueDate).
+      const issue = facts
+        ? visaBankIssueDate(today, facts.anchor, input.issuedOn)
+        : issueDateIssue(today, input.issuedOn);
+      if (issue) return fail(issue);
+      if (!input.issuedOn) return fail("ISSUE_DATE_REQUIRED");
       // A file's issue date is set once (evidence_files_fixed): a different typed date is refused.
       const set = await tx.filesIssuedOn(attempt.id, input.paperId);
       if (set.some((d) => d !== input.issuedOn)) return fail("ISSUE_DATE_INVALID");

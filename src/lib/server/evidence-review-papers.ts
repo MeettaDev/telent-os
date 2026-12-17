@@ -78,14 +78,7 @@ export function legalizedStage(
   papers: readonly { code: string; requirement: string; config?: unknown }[],
   attempts: readonly Omit<PaperHistory, "id">[],
 ): StageStatus {
-  const shared = attempts.map((a) => ({
-    attempt: a.attempt,
-    status: a.status,
-    papers: a.papers,
-    paperReviews: a.reviews.flatMap((r) =>
-      r.paperCode ? [{ paperCode: r.paperCode, status: r.status }] : [],
-    ),
-  }));
+  const shared = sharedAttempts(attempts);
   return stageStatus({
     previousCompleted: true,
     papers: papers.flatMap((p) => {
@@ -96,6 +89,20 @@ export function legalizedStage(
     }),
   });
 }
+
+const sharedAttempts = (attempts: readonly Omit<PaperHistory, "id">[]) =>
+  attempts.map((a) => ({
+    attempt: a.attempt,
+    status: a.status,
+    papers: a.papers,
+    paperReviews: a.reviews.flatMap((r) =>
+      r.paperCode ? [{ paperCode: r.paperCode, status: r.status }] : [],
+    ),
+  }));
+
+/** 36.3: a Legalized paper as the student sees it (shared paperStatus: Checking while any open attempt holds it). */
+export const studentPaperStatus = (code: string, attempts: readonly Omit<PaperHistory, "id">[]) =>
+  paperStatus(code, sharedAttempts(attempts));
 
 /** Rule 2's stage test: the stage has required papers and every one is Approved. */
 export function stageComplete(
@@ -233,6 +240,7 @@ export function papersOf(
         reusedFrom: null,
         tooOld: null,
         issueDate: null,
+        upload: null,
         target: newest && {
           submissionId: newest.id,
           attempt: newest.attempt,

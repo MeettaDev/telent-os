@@ -4823,5 +4823,21 @@
       "label": "Registration slip",
       "hint": "Optional. Add the student's slip to record it as sent by Meetta."
     }
+  },
+  "paperUpload": {
+    "button": "Upload for student",
+    "title": "Upload {paper} for {name}",
+    "front": "Front",
+    "back": "Back",
+    "noAnchor": "Upload opens once the embassy date or a More documents request is recorded.",
+    "issueHint": "Allowed from {min} to {max}. It can't be changed after the upload.",
+    "anchorEmbassy": "Counted from the embassy date, {date}.",
+    "anchorRequest": "Counted from the More documents request, {date}.",
+    "pickSide": "Add the {side} for {paper}.",
+    "errors": {
+      "tooOld": "This certificate is too old for the date it is checked against. Use a newer one.",
+      "required": "Enter the certificate's issue date.",
+      "invalid": "The issue date can't be in the future or more than a year ago."
+    }
   }
 }

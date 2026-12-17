@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import {
@@ -16,8 +17,11 @@ import {
   type PaperDocumentId,
 } from "@/features/students/queries";
 import { useLocale } from "@/providers/locale-provider";
+import type { LongTermUpload } from "@/features/students/types/long-term-goals";
 import { reviewDocuments } from "@/features/students/review-documents";
 import { reviewDocName } from "../review/format";
+import { pillActionClass } from "../detail/ConsultationSteps";
+import { UploadDialog, type PaperUpload } from "../long-term/UploadDialog";
 import { LegalizedHistory } from "./LegalizedHistory";
 import { PaperDecisionPanel } from "./PaperDecisionPanel";
 import { PaperFiles } from "./PaperFiles";
@@ -169,6 +173,10 @@ export function LegalizedReviewView({
     pinned,
   );
   const [picked, setPicked] = useState<string | null>(null);
+  // 36.3: the dialog keeps the block read at click (and the paper's name); a refetch while it is open changes nothing it sends.
+  const [uploading, setUploading] = useState<
+    { kind: "paper"; paperName: string; stepKey: string; upload: PaperUpload } | { kind: "bank"; upload: LongTermUpload } | null
+  >(null);
   // The notice belongs to the review state it was raised on: a different state drops it.
   const [notice, setNotice] = useState<{ message: string; key: string } | null>(
     null,
@@ -178,6 +186,47 @@ export function LegalizedReviewView({
 
   const step = data?.step ?? null;
   const name = data?.student.name;
+  // 36.3: the Bank balance page header offers the 28.3 bank upload when the read says the task takes one.
+  const bankUpload = data?.bankUpload ?? null;
+  const bankPill = bankUpload ? (
+    <Button
+      type="button"
+      variant="outline"
+      className={cn(pillActionClass, "border-primary/60")}
+      onClick={() => setUploading({ kind: "bank", upload: bankUpload })}
+    >
+      {dictionary.paperUpload.button}
+    </Button>
+  ) : null;
+  const withBank = (badge: React.ReactNode) => (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {badge}
+      {bankPill}
+    </div>
+  );
+  const uploadDialog =
+    uploading && data ? (
+      uploading.kind === "bank" ? (
+        <UploadDialog
+          kind="bank"
+          studentId={data.student.id}
+          studentName={data.student.name}
+          upload={uploading.upload}
+          onClose={() => setUploading(null)}
+        />
+      ) : (
+        <UploadDialog
+          kind="paper"
+          studentId={data.student.id}
+          studentName={data.student.name}
+          documentId={page as "legalized-papers" | "visa-papers"}
+          stepKey={uploading.stepKey}
+          paperName={uploading.paperName}
+          upload={uploading.upload}
+          onClose={() => setUploading(null)}
+        />
+      )
+    ) : null;
   const stateKey = step
     ? step.status +
       step.attempts.map((a) => a.id + ":" + a.reviews.length).join()
@@ -324,7 +373,8 @@ export function LegalizedReviewView({
   )
     return (
       <main id="main-content">
-        {header(badge)}
+        {uploadDialog}
+        {header(withBank(badge))}
         {switcher}
         {card(
           null,
@@ -347,7 +397,8 @@ export function LegalizedReviewView({
       : a.attempt;
   return (
     <main id="main-content">
-      {header(badge)}
+      {uploadDialog}
+      {header(withBank(badge))}
       {switcher}
       {shownNotice && (
         <div className="px-4 pb-5 md:px-6 xl:px-8">
@@ -393,8 +444,17 @@ export function LegalizedReviewView({
             step={step}
             paper={paper}
             attempt={attempt}
+            documentId={page}
             onNotice={(message) =>
               setNotice(message ? { message, key: latestKey.current } : null)
+            }
+            onUpload={(upload) =>
+              setUploading({
+                kind: "paper",
+                paperName: localized(paper.title, locale),
+                stepKey: step.key,
+                upload,
+              })
             }
           />
           <ReviewSide side={data.side} />

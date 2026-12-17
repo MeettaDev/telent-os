@@ -65,3 +65,16 @@ export function firstPaper(step: PaperStep) {
     step.papers[0]
   );
 }
+
+/** 36.3: the Visa bank paper to do or fix with no upload block and no anchor yet: why staff can't upload it. */
+export function noUploadReason(
+  documentId: string,
+  stepStatus: PaperStep["status"],
+  paper: Pick<ReviewPaper, "code" | "status" | "issueDate"> & { upload?: unknown },
+): "noAnchor" | null {
+  const open = stepStatus === "current" || stepStatus === "changes_requested";
+  const todo = paper.status === "to_do" || paper.status === "changes_requested";
+  return documentId === "visa-papers" && paper.code === "bank" && open && todo && !paper.upload && paper.issueDate?.anchor === null
+    ? "noAnchor"
+    : null;
+}

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Prisma } from "./generated/prisma/client";
 import { defaultR2Writer, type ObjectHead, type R2Writer } from "./r2";
 import { runDb, type RunSql } from "./sql";
-import { staffSendStep, staffUploadStep } from "./staff-upload-steps";
+import { paperStepOpen, staffPaperUploadStep, staffSendStep, staffUploadStep } from "./staff-upload-steps";
 
 // Staff file upload (09.0, feature doc 09 "Staff file upload"): a staff member uploads a file for a
 // step record (tuition invoice, Certificate of Admission, area 10.2). Same storage rules as the
@@ -274,12 +274,15 @@ export async function createStaffUpload(input: unknown, deps: Deps): Promise<Cre
   const step = await store.step(studentId, stepId);
   const record = step?.stepKey === RECORD_FILE_STEP;
   const send = !!step && staffSendStep(step);
-  if (!step || !(record || send || staffUploadStep(step))) return fail("NOT_FOUND");
+  // 36.3: Legalized stages and Visa papers, under the student's open rule (the action re-checks a waiting Visa send).
+  const paper = !!step && staffPaperUploadStep(step);
+  if (!step || !(record || send || paper || staffUploadStep(step))) return fail("NOT_FOUND");
   // 16.1: a plain read, no lock: an upload is only staged; the record that attaches it is refused
   // under the journey lock (step-records), and the 24 h cleanup removes an unattached row.
   if (step.studentDeactivated) return fail("STUDENT_DEACTIVATED");
   if (!record) {
-    if (!(send ? sendOpen(step) : UPLOAD_OPEN.includes(step.status))) return fail("STEP_NOT_OPEN");
+    const open = send ? sendOpen(step) : paper ? paperStepOpen(step.stepKey, step.status, false) : UPLOAD_OPEN.includes(step.status);
+    if (!open) return fail("STEP_NOT_OPEN");
     const rules = evidenceStepRules(step.config);
     if (fileTypeIssue(name, mimeType) || !rules.mimeTypes.includes(mimeType)) return fail("UNSUPPORTED_TYPE");
     if (sizeBytes > rules.maxFileBytes) return fail("FILE_TOO_LARGE");

@@ -360,14 +360,14 @@ test("send waiting, attempt scope: one replacement review (no paper)", async () 
 
 test("replay: same staff and files → ok with the stored row pushed again, nothing written; else REQUEST_REUSED", async () => {
   target = topik({ status: "completed" });
-  prior = { id: "old-attempt", submittedBy: STAFF, fileKeys: [`${F1}:`], current: true };
+  prior = { id: "old-attempt", submittedBy: STAFF, fileKeys: [`${F1}::`], current: true };
   assert.deepEqual(await mod.uploadForStudent(topikInput(), deps()), { ok: true, attemptId: "old-attempt" });
   assert.equal(writes.length + notes.length, 0);
   assert.deepEqual(lines.map((l) => l.reviewId), ["rev-old"]);
   assert.deepEqual(pushes, [{ studentId: STUDENT, notificationId: "note-old", actorId: STAFF }]);
   prior = { ...prior, submittedBy: 8 };
   assert.deepEqual(await mod.uploadForStudent(topikInput(), deps()), { ok: false, error: "REQUEST_REUSED" });
-  prior = { ...prior, submittedBy: STAFF, fileKeys: [`${F2}:`] };
+  prior = { ...prior, submittedBy: STAFF, fileKeys: [`${F2}::`] };
   assert.deepEqual(await mod.uploadForStudent(topikInput(), deps()), { ok: false, error: "REQUEST_REUSED" });
 });
 
@@ -448,7 +448,7 @@ test("36.1 INVALID: taskKey and documentId both or neither, a long id, no expect
 });
 
 test("36.1 NOT_FOUND when the resolver has no step for the document (out of scope, duplicate key, refused step)", async () => {
-  for (const documentId of ["bank-balance", "embassy-receipt", "legalized-papers", "item-passport-copy:upload", "toString", "item-twice"])
+  for (const documentId of ["bank-balance", "embassy-receipt", "legalized-papers", "visa-papers", "item-legalized-papers:stage-notary", "item-passport-copy:upload", "toString", "item-twice"])
     assert.deepEqual(await mod.uploadForStudent(docInput({ documentId }), deps()), { ok: false, error: "NOT_FOUND" }, documentId);
   assert.deepEqual(resolved.at(-1), "c-1:item-twice", "resolved on the locked journey's active checklist");
   assert.equal(wrote(), false);
@@ -519,7 +519,7 @@ test("36.1 Passport over a waiting student send: STUDENT_SEND_WAITING, then Uplo
 
 test("36.1 replay by requestId: the same attempt back, nothing written twice", async () => {
   reviewTargets.set("passport", passport({ status: "completed" }));
-  prior = { id: "old-attempt", submittedBy: STAFF, fileKeys: [`${F1}:`], current: true };
+  prior = { id: "old-attempt", submittedBy: STAFF, fileKeys: [`${F1}::`], current: true };
   assert.deepEqual(await mod.uploadForStudent(docInput(), deps()), { ok: true, attemptId: "old-attempt" });
   assert.equal(writes.length + notes.length, 0);
 });

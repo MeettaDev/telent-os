@@ -120,7 +120,10 @@ export type DecideTx = {
   reviewAt(submissionId: string, sequence: number): Promise<ReviewAt | null>;
   /** Paper scope: the step's papers and attempts. */
   paperStep(stepId: string): Promise<PaperStepState>;
-  /** Paper scope: this paper's reviews on this attempt only, by sequence. */
+  /**
+   * Paper scope: this paper's reviews on this attempt only, by sequence. 36.3 (N-c): replacement
+   * reviews left out (as reviewAt), so a decision on a send a staff upload replaced is STALE_ATTEMPT.
+   */
   paperReviews(submissionId: string, paperId: string): Promise<ReviewAt[]>;
   /** Every task and step of the checklist. */
   checklist(checklistId: string): Promise<StagedChecklist>;
@@ -277,6 +280,7 @@ export function sqlDecideTx(run: RunSql): DecideTx {
           r.status::text, r.reviewed_at AS "reviewedAt", r.notify_student AS "notifyStudent"
         FROM submission_reviews r JOIN users u ON u.id = r.reviewer_id
         WHERE r.submission_id = ${submissionId}::uuid AND r.paper_id = ${paperId}::uuid
+          AND NOT ${REPLACEMENT_REVIEW}
         ORDER BY r.sequence`);
       return z.array(reviewSchema).parse(rows);
     },

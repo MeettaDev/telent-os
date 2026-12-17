@@ -175,3 +175,78 @@ test("sendBlock: shown only while current and the rules allow a type; guidance w
   assert.equal(mod.sendBlock(f({ config: null })), null);
   assert.deepEqual(mod.sendBlock(f({ content: null }))?.guidance, []);
 });
+
+// --- 36.3 per-paper steps ------------------------------------------------------------------------
+
+const paperStep = (stepKey: string, over: Record<string, unknown> = {}) => ({
+  taskKey: stepKey === "visa-papers" ? "visa-application" : "legalized-papers",
+  stepKey, kind: "upload", completion: "review", config: { reviewScope: "paper" }, ...over,
+});
+const PAPER_STEPS = [
+  "legalized-papers:stage-originals", "legalized-papers:stage-notary", "legalized-papers:stage-mofa",
+  "legalized-papers:stage-embassy", "visa-papers",
+];
+
+test("staffPaperUploadStep: the five steps on their own task, kind upload, completion review, paper scope", () => {
+  for (const key of PAPER_STEPS) assert.equal(mod.staffPaperUploadStep(paperStep(key)), true, key);
+  for (const s of [
+    paperStep("visa-papers", { taskKey: "legalized-papers" }),
+    paperStep("legalized-papers:stage-notary", { taskKey: "visa-application" }),
+    paperStep("visa-papers", { kind: "record" }),
+    paperStep("visa-papers", { completion: "submission" }),
+    paperStep("visa-papers", { config: {} }),
+    paperStep("legalized-papers:stage-other"),
+    paperStep("bank-balance:upload", { taskKey: "bank-balance" }),
+  ])
+    assert.equal(mod.staffPaperUploadStep(s), false, `${s.taskKey}/${s.stepKey}/${s.kind}/${s.completion}`);
+});
+
+test("staffPaperUploadStep: staffUploadStep and the 36.1 resolver stay unchanged for the paper documents", () => {
+  for (const key of PAPER_STEPS) assert.equal(mod.staffUploadStep(paperStep(key)), false, key);
+  for (const id of ["legalized-papers", "visa-papers", "item-legalized-papers:stage-notary", "item-visa-papers"])
+    assert.equal(mod.uploadDocumentOf(id), null, id);
+});
+
+const paperFacts = (over: Record<string, unknown> = {}, paper: Record<string, unknown> = {}) => ({
+  stepId: "s1", stepKey: "legalized-papers:stage-notary", stepStatus: "current", open: false, active: true,
+  config: { reviewScope: "paper", formats: ["image", "pdf"], maxFileBytes: 10485760 },
+  paper: { id: "p1", code: "birth-certificate", slots: [], status: "to_do", reused: false, ...paper },
+  issueDate: null, ...over,
+});
+
+test("paperUploadBlock: Legalized To do / Fix needed on an open stage; slot papers take a front and a back", () => {
+  assert.deepEqual(mod.paperUploadBlock(paperFacts()), {
+    stepId: "s1", paperId: "p1", slots: [], minFiles: 1, maxFiles: 3, formats: ["image", "pdf"], maxFileBytes: 10485760, issueDate: null,
+  });
+  assert.deepEqual(
+    mod.paperUploadBlock(paperFacts({ stepStatus: "submitted", open: true }, { code: "your-nrc", slots: ["front", "back"], status: "changes_requested" })),
+    { stepId: "s1", paperId: "p1", slots: ["front", "back"], minFiles: 2, maxFiles: 2, formats: ["image", "pdf"], maxFileBytes: 10485760, issueDate: null },
+  );
+});
+
+test("paperUploadBlock: the status table's hidden rows", () => {
+  const hidden: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ["Checking", {}, { status: "checking" }],
+    ["Approved", {}, { status: "approved" }],
+    ["locked stage", { stepStatus: "locked" }, {}],
+    ["completed stage", { stepStatus: "completed" }, {}],
+    ["read-only", { active: false }, {}],
+    ["visa reused", { stepKey: "visa-papers" }, { status: "approved", reused: true }],
+    ["visa submitted", { stepKey: "visa-papers", stepStatus: "submitted", open: true }, {}],
+    ["visa current with a waiting send", { stepKey: "visa-papers", open: true }, {}],
+    ["visa completed", { stepKey: "visa-papers", stepStatus: "completed" }, {}],
+    ["visa bank with no anchor", { stepKey: "visa-papers", issueDate: { min: "2025-12-16", max: "2026-12-16", anchor: null } }, { code: "bank" }],
+  ];
+  for (const [name, over, paper] of hidden) assert.equal(mod.paperUploadBlock(paperFacts(over, paper)), null, name);
+});
+
+test("paperUploadBlock: Visa To do / Fix needed on current or changes_requested; the bank carries its window", () => {
+  const window = { min: "2026-12-01", max: "2026-12-16", anchor: { kind: "embassy", date: "2026-12-31" } };
+  assert.equal(mod.paperUploadBlock(paperFacts({ stepKey: "visa-papers", stepStatus: "changes_requested" }, { code: "form", status: "changes_requested" }))?.issueDate, null);
+  assert.deepEqual(
+    mod.paperUploadBlock(paperFacts({ stepKey: "visa-papers", issueDate: window }, { code: "bank" }))?.issueDate,
+    window,
+  );
+  // The window belongs to the bank paper only.
+  assert.equal(mod.paperUploadBlock(paperFacts({ stepKey: "visa-papers", issueDate: window }, { code: "form" }))?.issueDate, null);
+});

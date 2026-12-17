@@ -45,7 +45,7 @@ const stepsSchema = z.array(
  * review (a hint the dialog freezes; the server re-checks under the lock, STALE on a mismatch). papers
  * (bank only, [] for TOPIK): not yet approved, parent-support decided by the latest not-removed report.
  */
-const uploadSchema = z.object({
+export const uploadSchema = z.object({
   stepId: z.string(),
   status: workflowStatus,
   formats: z.array(z.enum(["image", "pdf"])),

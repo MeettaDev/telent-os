@@ -60,7 +60,16 @@ let side: unknown;
 let visaFacts: VisaFacts | null;
 /** 36.1: the upload facts the fake returns (null: no upload). */
 let uploadFacts: unknown;
+/** 36.3: the paper step's upload facts and the Bank page header's upload the fake returns. */
+let paperUploadFacts: unknown;
+let bankUpload: unknown;
 const reader: ReviewReader = {
+  async paperUpload() {
+    return paperUploadFacts;
+  },
+  async bankUpload() {
+    return bankUpload;
+  },
   async upload(id, documentId) {
     calls.push(`upload:${id}:${documentId}`);
     return uploadFacts;
@@ -107,6 +116,8 @@ const r2: R2Reader = {
 
 beforeEach(() => {
   uploadFacts = null;
+  paperUploadFacts = null;
+  bankUpload = null;
   side = null;
   visaFacts = null;
   calls = [];
@@ -570,6 +581,7 @@ test("read: no Legalized steps on the checklist gives stages [] and step null", 
     stages: [],
     step: null,
     side: null,
+    bankUpload: null,
   });
 });
 
@@ -790,4 +802,92 @@ test("36.1: paper-scope pages carry no upload key", async () => {
   const raw = await (await get("13", "bank-balance")).json();
   assert.equal("upload" in raw, false);
   assert.ok(!calls.some((c) => c.startsWith("upload:")));
+});
+
+// --- 36.3 ---------------------------------------------------------------------------------------
+
+const legalizedUpload = (over: object = {}) => ({
+  active: true, taskKey: "legalized-papers", kind: "upload", completion: "review",
+  config: { reviewScope: "paper", formats: ["image", "pdf"], maxFileBytes: 10485760 }, ...over,
+});
+
+test("36.3: Legalized papers get the upload block by the student's paper status (a Fix on an open send stays Checking)", async () => {
+  legalizedFixture();
+  paperUploadFacts = legalizedUpload();
+  const body = paperDocumentReviewSchema.parse(await (await legalized()).json());
+  const byCode = new Map(body.step?.papers.map((p) => [p.code, p.upload]));
+  // Your NRC: reopened (Fix needed) on a closed attempt → a front and a back.
+  assert.deepEqual(byCode.get("your-nrc"), {
+    stepId: "1", paperId: "p-your", slots: ["front", "back"], minFiles: 2, maxFiles: 2,
+    formats: ["image", "pdf"], maxFileBytes: 10485760, issueDate: null,
+  });
+  assert.equal(byCode.get("fathers-nrc"), null, "Checking in the open attempt 2");
+  assert.equal(byCode.get("birth-certificate")?.maxFiles, 3);
+  assert.equal(byCode.get("employment-letter")?.minFiles, 1, "optional papers too");
+});
+
+test("36.3: a Fix decided on a still-open send keeps the paper Checking (no pill); locked stage, read-only student, a refused step: none", async () => {
+  legalizedFixture();
+  paperUploadFacts = legalizedUpload();
+  stageAttempts["1"][0] = { ...(stageAttempts["1"][0] as object), reviews: [paperReview("fathers-nrc", "changes_requested")] };
+  let body = paperDocumentReviewSchema.parse(await (await legalized()).json());
+  assert.equal(body.step?.papers.find((p) => p.code === "fathers-nrc")?.upload, null);
+  for (const facts of [legalizedUpload({ active: false }), legalizedUpload({ kind: "record" }), null]) {
+    paperUploadFacts = facts;
+    body = paperDocumentReviewSchema.parse(await (await legalized()).json());
+    assert.ok(body.step?.papers.every((p) => p.upload === null), JSON.stringify(facts));
+  }
+  paperUploadFacts = legalizedUpload();
+  body = paperDocumentReviewSchema.parse(await (await legalized("legalized-papers:stage-notary")).json());
+  assert.ok(body.step?.papers.every((p) => p.upload === null), "locked stage");
+});
+
+test("36.3: visa papers: To do and stale bank get the block (the bank with its window); reused and Checking don't; a waiting send hides every pill", async () => {
+  step = { ...(step as object), key: "visa-papers", status: "current", config: { reviewScope: "paper" } };
+  papers = paperRows("form", "passport", "bank", "plan");
+  attempts = [
+    paperAttemptRow(["bank"], {
+      id: "a0", attempt: 0, status: "approved",
+      reviews: [review({ status: "approved", paperCode: "bank", feedback: null })],
+    }),
+  ];
+  visaFacts = {
+    today: "2026-12-03",
+    anchor: { embassyDate: "2026-12-20" },
+    moreDocuments: null,
+    config: { form: { reuse: false, fresh: false }, passport: { reuse: true, fresh: false }, bank: { reuse: true, fresh: true }, plan: { reuse: false, fresh: false } },
+    sources: { passport: { approved: true, ref: { attemptId: "pp-1" }, issuedOn: null }, bank: null },
+    issuedOn: { "a0:bank": "2026-10-01" },
+  };
+  paperUploadFacts = { active: true, taskKey: "visa-application", kind: "upload", completion: "review", config: { reviewScope: "paper", formats: ["pdf"] } };
+  let body = paperDocumentReviewSchema.parse(await (await get("13", "visa-papers")).json());
+  const byCode = new Map(body.step?.papers.map((p) => [p.code, p.upload]));
+  assert.equal(byCode.get("form")?.issueDate, null);
+  assert.equal(byCode.get("passport"), null, "reused");
+  assert.deepEqual(byCode.get("bank")?.issueDate, { min: "2026-11-20", max: "2026-12-03", anchor: { kind: "embassy", date: "2026-12-20" } });
+  // No anchor yet: the bank paper has no pill (its issueDate.anchor is null for the reason line).
+  visaFacts = { ...visaFacts, anchor: null };
+  body = paperDocumentReviewSchema.parse(await (await get("13", "visa-papers")).json());
+  const bank = body.step?.papers.find((p) => p.code === "bank");
+  assert.deepEqual([bank?.status, bank?.upload, bank?.issueDate?.anchor], ["to_do", null, null]);
+  // A waiting student send.
+  step = { ...(step as object), status: "submitted", open: true };
+  attempts = [...attempts, paperAttemptRow(["plan"])];
+  body = paperDocumentReviewSchema.parse(await (await get("13", "visa-papers")).json());
+  assert.ok(body.step?.papers.every((p) => p.upload === null));
+});
+
+test("36.3: the Bank balance page header carries the 28.3 bank upload; other paper pages don't", async () => {
+  bankUpload = {
+    stepId: "step-1", status: "current", formats: ["pdf"], maxFileBytes: 10485760, waiting: null,
+    papers: [{ id: "p-bank-certificate", code: "bank-certificate", title: { en: "Bank certificate", mm: "Bank certificate" }, required: true }],
+  };
+  step = { ...(step as object), key: "bank-balance:upload", config: { reviewScope: "paper" } };
+  papers = paperRows("bank-certificate");
+  attempts = [];
+  const body = paperDocumentReviewSchema.parse(await (await get("13", "bank-balance")).json());
+  assert.deepEqual(body.bankUpload, bankUpload);
+  assert.equal(body.step?.papers[0].upload, null, "the bank page has no per-paper pill");
+  legalizedFixture();
+  assert.equal(paperDocumentReviewSchema.parse(await (await legalized()).json()).bankUpload, null);
 });

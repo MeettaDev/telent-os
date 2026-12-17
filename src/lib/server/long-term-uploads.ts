@@ -208,7 +208,7 @@ export function paperDecisions(rows: readonly z.infer<typeof paperRow>[], report
 export type PriorUpload = {
   id: string;
   submittedBy: number;
-  /** fileId:paperId per file. */
+  /** fileId:paperId:side per file (36.3: the side is part of the identity). */
   fileKeys: string[];
   /** Still the step's newest attempt, approved (a replay re-posts its lines only then). */
   current: boolean;
@@ -230,7 +230,8 @@ export type UploadTx = DecideTx & {
   /** The staff submission (submitted_at left to now()), its files and, paper scope, its papers. */
   insertAttempt(a: {
     taskId: string; stepId: string; journeyId: string; requestId: string; staffId: number;
-    files: { fileId: string; paperId: string | null }[];
+    /** 36.3: `side` on a slot paper's file (front / back); absent or null elsewhere. */
+    files: { fileId: string; paperId: string | null; side?: "front" | "back" | null }[];
   }): Promise<string>;
 };
 export type UploadStore = { transact<T>(fn: (tx: UploadTx) => Promise<T>): Promise<T> };
@@ -285,7 +286,7 @@ async function upload(tx: UploadTx, input: UploadInput, staffId: number, sink: D
   // Replay: this staff's own attempt with the same files; its lines and stored row go again.
   const prior = await tx.attemptByRequest(target.stepId, input.requestId);
   if (prior) {
-    const keys = input.files.map((f) => `${f.fileId}:${f.paperId ?? ""}`).sort();
+    const keys = input.files.map((f) => `${f.fileId}:${f.paperId ?? ""}:`).sort();
     if (prior.submittedBy !== staffId || prior.fileKeys.slice().sort().join() !== keys.join()) return fail("REQUEST_REUSED");
     if (prior.current) await approvedLines(tx, sink, prior.id, staffId, await tx.reviewsOf(prior.id));
     return { ok: true, attemptId: prior.id };
@@ -360,7 +361,7 @@ async function upload(tx: UploadTx, input: UploadInput, staffId: number, sink: D
 }
 
 /** paper_approved lines (one per review) and the attempt's one review_approved row: inserted now, or a replay's stored one. */
-async function approvedLines(
+export async function approvedLines(
   tx: UploadTx,
   sink: DecideSink,
   attemptId: string,
@@ -397,7 +398,7 @@ export function sqlUploadTx(run: RunSql): UploadTx {
     async attemptByRequest(stepId, requestId) {
       const [row] = await run(sql`
         SELECT a.id::text, a.submitted_by AS "submittedBy",
-          ARRAY(SELECT sf.evidence_file_id::text || ':' || COALESCE(fp.paper_id::text, '')
+          ARRAY(SELECT sf.evidence_file_id::text || ':' || COALESCE(fp.paper_id::text, '') || ':' || COALESCE(fp.side, '')
             FROM submission_file sf LEFT JOIN submission_file_paper fp ON fp.submission_file_id = sf.id
             WHERE sf.submission_id = a.id) AS "fileKeys",
           (a.status = 'approved' AND a.attempt = (SELECT max(b.attempt) FROM submission b WHERE b.task_step_id = a.task_step_id)) AS current
@@ -460,7 +461,7 @@ export function sqlUploadTx(run: RunSql): UploadTx {
         SELECT ${id}::uuid, ${a.taskId}::uuid, ${a.journeyId}, f.id, f.ord - 1
         FROM unnest(${fileIds}::uuid[]) WITH ORDINALITY AS f(id, ord)
         RETURNING id`);
-      const papered = a.files.flatMap((f) => (f.paperId ? [{ fileId: f.fileId, paperId: f.paperId }] : []));
+      const papered = a.files.flatMap((f) => (f.paperId ? [{ fileId: f.fileId, paperId: f.paperId, side: f.side ?? null }] : []));
       if (papered.length === 0) return id;
       await run(sql`
         INSERT INTO submission_papers (submission_id, task_step_id, task_id, paper_id)
@@ -469,8 +470,8 @@ export function sqlUploadTx(run: RunSql): UploadTx {
         RETURNING paper_id`);
       await run(sql`
         INSERT INTO submission_file_paper (submission_file_id, submission_id, task_id, paper_id, side)
-        SELECT sf.id, sf.submission_id, sf.task_id, x."paperId", NULL
-        FROM jsonb_to_recordset(${json(papered)}) AS x("fileId" uuid, "paperId" uuid)
+        SELECT sf.id, sf.submission_id, sf.task_id, x."paperId", x.side
+        FROM jsonb_to_recordset(${json(papered)}) AS x("fileId" uuid, "paperId" uuid, side text)
           JOIN submission_file sf ON sf.submission_id = ${id}::uuid AND sf.evidence_file_id = x."fileId"
         RETURNING submission_file_id`);
       return id;

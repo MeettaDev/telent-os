@@ -192,3 +192,76 @@ export async function readReviewUploadFacts(run: RunSql, studentId: number, docu
   const hospital = step.stepKey === "tb-test" && (await latestRecord(run, journey.journeyId, "tb-test", "tb_hospital")) !== null;
   return { ...step, hospital };
 }
+
+// --- 36.3 Staff upload on per-paper steps (feature doc 36 "36.3") ----------------------------------
+
+/** The four Legalized stages and Visa papers, each on its own task. */
+const PAPER_STEPS: Record<string, string> = {
+  "legalized-papers:stage-originals": "legalized-papers",
+  "legalized-papers:stage-notary": "legalized-papers",
+  "legalized-papers:stage-mofa": "legalized-papers",
+  "legalized-papers:stage-embassy": "legalized-papers",
+  "visa-papers": "visa-application",
+};
+
+/** A step a staff paper upload may target: one of the five pairs, kind upload, completion review, paper scope. */
+export function staffPaperUploadStep(step: UploadStepFacts): boolean {
+  return Object.hasOwn(PAPER_STEPS, step.stepKey) && PAPER_STEPS[step.stepKey] === step.taskKey
+    && step.kind === "upload" && step.completion === "review" && paperScope(step.config);
+}
+
+/**
+ * The student's open rule: a Legalized stage current, submitted or changes_requested; Visa papers
+ * current or changes_requested with no waiting (`submitted`) attempt (`open`).
+ */
+export function paperStepOpen(stepKey: string, status: string, open: boolean): boolean {
+  if (stepKey === "visa-papers") return (status === "current" || status === "changes_requested") && !open;
+  return OPEN.includes(status);
+}
+
+/** A paper staff may not upload: reused (Visa), Checking, or Approved; null on To do / Fix needed. */
+export function paperRefusal(status: string, reused: boolean) {
+  if (reused) return "PAPER_REUSED" as const;
+  if (status === "checking") return "PAPER_CHECKING" as const;
+  if (status === "approved") return "PAPER_ALREADY_APPROVED" as const;
+  return null;
+}
+
+/** A slot paper takes exactly a front and a back; others 1..3 files. */
+export const paperFileCounts = (slots: readonly string[]) => (slots.length > 0 ? { min: 2, max: 2 } : { min: 1, max: 3 });
+
+type IssueWindow = { min: string; max: string; anchor: { kind: "embassy" | "request"; date: string } | null };
+export type PaperUploadFacts = {
+  stepId: string;
+  stepKey: string;
+  stepStatus: string;
+  /** The step has a `submitted` attempt. */
+  open: boolean;
+  /** The student is active (not read-only). */
+  active: boolean;
+  config: unknown;
+  /** status: the shared paperStatus (Legalized) or the derived one (Visa). */
+  paper: { id: string; code: string; slots: ("front" | "back")[]; status: string; reused: boolean };
+  /** Visa `bank`: issueDateWindow with the anchor; null elsewhere. */
+  issueDate: IssueWindow | null;
+};
+
+/** A paper's `upload` block on the review read (status table of 36.3). Display only; the action re-derives it. Pure. */
+export function paperUploadBlock(f: PaperUploadFacts) {
+  if (!f.active || !paperStepOpen(f.stepKey, f.stepStatus, f.open) || paperRefusal(f.paper.status, f.paper.reused)) return null;
+  const bank = f.stepKey === "visa-papers" && f.paper.code === "bank";
+  // The bank paper can't be dated without an anchor (as Approve).
+  if (bank && !f.issueDate?.anchor) return null;
+  const rules = evidenceStepRules(f.config);
+  const count = paperFileCounts(f.paper.slots);
+  return {
+    stepId: f.stepId,
+    paperId: f.paper.id,
+    slots: f.paper.slots,
+    minFiles: count.min,
+    maxFiles: count.max,
+    formats: rules.formats,
+    maxFileBytes: rules.maxFileBytes,
+    issueDate: bank ? f.issueDate : null,
+  };
+}

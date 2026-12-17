@@ -6,6 +6,7 @@ import { yangonToday, type WorkflowStatus } from "@/shared/checklist/status";
 import {
   VISA_REUSE_SOURCES,
   anchorOf,
+  bankFresh,
   derivePaperStatus,
   freshFrom,
   pickReuseSource,
@@ -139,6 +140,18 @@ export function issueDateWindow(today: string, anchor: FreshAnchor | null | unde
     max: embassy && anchor.embassyDate < today ? anchor.embassyDate : today,
     anchor: { kind: embassy ? ("embassy" as const) : ("request" as const), date },
   };
+}
+
+/** An Approve's issue date (09.0): missing → ISSUE_DATE_REQUIRED; future or more than a year back → ISSUE_DATE_INVALID. */
+export function issueDateIssue(today: string, issuedOn: string | null | undefined) {
+  if (!issuedOn) return "ISSUE_DATE_REQUIRED" as const;
+  const { min, max } = issueDateWindow(today, null);
+  return issuedOn > max || issuedOn < min ? ("ISSUE_DATE_INVALID" as const) : null;
+}
+
+/** 36.3: the visa bank's date, the same checks in the same order for staff Approve and the staff upload; then not fresh → EVIDENCE_TOO_OLD. */
+export function visaBankIssueDate(today: string, anchor: FreshAnchor | null, issuedOn: string | null | undefined) {
+  return issueDateIssue(today, issuedOn) ?? (bankFresh(issuedOn ?? null, anchor, today) ? null : ("EVIDENCE_TOO_OLD" as const));
 }
 
 // --- loading -------------------------------------------------------------------------------------

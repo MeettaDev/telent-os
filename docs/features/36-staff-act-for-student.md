@@ -174,6 +174,70 @@ Base commits: telent-os `8f7dae7`, meetta-v3 `e2fc6ff` (2026-12-16). Docs, SQL (
 
 **Acceptance:** rolled-back DB tests (`REVIEW_DB_TEST=1`) for each of the five sends (effects, notification row read back through meetta-v3 `listSql` for that student only, unlock, ARC stage move with both columns, a staff hand-in then `visa_appointment` refused `LOCKED_AFTER_HAND_IN`), `uploadForStudent` `NOT_FOUND` for `item-tuition-receipt` / `item-embassy-submit`, `createStaffUpload` `STEP_NOT_OPEN` on a submitted send step, the TOPIK register with and without a slip (another staff member's file, a student draft or a file on another step → `FILE_NOT_OWNED`, no rows; a slip in the fix path; a replay with a different file set → `REQUEST_REUSED`; `details.submissionId` is a staff attempt on the same `topik:register`), every status-table row; in the area UAT on UAT Student 2 (edge-cases B4: reachable only after 36.3 and 36.4, which give staff the Legalized and Visa papers uploads, the TB hospital and the step confirms; fallback if they slip: the student does those steps with `UAT_STUDENT_2_SESSION`). Before the ARC send every earlier required task must be done or skipped, or the stage stays put (the shared `currentStageOf` rule; edge-cases code review): on 1286 that adds Application form, Passport copy and Photo ×2 (36.1 uploads) and Bank balance (28 staff entries, or Skip for now). Route: application records (sent, interview, Accepted, invoice) → tuition receipt (36.2) → certificate; visa number and appointment → TB → Visa papers → embassy receipt (36.2) → visa Issued → ticket, dorm contract, ARC (36.2) → Study. TOPIK: Register on a past session with no slip, then Change session to the other past session with a slip, then Enter result at or above target, then the certificate through 36.1. Each step sent by staff, the app shows "Sent by Meetta" and the push arrives, English and Myanmar, light and dark, Expo web and the iOS simulator; admin rows at 1280 and 375, both themes.
 
+### 36.3 Staff upload on per-paper steps
+
+Base commits: telent-os `112b5b4`, meetta-v3 `a8aa724` (2026-12-16); the build was finished 2026-12-17 on telent-os `9b3d0d4`, meetta-v3 `6e99f10`. No SQL (security: the existing constraints cover it). Docs review 2026-12-16: security 2 blocking + 6, edge-cases 5 blocking + 6, all folded in below. Docs approved by the user 2026-12-16.
+
+**Steps:** the four Legalized stages (`legalized-papers:stage-originals`, `stage-notary`, `stage-mofa`, `stage-embassy`; 10 papers each, `employment-letter` optional; the three NRC papers have `slots: [front, back]` on all four stages) and `visa-papers` (11 papers, no slots; reuse and the bank freshness rule). Also the Bank balance review page (36.1 deferred it here): its header gets the existing 28.3 upload (same dialog and server path as the Bank detail page).
+
+**Decisions:**
+
+- Q1 (user, 2026-12-16, "A, no upload"): staff upload one paper at a time, approved at once (36.1 Q1). A paper that is Checking gets no upload: staff decide the student's send first and may upload once it needs a fix. 36.3 never replaces a student send.
+- Lead (36.1 Q4 "same rule"), each paper as the student sees it:
+  - **Legalized:** the stage is `current`, `submitted` or `changes_requested` (previous stage completed); the paper's status is the shared `paperStatus` (`shared/evidence/stage-status.ts`; Checking while any submitted attempt holds it, also after a Fix was decided on a still-open send: security N2, edge-cases B3), not the staff `paperStatusOf`; upload on To do or Fix needed.
+  - **Visa:** the student's rule (security B2, edge-cases B1): the step is `current` or `changes_requested` with no `submitted` attempt, else `STEP_NOT_OPEN` (a waiting student batch blocks staff uploads on every Visa paper). The paper's status is the derived one (`deriveVisa` with step completion, More documents, freshness and reuse; security N1, edge-cases B3): upload on To do or Fix needed, so a paper flagged by More documents (reused or approved before) and a stale approved or reused bank paper (renewal) both get it; `PAPER_REUSED` only when the derived paper has `reusedFrom`.
+  - Files: a slot paper takes exactly two files, one `front` and one `back`; other papers 1–3 files with `side: null` (a side on a non-slot paper → `INVALID`); the step's `formats` / `maxFileBytes` (cap 25 MB). Optional papers can be uploaded like required ones.
+  - **Visa bank issue date** (security B1, edge-cases B2): the same checks, in the same order and codes, as staff Approve today, through one shared helper (e.g. `visaBankIssueDate(today, anchor, issuedOn)`) used by Approve and the upload: missing → `ISSUE_DATE_REQUIRED`; outside `issueDateWindow` (future, or more than a year back) → `ISSUE_DATE_INVALID`; not `bankFresh` against the anchor (embassy date or More documents request) → `EVIDENCE_TOO_OLD`. With no anchor yet the bank paper can't be uploaded (as with Approve): the `upload` block says why. The date is written to `evidence_files.issued_on` on that paper's staff files after `insertAttempt` (the derivation reads it there; the `evidence_files_fixed` trigger allows it only on a sent file). `issuedOn` on any other paper → `INVALID`.
+- Lead: the upload sits on the paper's decision panel on the review page (outline pill "Upload for student", as the 36.1 header pill); the dialog is the 36.1 `UploadDialog` (kind `paper`): the paper name, a Front and a Back field for a slot paper, else `FileSlots` 1–3, and the issue date field (with its window) for the Visa bank paper. One modal, ids frozen at open, one requestId per open.
+- Lead: the student gets what 36.1 sends for a staff upload (`review_approved` notification, `paper_approved` chat line), no `paper_received` line; the app shows "Approved · uploaded by Meetta" (mobile doc 36.3).
+
+**Server (telent-os, backend):**
+
+- `uploadPaperForStudent({ studentId, documentId: 'legalized-papers' | 'visa-papers', stepKey, paperId, expectedStepId, files: [{ id, side: 'front' | 'back' | null }] 1..3, issuedOn?, requestId })`, strict zod: `getStaff` first. Server-side step resolution (security N5): `stepKey` in `reviewDocuments[documentId].stepKeys`, the row has that task key, kind upload, paper scope, exactly one row on the active checklist, else `NOT_FOUND`. Under the journey lock: active student (`READ_ONLY`); `expectedStepId` mismatch → `STALE`; replay by (step, requestId) before the gates, identity = staff + paper + files with sides (`fileId:paperId:side`, security N4) else `REQUEST_REUSED`; the open rule above (`STEP_NOT_OPEN`); the paper on the step (`NOT_FOUND`); the paper status (`PAPER_CHECKING`, `PAPER_ALREADY_APPROVED`, `PAPER_REUSED`); `lockFiles` (`FILE_NOT_OWNED`); sides and counts (`INVALID`); the Visa bank date.
+- Writes: one attempt (`submitted_by` staff, acknowledgments `[]`), `submission_papers` / `submission_file_paper` with `side`, the issue date on the files (Visa bank), one approved review for that paper; then the step status from the shared rules: Legalized `legalizedStage` (completes only when every required paper is Approved and no paper, optional ones included, is Checking; then the next stage unlocks), Visa through `deriveVisa` with this attempt's issue date patched in (as `visaClose`), completing only when every required paper derives Approved, reused included; settle, unlock and stage through the shared path (`nextStage`, both columns). Audit log ids only.
+- Reuse from 28.3 / 36.1: the transaction shell, `lockFiles`, `insertAttempt` (gains `side`), the replay check (gains `side`), `approvedLines`. Not reused: `uploadPapers` / `PAPER_MISSING`, always completing the step, "newest waiting send", `replace()`.
+- Staging (security N3; 36.3 review: staging on Visa deliberately does not read a waiting student send, since `uploadPaperForStudent` refuses it with `STEP_NOT_OPEN` under the lock and the 24 h cleanup removes an unattached file): a separate predicate `staffPaperUploadStep` lets `createStaffUpload` stage files on the five steps under the same open rule; `staffUploadStep`, `UPLOAD_DOCUMENTS` and the 36.1 `uploadForStudent` path stay unchanged, so `resolveUploadStep` returns null and `uploadForStudent({documentId})` `NOT_FOUND` for `legalized-papers`, `visa-papers` and `item-legalized-papers:stage-*`.
+- Read: each paper on the review read gets `upload: { stepId, paperId, slots, minFiles, maxFiles, formats, maxFileBytes, issueDate: { min, max, anchor } | null } | null` (null when the paper or step isn't open by the rules above, the student is read-only, or the bank paper has no anchor yet; edge-cases N3).
+- Carried N-c (36.1 code review): `evidence-review-tx.ts` `paperReviews` adds `AND NOT ${REPLACEMENT_REVIEW}` (as `reviewAt`); `reviewCount` and the sequence count stay full (unique `(submission_id, sequence)`); `closeLines` is unaffected. Rolled-back DB test on `bank-balance:upload` (the only paper step with replacement reviews): the staff member who uploaded sends Request fix on the replaced send with `expectedPaperCount: 0` → `STALE_ATTEMPT`, no write.
+
+**Screens (telent-os, ux + ui):** the pill on `PaperDecisionPanel` (Legalized and Visa) when `upload` is set; `UploadDialog` kind `paper` (Front/Back, issue date with its window); conflicts (`PAPER_CHECKING`, `PAPER_ALREADY_APPROVED`, `STALE`, `STEP_NOT_OPEN`, `NOT_FOUND`) toast "Someone already did this" + refetch + close; the Bank balance review page header pill opening the 28.3 bank upload. Dictionary keys under `paperUpload.*`.
+
+**App (meetta-v3, ux):** see the mobile doc 36.3.
+
+**Status table:**
+
+| State | Pill | Write |
+|---|---|---|
+| Legalized paper To do or Fix needed, stage open | shown | approved at once |
+| Visa paper To do or Fix needed, step `current` / `changes_requested`, no waiting send | shown | approved at once |
+| paper Checking (in a submitted student send, also one already decided Fix while the send is open) | hidden | `PAPER_CHECKING` |
+| paper Approved | hidden | `PAPER_ALREADY_APPROVED` |
+| Visa paper reused (derived `reusedFrom`) | hidden | `PAPER_REUSED` |
+| Visa paper flagged by More documents (also reused or approved before) | shown | approved |
+| Visa bank approved or reused but stale | shown | approved with a fresh date |
+| Visa step `submitted` (student batch waiting) | hidden on every paper | `STEP_NOT_OPEN` |
+| Legalized stage locked / Visa step locked or completed | hidden | `STEP_NOT_OPEN` |
+| Visa bank: no anchor yet | hidden (reason shown) | `EVIDENCE_TOO_OLD` |
+| Visa bank: no date / future or over a year / older than the freshness rule | – | `ISSUE_DATE_REQUIRED` / `ISSUE_DATE_INVALID` / `EVIDENCE_TOO_OLD` |
+| `issuedOn` on another paper | – | `INVALID` |
+| the student sent this paper while the dialog was open | – | Legalized `PAPER_CHECKING`; Visa `STEP_NOT_OPEN` (the open rule runs first); same conflict toast + refetch |
+| another staff member uploaded it first | – | `PAPER_ALREADY_APPROVED`, conflict toast + refetch |
+| the student sends a paper staff approved first | – | the student gets `PAPER_ALREADY_APPROVED`; the app refetches and drops it from the send |
+| plan re-confirmed while open | – | `STALE` (step kept) or `NOT_FOUND` (step gone): conflict toast + refetch |
+| replay (same requestId) | – | the first result, nothing written twice (a replay after a plan re-confirm answers `STALE`) |
+| same requestId, other files, sides or paper | – | `REQUEST_REUSED` |
+| slot paper missing a side, two on one side, side on a non-slot paper, more than 3 files | – | `INVALID` |
+| last To do required paper of a Legalized stage, nothing Checking | – | stage completed, next stage unlocks |
+| last To do required paper, another paper Checking | – | stage `submitted`, no unlock; completes when that paper is decided |
+| last Visa paper (reused ones derive Approved) | – | step completed |
+| after staff uploads, the student's next Visa send | – | every required paper still To do or Fix needed, without the staff-approved ones |
+| deactivated student | hidden | `READ_ONLY` |
+| lock timeout | – | `STALE` |
+
+**Acceptance:** rolled-back DB tests (`REVIEW_DB_TEST=1`): a slot paper with front and back on a Legalized stage (sides stored, review approved, stage stays current with other papers To do); the last required paper completes the stage and unlocks the next; the last To do paper with another Checking leaves the stage `submitted`; a Checking paper, also one decided Fix on an open send → `PAPER_CHECKING`, no rows; Visa: a waiting student send → `STEP_NOT_OPEN`, no rows; a reused paper → `PAPER_REUSED`; a More documents paper uploadable; a stale bank renewal; the bank date cases (future → `ISSUE_DATE_INVALID`, no anchor and stale → `EVIDENCE_TOO_OLD`, fresh → approved with `issued_on` on the files, derived Approved), `issuedOn` on another paper → `INVALID`; the last Visa paper completes the step; replay, front/back swapped → `REQUEST_REUSED`; `FILE_NOT_OWNED`; the N-c test. Unit tests: zod (4 files → `INVALID`), step resolution (a `stepKey` from the other document → `NOT_FOUND`), the `upload` block, `resolveUploadStep` null and `uploadForStudent` `NOT_FOUND` for the paper documents.
+
+Live (area UAT on UAT Student 2, edge-cases N6): Legalized is reachable now (Originals completed, Notary current with `birth-certificate` Checking from the student's send: decide it, or check the "another paper Checking" row live; MOFA and Embassy follow). Visa papers open after Documents, Application, `visa-number` and `tb-test` (36.1/36.2 tools, area 28, staff records, the TB hospital via 36.4); there all 9 reusable papers derive reused, so the uploadable ones are `form` and `bank-statement` (plus `bank` if stale). For the bank freshness check record the `visa_appointment` before any `embassy-submit`, with an embassy date within 30 days of the UAT day. The app shows "Approved · uploaded by Meetta" per staff paper.
+
 ## Links
 
 - 28.3 staff uploads: [28](28-long-term-tasks.md); 35.4 staff-added steps: [35](35-template-stages.md).

@@ -79,3 +79,23 @@ test("a message-only correction after the re-send flags the paper again (accepte
   // Before the correction, the re-send is Checking.
   assert.equal((await derive([round1, resent], { at: T1, message: "First" })).get("plan")?.status, "checking");
 });
+
+// 36.3: one issue-date rule for the visa bank, shared by staff Approve and the staff upload.
+test("visaBankIssueDate: missing, outside the year window, not fresh against the anchor, fresh", () => {
+  const today = "2026-12-16";
+  const embassy = { embassyDate: "2026-12-31" };
+  assert.equal(mod.visaBankIssueDate(today, embassy, null), "ISSUE_DATE_REQUIRED");
+  assert.equal(mod.visaBankIssueDate(today, embassy, "2026-12-17"), "ISSUE_DATE_INVALID", "future");
+  assert.equal(mod.visaBankIssueDate(today, embassy, "2025-12-15"), "ISSUE_DATE_INVALID", "over a year");
+  assert.equal(mod.visaBankIssueDate(today, embassy, "2026-11-30"), "EVIDENCE_TOO_OLD", "before freshFrom");
+  assert.equal(mod.visaBankIssueDate(today, null, "2026-12-10"), "EVIDENCE_TOO_OLD", "no anchor");
+  assert.equal(mod.visaBankIssueDate(today, embassy, "2026-12-01"), null);
+  assert.equal(mod.visaBankIssueDate(today, { requestDate: "2026-12-10" }, "2026-12-16"), null);
+});
+
+test("issueDateIssue: the bank certificate's rule without freshness", () => {
+  assert.equal(mod.issueDateIssue("2026-12-16", null), "ISSUE_DATE_REQUIRED");
+  assert.equal(mod.issueDateIssue("2026-12-16", "2026-12-17"), "ISSUE_DATE_INVALID");
+  assert.equal(mod.issueDateIssue("2026-12-16", "2025-12-15"), "ISSUE_DATE_INVALID");
+  assert.equal(mod.issueDateIssue("2026-12-16", "2025-12-16"), null);
+});

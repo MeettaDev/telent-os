@@ -281,8 +281,8 @@ for (const [stepKey, extra] of reviewSteps) {
 
 test("create 36.1: steps outside staffUploadStep are NOT_FOUND (complete-on-send, paper scope, protected, not review)", async () => {
   for (const s of [
-    uploadStep("visa-papers", { taskKey: "visa-application", config: { reviewScope: "paper", formats: ["pdf"] } }),
-    uploadStep("legalized-papers:stage-notary", { taskKey: "legalized-papers", config: { reviewScope: "paper", formats: ["pdf"] } }),
+    uploadStep("visa-papers", { taskKey: "legalized-papers", config: { reviewScope: "paper", formats: ["pdf"] } }),
+    uploadStep("legalized-papers:stage-notary", { taskKey: "legalized-papers", config: { formats: ["pdf"] } }),
     uploadStep("book-flight", { taskKey: "arrival" }),
     uploadStep("police-letter", { taskKey: "passport-copy", completion: "submission" }),
     uploadStep("police-letter", { taskKey: "passport-copy", config: { reviewScope: "paper", formats: ["pdf"] } }),
@@ -361,4 +361,26 @@ test("create 36.2 topik:register first Register: locked only because Study is cu
     assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...reg(st) }), { ok: false, code: "STEP_NOT_OPEN" }, String(st));
   const ticket = fakes({ step: uploadStep("book-flight", { taskKey: "arrival", completion: "submission", status: "locked", studyStatus: "current" }) });
   assert.deepEqual(await mod.createStaffUpload(create, { getStaff: staffIn, ...ticket }), { ok: false, code: "STEP_NOT_OPEN" }, "TOPIK only");
+});
+
+// 36.3: the five per-paper steps stage a staff file under the student's open rule (Legalized: current,
+// submitted, changes_requested; Visa: current, changes_requested); the step's formats and size.
+test("create 36.3: Legalized stages and Visa papers stage under the open rule; the step's own rules", async () => {
+  const paper = { reviewScope: "paper", formats: ["pdf"], maxFileBytes: 2000 };
+  const cases: [string, string, string[]][] = [
+    ["legalized-papers:stage-originals", "legalized-papers", ["current", "submitted", "changes_requested"]],
+    ["legalized-papers:stage-notary", "legalized-papers", ["current", "submitted", "changes_requested"]],
+    ["legalized-papers:stage-mofa", "legalized-papers", ["current", "submitted", "changes_requested"]],
+    ["legalized-papers:stage-embassy", "legalized-papers", ["current", "submitted", "changes_requested"]],
+    ["visa-papers", "visa-application", ["current", "changes_requested"]],
+  ];
+  for (const [stepKey, taskKey, open] of cases)
+    for (const status of ["locked", "current", "submitted", "changes_requested", "completed"]) {
+      const f = fakes({ step: uploadStep(stepKey, { taskKey, config: paper, status }) });
+      const r = await mod.createStaffUpload(create, { getStaff: staffIn, ...f });
+      assert.deepEqual(r.ok ? "ok" : r.code, open.includes(status) ? "ok" : "STEP_NOT_OPEN", `${stepKey} ${status}`);
+    }
+  const at = () => fakes({ step: uploadStep("visa-papers", { taskKey: "visa-application", config: paper, status: "current" }) });
+  assert.deepEqual(await mod.createStaffUpload({ ...create, name: "a.jpg", mimeType: "image/jpeg" }, { getStaff: staffIn, ...at() }), { ok: false, code: "UNSUPPORTED_TYPE" });
+  assert.deepEqual(await mod.createStaffUpload({ ...create, sizeBytes: 2001 }, { getStaff: staffIn, ...at() }), { ok: false, code: "FILE_TOO_LARGE" });
 });

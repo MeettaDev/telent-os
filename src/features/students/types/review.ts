@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { uploadSchema as longTermUploadSchema } from "./long-term-goals";
 
 // Document review (07.2 attempt scope; 08.3 adds paper scope): the page's read model and the
 // decideSubmission input. One rule source for the form and the server: reviewInputSchema +
@@ -217,6 +218,24 @@ export const issueDateWindowSchema = z.object({
     .nullable(),
 });
 
+/**
+ * 36.3: a paper's staff upload on a Legalized stage or Visa papers (null: no pill). Display only;
+ * uploadPaperForStudent re-derives everything under the journey lock.
+ */
+export const paperUploadSchema = z.object({
+  /** Sent back as uploadPaperForStudent's expectedStepId and createStaffUpload's stepId. */
+  stepId: z.string(),
+  paperId: z.string(),
+  /** [] or ["front", "back"]: a slot paper takes exactly one file per side. */
+  slots: z.array(z.enum(sides)),
+  minFiles: z.number().int(),
+  maxFiles: z.number().int(),
+  formats: z.array(z.enum(["image", "pdf"])),
+  maxFileBytes: z.number().int(),
+  /** Visa `bank` only: the issue date's window (always with an anchor). */
+  issueDate: issueDateWindowSchema.nullable(),
+});
+
 export const reviewPaperSchema = z.object({
   /** task_papers id: decideSubmission's paperId. */
   id: z.string(),
@@ -245,6 +264,8 @@ export const reviewPaperSchema = z.object({
     .default(null),
   /** 09.0: Approve needs an issue date in this window (bank certificate, visa bank); null otherwise. */
   issueDate: issueDateWindowSchema.nullable().default(null),
+  /** 36.3: the staff upload for this paper; null when it isn't open to one. */
+  upload: paperUploadSchema.nullable().default(null),
   /** Where a decision or reopen on this paper goes: the newest attempt holding it; null when never sent. */
   target: z
     .object({
@@ -287,6 +308,8 @@ export const paperDocumentReviewSchema = z.object({
   /** The stage shown; null when the task has no stage step yet. */
   step: paperStepSchema.nullable(),
   side: reviewSideSchema.nullable().default(null),
+  /** 36.3: the Bank balance page header's 28.3 upload (the Bank detail page's `bank.upload`); null elsewhere. */
+  bankUpload: longTermUploadSchema.nullable().default(null),
 });
 
 /** Either read model, by `scope`. */
@@ -367,6 +390,7 @@ export const decideCodes = [
 
 export type ReviewText = z.infer<typeof textSchema>;
 export type ReviewUpload = z.infer<typeof reviewUploadSchema>;
+export type PaperUpload = z.infer<typeof paperUploadSchema>;
 export type ReviewSide = z.infer<typeof reviewSideSchema>;
 export type IssueDateWindow = z.infer<typeof issueDateWindowSchema>;
 export type ReuseSource = (typeof reuseSources)[number];

@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { LoaderCircle, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,8 +14,10 @@ import type { ReviewAttempt, ReviewPaper, PaperStep } from "@/features/students/
 import { useLocale } from "@/providers/locale-provider";
 import { ReviewFixDialog } from "../ReviewFixDialog";
 import { IssueDateDialog } from "../review/IssueDateDialog";
+import { pillActionClass } from "../detail/ConsultationSteps";
+import type { PaperUpload } from "../long-term/UploadDialog";
 import { orangeOutlineButton } from "../review/styles";
-import { latestReview } from "./paperState";
+import { latestReview, noUploadReason } from "./paperState";
 import { usePaperDecision } from "./usePaperDecision";
 
 /**
@@ -26,14 +29,20 @@ export function PaperDecisionPanel({
   step,
   paper,
   attempt,
+  documentId,
   onNotice,
+  onUpload,
 }: {
   studentId: number;
   step: PaperStep;
   paper: ReviewPaper;
   /** The attempt the paper is decided on; undefined when the paper hasn't been sent. */
   attempt: ReviewAttempt | undefined;
+  /** The review page's document id: the reason line is Visa-only. */
+  documentId: string;
   onNotice: (message: string) => void;
+  /** 36.3: opens the upload dialog with this paper's block (the view keeps it, so a refetch doesn't close it). */
+  onUpload: (upload: PaperUpload) => void;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.review;
@@ -52,6 +61,8 @@ export function PaperDecisionPanel({
   const [notifyApprove, setNotifyApprove] = useState(false);
   const notifyCopy = useConfirmNotifyCopy();
   const { decide, pending } = usePaperDecision(onNotice, name);
+  const upload: PaperUpload | null = paper.upload ?? null;
+  const uploadReason = noUploadReason(documentId, step.status, paper);
   // Set once Approve is saved so the buttons give way to the approved note before the page refetches.
   const [approvedNow, setApprovedNow] = useState(false);
   const target = paper.target;
@@ -151,10 +162,26 @@ export function PaperDecisionPanel({
       </Card>
       )}
       <Card>
-        <CardHeader>
+        <CardHeader className={upload ? "flex-row flex-wrap items-center justify-between gap-2" : undefined}>
           <CardTitle>{p.decisionTitle}</CardTitle>
+          {upload && (
+            <Button
+              type="button"
+              variant="outline"
+              className={cn(pillActionClass, "border-primary/60")}
+              disabled={pending}
+              onClick={() => onUpload(upload)}
+            >
+              {dictionary.paperUpload.button}
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-3">
+          {uploadReason && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {dictionary.paperUpload.noAnchor}
+            </p>
+          )}
           {open && !approvedNow && base && (
             <>
               {last && (

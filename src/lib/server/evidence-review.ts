@@ -19,7 +19,7 @@ import {
   type ReviewDocumentId,
 } from "@/features/students/review-documents";
 import { yangonToday } from "@/shared/checklist/status";
-import { papersOf } from "./evidence-review-papers";
+import { papersOf, studentPaperStatus } from "./evidence-review-papers";
 import { readReviewSide } from "./review-side";
 import {
   anchorDateOf,
@@ -36,7 +36,12 @@ import { prop } from "./pg-errors";
 import { defaultR2, viewLink, type R2Reader } from "./r2";
 import type { Staff } from "./staff";
 import { runDb, type RunSql } from "./sql";
-import { readReviewUploadFacts, reviewUploadBlock } from "./staff-upload-steps";
+import {
+  paperUploadBlock,
+  readReviewUploadFacts,
+  reviewUploadBlock,
+  staffPaperUploadStep,
+} from "./staff-upload-steps";
 import { fillPlaceholders } from "./student-checklist";
 
 // Document review read (staff session): the active checklist's document step, its attempts newest
@@ -82,6 +87,10 @@ export type ReviewReader = {
   today(): string;
   /** 36.1: the staff upload's facts for this review page (staff-upload-steps), or null. */
   upload(studentId: number, documentId: string): Promise<unknown>;
+  /** 36.3: a paper step's { active, taskKey, kind, completion, config } (paperUploadFacts), or null. */
+  paperUpload(studentId: number, stepId: string): Promise<unknown>;
+  /** 36.3: the Bank balance page header's 28.3 upload (LongTermUpload), or null when closed or read-only. */
+  bankUpload(studentId: number): Promise<unknown>;
 };
 
 const sql = Prisma.sql;
@@ -100,6 +109,31 @@ export function sqlReviewReader(run: RunSql): ReviewReader {
     },
     today: () => yangonToday(),
     upload: (studentId, documentId) => readReviewUploadFacts(run, studentId, documentId),
+    async paperUpload(studentId, stepId) {
+      const [row] = await run(sql`
+        SELECT u."deactivatedAt" IS NULL AS active, t.task_key AS "taskKey", s.step_key AS "stepKey",
+          s.kind::text AS kind, s.completion::text AS completion, s.config
+        FROM task_steps s JOIN tasks t ON t.id = s.task_id
+          JOIN student_journeys j ON j.id = t.journey_id AND j.status = 'active'
+          JOIN users u ON u.id = j.student_id AND u.role = 'student'
+        WHERE s.id = ${stepId}::uuid AND j.student_id = ${studentId}::int`);
+      return row ?? null;
+    },
+    async bankUpload(studentId) {
+      const [j] = await run(sql`
+        SELECT j.active_checklist_id::text AS "checklistId"
+        FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student' AND u."deactivatedAt" IS NULL
+        WHERE j.student_id = ${studentId}::int AND j.status = 'active' AND j.active_checklist_id IS NOT NULL`);
+      if (!j) return null;
+      // Loaded here: long-term-uploads imports this module (isoTimestamp).
+      const { readUploadTarget } = await import("./long-term-uploads");
+      const t = await readUploadTarget(run, z.object({ checklistId: z.string() }).parse(j).checklistId, "bank-balance:upload");
+      if (!t || !["current", "changes_requested", "submitted"].includes(t.status)) return null;
+      return {
+        stepId: t.stepId, status: t.status, formats: t.formats, maxFileBytes: t.maxFileBytes, waiting: t.waiting,
+        papers: t.papers.map(({ id, code, title, required }) => ({ id, code, title, required })),
+      };
+    },
     async student(studentId) {
       const [row] = await run(
         sql`SELECT u.id, u.name::text AS name FROM users u WHERE u.id = ${studentId}::int AND u.role = 'student'`,
@@ -414,17 +448,19 @@ export async function readDocumentReview(
     papers,
     attempts.map((a) => ({ ...a, reviews: a.reviews.filter((r) => !r.replacement) })),
   );
-  const shown = await datedPapers(
+  const dated = await datedPapers(
     { studentId, stepKey: step.key, stepId: step.id, completed: step.status === "completed" },
     listed,
     attempts,
     deps.reader,
   );
+  const shown = await withPaperUploads(studentId, step, dated, attempts, deps.reader);
   return anyDocumentReviewSchema.parse({
     student,
     scope: "paper",
     stages,
     side,
+    bankUpload: documentId === "bank-balance" ? await deps.reader.bankUpload(studentId) : null,
     step: {
       id: step.id,
       key: step.key,
@@ -490,6 +526,53 @@ async function datedPapers(
       issueDate: p.code === "bank" ? issueDateWindow(today, facts.anchor) : null,
     };
   });
+}
+
+const paperUploadFacts = z.object({
+  active: z.boolean(),
+  taskKey: z.string(),
+  stepKey: z.string(),
+  kind: z.string(),
+  completion: z.string(),
+  config: z.unknown(),
+});
+
+/**
+ * 36.3: each paper's staff upload block (Legalized stages, Visa papers): the student's paper status
+ * (Legalized: the shared paperStatus, Checking also after a Fix on a still-open send; Visa: the
+ * derived status above) under the open rule. Display only; uploadPaperForStudent re-derives it.
+ */
+async function withPaperUploads(
+  studentId: number,
+  step: StepRow,
+  listed: ListedPaper[],
+  attempts: AttemptRow[],
+  reader: ReviewReader,
+): Promise<ListedPaper[]> {
+  const raw = await reader.paperUpload(studentId, step.id);
+  const facts = raw ? paperUploadFacts.parse({ stepKey: step.key, ...raw }) : null;
+  if (!facts || !staffPaperUploadStep(facts)) return listed;
+  const visa = step.key === "visa-papers";
+  const history = attempts.map((a) => ({ ...a, reviews: a.reviews.filter((r) => !r.replacement) }));
+  return listed.map((p) => ({
+    ...p,
+    upload: paperUploadBlock({
+      stepId: step.id,
+      stepKey: step.key,
+      stepStatus: step.status,
+      open: step.open,
+      active: facts.active,
+      config: facts.config,
+      paper: {
+        id: p.id,
+        code: p.code,
+        slots: p.slots,
+        status: visa ? p.status : studentPaperStatus(p.code, history),
+        reused: p.reusedFrom !== null,
+      },
+      issueDate: visa && p.code === "bank" ? p.issueDate : null,
+    }),
+  }));
 }
 
 const headers = { "Cache-Control": "no-store" };

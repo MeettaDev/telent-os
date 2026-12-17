@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — 36.3 Staff upload on per-paper steps (admin)
+
+- Staff upload one paper at a time on the four Legalized stages and Visa papers: `uploadPaperForStudent` (`paper-uploads.ts`, `paper-upload-actions.ts`) writes an approved staff attempt with front/back sides for slot papers, the Visa bank issue date (one shared helper with Approve), and the step status through the shared stage and Visa rules. A Checking paper, a reused paper, a waiting Visa send or a locked step is refused; a staff upload never replaces a student send. Staging uses its own predicate `staffPaperUploadStep`; 36.1 `uploadForStudent` still answers `NOT_FOUND` for these steps.
+- The review read gives each paper an `upload` block (and the Bank balance page a `bankUpload` header field); the decision panel shows "Upload for student" and the 36.1 `UploadDialog` has a `paper` kind. Carried 36.1 N-c: `paperReviews` skips replacement reviews, so a Request fix on a replaced send returns `STALE_ATTEMPT`.
+- Checks: typecheck, lint, tests 2248 pass; rolled-back DB tests 9/9 (no rows left, counts checked); `npm run build` on a clean copy passes. Security: nothing blocking (3 notes). Edge-cases: nothing blocking (doc rows fixed). Screens checked read-only on UAT Student 2 (Legalized pill, slot and plain dialogs); the Visa bank dialog, Bank balance pill, toasts, Myanmar and dark mode wait for the area UAT. Not seen: Visa pages on 1286 (locked).
+- Next: 36.4 (SQL `36.4-staff-confirms-choices.sql` already applied 2026-12-17).
+
 ## 2026-12-17 — 37.1 Show on the website for Employers (admin)
 
 - Employers Add and Edit have a "Show on the website" tick and a one-line field (live counter, 160 code points); the detail shows Shown / Not shown and a muted "Kept line (not shown)". `schemas.ts` requires both fields (a caller that omits them is refused, never read as "untick"), trims and NFC-normalises the line (blank becomes none), needs a visible character, and refuses control, zero-width (ZWNJ/ZWJ allowed), line-separator and direction-override characters; company name and field refuse the same characters. Retire also unticks (keeps the line); restore leaves it unticked.

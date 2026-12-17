@@ -1,6 +1,7 @@
 "use client";
 import { useId, useRef, useState } from "react";
 import { uploadForStudent } from "@/app/(workspace)/students/long-term-actions";
+import { uploadPaperForStudent } from "@/app/(workspace)/students/paper-upload-actions";
 import { sendForStudent } from "@/app/(workspace)/students/send-actions";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/common/components/FormField";
@@ -9,6 +10,7 @@ import { StaffFileField } from "@/features/students/components/detail/StaffFileF
 import { type FileFieldValue } from "@/features/students/components/detail/application-form";
 import { issueDateIssue } from "@/features/students/components/review/IssueDateDialog";
 import { reviewDate } from "@/features/students/components/review/format";
+import type { IssueDateWindow } from "@/features/students/types/review";
 import { yangonToday } from "@/features/students/lib/student-workflow";
 import type { LongTermUpload } from "@/features/students/types/long-term-goals";
 import { localized } from "@/features/task-templates/labels";
@@ -65,6 +67,33 @@ type SendProps = {
   onClose: () => void;
 };
 
+/** 36.3: a paper's `upload` block on the Legalized / Visa review read (backend contract); null: no upload. */
+export type PaperUpload = {
+  stepId: string;
+  paperId: string;
+  /** [] or ["front", "back"]. */
+  slots: ("front" | "back")[];
+  minFiles: number;
+  maxFiles: number;
+  formats: ("image" | "pdf")[];
+  maxFileBytes: number;
+  /** Visa bank only. */
+  issueDate: IssueDateWindow | null;
+};
+
+type PaperProps = {
+  studentId: number;
+  studentName: string;
+  kind: "paper";
+  documentId: "legalized-papers" | "visa-papers";
+  /** The review read's `step.key`. */
+  stepKey: string;
+  paperName: string;
+  /** The paper's block at click; the dialog keeps it, so a refetch while open changes nothing it sends. */
+  upload: PaperUpload;
+  onClose: () => void;
+};
+
 const certificateCode = "bank-certificate";
 
 /** The server's window (not after today, at most a year back, Asia/Yangon); the server re-checks. */
@@ -75,7 +104,8 @@ function issueWindow() {
 }
 
 /** 28.3: staff upload of the TOPIK certificate or the bank papers not yet approved. Mount per open. */
-export function UploadDialog(props: Props | AttemptProps | SendProps) {
+export function UploadDialog(props: Props | AttemptProps | SendProps | PaperProps) {
+  if (props.kind === "paper") return <PaperUploadDialog {...props} />;
   if (props.kind === "attempt") return <AttemptUploadDialog {...props} />;
   if (props.kind === "send") return <SendUploadDialog {...props} />;
   return <LongTermUploadDialog {...props} />;
@@ -385,6 +415,116 @@ function AttemptUploadDialog({ studentId, studentName, documentId, documentName,
           </>
         )}
       </div>
+    </FormDialog>
+  );
+}
+
+/** 36.3: staff upload of one Legalized or Visa paper, approved at once. One modal; the block, ids and requestId are fixed at open. Mount per open. */
+function PaperUploadDialog({ studentId, studentName, documentId, stepKey, paperName, upload: live, onClose }: PaperProps) {
+  const { dictionary } = useLocale();
+  const t = dictionary.paperUpload;
+  const review = dictionary.studentWorkspace.review.issueDate;
+  const id = useId();
+  const [upload] = useState(live);
+  const slotted = upload.slots.length === 2;
+  const window = upload.issueDate;
+  const [pair, setPair] = useState<{ front?: FileFieldValue; back?: FileFieldValue }>({});
+  const [files, setFiles] = useState<Record<number, FileFieldValue>>({});
+  const [issuedOn, setIssuedOn] = useState("");
+  const [touched, setTouched] = useState(false);
+  const ids = slotted
+    ? [pair.front?.fileId, pair.back?.fileId].flatMap((fileId, index) =>
+        fileId ? [{ id: fileId, side: (index === 0 ? "front" : "back") as "front" | "back" }] : [],
+      )
+    : pickedIds(files).map((fileId) => ({ id: fileId, side: null }));
+  const short = ids.length < (slotted ? 2 : Math.max(1, upload.minFiles));
+  const busy = slotted ? [pair.front, pair.back].some((file) => file?.busy || file?.blocked) : filesBusy(files);
+  const issue = window ? issueDateIssue(issuedOn, window) : null;
+  const range = (text: string) => (window ? text.replace("{min}", reviewDate(window.min)).replace("{max}", reviewDate(window.max)) : text);
+  const { submit, isPending, error } = useLongTermWrite(
+    (requestId) =>
+      uploadPaperForStudent({
+        studentId,
+        documentId,
+        stepKey,
+        paperId: upload.paperId,
+        expectedStepId: upload.stepId,
+        files: ids,
+        ...(window ? { issuedOn } : {}),
+        requestId,
+      }),
+    dictionary.longTermPage.upload.toast,
+    onClose,
+    { ISSUE_DATE_REQUIRED: t.errors.required, ISSUE_DATE_INVALID: t.errors.invalid, EVIDENCE_TOO_OLD: t.errors.tooOld },
+  );
+  const accept = upload.formats.flatMap((format) => formatTypes[format]).join(",");
+  const side = (key: "front" | "back") => (
+    <StaffFileField
+      key={key}
+      id={`${id}${key}`}
+      label={t[key]}
+      studentId={studentId}
+      stepId={upload.stepId}
+      accept={accept}
+      maxBytes={upload.maxFileBytes}
+      error={touched && !pair[key]?.fileId ? t.pickSide.replace("{side}", () => t[key].toLowerCase()).replace("{paper}", () => paperName) : undefined}
+      onChange={(next) => setPair((current) => ({ ...current, [key]: next }))}
+    />
+  );
+  return (
+    <FormDialog
+      title={t.title.replace("{paper}", () => paperName).replace("{name}", () => studentName)}
+      saveLabel={dictionary.longTermPage.upload.save}
+      isPending={isPending}
+      disabled={busy}
+      error={error}
+      onClose={onClose}
+      onSubmit={() => {
+        setTouched(true);
+        if (!short && !issue) void submit();
+      }}
+    >
+      {slotted ? (
+        <>
+          {side("front")}
+          {side("back")}
+        </>
+      ) : (
+        <FileSlots
+          idBase={id}
+          studentId={studentId}
+          rules={{ stepId: upload.stepId, formats: upload.formats, maxBytes: upload.maxFileBytes, minFiles: 1, maxFiles: upload.maxFiles }}
+          firstSlots={1}
+          files={files}
+          setFiles={setFiles}
+          error={touched && ids.length === 0 ? dictionary.longTermPage.upload.pickOne : undefined}
+        />
+      )}
+      {window && (
+        <FormField id={`${id}issued`} label={review.label} error={touched && issue ? range(review[issue]) : undefined}>
+          <DatePicker
+            id={`${id}issued`}
+            value={issuedOn}
+            onChange={setIssuedOn}
+            label={review.label}
+            placeholder={review.label}
+            clearLabel={review.clear}
+            locale="en-GB"
+            getMinDate={() => window.min}
+            getMaxDate={() => window.max}
+            aria-invalid={touched && !!issue}
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            {range(t.issueHint)}
+            {window.anchor &&
+              " " +
+                (window.anchor.kind === "embassy" ? t.anchorEmbassy : t.anchorRequest).replace(
+                  "{date}",
+                  () => reviewDate(window.anchor!.date),
+                )}
+          </p>
+        </FormField>
+      )}
     </FormDialog>
   );
 }

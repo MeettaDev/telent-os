@@ -17,6 +17,8 @@ export function useLongTermWrite(
   run: (requestId: string) => Promise<Result>,
   successText: string,
   onDone: () => void,
+  /** Inline text for specific result codes (36.3: the paper upload's issue-date refusals). */
+  messages: Partial<Record<string, string>> = {},
 ) {
   const { dictionary } = useLocale();
   const t = dictionary.longTermPage.errors;
@@ -31,6 +33,8 @@ export function useLongTermWrite(
   });
 
   function describe(result: Extract<Result, { ok: false }>) {
+    const own = messages[result.error];
+    if (own) return own;
     switch (result.error) {
       case "NOT_YET_OPEN":
         return t.notYetOpen.replace("{date}", () =>
@@ -74,7 +78,7 @@ export function useLongTermWrite(
     if (result.ok) {
       toast.success(successText);
       onDone();
-    } else if (["STALE", "STEP_NOT_OPEN", "NOT_FOUND", "ALREADY_REGISTERED", "CERTIFICATE_HELD", "PAPER_MISSING"].includes(result.error)) {
+    } else if (["STALE", "STEP_NOT_OPEN", "NOT_FOUND", "ALREADY_REGISTERED", "CERTIFICATE_HELD", "PAPER_MISSING", "PAPER_CHECKING", "PAPER_ALREADY_APPROVED", "PAPER_REUSED"].includes(result.error)) {
       toast.error(t.conflict);
       onDone();
     } else if (result.error === "READ_ONLY" || result.error === "STUDENT_DEACTIVATED") {
