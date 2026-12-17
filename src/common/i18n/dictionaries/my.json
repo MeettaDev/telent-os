@@ -3963,6 +3963,12 @@
     }
   },
   "detailLayout": {
+    "stageSteps": {
+      "viewSteps": "View steps",
+      "columns": {
+        "step": "အဆင့်"
+      }
+    },
     "tabOverview": "အနှစ်ချုပ်",
     "tabProfile": "ပရိုဖိုင်",
     "stepperLabel": "ခရီးစဉ် အဆင့်များ",

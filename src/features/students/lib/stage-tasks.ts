@@ -95,6 +95,34 @@ export function taskGroup(task: ChecklistTask): TaskGroup {
 export const canRemind = (task: ChecklistTask): boolean =>
   taskGroup(task) === "todo" && task.latestAttempt === null;
 
+/** 38.1: the journey's current stage and the checklist's stage order (`checklist.stages` keys). */
+export type JourneyStage = { currentStage: string; order: readonly string[] };
+
+const remindKinds: readonly ChecklistStep["kind"][] = ["upload", "confirmation", "choice", "checklist", "task"];
+const hasStep = (steps: ChecklistStep[], id: string): boolean =>
+  steps.some((s) => s.id === id || hasStep(s.steps, id));
+
+/**
+ * 38.1: the one Remind-per-step rule (the step rows and remindTask with a stepId). A top-level step of the
+ * task or a staff item at any depth, in a stage at or before the current one (a later staff item may be
+ * stored current while the app shows "Coming up"), the student's open turn, and a key the target CHECK fits.
+ */
+export function canRemindStep(journey: JourneyStage, task: ChecklistTask, step: ChecklistStep): boolean {
+  const stageAt = journey.order.indexOf(task.stage);
+  return (
+    (task.steps.some((s) => s.id === step.id) || (!!step.item && hasStep(task.steps, step.id))) &&
+    stageAt !== -1 &&
+    stageAt <= journey.order.indexOf(journey.currentStage) &&
+    task.status !== "locked" &&
+    task.status !== "completed" &&
+    step.actor === "student" &&
+    openStatus(step.status) &&
+    remindKinds.includes(step.kind) &&
+    !step.opensOn &&
+    step.stepKey.length <= 64
+  );
+}
+
 /** 36.1 Q7: the review pages staff can upload on from a task row (the others have their own card or step). */
 const uploadDocuments: readonly string[] = ["passport", "photo-x2", "application-form", "topik", "tb-test"];
 
@@ -114,9 +142,9 @@ function findOpenUpload(steps: ChecklistStep[], rowDocs: readonly string[]): str
 export const openUploadDocument = (task: ChecklistTask): string | null =>
   findOpenUpload(task.steps, taskRowDocuments(task.taskKey));
 
-export type Action = "openReview" | "view" | "remind" | "skip" | "undoSkip";
+export type Action = "openReview" | "view" | "skip" | "undoSkip";
 
-/** The action pills: Open review (latest attempt not approved), View (approved), Skip or Undo skip (28.1, long-term, not completed; beside a review pill), Remind (to do, not sent yet). */
+/** The action pills: Open review (latest attempt not approved), View (approved), Skip or Undo skip (28.1, long-term, not completed; beside a review pill). 38.1: Remind lives on the step rows, not here. */
 export function actionsFor(task: ChecklistTask | undefined, readOnly: boolean): Action[] {
   const attempt = task?.latestAttempt ?? null;
   const pills: Action[] = [];
@@ -125,8 +153,6 @@ export function actionsFor(task: ChecklistTask | undefined, readOnly: boolean): 
   // skip is null outside long-term tasks; staff-side, so a deactivated student gets none.
   if (task?.skip && task.status !== "completed" && !readOnly)
     pills.push(task.skip.skipped ? "undoSkip" : "skip");
-  // 16.2: Remind is an action on the student; a deactivated student gets none.
-  if (!attempt && task && canRemind(task) && !readOnly) pills.push("remind");
   return pills;
 }
 

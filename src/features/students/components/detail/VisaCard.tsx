@@ -1,23 +1,25 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
-import Link from "next/link";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Dictionary, Locale } from "@/common/i18n/dictionaries";
 import { yangonDateDay, yangonDay, yangonTime } from "@/features/students/lib/detail-labels";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
-import { studentKeys, useStudent } from "@/features/students/queries";
+import { studentKeys, useStudent, useStudentChecklist } from "@/features/students/queries";
 import type { VisaCase } from "@/lib/server/visa-case";
 import type { SendBlock } from "@/lib/server/staff-upload-steps";
-import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { EmbassyDetailsDialog } from "./EmbassyDetailsDialog";
 import { showsAction } from "./shows-action";
+import { KindStepRow, RemindStep, StepButton, StepLink, useRemindable } from "./KindStepRow";
+import { StepList, TurnBadge, useStepColumns } from "./step-columns";
+import { StageStepsCard, KindStepRows } from "./StageStepsCard";
+import { StepRow, stepLineTone } from "./StepRow";
+import { orderSteps, stageStepEntries, stepState } from "./stage-step-entries";
 import { VisaResultDialog } from "./VisaResultDialog";
 import { ChooseHospitalDialog, type HospitalTarget } from "@/features/students/components/long-term/ChooseHospitalDialog";
 import { ConfirmForStudentDialog, type ConfirmTarget } from "@/features/students/components/long-term/ConfirmForStudentDialog";
@@ -35,9 +37,6 @@ const badgeVariant = {
   refused: "destructive",
   waiting: "secondary",
 } as const satisfies Record<VisaBadge, string>;
-
-// Same pill as the stage tasks rows; full width on a phone.
-const actionPill = "h-11 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:h-9 @xl:w-auto";
 
 /** The Visa card's read: GET /api/students/[id]/visa, cached until a write invalidates `studentKeys.all`. */
 function useVisaCase(studentId: number, enabled: boolean) {
@@ -69,12 +68,12 @@ type Open = { kind: "embassy" | "result" | "send" | "papers" | "hospital"; nonce
 export function VisaCard({
   studentId,
   stage,
-  readOnly = false,
+  readOnly,
 }: {
   studentId: number;
   stage: string;
   /** 16.2: a deactivated student: no Add or Change buttons; review links stay. */
-  readOnly?: boolean;
+  readOnly: boolean;
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.visa;
@@ -87,10 +86,12 @@ export function VisaCard({
   // 36.4: the confirm's ids and version at click; the dialogs keep them.
   const [finishing, setFinishing] = useState<ConfirmTarget | null>(null);
   const [choosing, setChoosing] = useState<HospitalTarget | null>(null);
+  const checklist = useStudentChecklist(studentId, "active").data?.checklist ?? null;
 
   if (stage !== "visa") return null;
   if (isError)
     return (
+      <>
       <Card>
         <CardHeader className="pb-2">
           <CardTitle>{t.title}</CardTitle>
@@ -104,6 +105,8 @@ export function VisaCard({
           </p>
         </CardContent>
       </Card>
+      <StageStepsCard studentId={studentId} stage="visa" readOnly={readOnly} staffOnly />
+      </>
     );
   if (!data)
     return (
@@ -117,9 +120,16 @@ export function VisaCard({
       </Card>
     );
   const visa = data.case;
-  if (!visa) return null;
+  // No Visa case (task locked or missing): the staff-added steps still need their menu and Remind.
+  // Visa not open yet: the checklist still lists its steps, locked.
+  if (!visa) return <StageStepsCard studentId={studentId} stage="visa" readOnly={readOnly} />;
 
   const rows = visaRows(visa, studentId);
+  const entries = checklist ? stageStepEntries(checklist.tasks, "visa") : null;
+  const items = orderSteps(entries?.builtIn ?? null, rows);
+  const staff = entries?.staff ?? [];
+  const statuses = [...items.map((i) => (i.kind === "known" ? i.row.status : i.entry.step.status)), ...staff.map((e) => e.step.status)];
+  const allDone = statuses.length > 0 && statuses.every((status) => status === "completed");
   const { visaNumber, visaResult } = visa.steps;
 
   const openDialog = (kind: Open["kind"], element: HTMLElement) => {
@@ -165,15 +175,21 @@ export function VisaCard({
 
   return (
     <Card>
-      <CardHeader className="pb-2">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
         <CardTitle>{t.title}</CardTitle>
+        {allDone && <Badge variant="success">{t.badge.done}</Badge>}
       </CardHeader>
-      <CardContent className="@container">
-        <ul>
-          {rows.map((row) => (
-            <VisaRowItem key={row.key} row={row} onOpen={openDialog} readOnly={readOnly} />
-          ))}
-        </ul>
+      <CardContent>
+        <StepList first="step">
+          {items.map((item, i) =>
+            item.kind === "known" ? (
+              <VisaStepRow key={item.row.stepId} n={i + 1} row={item.row} studentId={studentId} onOpen={openDialog} readOnly={readOnly} />
+            ) : (
+              <KindStepRow key={item.entry.step.id} n={i + 1} entry={item.entry} studentId={studentId} readOnly={readOnly} />
+            ),
+          )}
+          <KindStepRows entries={staff} startAt={items.length + 1} studentId={studentId} readOnly={readOnly} />
+        </StepList>
       </CardContent>
       {sending && (
         <UploadDialog
@@ -259,43 +275,49 @@ function detailText(d: VisaRow["detail"], t: VisaText, hospitals: Record<string,
   }
 }
 
-function VisaRowItem({
+function VisaStepRow({
+  n,
   row,
+  studentId,
   onOpen,
   readOnly,
 }: {
+  n: number;
   row: VisaRow;
+  studentId: number;
   onOpen: (kind: Open["kind"], element: HTMLElement) => void;
   readOnly: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.visa;
+  const state = stepState(row.status);
   const detail = detailText(row.detail, t, dictionary.studentWorkspace.review.hospitals, locale);
   const title = t.rows[row.key];
   const actions = [row.action, row.confirm].filter((a): a is VisaAction => a !== null && showsAction(readOnly, a));
-
+  const blocked = actions.some((a) => a.kind === "finishPapers" && a.disabled);
+  const remindable = useRemindable(studentId, row.stepId, readOnly);
+  const columns = useStepColumns(studentId, row.stepId);
   return (
-    <li
-      aria-label={title}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t py-3 first:border-t-0 @xl:grid-cols-[minmax(0,1fr)_9rem_auto]"
-    >
-      <div className="min-w-0">
-        <p className="text-sm font-semibold leading-5 wrap-anywhere">{title}</p>
-        {detail && <p className="text-xs leading-5 text-muted-foreground wrap-anywhere">{detail}</p>}
-      </div>
-      <Badge variant={badgeVariant[row.badge]} className="justify-self-end text-xs @xl:justify-self-start">
-        {t.badge[row.badge]}
-      </Badge>
-      {actions.length > 0 ? (
-        <div className="col-span-full flex flex-col gap-2 @xl:col-span-1 @xl:flex-row @xl:items-start @xl:justify-self-end">
-          {actions.map((action) => (
-            <ActionControl key={action.kind} action={action} title={title} onOpen={onOpen} />
-          ))}
-        </div>
-      ) : (
-        <span aria-hidden="true" className="hidden @xl:block" />
-      )}
-    </li>
+    <StepRow
+      n={n}
+      state={state}
+      title={title}
+      status={
+        <Badge variant={badgeVariant[row.badge]} className="text-xs">
+          {t.badge[row.badge]}
+        </Badge>
+      }
+      turn={<TurnBadge turn={columns.turn} />}
+      due={columns.due}
+      lines={[
+        ...(detail ? [<p key="detail" className={stepLineTone(state)}>{detail}</p>] : []),
+        ...(blocked ? [<p key="blocked" className={stepLineTone(state)}>{dictionary.confirmForStudent.papersBlocked}</p>] : []),
+      ]}
+      buttons={[
+        ...actions.map((action) => <ActionControl key={action.kind} action={action} title={title} onOpen={onOpen} />),
+        ...(remindable ? [<RemindStep key="remind" studentId={studentId} entry={remindable} />] : []),
+      ]}
+    />
   );
 }
 
@@ -310,7 +332,6 @@ function ActionControl({
 }) {
   const { dictionary } = useLocale();
   const t = dictionary.studentWorkspace.visa;
-  const reason = useId();
   const label =
     action.kind === "sendForStudent"
       ? dictionary.sendForStudent.button
@@ -320,13 +341,9 @@ function ActionControl({
   const accessible = t.actionLabel.replace("{action}", label).replace("{row}", title);
   if ("href" in action)
     return (
-      <Link
-        href={action.href}
-        aria-label={accessible}
-        className={cn(buttonVariants({ variant: "outline" }), actionPill)}
-      >
+      <StepLink href={action.href} label={accessible}>
         {label}
-      </Link>
+      </StepLink>
     );
   const kind =
     action.kind === "sendForStudent"
@@ -338,25 +355,9 @@ function ActionControl({
           : action.kind === "recordResult" || action.kind === "changeResult"
             ? "result"
             : "embassy";
-  const blocked = action.kind === "finishPapers" && action.disabled;
   return (
-    <div className="flex flex-col items-stretch gap-1 @xl:items-end">
-      <Button
-        type="button"
-        variant="outline"
-        aria-label={accessible}
-        aria-describedby={blocked ? reason : undefined}
-        className={actionPill}
-        disabled={blocked}
-        onClick={(event) => onOpen(kind, event.currentTarget)}
-      >
-        {label}
-      </Button>
-      {blocked && (
-        <span id={reason} className="text-xs text-muted-foreground">
-          {dictionary.confirmForStudent.papersBlocked}
-        </span>
-      )}
-    </div>
+    <StepButton label={accessible} disabled={action.kind === "finishPapers" && action.disabled} onClick={(element) => onOpen(kind, element)}>
+      {label}
+    </StepButton>
   );
 }

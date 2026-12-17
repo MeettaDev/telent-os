@@ -218,3 +218,84 @@ test("db: Checking is NOT_TODO; an old checklist's or another student's task is 
     assert.deepEqual(await run(sql`SELECT 1 FROM notifications WHERE student_id IN (${a.id}, ${b.id})`), []);
     assert.deepEqual(pushes, []);
   }));
+
+test("db (38.1): a step reminder names and targets the step; replays, refusals and the step's last reminder", opts, () =>
+  rolledBack(async ({ run, staffId, student, actions, pushes }) => {
+    const sql = m.Prisma.sql;
+    const a = await student();
+    const b = await student();
+    const stepOf = async (taskId: string, stepKey: string) =>
+      idRows.parse(await run(sql`SELECT id::text AS id FROM task_steps WHERE task_id = ${taskId}::uuid AND step_key = ${stepKey}`))[0].id;
+    const addStep = async (taskId: string, stepKey: string, parent: string | null = null, kind = "upload") =>
+      idRows.parse(
+        await run(sql`
+          INSERT INTO task_steps (id, task_id, parent_step_id, step_key, sort_order, kind, actor, completion, required, content, config, status)
+          VALUES (gen_random_uuid(), ${taskId}::uuid, ${parent}::uuid, ${stepKey}, 9, ${kind}::workflow_kind, 'student', ${kind === "checklist" ? "children" : "submission"}::completion_mode, true,
+            jsonb_build_object('title', jsonb_build_object('en', ${`${stepKey} title`}::text, 'mm', '')), '{}', 'current')
+          RETURNING id::text AS id`),
+      )[0].id;
+    const upload = await stepOf(a.todo, "passport-copy:upload");
+    const scan = await stepOf(a.todo, "passport-copy:scan");
+    const atStage = (studentId: number, stage: string) =>
+      run(sql`UPDATE student_journeys SET current_stage = ${stage}::journey_stage WHERE student_id = ${studentId} RETURNING id`);
+    await atStage(a.id, "documents");
+    await atStage(b.id, "documents");
+    const remind = (studentId: number, taskId: string, stepId: string, requestKey = randomUUID()) =>
+      actions.remindTask({ studentId, taskId, stepId, requestKey });
+    const rowsOf = (studentId: number) =>
+      run(sql`SELECT id::text AS id, actor_id, notified, payload, target FROM notifications WHERE student_id = ${studentId}`);
+
+    // Refusals first: none writes a row.
+    const otherTask = await addStep(a.bare, "photo-extra", null, "checklist");
+    const nestedBuiltIn = await addStep(a.bare, "photo-x2:upload", otherTask);
+    const long = await addStep(a.todo, "k".repeat(65));
+    const old = await addStep(a.old, "old-step");
+    const theirs = await stepOf(b.todo, "passport-copy:upload");
+    for (const [taskId, stepId, error] of [
+      [a.todo, otherTask, "NOT_FOUND"], // another task of the student
+      [a.todo, theirs, "NOT_FOUND"], // another student's checklist
+      [a.todo, old, "NOT_FOUND"], // the student's previous checklist
+      [a.bare, nestedBuiltIn, "NOT_TODO"], // a nested built-in sub-step
+      [a.todo, long, "NOT_TODO"], // a step key over 64
+      [a.todo, scan, "NOT_TODO"], // completed
+    ] as const)
+      assert.deepEqual(await remind(a.id, taskId, stepId), { ok: false, error }, stepId);
+    // A staff item in a stage the student hasn't reached.
+    const staffItem = await addStep(a.bare, "photo-staff-item");
+    await atStage(a.id, "consultation");
+    assert.deepEqual(await remind(a.id, a.bare, staffItem), { ok: false, error: "NOT_TODO" });
+    await atStage(a.id, "documents");
+    assert.deepEqual(await rowsOf(a.id), []);
+
+    // The send: one row naming the step, pushed once.
+    const requestKey = randomUUID();
+    assert.deepEqual(await remind(a.id, a.todo, upload, requestKey), { ok: true });
+    const rows = await rowsOf(a.id);
+    assert.equal(rows.length, 1);
+    const row = storedRow.parse(rows[0]);
+    assert.deepEqual(row.payload, { taskId: a.todo, title: { en: "Upload", mm: "" } });
+    assert.deepEqual(row.target, { kind: "task", id: a.todo, stageKey: "documents", stepKey: "passport-copy:upload" });
+    assert.deepEqual(pushes, [{ studentId: a.id, notificationId: idRows.parse(rows)[0].id, actorId: staffId }]);
+
+    // Double click after the student sent the step: ok, no row. The key on another step of the task: INVALID.
+    await run(sql`UPDATE task_steps SET status = 'submitted' WHERE id = ${upload}::uuid RETURNING id`);
+    assert.deepEqual(await remind(a.id, a.todo, upload, requestKey), { ok: true });
+    assert.deepEqual(await remind(a.id, a.todo, scan, requestKey), { ok: false, error: "INVALID" });
+    assert.deepEqual(await actions.remindTask({ studentId: a.id, taskId: a.todo, requestKey }), { ok: true });
+    assert.equal((await rowsOf(a.id)).length, 1);
+    assert.equal(pushes.length, 1);
+
+    // A staff item at any depth can be reminded (nested in a built-in task).
+    const nestedItem = await addStep(a.todo, "passport-extra", upload);
+    assert.deepEqual(await remind(a.id, a.todo, nestedItem), { ok: true });
+    assert.equal((await rowsOf(a.id)).length, 2);
+
+    // The last reminder per step; any step without one.
+    const info = (stepKey?: string) => actions.taskReminderInfo({ studentId: a.id, taskId: a.todo, stepKey });
+    const forUpload = await info("passport-copy:upload");
+    assert.ok(forUpload.ok && forUpload.lastAt && forUpload.lastByName === "DB test");
+    const forScan = await info("passport-copy:scan");
+    assert.ok(forScan.ok && forScan.lastAt === null);
+    const forTask = await info();
+    assert.ok(forTask.ok && forTask.lastAt);
+  }));

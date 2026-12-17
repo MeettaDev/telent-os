@@ -3,12 +3,16 @@ import { useRef, useState } from "react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useStudent } from "@/features/students/queries";
+import { useStudent, useStudentChecklist } from "@/features/students/queries";
 import { useLocale } from "@/providers/locale-provider";
 import { ApplicationRow, type StepState } from "./ApplicationRow";
 import { ApplicationSheets, type RecordKind, type SheetState } from "./ApplicationSheets";
 import { applicationBadge, applicationRows, type ButtonId, type CardBadge, type CardRow } from "./application-rows";
 import { useApplication } from "./useApplication";
+import { KindStepRow, RemindStep, statusVariant, useRemindable } from "./KindStepRow";
+import { StepList, TurnBadge, useStepColumns } from "./step-columns";
+import { KindStepRows } from "./StageStepsCard";
+import { orderSteps, stageStepEntries } from "./stage-step-entries";
 import { EarlierApplications } from "./EarlierApplications";
 import { localized } from "@/features/task-templates/labels";
 import { UploadDialog } from "@/features/students/components/long-term/UploadDialog";
@@ -47,12 +51,12 @@ const sheetOf: Partial<Record<ButtonId, { kind: RecordKind; change: boolean; rec
 export function ApplicationSteps({
   studentId,
   stage,
-  readOnly = false,
+  readOnly,
 }: {
   studentId: number;
   stage: string;
   /** 16.2: a deactivated student: no Record or Change buttons. */
-  readOnly?: boolean;
+  readOnly: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.application;
@@ -66,6 +70,7 @@ export function ApplicationSteps({
   const [practice, setPractice] = useState<PracticeTarget | null>(null);
   const [cancelling, setCancelling] = useState<CancelTarget | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const checklist = useStudentChecklist(studentId, "active").data?.checklist ?? null;
   if (!on) return null;
   if (isPending)
     return (
@@ -93,6 +98,10 @@ export function ApplicationSteps({
   );
   const badge = applicationBadge(task, rows);
   const firstOpen = rows.findIndex((r) => !r.done);
+  // 38.1: the checklist decides which steps show and in what order; a step the card has no row for gets a kind row.
+  const entries = checklist ? stageStepEntries(checklist.tasks, "application") : null;
+  const items = orderSteps(entries?.builtIn ?? null, rows.map((row) => ({ row, stepId: row.step?.id ?? "" })));
+  const staff = entries?.staff ?? [];
 
   function onButton(id: ButtonId, row: CardRow, opener_: HTMLElement) {
     if (id === "history") {
@@ -127,11 +136,14 @@ export function ApplicationSteps({
       </CardHeader>
       <CardContent>
         {task.task.status === "locked" && <p className="mb-4 text-sm text-muted-foreground">{t.locked}</p>}
-        <ol className="space-y-4">
-          {rows.map((row, index) => {
-            const state: StepState = row.done ? "done" : index === firstOpen && task.task.status !== "locked" ? "current" : "later";
+        <StepList first="step">
+          {items.map((item, index) => {
+            if (item.kind === "generic")
+              return <KindStepRow key={item.entry.step.id} n={index + 1} entry={item.entry} studentId={studentId} readOnly={readOnly} />;
+            const { row } = item.row;
+            const state: StepState = row.done ? "done" : rows.indexOf(row) === firstOpen && task.task.status !== "locked" ? "current" : "later";
             return (
-              <ApplicationRow
+              <KnownRow
                 key={row.key}
                 n={index + 1}
                 row={row}
@@ -139,10 +151,12 @@ export function ApplicationSteps({
                 schoolName={task.school}
                 onButton={onButton}
                 readOnly={readOnly}
+                studentId={studentId}
               />
             );
           })}
-        </ol>
+          <KindStepRows entries={staff} startAt={items.length + 1} studentId={studentId} readOnly={readOnly} />
+        </StepList>
         <EarlierApplications
           items={task.earlierApplications}
           steps={task.steps}
@@ -185,5 +199,31 @@ export function ApplicationSteps({
         onClose={() => setSheet(null)}
       />
     </Card>
+  );
+}
+
+/** A rich row with Remind where `canRemindStep` allows (its step is found in the checklist by id). */
+function KnownRow({
+  studentId,
+  ...props
+}: React.ComponentProps<typeof ApplicationRow> & { studentId: number }) {
+  const { dictionary } = useLocale();
+  const remindable = useRemindable(studentId, props.row.step?.id ?? "", props.readOnly ?? false);
+  const columns = useStepColumns(studentId, props.row.step?.id ?? "");
+  const status = columns.step?.status;
+  return (
+    <ApplicationRow
+      {...props}
+      status={
+        status ? (
+          <Badge variant={statusVariant[status]} className="text-xs">
+            {dictionary.detailLayout.stage.appStatus[status]}
+          </Badge>
+        ) : undefined
+      }
+      turn={<TurnBadge turn={columns.turn} />}
+      due={columns.due}
+      extraButtons={remindable ? [<RemindStep key="remind" studentId={studentId} entry={remindable} />] : []}
+    />
   );
 }

@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — 38.1 Stage steps cards and Remind per step (admin)
+
+- Every stage on the student Overview now has one numbered card driven by the student's own checklist (`docs/features/38-stage-steps.md`, Q1–Q8). Documents, Study & career and staff stages use the new `StageStepsCard`; University application, Visa and Arrival keep their cards, restyled in the same numbered rows (`StepRow`) and moved to the top. A stage with one built-in task lists its top-level steps (rich rows for known steps, a row by template kind for the rest), then the staff-added items. A stage with several tasks (Documents) lists the tasks, one level deep: a multi-step task shows "{done} of {total} done" and links to its sub-steps. `StageTasksCard` is no longer rendered; its `Progress` bar is reused.
+- Every row keeps the old task card's columns: App shows, Whose turn, Due, buttons (`step-columns.tsx`). Documents rows keep the sent / approved by / not sent yet line. Long-term rows (TOPIK, Bank balance while open) keep the violet progress bar and open the long-term page. Arrival lists its locked steps before the visa is issued. Long-term goals show on Documents only.
+- Remind per step: `canRemindStep` (reached stage, open student step of an actionable kind, stepKey ≤ 64) decides the pill. `remindTaskInfo` / `remindTask` take an optional step; the server finds the step inside the student's active task only, names it in the `task_reminder` payload, and puts its `stepKey` in the target. Replays compare the step. The task-row Remind is gone.
+- Checks: typecheck, lint (0 errors), `npm test` 2380 pass, 0 fail, `REVIEW_DB_TEST=1` reminder test 4/4 (rolled back), clean-copy build pass. Security review of the server change: no blocking. Seen signed in on UAT Student 4 (Documents, University application, Visa, Arrival), English/light only; no reminders sent.
+- Skipped at the user's "commit now": the edge-cases area review, the ui look review at 1280/375 and both languages/themes, and the area UAT. UAT Student 4 (1868) still carries the visa seed (journey on visa, visa task and two steps current); restore with the scratchpad `seed-visa.mjs restore` noted in the doc's Test data.
+
 ## 2026-12-17 — TikTok preview uses TikTok's Embed Player again (admin, small fix)
 
 - Per TikTok's Embed Player docs (developers.tiktok.com/docs/en/embed-player, user's pointer): TikTok links embed `tiktok.com/player/v1/<id>?rel=0` again (replaces `3c1bce0`'s Open-on-TikTok note; `isTikTokVideo` and the two `content.fields` strings removed). The docs say TikTok limits embeds per domain; the 429 `rate_limited` (code 2009) seen on localhost is that limit, and a limited player shows TikTok's own "Watch this video on TikTok / Watch now" card (seen in the editor here), so no fallback of our own. The limited player sends no `onPlayerError` message (checked).

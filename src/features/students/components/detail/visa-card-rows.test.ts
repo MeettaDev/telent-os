@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { VisaCase } from "@/lib/server/visa-case";
+import type { ChecklistStep, ChecklistTask } from "@/features/students/types/checklist";
+import { findStep, orderSteps, stageStepEntries, stepState } from "./stage-step-entries";
 import { bankWarningFor, visaRows } from "./visa-card-rows";
 
 const attempt = (status: "submitted" | "changes_requested" | "approved", n = 1) => ({
@@ -197,4 +199,45 @@ test("36.4: Finish papers shows on an open papers step with no waiting attempt; 
 
 test("36.4: no other row gets a confirm pill", () => {
   for (const r of visaRows(make(), 7).filter((r) => r.key !== "tb" && r.key !== "papers")) assert.equal(r.confirm, null);
+});
+
+// 38.1: the card follows the student's checklist, not a fixed list.
+const cstep = (id: string, over: Partial<ChecklistStep> = {}): ChecklistStep => ({
+  id, stepKey: id, kind: "upload", actor: "student", status: "current", dueAt: null, completedAt: null,
+  content: { title: { en: id, mm: "" } }, papers: [], steps: [], ...over,
+});
+const ctask = (id: string, stage: string, steps: ChecklistStep[]): ChecklistTask => ({
+  id, taskKey: id, stage, status: "current", dueAt: null, completedAt: null, content: { title: { en: id, mm: "" } },
+  steps, latestAttempt: null, skip: null,
+});
+const staff = { latestRecordId: null, appointment: null, doneOn: null, latestAttempt: null };
+
+test("38.1: built-in steps come in checklist order, a known step keeps its rich row, others are generic", () => {
+  const { builtIn } = stageStepEntries([ctask("visa", "visa", [cstep("s2"), cstep("extra"), cstep("s1")])], "visa");
+  const rows = visaRows(make(), 7); // steps s1..s5
+  const items = orderSteps(builtIn, rows);
+  assert.deepEqual(items.map((i) => (i.kind === "known" ? "known:" + i.row.stepId : "generic:" + i.entry.step.id)), ["known:s2", "generic:extra", "known:s1"]);
+});
+
+test("38.1: no checklist yet shows the rich rows as given; a rich row missing from the checklist is not shown", () => {
+  const rows = visaRows(make(), 7);
+  assert.equal(orderSteps(null, rows).length, rows.length);
+  assert.equal(orderSteps([], rows).length, 0);
+});
+
+test("38.1: staff-added steps at any depth come after the built-in ones, in their own list", () => {
+  const nested = cstep("sub", { item: staff });
+  const tasks = [ctask("visa", "visa", [cstep("a", { steps: [nested] }), cstep("b", { item: staff })]), ctask("other", "arrival", [cstep("z")])];
+  const { builtIn, staff: items } = stageStepEntries(tasks, "visa");
+  assert.deepEqual(builtIn.map((e) => e.step.id), ["a"]);
+  assert.deepEqual(items.map((e) => e.step.id), ["sub", "b"]);
+  assert.equal(findStep(tasks, "sub")?.task.id, "visa");
+  assert.equal(findStep(tasks, "nope"), null);
+});
+
+test("38.1: circle state from the step status", () => {
+  assert.deepEqual(
+    (["completed", "current", "submitted", "changes_requested", "locked"] as const).map(stepState),
+    ["done", "current", "current", "current", "later"],
+  );
 });

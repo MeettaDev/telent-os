@@ -160,12 +160,12 @@ export async function withdrawPlanReplacement(input: unknown): Promise<WithdrawP
   return planActions.withdrawPlanReplacement(input);
 }
 
-/** 27.2: the task's last reminder and the student's Task updates switch, for the Remind dialog. */
+/** 27.2: the task's last reminder (38.1: of one step when stepKey is given) and the student's Task updates switch, for the Remind dialog. */
 export async function taskReminderInfo(input: TaskReminderInfoInput): Promise<TaskReminderInfoResult> {
   return reminderActions.taskReminderInfo(input);
 }
 
-/** 27.2: remind the student of a To do task; one requestKey per opened dialog (a retry is one row). */
+/** 27.2: remind the student of a To do task (38.1: of one open step with stepId); one requestKey per opened dialog (a retry is one row). */
 export async function remindTask(input: RemindTaskInput): Promise<RemindTaskResult> {
   return reminderActions.remindTask(input);
 }

@@ -34,9 +34,9 @@ import {
 import { DetailBanner } from "@/features/students/components/detail/DetailBanner";
 import { JourneyStepper } from "@/features/students/components/detail/JourneyStepper";
 import { stageDueDates } from "@/features/students/lib/stage-tasks";
-import { StageTasksCard } from "@/features/students/components/detail/StageTasksCard";
 import { LongTermGoalsCard } from "@/features/students/components/detail/LongTermGoalsCard";
 import { ApplicationSteps } from "@/features/students/components/detail/ApplicationSteps";
+import { StageStepsCard } from "@/features/students/components/detail/StageStepsCard";
 import { VisaCard } from "@/features/students/components/detail/VisaCard";
 import { ArrivalCard } from "@/features/students/components/detail/ArrivalCard";
 import { ContactHistoryCard } from "@/features/students/components/detail/ContactHistoryCard";
@@ -460,37 +460,24 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
             )}
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <div className="min-w-0 space-y-5">
-                {journey && stage && stage !== "consultation" && (
-                  <ApplicationSteps
-                    studentId={data.id}
-                    stage={stage}
-                    readOnly={readOnly}
-                  />
-                )}
-                {journey && stage && stage !== "consultation" && (
-                  <div id="student-stage-panel" role="tabpanel">
-                    <StageTasksCard
-                      studentId={data.id}
-                      studentName={data.name}
-                      stage={stage}
-                      readOnly={readOnly}
-                    />
-                  </div>
-                )}
+                {/* 38.1 (Q8): one numbered card per stage, driven by the student's checklist; no second task card. */}
                 {journey && stage && stage !== "consultation" && (
                   <>
-                    {/* One slot per area card (09 / 10 / 11); each card decides when it shows. */}
-                    <LongTermGoalsCard studentId={data.id} stage={stage} />
-                    <VisaCard
-                      studentId={data.id}
-                      stage={stage}
-                      readOnly={readOnly}
-                    />
-                    <ArrivalCard
-                      studentId={data.id}
-                      stage={stage}
-                      readOnly={readOnly}
-                    />
+                    <div id="student-stage-panel" role="tabpanel">
+                      {stage === "application" ? (
+                        <ApplicationSteps studentId={data.id} stage={stage} readOnly={readOnly} />
+                      ) : stage === "visa" ? (
+                        <VisaCard studentId={data.id} stage={stage} readOnly={readOnly} />
+                      ) : stage === "arrival" ? (
+                        <ArrivalCard studentId={data.id} stage={stage} readOnly={readOnly} />
+                      ) : (
+                        <StageStepsCard studentId={data.id} stage={stage} readOnly={readOnly} />
+                      )}
+                    </div>
+                    {/* 38.1: TOPIK and Bank balance belong to Documents; their card shows there only. */}
+                    {stage === "documents" && <LongTermGoalsCard studentId={data.id} stage={stage} />}
+                    {/* The study stage keeps the Arrival card as the record of the arrival. */}
+                    {stage === "study" && <ArrivalCard studentId={data.id} stage={stage} readOnly={readOnly} />}
                   </>
                 )}
                 {journey && stage === "consultation" && (

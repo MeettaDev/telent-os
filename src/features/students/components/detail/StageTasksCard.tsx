@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { stageSubtitle, staffTurn } from "@/features/students/components/detail/stage-task-subtitle";
-import { RemindTaskDialog } from "@/features/students/components/detail/RemindTaskDialog";
 import { SkipLongTermDialog } from "@/features/students/components/detail/SkipLongTermDialog";
 import { useStageName } from "@/features/students/hooks/useStageName";
 import {
@@ -127,7 +126,6 @@ function TaskRow({
 }) {
   const { dictionary, locale } = useLocale();
   const d = dictionary.detailLayout.stage;
-  const [reminding, setReminding] = useState(false);
   // Frozen at click: a refetch while the dialog is open must not turn Skip into Undo of someone else's skip.
   const [skipDialog, setSkipDialog] = useState<{
     action: "skip" | "undo";
@@ -241,17 +239,7 @@ function TaskRow({
         (actions.length > 0 ? (
           <div className="order-last col-span-full flex flex-wrap gap-2 @xl:order-none @xl:col-span-1 @xl:flex-col @xl:items-stretch @xl:justify-self-end">
             {actions.map((action) =>
-              action === "remind" ? (
-                <Button
-                  key={action}
-                  type="button"
-                  variant="outline"
-                  className={actionPill}
-                  onClick={() => setReminding(true)}
-                >
-                  {d.remind}
-                </Button>
-              ) : action === "skip" || action === "undoSkip" ? (
+              action === "skip" || action === "undoSkip" ? (
                 <Button
                   key={action}
                   type="button"
@@ -276,15 +264,6 @@ function TaskRow({
                   {action === "view" ? d.view : d.openReview}
                 </Link>
               ),
-            )}
-            {reminding && (
-              <RemindTaskDialog
-                studentId={studentId}
-                studentName={studentName}
-                taskId={row.id}
-                taskTitle={title}
-                onClose={() => setReminding(false)}
-              />
             )}
             {skipDialog && (
               <SkipLongTermDialog

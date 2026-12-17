@@ -76,7 +76,7 @@ export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend, 
   const rows: ArrivalRowView[] = [];
   const upload = (
     key: "ticket" | "dorm" | "arc",
-    step: { status: WorkflowStatus; documentId: string; latestAttempt: { submittedAt: string } | null; send: SendBlock | null },
+    step: { stepId: string; status: WorkflowStatus; documentId: string; latestAttempt: { submittedAt: string } | null; send: SendBlock | null },
     text: string,
     extra: string | null,
     viewLabel: string,
@@ -86,6 +86,8 @@ export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend, 
     const detail = sentAt ? fill(t.detail.sent, { date: day(sentAt) }) : (extra ?? t.detail.notSent);
     rows.push({
       key,
+      stepId: step.stepId,
+      status: step.status,
       title,
       detail: text ? `${detail} · ${text}` : detail,
       badge: status(step),
@@ -106,6 +108,8 @@ export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend, 
     const action = c.itinerary ? t.actions.changeFlight : t.actions.addFlight;
     rows.push({
       key: "flight",
+      stepId: bookFlight.stepId,
+      status: bookFlight.status,
       title,
       detail:
         [leave && fill(t.detail.leaves, { when: leave }), land && fill(t.detail.lands, { when: land })].filter(Boolean).join(" · ") ||
@@ -117,6 +121,8 @@ export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend, 
   if (beforeFlight)
     rows.push({
       key: "beforeFlight",
+      stepId: beforeFlight.stepId,
+      status: beforeFlight.status,
       title: t.rows.beforeFlight,
       detail: beforeFlight.completedAt ? fill(t.detail.done, { date: day(beforeFlight.completedAt) }) : t.detail.waiting,
       badge: status(beforeFlight),
@@ -128,6 +134,8 @@ export function arrivalRows({ c, studentId, t, openFlight, sendLabel, openSend, 
       : null;
     rows.push({
       key: "arrived",
+      stepId: confirmArrival.stepId,
+      status: confirmArrival.status,
       title: t.rows.arrived,
       detail: arrived && time ? fill(t.detail.arrived, { date: day(arrived), time }) : t.detail.waiting,
       badge: status(confirmArrival),

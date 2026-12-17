@@ -41,7 +41,7 @@ export type VisaDetail =
   | null;
 
 /** `confirm` is the 36.4 "for student" pill; it sits beside `action`, never in place of it. */
-export type VisaRow = { key: VisaRowKey; badge: VisaBadge; detail: VisaDetail; action: VisaAction | null; confirm: VisaAction | null };
+export type VisaRow = { key: VisaRowKey; stepId: string; status: WorkflowStatus; badge: VisaBadge; detail: VisaDetail; action: VisaAction | null; confirm: VisaAction | null };
 
 const badgeOfStatus = {
   locked: "locked",
@@ -69,6 +69,8 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
     const a = visaNumber.appointment;
     rows.push({
       key: "embassy",
+      stepId: visaNumber.stepId,
+      status: visaNumber.status,
       badge: badgeOfStatus[visaNumber.status],
       detail: a
         ? { kind: "embassy", applicationNumber: a.details.applicationNumber, embassyAt: a.details.embassyAt, location: a.details.location }
@@ -83,6 +85,8 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
     const href = reviewHref(studentId, tbTest.documentId);
     rows.push({
       key: "tb",
+      stepId: tbTest.stepId,
+      status: tbTest.status,
       badge: badgeOfStatus[tbTest.status],
       detail: { kind: "tb", hospitalId: tbTest.hospitalId, attempt: attempt?.attempt ?? null },
       action:
@@ -102,6 +106,8 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
     const href = reviewHref(studentId, visaPapers.documentId);
     rows.push({
       key: "papers",
+      stepId: visaPapers.stepId,
+      status: visaPapers.status,
       badge: badgeOfStatus[visaPapers.status],
       detail: { kind: "papers", ...visaPapers.counts },
       action:
@@ -121,6 +127,8 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
   if (embassySubmit) {
     rows.push({
       key: "handIn",
+      stepId: embassySubmit.stepId,
+      status: embassySubmit.status,
       badge: badgeOfStatus[embassySubmit.status],
       detail: embassySubmit.hasAttempt || embassySubmit.status === "completed"
         ? { kind: "handedIn", at: embassySubmit.handedInAt }
@@ -139,6 +147,8 @@ export function visaRows(c: VisaCase, studentId: number): VisaRow[] {
     const r = visaResult.result;
     rows.push({
       key: "result",
+      stepId: visaResult.stepId,
+      status: visaResult.status,
       badge: r ? resultBadge[r.outcome] : visaResult.status === "locked" ? "locked" : "waiting",
       detail: r ? { kind: "result", outcome: r.outcome, at: r.recordedAt, issuedOn: "issuedOn" in r.details ? r.details.issuedOn : null } : visaResult.status === "locked" ? null : { kind: "waiting" },
       action: r

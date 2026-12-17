@@ -1,6 +1,6 @@
 "use client";
-import { Check } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { ButtonId, CardRow, RowButton, RowLine } from "./application-rows";
 import { yangonDateDay, yangonDay, yangonTime } from "@/features/students/lib/detail-labels";
@@ -8,11 +8,12 @@ import { yangonToday } from "@/features/students/lib/student-workflow";
 import { localized } from "@/features/task-templates/labels";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
+import { StepRow, stepLineTone, type StepState } from "./StepRow";
 
-export type StepState = "done" | "current" | "later";
+export type { StepState };
 
 const pill =
-  "h-8 shrink-0 rounded-full border-primary/60 px-3 text-sm text-primary-hover";
+  "h-8 shrink-0 rounded-full border-primary/60 px-3 text-sm text-primary-hover @xl:h-auto @xl:min-h-8 @xl:whitespace-normal @xl:py-1";
 const yangonDayKey = (iso: string) => new Date(Date.parse(iso) + 6.5 * 3_600_000).toISOString().slice(0, 10);
 
 export function useApplicationCopy() {
@@ -95,7 +96,8 @@ export function useApplicationCopy() {
   return { t, line, label, fill, locale };
 }
 
-function ActionButton({
+/** The small outline pill every step card uses for its buttons. */
+export function ActionButton({
   b,
   label,
   onClick,
@@ -137,6 +139,10 @@ export function ApplicationRow({
   schoolName,
   onButton,
   readOnly = false,
+  extraButtons = [],
+  status,
+  turn,
+  due,
 }: {
   n: number;
   row: CardRow;
@@ -145,6 +151,12 @@ export function ApplicationRow({
   onButton: (id: ButtonId, row: CardRow, opener: HTMLElement) => void;
   /** 16.2: a deactivated student: Record and Change are hidden; View and History stay. */
   readOnly?: boolean;
+  /** 38.1: more buttons after the row's own (the Remind pill). */
+  extraButtons?: ReactNode[];
+  /** 38.1: the stage card columns (App shows, Whose turn, Due). */
+  status?: ReactNode;
+  turn?: ReactNode;
+  due?: string | null;
 }) {
   const { t, line, label, fill, locale } = useApplicationCopy();
   const title = row.step ? localized(row.step.title, locale) : "";
@@ -155,48 +167,37 @@ export function ApplicationRow({
       !(readOnly && /^(record|change|send|book|move|cancel)/.test(b.id)),
   );
   return (
-    <li className="flex flex-wrap items-start gap-x-3 gap-y-2 sm:flex-nowrap">
-      <span
-        aria-hidden="true"
-        className={cn(
-          "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white",
-          state === "done" && "bg-emerald-700",
-          state === "current" && "bg-primary text-primary-foreground",
-          state === "later" && "bg-muted-foreground/70",
-        )}
-      >
-        {state === "done" ? <Check className="size-3.5" /> : n}
-      </span>
-      <div className="min-w-0 flex-1 basis-40 space-y-1">
-        <p className={cn("text-sm font-semibold leading-5", state === "later" && "text-muted-foreground")}>{title}</p>
-        {row.lines.map((l, i) => {
-          const d = line(l);
-          const text =
-            l.kind === "result" && l.state === "waiting"
-              ? schoolName ? fill(t.waitingFor, { school: schoolName }) : t.waitingForSchool
-              : d.text;
-          const tone = cn("text-xs leading-5 wrap-anywhere", state === "current" ? "text-primary" : "text-muted-foreground");
-          return (
-            <div key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {d.href ? (
-                <Link href={d.href} className={cn(tone, "underline-offset-2 hover:underline")}>{text}</Link>
-              ) : (
-                <p className={tone}>{text}</p>
-              )}
-              {d.button && (
-                <ActionButton b={d.button} label={label(d.button.id)} onClick={() => {}} />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {buttons.length > 0 && (
-        <div className="flex shrink-0 flex-wrap gap-2 max-sm:w-full max-sm:flex-col max-sm:pl-9">
-          {buttons.map((b) => (
-            <ActionButton key={b.id} b={b} label={label(b.id)} className="max-sm:w-full" onClick={(opener) => onButton(b.id, row, opener)} />
-          ))}
-        </div>
-      )}
-    </li>
+    <StepRow
+      n={n}
+      state={state}
+      title={title}
+      status={status}
+      turn={turn}
+      due={due}
+      lines={row.lines.map((l, i) => {
+        const d = line(l);
+        const text =
+          l.kind === "result" && l.state === "waiting"
+            ? schoolName ? fill(t.waitingFor, { school: schoolName }) : t.waitingForSchool
+            : d.text;
+        const tone = stepLineTone(state);
+        return (
+          <div key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {d.href ? (
+              <Link href={d.href} className={cn(tone, "underline-offset-2 hover:underline")}>{text}</Link>
+            ) : (
+              <p className={tone}>{text}</p>
+            )}
+            {d.button && <ActionButton b={d.button} label={label(d.button.id)} onClick={() => {}} />}
+          </div>
+        );
+      })}
+      buttons={[
+        ...buttons.map((b) => (
+          <ActionButton key={b.id} b={b} label={label(b.id)} className="max-sm:w-full" onClick={(opener) => onButton(b.id, row, opener)} />
+        )),
+        ...extraButtons,
+      ]}
+    />
   );
 }

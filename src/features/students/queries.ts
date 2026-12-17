@@ -398,32 +398,37 @@ export function useLegalizedReview(
 }
 
 /** 27.2 Remind: the dialog's reads and send. Server Actions, so no fetch and no `signInAgain`. */
-const remindInfoKey = (id: number, taskId: string) =>
-  [...studentKeys.all, "remindInfo", id, taskId] as const;
+const remindInfoKey = (id: number, taskId: string, stepKey: string | null) =>
+  [...studentKeys.all, "remindInfo", id, taskId, stepKey] as const;
 
-/** Last reminder and Task updates state, read each time the dialog opens. */
-export function useTaskReminderInfo(id: number, taskId: string) {
+/** Last reminder (38.1: of that step when stepKey is given) and Task updates state, read each time the dialog opens. */
+export function useTaskReminderInfo(id: number, taskId: string, stepKey?: string) {
   return useQuery({
-    queryKey: remindInfoKey(id, taskId),
+    queryKey: remindInfoKey(id, taskId, stepKey ?? null),
     staleTime: 0,
     gcTime: 0,
     retry: false,
-    queryFn: () => taskReminderInfo({ studentId: id, taskId }),
+    queryFn: () => taskReminderInfo({ studentId: id, taskId, stepKey }),
   });
 }
 
-/** The send; a stale task (NOT_TODO, NOT_FOUND, STUDENT_DEACTIVATED) reloads the checklist. */
+/** The send (38.1: stepId reminds one step); a stale task (NOT_TODO, NOT_FOUND, STUDENT_DEACTIVATED) reloads the checklist and the visa and arrival cards. */
 export function useRemindTask(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { taskId: string; requestKey: string }) =>
+    mutationFn: (input: { taskId: string; stepId?: string; requestKey: string }) =>
       remindTask({ studentId: id, ...input }),
     onSuccess: (result) => {
       if (
         !result.ok &&
         ["NOT_TODO", "NOT_FOUND", "STUDENT_DEACTIVATED"].includes(result.error)
       )
-        for (const queryKey of [studentKeys.checklist(id, "active"), studentKeys.detail(id)])
+        for (const queryKey of [
+          studentKeys.checklist(id, "active"),
+          studentKeys.detail(id),
+          studentKeys.visa(id),
+          studentKeys.arrival(id),
+        ])
           void queryClient.invalidateQueries({ queryKey, refetchType: "all" });
     },
   });

@@ -1,28 +1,33 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
-import { studentKeys, useStudent } from "@/features/students/queries";
+import { studentKeys, useStudent, useStudentChecklist } from "@/features/students/queries";
 import { ConfirmForStudentDialog, type ConfirmTarget } from "@/features/students/components/long-term/ConfirmForStudentDialog";
 import { UploadDialog } from "@/features/students/components/long-term/UploadDialog";
 import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import type { ArrivalCase } from "@/lib/server/arrival-case";
-import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
 import { arrivalRows, type ConfirmRow, type SendRow } from "./arrival-card-rows";
 import { FlightDetailsEditor } from "./FlightDetailsEditor";
 import { showsAction } from "./shows-action";
+import { KindStepRow, RemindStep, StepButton, StepLink, useRemindable } from "./KindStepRow";
+import { StepList, TurnBadge, useStepColumns } from "./step-columns";
+import { StageStepsCard, KindStepRows } from "./StageStepsCard";
+import { StepRow, stepLineTone } from "./StepRow";
+import { orderSteps, stageStepEntries, stepState } from "./stage-step-entries";
+import type { WorkflowStatus } from "@/features/students/types/checklist";
 
-/** One arrival row as the card draws it (12.1): the Visa card's layout. */
+/** One arrival row as the card draws it (12.1). */
 export type ArrivalRowView = {
   key: string;
+  stepId: string;
+  status: WorkflowStatus;
   /** Row title, already localized. */
   title: string;
   /** Secondary line, already localized; null hides it. */
@@ -34,72 +39,70 @@ export type ArrivalRowView = {
 
 const sendStepKey = { ticket: "book-flight", dorm: "school-check-in", arc: "alien-registration" } as const;
 
-// Same pill as the Visa card; full width on a phone.
-const actionPill = "h-11 w-full rounded-full border-primary-hover px-4 text-sm text-primary-hover @xl:h-9 @xl:w-auto";
-
-export function ArrivalCardView({
-  title,
-  rows,
-  readOnly = false,
+function ArrivalStepRow({
+  n,
+  row,
+  flight,
+  studentId,
+  readOnly,
 }: {
-  title: string;
-  rows: ArrivalRowView[];
-  readOnly?: boolean;
+  n: number;
+  row: ArrivalRowView;
+  /** Flight details are not a step: their line and button sit under the ticket step. */
+  flight: ArrivalRowView | null;
+  studentId: number;
+  readOnly: boolean;
 }) {
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
-      <CardContent className="@container">
-        <ul>
-          {rows.map((row) => (
-            <ArrivalRow key={row.key} row={row} readOnly={readOnly} />
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
-function ArrivalRow({ row, readOnly }: { row: ArrivalRowView; readOnly: boolean }) {
-  // 16.2: a deactivated student keeps the View link; the Add and Change button goes.
+  const state = stepState(row.status);
+  // 16.2: a deactivated student keeps the View link; the Add, Change and Send buttons go.
   const action = showsAction(readOnly, row.action) ? row.action : null;
-  const wrap = "col-span-full @xl:col-span-1 @xl:justify-self-end";
+  const flightAction = flight && showsAction(readOnly, flight.action) ? flight.action : null;
+  const remindable = useRemindable(studentId, row.stepId, readOnly);
+  const columns = useStepColumns(studentId, row.stepId);
   return (
-    <li
-      aria-label={row.title}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t py-3 first:border-t-0 @xl:grid-cols-[minmax(0,1fr)_9rem_auto]"
-    >
-      <div className="min-w-0">
-        <p className="text-sm font-semibold leading-5 wrap-anywhere">{row.title}</p>
-        {row.detail && <p className="text-xs leading-5 text-muted-foreground wrap-anywhere">{row.detail}</p>}
-      </div>
-      <Badge variant={row.badge.variant} className="justify-self-end text-xs @xl:justify-self-start">
-        {row.badge.label}
-      </Badge>
-      {action?.href ? (
-        <Link
-          href={action.href}
-          aria-label={action.ariaLabel}
-          className={cn(buttonVariants({ variant: "outline" }), actionPill, wrap)}
-        >
-          {action.label}
-        </Link>
-      ) : action ? (
-        <Button
-          type="button"
-          variant="outline"
-          aria-label={action.ariaLabel}
-          className={cn(actionPill, wrap)}
-          onClick={(event) => action.onClick?.(event.currentTarget)}
-        >
-          {action.label}
-        </Button>
-      ) : (
-        <span aria-hidden="true" className="hidden @xl:block" />
-      )}
-    </li>
+    <StepRow
+      n={n}
+      state={state}
+      title={row.title}
+      status={
+        <Badge variant={row.badge.variant} className="text-xs">
+          {row.badge.label}
+        </Badge>
+      }
+      turn={<TurnBadge turn={columns.turn} />}
+      due={columns.due}
+      lines={[
+        ...(row.detail ? [<p key="detail" className={stepLineTone(state)}>{row.detail}</p>] : []),
+        ...(flight
+          ? [
+              <div key="flight" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <p className={stepLineTone(state)}>{flight.detail}</p>
+                {flightAction && (
+                  <StepButton label={flightAction.ariaLabel} onClick={(element) => flightAction.onClick?.(element)}>
+                    {flightAction.label}
+                  </StepButton>
+                )}
+              </div>,
+            ]
+          : []),
+      ]}
+      buttons={[
+        ...(action
+          ? [
+              action.href ? (
+                <StepLink key="action" href={action.href} label={action.ariaLabel}>
+                  {action.label}
+                </StepLink>
+              ) : (
+                <StepButton key="action" label={action.ariaLabel} onClick={(element) => action.onClick?.(element)}>
+                  {action.label}
+                </StepButton>
+              ),
+            ]
+          : []),
+        ...(remindable ? [<RemindStep key="remind" studentId={studentId} entry={remindable} />] : []),
+      ]}
+    />
   );
 }
 
@@ -131,12 +134,12 @@ function useArrivalCase(studentId: number, enabled: boolean) {
 export function ArrivalCard({
   studentId,
   stage,
-  readOnly = false,
+  readOnly,
 }: {
   studentId: number;
   stage: string;
   /** 16.2: a deactivated student: no Add or Change button. */
-  readOnly?: boolean;
+  readOnly: boolean;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.studentWorkspace.arrival;
@@ -150,10 +153,12 @@ export function ArrivalCard({
 
   // 36.4: the confirm's step id and version at click; the dialog keeps them.
   const [confirming, setConfirming] = useState<ConfirmTarget | null>(null);
+  const checklist = useStudentChecklist(studentId, "active").data?.checklist ?? null;
 
   if (stage !== "arrival" && stage !== "study") return null;
   if (isError || !data) {
     return (
+      <>
       <Card>
         <CardHeader className="pb-2">
           <CardTitle>{t.title}</CardTitle>
@@ -171,10 +176,14 @@ export function ArrivalCard({
           )}
         </CardContent>
       </Card>
+      {isError && <StageStepsCard studentId={studentId} stage="arrival" readOnly={readOnly} staffOnly />}
+      </>
     );
   }
   const arrival = data.case;
-  if (!arrival) return null;
+  // No Arrival case (task locked or missing): the staff-added steps still need their menu and Remind.
+  // Arrival not open yet (visa not issued): the checklist still lists its steps, locked.
+  if (!arrival) return <StageStepsCard studentId={studentId} stage="arrival" readOnly={readOnly} />;
 
   const close = () => setOpen(null);
   // Someone else saved first: load the latest and reopen the dialog on it; a failed load closes it.
@@ -211,10 +220,41 @@ export function ArrivalCard({
   });
   const { bookFlight } = arrival.steps;
   const itinerary = arrival.itinerary;
+  // The arrival task's steps sit in the arrival stage, also when the page shows the study stage.
+  const entries = checklist ? stageStepEntries(checklist.tasks, "arrival") : null;
+  const flight = rows.find((row) => row.key === "flight") ?? null;
+  const items = orderSteps(entries?.builtIn ?? null, rows.filter((row) => row !== flight));
+  const staff = entries?.staff ?? [];
+  const statuses = [...items.map((i) => (i.kind === "known" ? i.row.status : i.entry.step.status)), ...staff.map((e) => e.step.status)];
+  const allDone = statuses.length > 0 && statuses.every((status) => status === "completed");
 
   return (
     <>
-      <ArrivalCardView title={t.title} rows={rows} readOnly={readOnly} />
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
+          <CardTitle>{t.title}</CardTitle>
+          {allDone && <Badge variant="success">{t.badge.done}</Badge>}
+        </CardHeader>
+        <CardContent>
+          <StepList first="step">
+            {items.map((item, i) =>
+              item.kind === "known" ? (
+                <ArrivalStepRow
+                  key={item.row.stepId}
+                  n={i + 1}
+                  row={item.row}
+                  flight={item.row.key === "ticket" ? flight : null}
+                  studentId={studentId}
+                  readOnly={readOnly}
+                />
+              ) : (
+                <KindStepRow key={item.entry.step.id} n={i + 1} entry={item.entry} studentId={studentId} readOnly={readOnly} />
+              ),
+            )}
+            <KindStepRows entries={staff} startAt={items.length + 1} studentId={studentId} readOnly={readOnly} />
+          </StepList>
+        </CardContent>
+      </Card>
       {sending && (
         <UploadDialog
           kind="send"

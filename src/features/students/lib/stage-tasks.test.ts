@@ -8,6 +8,7 @@ import type {
 import {
   actionsFor,
   canRemind,
+  canRemindStep,
   groupStageTasks,
   hasLongTermStep,
   openUploadDocument,
@@ -289,8 +290,8 @@ describe("36.1 Q7: Open review with no attempt", () => {
   const passport = (status: WorkflowStatus) =>
     task("passport-copy", status, { steps: [step("passport-copy:upload", status)] });
   it("an in-scope upload step that is current or changes_requested", () => {
-    assert.deepEqual(actionsFor(passport("current"), false), ["openReview", "remind"]);
-    assert.deepEqual(actionsFor(passport("changes_requested"), false), ["openReview", "remind"]);
+    assert.deepEqual(actionsFor(passport("current"), false), ["openReview"]);
+    assert.deepEqual(actionsFor(passport("changes_requested"), false), ["openReview"]);
     assert.equal(openUploadDocument(passport("current")), "passport");
   });
   it("not locked, submitted or completed, nor a step outside the scope", () => {
@@ -301,5 +302,65 @@ describe("36.1 Q7: Open review with no attempt", () => {
   it("TOPIK: the upload step, found among its sub-steps", () => {
     const topik = task("topik", "current", { steps: [step("topik:study", "completed", "task", [step("topik:upload", "current")])] });
     assert.equal(openUploadDocument(topik), "topik");
+  });
+});
+
+describe("canRemindStep (38.1)", () => {
+  const order = ["consultation", "documents", "application", "visa", "stage-lang", "arrival", "study"];
+  const at = (currentStage: string) => ({ currentStage, order });
+  const item = { latestRecordId: null, appointment: null, doneOn: null, latestAttempt: null };
+  const open = (patch: Partial<ChecklistStep> = {}): ChecklistStep => ({ ...step("visa:tb-test", "current"), ...patch });
+  const visa = (s: ChecklistStep, patch: Partial<ChecklistTask> = {}) =>
+    task("visa", "current", { stage: "visa", steps: [s], ...patch });
+  const yes = (s: ChecklistStep, t = visa(s), journey = at("visa")) => canRemindStep(journey, t, s);
+
+  it("an open student step of a reached stage: current or changes_requested, the five student kinds", () => {
+    assert.equal(yes(open()), true);
+    assert.equal(yes(open({ status: "changes_requested" })), true);
+    for (const kind of ["upload", "confirmation", "choice", "checklist", "task"] as const)
+      assert.equal(yes(open({ kind })), true, kind);
+    // An earlier stage still counts as reached.
+    assert.equal(yes(open(), visa(open()), at("arrival")), true);
+  });
+
+  it("not a step that is with staff, locked or done, nor in a locked or completed task", () => {
+    for (const status of ["submitted", "locked", "completed"] as const)
+      assert.equal(yes(open({ status })), false, status);
+    for (const status of ["locked", "completed"] as const) {
+      const s = open();
+      assert.equal(yes(s, visa(s, { status })), false, status);
+    }
+  });
+
+  it("not information, appointment, goal check-in or external milestone; not staff's or the university's", () => {
+    for (const kind of ["information", "appointment", "goal_check_in", "external_milestone"] as const)
+      assert.equal(yes(open({ kind })), false, kind);
+    for (const actor of ["meetta", "university"] as const) assert.equal(yes(open({ actor })), false, actor);
+  });
+
+  it("not before its opensOn date, nor with a step key over 64 characters (the target CHECK)", () => {
+    assert.equal(yes(open({ opensOn: "2027-01-10" })), false);
+    assert.equal(yes(open({ stepKey: "k".repeat(64) })), true);
+    assert.equal(yes(open({ stepKey: "k".repeat(65) })), false);
+  });
+
+  it("not in a stage the student hasn't reached, nor a stage outside the order", () => {
+    const s = open();
+    assert.equal(yes(s, visa(s), at("application")), false);
+    const lang = task("lang", "current", { stage: "stage-lang", steps: [open({ item })] });
+    assert.equal(yes(lang.steps[0], lang, at("visa")), false);
+    assert.equal(yes(lang.steps[0], lang, at("stage-lang")), true);
+    assert.equal(yes(s, visa(s, { stage: "stage-gone" })), false);
+    assert.equal(yes(s, visa(s), at("stage-gone")), false);
+  });
+
+  it("a top-level step or a staff item at any depth; never a nested built-in sub-step or another task's step", () => {
+    const nested = open({ id: "inner" });
+    const staffNested = open({ id: "staff-inner", stepKey: "visa-extra", item });
+    const parent = step("visa:papers", "current", "task", [nested, staffNested]);
+    const t = visa(parent);
+    assert.equal(yes(nested, t), false);
+    assert.equal(yes(staffNested, t), true);
+    assert.equal(yes(open({ id: "elsewhere", item }), t), false);
   });
 });

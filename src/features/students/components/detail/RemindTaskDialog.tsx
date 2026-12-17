@@ -22,19 +22,23 @@ export function RemindTaskDialog({
   studentName,
   taskId,
   taskTitle,
+  step,
   onClose,
 }: {
   studentId: number;
   studentName: string;
   taskId: string;
+  /** The title the student sees: the step's when `step` is set. */
   taskTitle: string;
+  /** 38.1: remind one step (its id for the send, its key for the last-reminder line). */
+  step?: { id: string; key: string };
   onClose: () => void;
 }) {
   const { dictionary, locale } = useLocale();
   const t = dictionary.detailLayout.stage.remindDialog;
   const [requestKey] = useState(() => crypto.randomUUID());
   const [failed, setFailed] = useState(false);
-  const info = useTaskReminderInfo(studentId, taskId);
+  const info = useTaskReminderInfo(studentId, taskId, step?.key);
   const remind = useRemindTask(studentId);
   const sending = useRef(false); // sync guard: isPending lags a render behind a second click
   const fill = (text: string) =>
@@ -46,7 +50,7 @@ export function RemindTaskDialog({
     setFailed(false);
     let result;
     try {
-      result = await remind.mutateAsync({ taskId, requestKey });
+      result = await remind.mutateAsync({ taskId, stepId: step?.id, requestKey });
     } catch {
       sending.current = false;
       setFailed(true);
