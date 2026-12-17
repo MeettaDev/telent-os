@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — TikTok videos open on TikTok (admin, small fix)
+
+- User's call after the 429 finding (`8f96553`): TikTok's embed player refused this network for every video while TikTok's own page played, so TikTok links no longer embed anywhere. The editor shows "TikTok videos open on TikTok…" with an **Open on TikTok** link instead of a player and asks staff to upload a cover (`isTikTokVideo` in `video-embed.ts`, two new `content.fields` strings in en and my). The website change is in meetta-landing the same day.
+- Checked in the editor (English/light, Myanmar/dark) with the Meetta TikTok link; nothing saved. Clean-copy typecheck, lint, tests and build pass. TikTok's own cover image is not used: its oEmbed answer here had no `thumbnail_url`.
+
 ## 2026-12-17 — Admin lists refresh after a write; TikTok player (admin, small fix)
 
 - Same cause as the Content list fix (`8e93aca`): Announcements, Consultations, Departments, Employers, Guides and Templates (`chat-content`), Inbox, Staff, the Students staff picker, TOPIK calendar and Universities had `refetchOnMount: false`, so a list invalidated while staff were on another page kept showing the old cached data when they came back. All now `refetchOnMount: true` (only an invalidated query is stale, so nothing else refetches on mount). `docs/data-fetching.md` states the rule.

@@ -66,7 +66,7 @@ Header: "Create content" / "Edit content", kind switch **Video · Short · Post*
 | | Language | required: Burmese (default) · English · Korean (Q3) |
 | | Summary | optional, ≤300; shown on website cards and under the title |
 | | Cover image or thumbnail | upload (JPEG/PNG/WebP picked, resized in the browser to JPEG ≤1600 px like area 29, ≤2 MB after resize); shows the file name, a preview and **Replace**; required to publish a post, optional for videos and shorts (user, 2026-12-17: the website shows a dark card with a play button) |
-| | Video link | videos and shorts: a `https://` YouTube, Facebook or TikTok link (Q5); required to publish. Under the field, the player the website will show (same embed rules as meetta-landing `video-embed.ts`, without autoplay; `video-embed.ts` here), or "No preview for this link" for short links and pages that aren't a video (user, 2026-12-17) |
+| | Video link | videos and shorts: a `https://` YouTube, Facebook or TikTok link (Q5); required to publish. Under the field, the player the website will show (same embed rules as meetta-landing `video-embed.ts`, without autoplay; `video-embed.ts` here), or "No preview for this link" for short links and pages that aren't a video (user, 2026-12-17). A TikTok link shows a note and an **Open on TikTok** link instead: TikTok never embeds (its player refused the Yangon network with 429), and the website's card opens TikTok, so staff should upload a cover for TikTok items |
 | | Length (minutes) | videos and shorts, optional, 1–600 |
 | Topic and links | Category | required: Student stories · Career paths · Scholarships · Life in Korea · Study guide · Learn Korean · Inside Meetta |
 | | Related routes | optional, several, searchable multi-select of active routes (name_en); an inactive route already linked shows "{name} (inactive)" and stays unless removed |
@@ -207,7 +207,7 @@ Details in [web 30](../../../meetta-landing/docs/features/30-content.md). Base c
 2. Review is optional: Save draft, Send to review, Publish; review page with checklist and Request changes (Q2 A).
 3. One item, one language (Burmese, English or Korean); every site locale shows every item with its language tag. Exception to the English-required rule (Q3 A).
 4. Pictures (covers, thumbnails, post images) upload to a new public R2 bucket for website content only; posts use the Tiptap editor (Q4 A + Tiptap).
-5. Videos and shorts are YouTube, Facebook or TikTok links played by that platform's player on tap; thumbnails are uploaded (Q5 B).
+5. Videos and shorts are YouTube, Facebook or TikTok links played by that platform's player on tap; thumbnails are uploaded (Q5 B). Since 2026-12-17 TikTok opens on TikTok instead of playing in place (user's call).
 6. Links are real: related routes (several) and university (optional); "Related scholarship" dropped (GKS is a route); "Show in results for" is a tick list of onboarding goals; results cards show the cover or thumbnail (Q6 A, area 33).
 7. Consent is the student's name plus a signed date, no file, no account link, never public (Q7 A).
 8. Edits to a published item go live on save; Archive / Restore (to draft); only never-published drafts can be deleted (a restored item keeps its publish history); stale saves refused (Q8 A).

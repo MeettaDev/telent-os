@@ -15,6 +15,17 @@ function youtubeId(url: URL, host: string): string | null {
   return id !== null && YT_ID.test(id) ? id : null;
 }
 
+/** A TikTok video's own address (the website opens it on TikTok instead of embedding it). */
+export function isTikTokVideo(link: string | null | undefined): boolean {
+  try {
+    const url = new URL((link ?? "").trim());
+    const host = url.hostname.replace(/^www\./, "").replace(/^m\./, "");
+    return url.protocol === "https:" && (host === "tiktok.com" || host === "vm.tiktok.com" || host === "vt.tiktok.com");
+  } catch {
+    return false;
+  }
+}
+
 export function videoEmbedSrc(link: string | null | undefined): string | null {
   if (!link) return null;
   let url: URL;
@@ -32,10 +43,8 @@ export function videoEmbedSrc(link: string | null | undefined): string | null {
     const href = encodeURIComponent(`https://www.facebook.com${url.pathname}${url.search}`);
     return `https://www.facebook.com/plugins/video.php?href=${href}&show_text=false`;
   }
-  if (host === "tiktok.com") {
-    const match = /^\/@[^/]+\/video\/(\d{5,25})\/?$/.exec(url.pathname);
-    return match ? `https://www.tiktok.com/player/v1/${match[1]}` : null; // TikTok's current player (its oEmbed returns it); embed/v2 is the old one
-  }
+  // TikTok: no embed. Its player refuses some networks (429 from the dev machine in Yangon, 2026-12-17), so the website
+  // shows the cover and opens TikTok instead (user's call, 2026-12-17).
   // vm.tiktok.com, vt.tiktok.com, fb.watch and anything else: no embed.
   return null;
 }

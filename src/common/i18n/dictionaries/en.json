@@ -196,6 +196,8 @@
       "videoUrlHint": "A YouTube, Facebook or TikTok link starting with https://",
       "videoPreview": "Video preview",
       "videoNoPreview": "No preview for this link. Paste the full video address (not a short link) to see it.",
+      "videoTikTok": "TikTok videos open on TikTok: the website shows the cover with a play button. Upload a cover so the card isn't blank.",
+      "videoOpenTikTok": "Open on TikTok",
       "videoMinutes": "Length (minutes)",
       "category": "Category",
       "categoryEmpty": "Choose a category",
