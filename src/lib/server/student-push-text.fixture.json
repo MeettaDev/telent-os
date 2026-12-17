@@ -9,6 +9,8 @@
   "change_request_declined": "Your plan change request was declined",
   "booking_staff_booked": "Your call is booked for {{startsAt}}",
   "booking_staff_moved": "Your call moved to {{startsAt}}",
+  "booking_staff_cancelled": "Meetta cancelled your booking on {{startsAt}}",
+  "booking_staff_practice": "Meetta booked your interview practice for {{startsAt}}",
   "booking_completed": "Your call is marked as completed",
   "booking_no_show": "Your call was marked as missed",
   "staff_sent": "Meetta sent your {{title}}",

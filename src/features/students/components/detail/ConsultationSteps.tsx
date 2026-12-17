@@ -33,6 +33,8 @@ type Props = {
   /** Buttons pass their element so the opener can take focus back. */
   onReschedule: (opener: HTMLElement) => void;
   onMarkCompleted: (opener: HTMLElement) => void;
+  /** 36.5: Cancel booking for the student, any time. */
+  onCancel: (opener: HTMLElement) => void;
   /** Step 3 while current: Record outcome on the completed call. */
   onRecordOutcome: (opener: HTMLElement) => void;
   onViewNotes: (opener: HTMLElement) => void;
@@ -155,6 +157,7 @@ export function ConsultationSteps({
   planHref,
   onReschedule,
   onMarkCompleted,
+  onCancel,
   onRecordOutcome,
   onViewNotes,
   readOnly = false,
@@ -212,7 +215,12 @@ export function ConsultationSteps({
       : "";
   // Mark as completed shows on the open call; it is allowed before the start time.
   const callActions: StepAction[] = [
-    ...(readOnly ? [] : [{ label: c.reschedule, onClick: onReschedule }]),
+    ...(readOnly
+      ? []
+      : [
+          { label: c.reschedule, onClick: onReschedule },
+          { label: dictionary.bookingForStudent.buttons.cancelBooking, onClick: onCancel },
+        ]),
     {
       label: c.markCompleted,
       onClick: onMarkCompleted,

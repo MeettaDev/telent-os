@@ -194,6 +194,8 @@
       "cover": "ကာဗာပုံ သို့မဟုတ် thumbnail",
       "videoUrl": "ဗီဒီယိုလင့်ခ်",
       "videoUrlHint": "https:// ဖြင့်စသော YouTube၊ Facebook သို့မဟုတ် TikTok လင့်ခ်",
+      "videoPreview": "ဗီဒီယို အစမ်းကြည့်ရန်",
+      "videoNoPreview": "ဤလင့်ခ်အတွက် အစမ်းမပြနိုင်ပါ။ ကြည့်ရန် ဗီဒီယိုလိပ်စာအပြည့်ကို (လင့်ခ်အတိုမဟုတ်) ထည့်ပါ။",
       "videoMinutes": "ကြာချိန် (မိနစ်)",
       "category": "အမျိုးအစား",
       "categoryEmpty": "အမျိုးအစား ရွေးပါ",
@@ -371,7 +373,7 @@
       "ctaRequired": "ထုတ်ပြန်ရန် နောက်တစ်ဆင့်ခလုတ် ရွေးပါ။",
       "videoRequired": "ထုတ်ပြန်ရန် ဗီဒီယိုလင့်ခ် ထည့်ပါ။",
       "bodyRequired": "ထုတ်ပြန်ရန် ပို့စ်ကိုယ်ထည် ရေးပါ။",
-      "sourceRequired": "ပညာသင်ဆု၊ လေ့လာရေးလမ်းညွှန်နှင့် ရက်စွဲပါသော အကြောင်းအရာများတွင် တရားဝင်ရင်းမြစ်လင့်ခ် လိုအပ်သည်။",
+      "sourceRequired": "ထုတ်ပြန်ရန် တရားဝင်ရင်းမြစ်လင့်ခ် ထည့်ပါ။",
       "consentRequired": "ထုတ်ပြန်ရန် သဘောတူညီချက်ရက် ထည့်ပါ။",
       "routeInactive": "သင်ထည့်ထားသော လမ်းကြောင်းတစ်ခု မသုံးတော့ပါ။ ၎င်းကို ဖယ်ရှား၍ ထပ်သိမ်းပါ။",
       "requiredForPaths": "အကျဉ်းချုပ်ကို ထည့်ပါ၊ ၎င်းသည် လမ်းကြောင်းကတ်ပေါ်ရှိ ရလဒ်စာကြောင်း ဖြစ်သည်။"
@@ -4885,6 +4887,90 @@
       "tooOld": "This certificate is too old for the date it is checked against. Use a newer one.",
       "required": "Enter the certificate's issue date.",
       "invalid": "The issue date can't be in the future or more than a year ago."
+    }
+  },
+  "bookingForStudent": {
+    "buttons": {
+      "bookPractice": "Book practice",
+      "movePractice": "Move practice",
+      "cancelBooking": "Cancel booking",
+      "logChange": "Log change request"
+    },
+    "cancel": {
+      "title": "Cancel booking for {name}?",
+      "consultation": "This cancels the call on {day} at {time} ({mode}).",
+      "practice": "This cancels the interview practice on {day} at {time} ({mode}).",
+      "notice": "The student is told in the app.",
+      "keep": "Keep booking",
+      "cancelling": "Cancelling"
+    },
+    "practice": {
+      "bookTitle": "Book practice for {name}",
+      "moveTitle": "Move practice for {name}",
+      "bookDescription": "Pick one of the open times. The student is told in the app.",
+      "moveDescription": "Now {day} at {time} ({mode}). Pick a new time; the student is told in the app.",
+      "how": "How",
+      "online": "Online",
+      "office": "At the Yangon office",
+      "day": "Day",
+      "time": "Times on {date}",
+      "timeGroup": "Time",
+      "noTimesLeft": "Days with no open time are greyed out.",
+      "noDays": "No open times in the next 5 days.",
+      "noJourney": "This student has no active journey.",
+      "deactivated": "This student's account is deactivated.",
+      "loadError": "Couldn't load the open times.",
+      "retry": "Try again",
+      "existingPractice": "{name} already has a practice on {day} at {time}.",
+      "existingConsultation": "{name} has a call on {day} at {time}. Use Reschedule on the call to move it.",
+      "moveInstead": "Move it instead",
+      "sameSlot": "That is the current time and mode. Pick another.",
+      "summary": "{mode}. The student is told in the app.",
+      "saving": "Saving",
+      "cancel": "Cancel",
+      "toasts": {
+        "booked": "Practice booked for the student",
+        "moved": "Practice moved for the student"
+      }
+    },
+    "log": {
+      "title": "Log change request for {name}",
+      "description": "For plan version {version}. The student is not notified.",
+      "category": "What is it about?",
+      "categoryRequired": "Pick what the change is about.",
+      "message": "What the student asked for",
+      "messageHelp": "Staff see this. The student's app shows it as her pending request.",
+      "messageRequired": "Write what the student asked for.",
+      "counter": "{count} / 2000",
+      "backup": "Backup option",
+      "noBackup": "No backup option",
+      "save": "Log request",
+      "saving": "Saving",
+      "cancel": "Cancel",
+      "hint": "The student asked for a change outside the app? Log it here.",
+      "loggedBy": "Logged by Meetta",
+      "toast": "Change request logged"
+    },
+    "decline": {
+      "loggedHelp": "Staff logged this request. Keep the note short and free of internal text.",
+      "loggedNotice": "The student is not notified. This note stays visible on her plan page, so write nothing internal."
+    },
+    "toasts": {
+      "cancelled": "Booking cancelled. The student is told."
+    },
+    "errors": {
+      "conflict": "Someone already changed this. The page is refreshed.",
+      "BOOKING_EXISTS": "The student already has an open booking.",
+      "SLOT_TAKEN": "That time was just taken. Pick another.",
+      "SLOT_UNAVAILABLE": "That time can't be booked. Pick another.",
+      "PRACTICE_DONE": "The interview practice is already done.",
+      "STEP_NOT_OPEN": "The interview step isn't open for practice.",
+      "CHANGE_PENDING": "A change request is already pending.",
+      "PLAN_NOT_SENT": "The plan hasn't been sent yet.",
+      "UNKNOWN_BACKUP": "That backup isn't on the plan any more. Reopen and pick again.",
+      "INVALID": "Check the details and try again.",
+      "UNAUTHORIZED": "Your session ended. Sign in again.",
+      "failed": "Couldn't save. Try again."
     }
   }
 }

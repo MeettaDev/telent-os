@@ -24,6 +24,7 @@ import { googleImage, OPEN_CHANGE_REQUEST, signUpOf, TASK_STAGES, visibleOf } fr
 import type { ChangeOwnerRow } from "@/features/students/lib/change-owner";
 import { withOwnerHistory } from "./owner-history";
 import { guardedWrite, isStudentDeactivated, STUDENT_DEACTIVATED } from "./student-active";
+import { latestRecord } from "./step-records";
 
 // Student detail read and set next action (feature doc 02.3). Any staff member may do both.
 
@@ -142,6 +143,19 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
             'mode', b.mode, 'status', b.status)
           FROM booking b WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed') AND b.purpose = 'consultation'
           ORDER BY b.starts_at LIMIT 1) AS "openBooking",
+        -- 36.5: the open interview practice and the school-interview step of the active checklist.
+        (SELECT json_build_object('id', b.id, 'startsAt', b.starts_at,
+            'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'),
+            'time', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'HH24:MI'),
+            'mode', b.mode, 'status', b.status)
+          FROM booking b WHERE b.journey_id = j.id AND b.status IN ('scheduled', 'delayed') AND b.purpose = 'interview_practice'
+          ORDER BY b.starts_at LIMIT 1) AS "openPractice",
+        -- \`done\` is filled below by the action's own rule (practice_done anywhere in the same-application run).
+        -- One school-interview step per checklist (protected key); ORDER BY s.id is the shared tie-break
+        -- (staff-bookings interviewStep, notifications practiceAwareTarget).
+        (SELECT json_build_object('stepStatus', s.status, 'done', false)
+          FROM student_checklist_tasks ct JOIN task_steps s ON s.task_id = ct.task_id AND s.step_key = 'school-interview'
+          WHERE ct.checklist_id = j.active_checklist_id ORDER BY s.id LIMIT 1) AS practice,
         (SELECT json_build_object('bookingId', b.id, 'startsAt', b.starts_at,
             'date', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'YYYY-MM-DD'),
             'time', to_char(b.starts_at AT TIME ZONE 'Asia/Yangon', 'HH24:MI'), 'mode', b.mode,
@@ -189,7 +203,14 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
         LEFT JOIN LATERAL (SELECT * FROM onboarding_submissions WHERE user_id = u.id
           ORDER BY created_at DESC, id DESC LIMIT 1) s ON true
       WHERE u.id = ${studentId} AND u.role = 'student'`;
-    return row ?? null;
+    if (!row) return null;
+    // 36.5: practice.done by the book-practice rule (latestRecord: the whole same-application run), so the
+    // Book practice pill and the action agree.
+    const facts = z.object({ journeyId: z.string(), practice: z.object({ stepStatus: z.string() }) }).safeParse(row);
+    if (!facts.success) return row;
+    const run = (query: Prisma.Sql) => client.$queryRaw<unknown[]>(query);
+    const done = (await latestRecord(run, facts.data.journeyId, "school-interview", "practice_done")) !== null;
+    return { ...Object(row), practice: { ...facts.data.practice, done } };
   },
   async setNextAction(r, staffId) {
     // One statement: the revision check, the staff-owner check, the write and its owner history row
@@ -291,6 +312,8 @@ const instantOrNull = instant.nullable();
 
 const rawLayout = z.object({
   openBooking: detailOpenBookingSchema.extend({ startsAt: instant }).nullable(),
+  openPractice: detailOpenBookingSchema.extend({ startsAt: instant }).nullable().default(null),
+  practice: studentDetailSchema.shape.practice.default(null),
   lastCompleted: detailLastCompletedSchema.extend({ startsAt: instant, completedAt: instant }).nullable(),
   lastClosed: detailLastClosedSchema.nullable(),
   plan: z

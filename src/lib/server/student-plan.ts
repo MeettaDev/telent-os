@@ -72,6 +72,8 @@ export type DeclineOutcome = {
   notificationId: string | null;
   /** 19.3: it was already declined by this staff member: its journey and the stored row's id. */
   replay: { journeyId: string; notificationId: string } | null;
+  /** 36.5: staff logged the request (logged_by): no student row, push or chat card. */
+  loggedBy?: boolean;
 };
 
 export type WithdrawRow = z.output<typeof withdrawPlanReplacementInputSchema>;
@@ -133,7 +135,9 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
         ${PENDING_ON_CURRENT_VERSION} AS "changePending",
         (SELECT json_build_object('id', rc.id, 'category', rc.category, 'message', rc.message,
             'requestedOptionLabel', rc.requested_option->>'label',
-            'sourcePlanVersion', rc.source_plan_version, 'requestedAt', rc.requested_at)
+            'sourcePlanVersion', rc.source_plan_version, 'requestedAt', rc.requested_at,
+            -- 36.5: logged by staff for the student.
+            'loggedBy', rc.logged_by IS NOT NULL)
           -- Any pending request on the journey (one at most), even on an older version, so staff can
           -- always decline it and the page agrees with the Change requests tile.
           FROM route_change_requests rc WHERE rc.journey_id = j.id AND rc.status = 'pending')
@@ -276,22 +280,25 @@ export const sqlPlanStore = (client: Pick<typeof db, "$queryRaw">): PlanStore =>
     const [row] = await guardedWrite(client, r.studentId, (c) => c.$queryRaw<DeclineOutcome[]>`
       WITH j AS (SELECT j.id FROM student_journeys j JOIN users u ON u.id = j.student_id AND u.role = 'student'
           WHERE j.student_id = ${r.studentId}::int AND j.status = 'active'),
-        rc AS (SELECT rc.id, rc.status::text AS status, rc.journey_id, rc.requested_at, rc.source_plan_version
+        rc AS (SELECT rc.id, rc.status::text AS status, rc.journey_id, rc.requested_at, rc.source_plan_version,
+            rc.logged_by
           FROM route_change_requests rc JOIN j ON rc.journey_id = j.id
           WHERE rc.id = ${r.requestId}::uuid),
         upd AS (UPDATE route_change_requests t SET status = 'declined', resolved_by = ${r.staffId}::int,
             resolved_at = now(), resolution_note = ${r.messageToStudent}
-          FROM rc WHERE t.id = rc.id AND t.status = 'pending' RETURNING t.id, t.journey_id),
+          FROM rc WHERE t.id = rc.id AND t.status = 'pending' RETURNING t.id, t.journey_id, t.logged_by),
         -- 19.1: the student's row only when this call declined it; notified = the tickbox.
         note AS (
           INSERT INTO notifications (student_id, actor_id, audience, event_code, payload, target, dedupe_key, notified)
           SELECT ${r.studentId}::int, ${r.staffId}::int, 'student', 'change_request_declined',
             jsonb_build_object('requestId', upd.id::text), jsonb_build_object('kind', 'plan', 'id', upd.journey_id),
             'cr-' || upd.id::text || '-declined', ${r.notifyStudent}::boolean
-          FROM upd ON CONFLICT DO NOTHING
+          -- 36.5: a request staff logged for the student gets no student row (she never made it).
+          FROM upd WHERE upd.logged_by IS NULL ON CONFLICT DO NOTHING
           RETURNING id)
       SELECT EXISTS (SELECT 1 FROM upd) AS declined, (SELECT status FROM rc) AS status,
         (SELECT journey_id FROM upd) AS "journeyId", (SELECT id::text FROM note) AS "notificationId",
+        COALESCE((SELECT logged_by IS NOT NULL FROM rc), false) AS "loggedBy",
         -- 19.3: declined before this call by this staff member (its stored row's actor) and still the
         -- newest state (no later request, no newer plan version on the journey): a replay.
         (SELECT json_build_object('journeyId', rc.journey_id, 'notificationId', n.id::text) FROM rc
@@ -573,7 +580,7 @@ export function createPlanActions({
       log(`plan.change_declined student=${row.studentId} request=${row.requestId} by=${row.staffId}`);
       // 19.1: after the statement committed, only when this call declined it. 27.1: the row this
       // call inserted is pushed if it is notified (the tickbox; the sender checks).
-      if (seen.journeyId)
+      if (seen.journeyId && !seen.loggedBy)
         await postEvent(row.studentId, {
           kind: "change_request_declined", requestId: row.requestId, journeyId: seen.journeyId, actorId: staff.userId,
         });

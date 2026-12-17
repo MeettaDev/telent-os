@@ -20,12 +20,15 @@ export function DeclineChangeDialog({
   studentId,
   studentName,
   requestId,
+  loggedBy = false,
   onClose,
   returnFocus,
 }: {
   studentId: number;
   studentName: string;
   requestId: string;
+  /** 36.5: staff logged this request, so the student gets no notification; her plan page still shows the note. */
+  loggedBy?: boolean;
   onClose: () => void;
   returnFocus: () => void;
 }) {
@@ -47,7 +50,7 @@ export function DeclineChangeDialog({
           studentId,
           requestId,
           messageToStudent: message,
-          notifyStudent: notify,
+          notifyStudent: loggedBy ? false : notify,
         });
       } catch {
         return { ok: false as const, code: "NETWORK" as const };
@@ -151,7 +154,7 @@ export function DeclineChangeDialog({
         />
         <div className="flex flex-wrap justify-between gap-2 text-sm">
           <p id={id + "help"} className="text-muted-foreground">
-            {t.messageHelp}
+            {loggedBy ? dictionary.bookingForStudent.decline.loggedHelp : t.messageHelp}
           </p>
           <p aria-hidden="true" className="tabular-nums text-muted-foreground">
             {t.counter.replace("{count}", String(message.length))}
@@ -162,13 +165,17 @@ export function DeclineChangeDialog({
             {t.required}
           </p>
         )}
-        <NotifyStudentCheckbox
-          checked={notify}
-          disabled={decline.isPending}
-          helper={notifyCopy.notifyHelper}
-          label={notifyCopy.notifyLabel}
-          onCheckedChange={setNotify}
-        />
+        {loggedBy ? (
+          <p className="text-sm text-muted-foreground">{dictionary.bookingForStudent.decline.loggedNotice}</p>
+        ) : (
+          <NotifyStudentCheckbox
+            checked={notify}
+            disabled={decline.isPending}
+            helper={notifyCopy.notifyHelper}
+            label={notifyCopy.notifyLabel}
+            onCheckedChange={setNotify}
+          />
+        )}
       </form>
     </StudentDialogFrame>
   );

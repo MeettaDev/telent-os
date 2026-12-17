@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +12,9 @@ import { useApplication } from "./useApplication";
 import { EarlierApplications } from "./EarlierApplications";
 import { localized } from "@/features/task-templates/labels";
 import { UploadDialog } from "@/features/students/components/long-term/UploadDialog";
+import { CancelBookingDialog, type CancelTarget } from "@/features/students/components/booking-for-student/CancelBookingDialog";
+import { PracticeDialog, type PracticeTarget } from "@/features/students/components/booking-for-student/PracticeDialog";
+import { practicePills } from "@/features/students/components/booking-for-student/practice-buttons";
 import type { SendBlock } from "@/lib/server/staff-upload-steps";
 
 const badgeVariant = {
@@ -59,6 +62,10 @@ export function ApplicationSteps({
   const [sheet, setSheet] = useState<SheetState | null>(null);
   // 36.2: the send block read at click; the dialog keeps it.
   const [sending, setSending] = useState<SendBlock | null>(null);
+  // 36.5: the booking dialogs keep the ids they opened with; the opener takes focus back.
+  const [practice, setPractice] = useState<PracticeTarget | null>(null);
+  const [cancelling, setCancelling] = useState<CancelTarget | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   if (!on) return null;
   if (isPending)
     return (
@@ -79,14 +86,26 @@ export function ApplicationSteps({
   if (!data.task) return null;
   const task = data;
 
-  const rows = applicationRows(task, studentId);
+  const rows = applicationRows(task, studentId).map((row) =>
+    row.key === "interview" && student
+      ? { ...row, buttons: [...practicePills(student).map((id) => ({ id })), ...row.buttons] }
+      : row,
+  );
   const badge = applicationBadge(task, rows);
   const firstOpen = rows.findIndex((r) => !r.done);
 
-  function onButton(id: ButtonId, row: CardRow, opener: HTMLElement) {
+  function onButton(id: ButtonId, row: CardRow, opener_: HTMLElement) {
     if (id === "history") {
       const title = row.step ? localized(row.step.title, locale) : "";
-      return setSheet({ type: "history", title, records: row.records, opener });
+      return setSheet({ type: "history", title, records: row.records, opener: opener_ });
+    }
+    if (id === "bookPractice" || id === "movePractice" || id === "cancelBooking") {
+      opener.current = opener_;
+      const open = student?.openPractice;
+      if (id === "bookPractice") return setPractice({ kind: "book" });
+      if (!open) return;
+      if (id === "movePractice") return setPractice({ kind: "move", bookingId: open.id, startsAt: open.startsAt, mode: open.mode });
+      return setCancelling({ bookingId: open.id, startsAt: open.startsAt, mode: open.mode, purpose: "interview_practice" });
     }
     if (id === "sendForStudent") return setSending(task.send?.tuitionReceipt ?? null);
     const target = sheetOf[id];
@@ -96,7 +115,7 @@ export function ApplicationSteps({
       ...target,
       step: row.step,
       latest: task.records.find((r) => r.kind === target.record) ?? null,
-      opener,
+      opener: opener_,
     });
   }
 
@@ -139,6 +158,23 @@ export function ApplicationSteps({
           document="tuitionReceipt"
           send={sending}
           onClose={() => setSending(null)}
+        />
+      )}
+      {practice && (
+        <PracticeDialog
+          studentId={studentId}
+          studentName={student?.name ?? ""}
+          target={practice}
+          onClose={() => setPractice(null)}
+          returnFocus={() => opener.current?.focus()}
+        />
+      )}
+      {cancelling && (
+        <CancelBookingDialog studentId={studentId} studentName={student?.name ?? ""} target={cancelling}
+          onClose={() => {
+            setCancelling(null);
+            if (opener.current?.isConnected) opener.current.focus();
+          }}
         />
       )}
       <ApplicationSheets

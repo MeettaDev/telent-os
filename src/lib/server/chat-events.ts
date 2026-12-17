@@ -39,7 +39,7 @@ import { errorTag, isFrozen, isNotFound, secret } from "./stream-gateway";
 // | consultation_completed   | DONE 13.3: consultation-outcome record/change/walk-in; consultation-actions completeBooking (consultation purpose only) | transaction / update resolved | { bookingId, startsAt, mode, actorId }
 // | consultation_no_show     | DONE 13.3: consultation-outcome record; consultation-actions markNoShow (consultation only) | transaction / update resolved | { bookingId, startsAt, mode, actorId }
 // | consultation_rescheduled | DONE 13.3: consultation-outcome reschedule (Delayed alone posts none) | transaction resolved | { bookingId, startsAt: new, previousStartsAt: old, mode, moveId (19.1: the moved outcome row), actorId }
-// | consultation_cancelled   | none: telent-os has no staff cancel yet; add with it | status update resolved | { bookingId, startsAt, mode, actorId }
+// | consultation_cancelled   | 36.5: staff-bookings cancelBookingForStudent (consultation purpose only; a practice posts none) | cancel transaction resolved | { bookingId, startsAt, mode, actorId }
 // | consultation_booked      | staff Book a call (13.4); also tries the introduction | booking insert resolved      | { bookingId, startsAt, mode, actorId }
 // | plan_sent                | DONE 13.3: student-plan.ts sendPlan                | send statement returned version | { journeyId, version, actorId }
 // | change_request_declined  | 19.1: student-plan.ts declineChangeRequest         | decline statement returned      | { requestId, journeyId, actorId }

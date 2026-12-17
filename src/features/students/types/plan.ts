@@ -29,6 +29,8 @@ export const changeRequestSchema = z.object({
   requestedOptionLabel: z.string().nullable(),
   sourcePlanVersion: z.number().int(),
   requestedAt: z.iso.datetime(),
+  // 36.5: staff logged it for the student (route_change_requests.logged_by set); "Logged by Meetta".
+  loggedBy: z.boolean(),
 });
 
 /** How a plan was confirmed (student_plans.confirmation_method). */

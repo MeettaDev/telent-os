@@ -263,6 +263,43 @@ test("bookingNotification returns the inserted row's id", () => {
   assert.match(q.sql.replace(/\s+/g, " "), /ON CONFLICT DO NOTHING RETURNING id::text AS id$/);
 });
 
+// 36.5: the two staff events cover both purposes (a practice targets its step); the other four stay consultation-only.
+test("bookingNotification: booking_staff_cancelled / booking_staff_practice drop the purpose filter and pick the target by purpose", () => {
+  const flat = (q: PrismaNs.Sql) => q.sql.replace(/\s+/g, " ");
+  for (const event of ["booking_staff_cancelled", "booking_staff_practice"] as const) {
+    const q = mod.bookingNotification(Prisma.sql`'x'::uuid`, { event, actorId: 7, notified: true });
+    assert.doesNotMatch(flat(q), /purpose = 'consultation' ON CONFLICT/);
+    assert.match(flat(q), /CASE WHEN nb\.purpose = 'consultation' THEN jsonb_build_object\('kind', 'booking'/);
+    assert.match(flat(q), /ns\.step_key = 'school-interview'/);
+    assert.match(flat(q), /jsonb_build_object\('kind', 'plan', 'id', nj\.id\)/);
+    assert.ok(q.values.includes(`-${event === "booking_staff_cancelled" ? "staff_cancelled" : "staff_practice"}`));
+  }
+  for (const event of ["booking_staff_booked", "booking_completed", "booking_no_show"] as const) {
+    const q = mod.bookingNotification(Prisma.sql`'x'::uuid`, { event, actorId: 7, notified: true });
+    assert.match(flat(q), /AND nb\.purpose = 'consultation' ON CONFLICT/);
+    assert.doesNotMatch(flat(q), /school-interview/);
+  }
+  const moved = mod.bookingNotification(Prisma.sql`'x'::uuid`, {
+    event: "booking_staff_practice", actorId: 7, notified: true, fromStartsAt: "2026-12-18T04:30:00.000Z",
+  });
+  assert.match(flat(moved), /\|\| jsonb_build_object\('fromStartsAt'/);
+  assert.ok(moved.values.includes("2026-12-18T04:30:00.000Z"));
+});
+
+test("storedBookingNotification: the 36.5 events read any purpose by their booking dedupe key", async () => {
+  const seen: PrismaNs.Sql[] = [];
+  const run = async (query: PrismaNs.Sql) => {
+    seen.push(query);
+    return [{ id: "57", actorId: 7, notified: true }];
+  };
+  const BOOKING = "7330B90E-A655-4607-A528-403EE4E66C63";
+  assert.deepEqual(await mod.storedBookingNotification(run, BOOKING, "booking_staff_practice"), { id: "57", actorId: 7, notified: true });
+  await mod.storedBookingNotification(run, BOOKING, "booking_staff_cancelled");
+  for (const q of seen) assert.doesNotMatch(q.sql, /purpose = 'consultation'/);
+  assert.ok(seen[0].values.includes("booking-7330b90e-a655-4607-a528-403ee4e66c63-staff_practice"));
+  assert.ok(seen[1].values.includes("booking-7330b90e-a655-4607-a528-403ee4e66c63-staff_cancelled"));
+});
+
 // 13.6: a message row needs the thread Waiting and unread student messages for this staff member.
 test("showsMessage: Waiting with unread for me; reading the thread or a staff reply clears it", () => {
   const t = (waiting: boolean, unread: number, last = true) => ({

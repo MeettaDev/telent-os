@@ -43,10 +43,18 @@ export function studentPushBody(eventCode: string, payload: unknown, target?: un
     case "change_request_declined":
       return "Your plan change request was declined";
     case "booking_staff_booked":
-    case "booking_staff_moved": {
+    case "booking_staff_moved":
+    case "booking_staff_cancelled":
+    case "booking_staff_practice": {
       const at = yangonStart(prop(payload, "startsAt"));
       if (!at) return null;
-      return eventCode === "booking_staff_booked" ? `Your call is booked for ${at}` : `Your call moved to ${at}`;
+      return {
+        booking_staff_booked: `Your call is booked for ${at}`,
+        booking_staff_moved: `Your call moved to ${at}`,
+        // 36.5: a staff cancel (any purpose) and a staff practice booking or move.
+        booking_staff_cancelled: `Meetta cancelled your booking on ${at}`,
+        booking_staff_practice: `Meetta booked your interview practice for ${at}`,
+      }[eventCode];
     }
     case "booking_completed":
       return "Your call is marked as completed";

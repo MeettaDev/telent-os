@@ -210,9 +210,16 @@ test("db: plan send writes exactly one plan_sent row; decline writes one change_
 test("db: Book a call and Move write their rows in their transactions (move keyed on the outcome row); the review notify statement runs", opts, async () => {
   await rolledBack(async ({ run, staff: [a], studentId, journeyId }) => {
     const sql = m.Prisma.sql;
-    // Tomorrow 10:00 Yangon, on the booking grid.
+    // The first free grid hour tomorrow (Yangon) whose next hour is free too (the move's slot); live bookings hold some.
     const [{ at }] = z.array(z.object({ at: z.date() })).parse(
-      await run(sql`SELECT (((now() AT TIME ZONE 'Asia/Yangon')::date + 1) + time '10:00') AT TIME ZONE 'Asia/Yangon' AS at`),
+      await run(sql`
+        SELECT s.at FROM generate_series(9, 19) h,
+          LATERAL (SELECT (((now() AT TIME ZONE 'Asia/Yangon')::date + 1) + make_interval(hours => h)) AT TIME ZONE 'Asia/Yangon' AS at) s
+        WHERE NOT EXISTS (SELECT 1 FROM booking o WHERE o.starts_at IN (s.at, s.at + interval '1 hour')
+            AND o.status IN ('scheduled', 'delayed') AND o.purpose IN ('consultation', 'interview_practice'))
+          AND NOT EXISTS (SELECT 1 FROM consultation_blocks k WHERE k.removed_at IS NULL
+            AND k.starts_at < s.at + interval '105 minutes' AND k.ends_at > s.at)
+        ORDER BY h LIMIT 1`),
     );
     const booked = await m.bookCall.sqlBookCallStore(run).book(studentId, "online", at, a);
     assert.ok(booked && booked !== "CONFLICT");

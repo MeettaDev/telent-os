@@ -283,14 +283,14 @@ test("plan page: the pending change request on the current version comes back wi
     changeRequest: {
       id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f", category: "school", message: "Busan is closer to home",
       requestedOptionLabel: "Busan U · Business · Evening", sourcePlanVersion: 2,
-      requestedAt: "2026-12-02T05:30:00.123+00:00",
+      requestedAt: "2026-12-02T05:30:00.123+00:00", loggedBy: true,
     },
   };
   const body = planPageSchema.parse(await (await page()).json());
   assert.deepEqual(body.changeRequest, {
     id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f", category: "school", message: "Busan is closer to home",
     requestedOptionLabel: "Busan U · Business · Evening", sourcePlanVersion: 2,
-    requestedAt: "2026-12-02T05:30:00.123Z",
+    requestedAt: "2026-12-02T05:30:00.123Z", loggedBy: true,
   });
 });
 
@@ -300,7 +300,7 @@ test("plan page: a change request without a backup has a null requestedOptionLab
     ...base, changePending: true,
     changeRequest: {
       id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f", category: "other", message: "m",
-      requestedOptionLabel: null, sourcePlanVersion: 1, requestedAt: "2026-12-02T05:30:00+00:00",
+      requestedOptionLabel: null, sourcePlanVersion: 1, requestedAt: "2026-12-02T05:30:00+00:00", loggedBy: false,
     },
   };
   assert.equal(planPageSchema.parse(await (await page()).json()).changeRequest?.requestedOptionLabel, null);
@@ -314,7 +314,7 @@ test("plan page: a pending request left on an older version still shows, with ch
     changePending: false,
     changeRequest: {
       id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f", category: "route", message: "m",
-      requestedOptionLabel: null, sourcePlanVersion: 1, requestedAt: "2026-12-02T05:30:00+00:00",
+      requestedOptionLabel: null, sourcePlanVersion: 1, requestedAt: "2026-12-02T05:30:00+00:00", loggedBy: false,
     },
   };
   const body = planPageSchema.parse(await (await page()).json());
@@ -744,6 +744,16 @@ test("declineChangeRequest (19.1): a decline by someone else, a refusal or a bad
   assert.deepEqual(await declineActions().declineChangeRequest(declineInput({ notifyStudent: "yes" })), { ok: false, code: "INVALID" });
   assert.deepEqual(events, []);
   assert.deepEqual(pushed, []);
+});
+
+// 36.5: a request staff logged for the student (logged_by): the decline still resolves it, but the student
+// never made it, so no change_request_declined line or push (the statement writes no row for it either).
+test("declineChangeRequest (36.5): a logged request's decline posts no chat line and pushes nothing", async () => {
+  declineAnswer = async () => ({ declined: true, status: "pending", journeyId: "j-1", notificationId: null, replay: null, loggedBy: true });
+  assert.deepEqual(await declineActions().declineChangeRequest(declineInput({ notifyStudent: true })), { ok: true });
+  assert.deepEqual(events, []);
+  assert.deepEqual(pushed, []);
+  assert.deepEqual(logged, [`plan.change_declined student=21 request=${REQUEST} by=3`]);
 });
 
 // 19.3: this staff member's decline already committed (its stored row says who): re-post the line

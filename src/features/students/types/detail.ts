@@ -194,6 +194,15 @@ export const studentDetailSchema = studentListRowSchema
     savedUniversities: z.array(savedUniversitySchema),
     // 02.5 layout. All null/false when there is no active journey.
     openBooking: detailOpenBookingSchema.nullable(),
+    // 36.5 (staff only): the open interview practice (one open booking per journey, so at most one of the two).
+    openPractice: detailOpenBookingSchema.nullable(),
+    // 36.5: the active checklist's school-interview step and whether a practice_done record exists; null = no step.
+    practice: z
+      .object({
+        stepStatus: z.enum(["locked", "current", "submitted", "changes_requested", "completed"]),
+        done: z.boolean(),
+      })
+      .nullable(),
     lastCompleted: detailLastCompletedSchema.nullable(),
     lastClosed: detailLastClosedSchema.nullable(),
     plan: detailPlanSchema.nullable(),

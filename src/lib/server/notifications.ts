@@ -38,11 +38,19 @@ export const forStaff = (studentId: Prisma.Sql, staffId: number) => sql`(
 export const isoUtc = (at: Prisma.Sql) => sql`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 export type BookingNotification = {
-  event: "booking_staff_booked" | "booking_completed" | "booking_no_show" | "booking_staff_moved";
+  event:
+    | "booking_staff_booked"
+    | "booking_completed"
+    | "booking_no_show"
+    | "booking_staff_moved"
+    | "booking_staff_cancelled"
+    | "booking_staff_practice";
   actorId: number;
   notified: boolean;
   /** booking_staff_moved: the moved consultation_outcomes row (the dedupe key) and the old start. */
   move?: { id: string; fromStartsAt: string };
+  /** 36.5 booking_staff_practice on a move: the old practice's start (payload only; keyed by the new booking). */
+  fromStartsAt?: string;
 };
 
 /**
@@ -55,19 +63,43 @@ const bookingSuffix = {
   booking_completed: "completed",
   booking_no_show: "no_show",
   booking_staff_moved: "moved",
+  booking_staff_cancelled: "staff_cancelled",
+  booking_staff_practice: "staff_practice",
 } as const;
 
-export const bookingNotification = (ids: Prisma.Sql, { event, actorId, notified, move }: BookingNotification) => {
+/** 36.5: the two staff events that also cover interview practice; the other four stay consultation-only. */
+const ANY_PURPOSE_EVENTS: readonly BookingNotification["event"][] = ["booking_staff_cancelled", "booking_staff_practice"];
+const purposeFilter = (event: BookingNotification["event"], b: string) =>
+  ANY_PURPOSE_EVENTS.includes(event) ? Prisma.empty : sql`AND ${Prisma.raw(b)}.purpose = 'consultation'`;
+
+/**
+ * 36.5 target (edge-cases B1: a `booking` target opens the consultation-call page, consultations only): a
+ * practice targets the active checklist's school-interview step; without that step the plan page (a student
+ * row may not target `student`, CHECK notifications_target).
+ */
+const practiceAwareTarget = sql`CASE WHEN nb.purpose = 'consultation' THEN jsonb_build_object('kind', 'booking', 'id', nb.id::text)
+      ELSE COALESCE(
+        (SELECT jsonb_build_object('kind', 'task', 'id', nt.id::text, 'stageKey', COALESCE(nt.stage_key, nt.stage::text),
+            'stepKey', ns.step_key)
+          FROM student_checklist_tasks nct JOIN tasks nt ON nt.id = nct.task_id
+            JOIN task_steps ns ON ns.task_id = nt.id AND ns.step_key = 'school-interview'
+          WHERE nct.checklist_id = nj.active_checklist_id AND nct.journey_id = nj.id
+          -- One per checklist (protected key); ORDER BY the step id, the tie-break staff-bookings and student-detail use.
+          ORDER BY ns.id LIMIT 1),
+        jsonb_build_object('kind', 'plan', 'id', nj.id)) END`;
+
+export const bookingNotification = (ids: Prisma.Sql, { event, actorId, notified, move, fromStartsAt }: BookingNotification) => {
   const suffix = bookingSuffix[event];
+  const from = move?.fromStartsAt ?? fromStartsAt;
   return sql`INSERT INTO notifications (student_id, actor_id, audience, event_code, payload, target, dedupe_key, notified)
     SELECT nj.student_id, ${actorId}::int, 'student', ${event},
       jsonb_build_object('bookingId', nb.id::text, 'startsAt', ${isoUtc(sql`nb.starts_at`)}, 'mode', nb.mode::text)
-        ${move ? sql`|| jsonb_build_object('fromStartsAt', ${move.fromStartsAt}::text)` : Prisma.empty},
-      jsonb_build_object('kind', 'booking', 'id', nb.id::text),
+        ${from ? sql`|| jsonb_build_object('fromStartsAt', ${from}::text)` : Prisma.empty},
+      ${ANY_PURPOSE_EVENTS.includes(event) ? practiceAwareTarget : sql`jsonb_build_object('kind', 'booking', 'id', nb.id::text)`},
       ${move ? sql`${`move-${move.id.toLowerCase()}`}` : sql`'booking-' || nb.id::text || ${`-${suffix}`}`}, ${notified}::boolean
     FROM booking nb JOIN student_journeys nj ON nj.id = nb.journey_id
       JOIN users nu ON nu.id = nj.student_id AND nu.role = 'student' AND nu."deactivatedAt" IS NULL
-    WHERE nb.id IN (${ids}) AND nb.purpose = 'consultation'
+    WHERE nb.id IN (${ids}) ${purposeFilter(event, "nb")}
     ON CONFLICT DO NOTHING
     RETURNING id::text AS id`;
 };
@@ -99,7 +131,7 @@ export async function storedBookingNotification(
   const [row] = await run(sql`
     SELECT n.id::text AS id, n.actor_id AS "actorId", n.notified FROM notifications n
     WHERE n.student_id = (SELECT j.student_id FROM booking b JOIN student_journeys j ON j.id = b.journey_id
-        WHERE b.id = ${bookingId}::uuid AND b.purpose = 'consultation')
+        WHERE b.id = ${bookingId}::uuid ${purposeFilter(event, "b")})
       AND n.audience = 'student' AND n.dedupe_key = ${key}`);
   const parsed = storedRow.safeParse(row);
   return parsed.success ? parsed.data : null;

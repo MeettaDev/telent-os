@@ -21,6 +21,10 @@ import { BannerAction } from "@/features/students/components/detail/BannerAction
 import { OutcomeNotesSheet } from "@/features/students/components/detail/OutcomeNotesSheet";
 import { MarkCompletedDialog } from "@/features/students/components/detail/MarkCompletedDialog";
 import { RecordOutcomeSheet } from "@/features/students/components/detail/RecordOutcomeSheet";
+import {
+  CancelBookingDialog,
+  type CancelTarget,
+} from "@/features/students/components/booking-for-student/CancelBookingDialog";
 import { RescheduleDialog } from "@/features/students/components/detail/RescheduleDialog";
 import { ActivityCard } from "@/features/students/components/detail/ActivityCard";
 import {
@@ -130,6 +134,7 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const [recordingCallOutcome, setRecordingCallOutcome] = useState(false);
   // The open booking Mark as completed was pressed on, fixed while its confirm is open.
   const [completingCall, setCompletingCall] = useState<string | null>(null);
+  const [cancellingCall, setCancellingCall] = useState<CancelTarget | null>(null);
   const [viewingNotes, setViewingNotes] = useState(false);
   // The Set next action button the card hangs under.
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -518,6 +523,16 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
                         setRescheduling(true);
                       }}
                       planHref={planHref}
+                      onCancel={(element) => {
+                        opener.current = element;
+                        if (openBooking)
+                          setCancellingCall({
+                            bookingId: openBooking.id,
+                            startsAt: openBooking.startsAt,
+                            mode: openBooking.mode,
+                            purpose: "consultation",
+                          });
+                      }}
                       onMarkCompleted={(element) => {
                         opener.current = element;
                         setCompletingCall(openBooking?.id ?? null);
@@ -616,6 +631,20 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
         onOpenChange={setRescheduling}
         returnFocus={() => opener.current?.focus()}
       />
+      {cancellingCall && (
+        <CancelBookingDialog
+          studentId={data.id}
+          studentName={data.name}
+          target={cancellingCall}
+          onClose={() => {
+            setCancellingCall(null);
+            const target = opener.current?.isConnected
+              ? opener.current
+              : document.getElementById("student-stage-panel");
+            target?.focus();
+          }}
+        />
+      )}
       <MarkCompletedDialog
         bookingId={completingCall}
         studentName={data.name}

@@ -60,6 +60,8 @@ test("an unknown event (announcement included) or a booking without a start has 
   assert.equal(studentPushBody("announcement", { announcementId: 4 }), null);
   assert.equal(studentPushBody("something_else", {}), null);
   assert.equal(studentPushBody("booking_staff_moved", { startsAt: "not a date" }), null);
+  assert.equal(studentPushBody("booking_staff_cancelled", {}), null);
+  assert.equal(studentPushBody("booking_staff_practice", { startsAt: "not a date" }), null);
 });
 
 // Drift guard: the push bodies mirror meetta-v3 en.json notifications.events. The fixture holds those
@@ -84,6 +86,8 @@ test("drift: every push body matches the app's English row text (student-push-te
     ["staff_confirmed", { title }, fill("staff_confirmed", { title: "Passport" })],
     ["booking_staff_booked", { startsAt }, fill("booking_staff_booked", { startsAt: at })],
     ["booking_staff_moved", { startsAt }, fill("booking_staff_moved", { startsAt: at })],
+    ["booking_staff_cancelled", { startsAt }, fill("booking_staff_cancelled", { startsAt: at })],
+    ["booking_staff_practice", { startsAt }, fill("booking_staff_practice", { startsAt: at })],
     ["booking_completed", { startsAt }, fill("booking_completed")],
     ["booking_no_show", { startsAt }, fill("booking_no_show")],
   ];

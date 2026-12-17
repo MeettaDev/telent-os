@@ -11,7 +11,7 @@ import type {
 export type ButtonId =
   | "openReview" | "view" | "recordSent" | "changeSent" | "recordInterview" | "changeInterview"
   | "recordResult" | "changeResult" | "changeInvoice" | "recordCertificate" | "changeCertificate"
-  | "history" | "sendForStudent" | "viewInvoice" | "viewReceipt" | "viewCertificate";
+  | "history" | "sendForStudent" | "bookPractice" | "movePractice" | "cancelBooking" | "viewInvoice" | "viewReceipt" | "viewCertificate";
 export type RowButton = { id: ButtonId; href?: string; disabled?: boolean };
 
 export type RowLine =

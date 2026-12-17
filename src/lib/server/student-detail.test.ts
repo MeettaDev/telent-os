@@ -255,6 +255,8 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
       mode: "online",
       status: "scheduled",
     },
+    openPractice: null,
+    practice: null,
     lastCompleted: {
       bookingId: "b-done",
       startsAt: "2026-11-28T03:30:00.000Z",
@@ -461,6 +463,24 @@ test("GET detail 02.5: a confirmed plan maps its date and method; a change reque
   assert.deepEqual(body.lastClosed, { status: "cancelled", date: "2026-11-26" });
   assert.equal(body.openBooking?.status, "delayed");
   assert.equal(body.openBooking?.mode, "office");
+});
+
+// 36.5: the open interview practice and the school-interview step facts feed the booking card's pills.
+test("GET detail 36.5: openPractice (Yangon wall time, ISO start) and practice (step status, done)", async () => {
+  found = detailRow({
+    openBooking: null,
+    openPractice: { id: "p-open", startsAt: "2026-12-19T11:00:00+06:30", date: "2026-12-19", time: "11:00", mode: "office", status: "scheduled" },
+    practice: { stepStatus: "current", done: false },
+  });
+  const body = studentDetailSchema.parse(await (await get("21")).json());
+  assert.deepEqual(body.openPractice, {
+    id: "p-open", startsAt: "2026-12-19T04:30:00.000Z", date: "2026-12-19", time: "11:00", mode: "office", status: "scheduled",
+  });
+  assert.deepEqual(body.practice, { stepStatus: "current", done: false });
+  found = detailRow({ practice: { stepStatus: "locked", done: true } });
+  const locked = studentDetailSchema.parse(await (await get("21")).json());
+  assert.equal(locked.openPractice, null);
+  assert.deepEqual(locked.practice, { stepStatus: "locked", done: true });
 });
 
 test("GET detail 02.5: a draft plan is not shown (it was never sent)", async () => {

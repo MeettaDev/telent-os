@@ -95,6 +95,17 @@ test("message: a booking target carries no stageKey or stepKey", () => {
   assert.equal(m.data?.targetKind, "booking");
 });
 
+// 36.5: a staff practice booking opens the Interview step (its task target with stage and step keys).
+test("message: booking_staff_practice with its school-interview task target carries the step keys", () => {
+  const target = { kind: "task", id: "t-uuid", stageKey: "application", stepKey: "school-interview" };
+  const m = mod.studentPushMessage({ ...call, eventCode: "booking_staff_practice", body: "x", target }, "tok", now);
+  assert.equal(m.data?.eventCode, "booking_staff_practice");
+  assert.equal(m.data?.targetKind, "task");
+  assert.equal(m.data?.targetId, "t-uuid");
+  assert.equal(m.data?.stageKey, "application");
+  assert.equal(m.data?.stepKey, "school-interview");
+});
+
 test("a found row: one FCM call, one message per phone, with the row's English text", async () => {
   await push()(call);
   assert.deepEqual(reads, [call]);
