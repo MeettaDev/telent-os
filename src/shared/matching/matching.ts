@@ -8,7 +8,7 @@ import type {
 // Route matching, in the order of meetta-v3 docs/features/14-recommendations.md (Rules):
 // eligible routes -> universities with a matching program -> hide routes whose programs all miss
 // -> sort -> pills. No cap, and a route with no programs yet returns with no universities (admin 17.2).
-// Byte-identical in meetta-v3/shared/matching and telent-os/src/shared/matching.
+// Byte-identical in meetta-v3/shared/matching, telent-os/src/shared/matching and meetta-landing/src/shared/matching.
 
 export type MatchAnswers = {
   edu: string;

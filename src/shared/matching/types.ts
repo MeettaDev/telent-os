@@ -1,5 +1,5 @@
 // Result of route matching (the POST /api/recommendations response items).
-// Byte-identical in meetta-v3/shared/matching and telent-os/src/shared/matching.
+// Byte-identical in meetta-v3/shared/matching, telent-os/src/shared/matching and meetta-landing/src/shared/matching.
 
 export type PillTone = 'green' | 'grey' | 'amber';
 
@@ -27,4 +27,12 @@ export type RecommendedRoute = {
   labelKey: string;
   pills: RecommendationPill[];
   universities: RecommendedUniversity[];
+};
+
+// Why a route fits (shared/matching/fit.ts); null when the route sets no such preference.
+export type RouteFit = {
+  goalMatch: boolean | null;
+  fieldMatch: boolean | null;
+  gradeMinimumChecked: boolean;
+  minTopik: number | null;
 };

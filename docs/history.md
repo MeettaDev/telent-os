@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-16 — 33.1 Website onboarding v2: shared matching copy
+
+- `src/shared/matching/` gains `fit.ts` (+ test) and the `RouteFit` type, copied byte-identical from meetta-v3 (33.1 moved the app's route-fit rule there); the sync test now checks meetta-v3 and meetta-landing and skips a missing sibling. No admin behavior change.
+- Area doc: `meetta-landing/docs/features/33-website-onboarding-v2.md`. Checks on a clean copy: typecheck, lint, tests, build.
+
 ## 2026-12-16 — 36.2 Send for student on complete-on-send steps (admin)
 
 - `sendForStudent` (`src/lib/server/send-for-student.ts`, action in `students/send-actions.ts`): staff send the tuition receipt, Embassy hand-in, flight ticket, dorm contract and ARC for a student. Only the six `staffSendStep` pairs; the step must be current; the attempt stays `submitted` with staff as sender, the step completes through `settleStep` (unlocks, roll-up, stage columns), one `staff_sent` notification row plus a push after the commit; replay by request id, `STALE` on a changed step, files locked to the staff member and step. `createStaffUpload` stages files on send steps only while current (TOPIK Register also when Study is current, or in the fix window). `uploadForStudent` never reaches a send step.

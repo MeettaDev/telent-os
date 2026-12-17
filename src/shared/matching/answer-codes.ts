@@ -1,5 +1,5 @@
 // Onboarding answer codes used by matching and by the admin route settings form.
-// Byte-identical in meetta-v3/shared/matching and telent-os/src/shared/matching.
+// Byte-identical in meetta-v3/shared/matching, telent-os/src/shared/matching and meetta-landing/src/shared/matching.
 
 // hs_final is no longer offered but stays readable (matched as hs_lower).
 export const educationCodes = [
