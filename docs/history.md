@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Area 36 review fix: booking dialogs refresh Consultations (admin, small fix)
+
+- After a staff cancel, practice book or move, the Consultations page (month, day, today) is refetched too (`consultationKeys.all`, as `outcome-action.ts` does); it never refetched on its own (staleTime Infinity). Found by the area 36 edge-cases review (no blocking). Feature doc: 36.5 and 36.6 SQL lines now say approved and applied. Lint clean, no type errors in the file.
+- Area 36 review follow-ups (not fixed here): one staff-transaction helper and one code vocabulary for lock timeout and deactivated (36.1–36.4 give STALE/READ_ONLY, 36.5–36.6 BUSY/STUDENT_DEACTIVATED); `INVALID` message on long-term send/upload; scope the DB tests' counts to the test student; one `studentStepNotification` helper; one table-driven `useStaffWrite`; read-only buttons marked as writes instead of an id prefix; "moved to" push text after a practice move; second Decline on a staff-logged request.
+
 ## 2026-12-17 — 38.1 follow-up: stage card skeletons match the rows (admin, small fix)
 
 - User's ask: the loading state of the stage cards (Documents, University application, Visa, Arrival, Study & career, staff stages) now has the loaded card's shape instead of one grey block: the card title, the column header (Step or Document, App shows, Whose turn, Due), and numbered rows with a circle, title and line bars, status and turn pills, due and a button (`StepListSkeleton` in `step-columns.tsx`, screen-reader "Loading" text). Loading headers use the loaded card's spacing.

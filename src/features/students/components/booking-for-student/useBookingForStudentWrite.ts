@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { consultationKeys } from "@/features/consultations/queries";
 import { studentKeys } from "@/features/students/queries";
 import { conflictCodes } from "./conflict-codes";
 import { useLocale } from "@/providers/locale-provider";
@@ -29,7 +30,12 @@ export function useBookingForStudentWrite(run: () => Promise<WriteResult>, succe
   const [error, setError] = useState("");
   const mutation = useMutation({
     mutationFn: run,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: studentKeys.all, refetchType: "all" }),
+    // The Consultations page lists both purposes and never refetches on its own (staleTime Infinity).
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: studentKeys.all, refetchType: "all" }),
+        queryClient.invalidateQueries({ queryKey: consultationKeys.all }),
+      ]),
   });
 
   async function submit(): Promise<Extract<WriteResult, { ok: false }> | null> {

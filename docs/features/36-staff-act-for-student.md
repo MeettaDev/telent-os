@@ -240,7 +240,7 @@ Live (area UAT on UAT Student 2, edge-cases N6): Legalized is reachable now (Ori
 
 ### 36.4 Staff confirms and choices
 
-Base commits: telent-os `a1c2a09`, meetta-v3 `8bbef80` (2026-12-17, after 36.3). Docs approved by the user 2026-12-17; SQL approved and applied 2026-12-17 (live dry run 15/15 rolled back; it starts from the live trigger, which had the topik branch the 35.4 file lacks). Grill 2026-12-17 (4 questions). SQL `meetta-v3/docs/sql/36.4-staff-confirms-choices.sql` (draft; the user approves the final text).
+Base commits: telent-os `a1c2a09`, meetta-v3 `8bbef80` (2026-12-17, after 36.3). Docs approved by the user 2026-12-17; SQL approved and applied 2026-12-17 (live dry run 15/15 rolled back; it starts from the live trigger, which had the topik branch the 35.4 file lacks). Grill 2026-12-17 (4 questions). SQL `meetta-v3/docs/sql/36.4-staff-confirms-choices.sql` (approved and applied 2026-12-17).
 
 **Steps** (staff do what the student does on the same step, with the student's rules):
 
@@ -302,7 +302,7 @@ Base commits: telent-os `a1c2a09`, meetta-v3 `8bbef80` (2026-12-17, after 36.3).
 
 ### 36.5 Bookings and plan
 
-Base commits: telent-os `2ea280b`, meetta-v3 `c9c0710` (2026-12-17, after 36.4). Grill 2026-12-17 (5 questions). SQL `meetta-v3/docs/sql/36.5-staff-bookings-and-plan.sql` (draft; the user approves the final text).
+Base commits: telent-os `2ea280b`, meetta-v3 `c9c0710` (2026-12-17, after 36.4). Grill 2026-12-17 (5 questions). SQL `meetta-v3/docs/sql/36.5-staff-bookings-and-plan.sql` (approved and applied 2026-12-17).
 
 **Decisions (grill 2026-12-17):**
 
@@ -348,7 +348,7 @@ Base commits: telent-os `2ea280b`, meetta-v3 `c9c0710` (2026-12-17, after 36.4).
 
 ### 36.6 Profile and onboarding
 
-Base commits: telent-os `8e93aca`, meetta-v3 `704b166` (2026-12-17, after 36.5). Grill 2026-12-17 (4 questions). SQL `meetta-v3/docs/sql/36.6-staff-onboarding.sql` (draft; the user approves the final text).
+Base commits: telent-os `8e93aca`, meetta-v3 `704b166` (2026-12-17, after 36.5). Grill 2026-12-17 (4 questions). SQL `meetta-v3/docs/sql/36.6-staff-onboarding.sql` (approved and applied 2026-12-17).
 
 **Decisions (grill 2026-12-17):**
 
