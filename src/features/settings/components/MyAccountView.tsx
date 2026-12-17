@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import { ChevronRight } from "lucide-react";
 import { useStaffSession } from "@/common/auth/staff-session";
 import { WorkspacePageHeader } from "@/common/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -64,20 +62,6 @@ export function MyAccountView() {
                   </div>
                 ))}
               </dl>
-            </CardContent>
-          </Card>
-          <Card className="mt-4 max-w-2xl">
-            <CardContent className="p-0">
-              <Link
-                href="/guides"
-                className="flex items-center justify-between gap-3 rounded-xl p-4 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:p-6"
-              >
-                <span className="min-w-0">
-                  <span className="block font-semibold">{dictionary.chatContent.link}</span>
-                  <span className="block text-sm text-muted-foreground">{dictionary.chatContent.linkDescription}</span>
-                </span>
-                <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-              </Link>
             </CardContent>
           </Card>
         </div>

@@ -266,7 +266,8 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      <div className="space-y-1 pt-3">
+      {/* Full-width panel: the menu scrolls behind a clear edge instead of being cut under the bottom three. */}
+      <div className="-mx-2.5 -mb-2.5 mt-2 space-y-1 border-t bg-muted/60 p-2.5">
         <NotificationBell collapsed={collapsed} mobile={mobile} onNavigate={closeMobileSidebar} />
         <Link
           href="/settings"

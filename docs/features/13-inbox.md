@@ -134,7 +134,7 @@ Rules, status table, action card and acceptance checks: [mobile 13.4](../../../m
 
 Rules, schema and mobile side: [mobile 13.5](../../../meetta-v3/docs/features/13-chat.md#135-guides-and-templates). Designs: lead decides (user, 2026-12-07).
 
-**Guides & templates page** (`/settings/guides`, linked from Settings as "Guides & templates")
+**Guides & templates page** (now the Guides and Templates pages in the sidebar; `/settings/guides` redirects there. Settings no longer links to them, 2026-12-17)
 
 - Tabs **Guides** and **Templates**, each a table like Task templates: title or label, last edited (name, date), status (Active / Archived). Active first; Archived filter; search by title. 30 per page.
 - **New** and row **Edit** open a dialog: English fields required, Myanmar optional (side by side ≥768 px, stacked on phones). Guide: title (≤120), summary (≤240), body (≤20000, plain text). Template: label (≤80), body (≤1000). Save is refused with "Someone else changed this; reload" on a stale `version`.

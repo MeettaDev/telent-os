@@ -4300,8 +4300,6 @@
   "chatContent": {
     "title": "Guides & templates",
     "description": "Guides you share with students in chat, and reply templates for the Inbox.",
-    "link": "Guides & templates",
-    "linkDescription": "Write the guides and reply templates staff use in the Inbox.",
     "tabsLabel": "Content type",
     "tabs": {
       "guides": "Guides",

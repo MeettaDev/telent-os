@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — Sidebar bottom panel; Settings without Guides & templates (admin, small fix)
+
+- User's asks: the sidebar's bottom three (Notifications, Settings, profile) sit in a full-width tinted panel with a top border (`AppSidebar.tsx`), so the menu scrolls behind a clear edge instead of being cut under them. Settings (My account) no longer shows the "Guides & templates" card; Guides and Templates stay in the sidebar, and `chatContent.link` / `linkDescription` (en, my) are removed as unused. `13-inbox.md` updated.
+- Checked on the shared admin at 1280×700: light and dark, sidebar expanded and collapsed. Clean-copy typecheck, lint, tests and build pass (two timing tests, the xlsx unzip limit and the 1 MB Fields preview, failed under load during full runs and passed alone).
+
 ## 2026-12-17 — Area 36 review fix: booking dialogs refresh Consultations (admin, small fix)
 
 - After a staff cancel, practice book or move, the Consultations page (month, day, today) is refetched too (`consultationKeys.all`, as `outcome-action.ts` does); it never refetched on its own (staleTime Infinity). Found by the area 36 edge-cases review (no blocking). Feature doc: 36.5 and 36.6 SQL lines now say approved and applied. Lint clean, no type errors in the file.
