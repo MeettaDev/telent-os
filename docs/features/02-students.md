@@ -15,7 +15,7 @@ Show real students in the students list and student detail, read on the server f
 - Detail: `StudentDetailView.tsx` → `StudentDetailHeader`, `JourneyProgress` (6 stages), "now" card, `StudentDocuments`, `StudentGoals` (hard-coded TOPIK/bank copy), `StudentDetailSidebar` (intake details, timeline), `StudentActionDialog` (set next action, message, file request).
 - Intake: `AddStudentDialog.tsx` (641 lines, react-hook-form + `studentIntakeFormSchema` in `lib/student-intake.ts`) lets staff create a student by phone/office/Viber/etc. with duplicate-contact detection (`findIntakeMatches`) and a consultation status (inquiry/scheduled/completed). Creates `STU-<uuid>` IDs. Owners are hard-coded `intakeOwners = { H, N }`.
 - `AppSidebar.tsx` reads `useStudentsStore` for nav counts.
-- DB: no admin code reads students yet. Since 03.1 the mobile onboarding save creates the student's `student_journeys` row; 03.4–03.6 read `booking` and `consultation_blocks`.
+- DB: no admin code reads students yet. Since 03.1 the mobile onboarding save creates the student's `student_journeys` row (since 36.6 a staff-written onboarding snapshot creates it too); 03.4–03.6 read `booking` and `consultation_blocks`.
 
 ## Steps
 

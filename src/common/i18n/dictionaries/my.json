@@ -4979,5 +4979,142 @@
       "UNAUTHORIZED": "Your session ended. Sign in again.",
       "failed": "Couldn't save. Try again."
     }
+  },
+  "profileForStudent": {
+    "buttons": {
+      "editProfile": "Edit name and city",
+      "fillOnboarding": "Fill in onboarding"
+    },
+    "filledByMeetta": "Filled in by Meetta",
+    "card": {
+      "title": "Profile",
+      "name": "Name",
+      "city": "City",
+      "cityEmpty": "Not set yet",
+      "email": "Email"
+    },
+    "edit": {
+      "title": "Edit name and city for {name}",
+      "description": "Changes her name and city in the app and in chat. Her email, photo and phone stay as they are. She is not notified.",
+      "name": "Name",
+      "city": "City",
+      "nameRequired": "Enter her name.",
+      "nameLong": "The name can be up to 255 characters.",
+      "cityRequired": "Enter her city.",
+      "cityLong": "The city can be up to 120 characters.",
+      "save": "Save",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "toast": "Name and city saved."
+    },
+    "onboarding": {
+      "title": "Fill in onboarding for {name}",
+      "description": "Saves a new set of answers as her latest. This changes the plan prefill of a plan not sent yet (a draft saved in a browser still wins). An empty phone keeps hers. She is not notified.",
+      "emptyStart": "She has no answers yet, so the form starts empty.",
+      "changed": "Her answers changed while this was open. The latest are loaded below. Check them and save again.",
+      "dropped": "{count} saved school(s) are no longer available and were taken off the list.",
+      "sections": {
+        "about": "About her",
+        "study": "Study plans",
+        "language": "Languages",
+        "contact": "Contact",
+        "saved": "Saved universities"
+      },
+      "labels": {
+        "country": "Country",
+        "edu": "Education",
+        "gradYear": "High school graduation year",
+        "goal": "Goal",
+        "field": "Fields (up to 3)",
+        "birth": "Birth year",
+        "grade": "Grades",
+        "topik": "Korean",
+        "eng": "English",
+        "when": "When she wants to go",
+        "phone": "Phone",
+        "contactBy": "Best way to reach her",
+        "passport": "Passport",
+        "saved": "Saved universities"
+      },
+      "birthHelp": "Four digits, or leave empty.",
+      "phoneHelp": "Leave empty to keep her current phone.",
+      "fieldHelp": "Choose 1 to 3, or Not sure yet on its own.",
+      "noContactBy": "No preference",
+      "engNone": "Not answered",
+      "choose": "Choose…",
+      "savedHelp": "Up to 3, one route for each university.",
+      "addSaved": "Add a university",
+    "deadRow": "This university and route are no longer offered. Choose again or remove the row.",
+      "removeSaved": "Remove {name}",
+      "removeRow": "Remove row {number}",
+      "university": "University {number}",
+      "route": "Route",
+      "chooseUniversity": "Choose a university",
+      "chooseRoute": "Choose a route",
+      "legacyGrade": "{label} (earlier answer)",
+      "save": "Save answers",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "toast": "Onboarding answers saved.",
+      "toastReplayed": "These answers were already saved.",
+      "check": "Check: {fields}."
+    },
+    "fieldErrors": {
+      "country": "Choose her country.",
+      "edu": "Choose her education.",
+      "gradYear": "Enter the graduation year, not later than this year.",
+      "goal": "Choose her goal.",
+      "field": "Choose 1 to 3 fields, or Not sure yet on its own.",
+      "birth": "Enter a four-digit year, or leave empty.",
+      "grade": "Choose her grades for this education.",
+      "topik": "Choose her Korean level.",
+      "eng": "Choose her English level (needed from bachelor's up).",
+      "when": "Choose when she wants to go.",
+      "phone": "Enter 7 to 30 digits, or leave empty.",
+      "contactBy": "Choose a way to reach her, or no preference.",
+      "passport": "Choose her passport status.",
+      "saved": "Choose a university and a route for every saved row."
+    },
+    "errors": {
+      "failed": "Couldn't save. Check your connection and try again.",
+      "INVALID": "Check the details and try again.",
+      "UNAUTHORIZED": "Your session ended. Sign in again.",
+      "NOT_FOUND": "This student is no longer available. The page is refreshed.",
+      "NOT_SIGNED_UP": "She has not signed up yet, so her profile can't be changed here.",
+      "STUDENT_DEACTIVATED": "This student's account is closed.",
+      "BUSY": "Another change is being saved for her. Try again in a moment.",
+      "SAVED_LIMIT": "At most 3 universities can be saved.",
+      "SAVED_DUPLICATE": "A university can be saved only once.",
+      "SAVED_INVALID": "A saved university and route pair is no longer available. The list is refreshed. Replace or remove the marked rows and save again.",
+      "ANSWERS_CHANGED": "Her answers changed while this was open. The latest are loaded below. Check them and save again.",
+      "REQUEST_REUSED": "That save could not be repeated. Check the answers and save again."
+    },
+    "options": {
+      "country": {
+        "mm": "Myanmar",
+        "kr": "Korea",
+        "th": "Thailand",
+        "sg": "Singapore",
+        "other": "Another country"
+      },
+      "grade": {
+        "hs_550_600": "550 - 600",
+        "hs_500_549": "500 - 549",
+        "hs_450_499": "450 - 499",
+        "hs_400_449": "400 - 449",
+        "hs_350_399": "350 - 399",
+        "hs_300_349": "300 - 349",
+        "hs_under_300": "Under 300",
+        "uni_4_5_5_0": "4.5 - 5.0",
+        "uni_4_0_4_4": "4.0 - 4.4",
+        "uni_3_5_3_9": "3.5 - 3.9",
+        "uni_3_0_3_4": "3.0 - 3.4",
+        "uni_2_5_2_9": "2.5 - 2.9",
+        "uni_under_2_5": "Under 2.5",
+        "unk": "Not sure",
+        "top": "Above the bar, near the top",
+        "mid": "Below the bar"
+      }
+    }
   }
 }

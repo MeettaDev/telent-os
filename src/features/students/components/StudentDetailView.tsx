@@ -42,12 +42,15 @@ import { ArrivalCard } from "@/features/students/components/detail/ArrivalCard";
 import { ContactHistoryCard } from "@/features/students/components/detail/ContactHistoryCard";
 import { PlanSummaryCard } from "@/features/students/components/detail/PlanSummaryCard";
 import { EditIntakeDialog } from "@/features/students/components/EditIntakeDialog";
+import { EditProfileDialog } from "@/features/students/components/profile-for-student/EditProfileDialog";
+import { OnboardingForStudentDialog } from "@/features/students/components/profile-for-student/OnboardingForStudentDialog";
 import { EditUnclaimedStudentDialog } from "@/features/students/components/EditUnclaimedStudentDialog";
 import { NextActionDialog } from "@/features/students/components/NextActionDialog";
 import { StudentDetailHeader } from "@/features/students/components/StudentDetailHeader";
 import { StudentReloadButton } from "@/features/students/components/StudentReloadButton";
 import {
   ContactIntake,
+  ProfileCard,
   NextActionCard,
   OnboardingAnswers,
   SavedUniversities,
@@ -130,6 +133,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   const [editing, setEditing] = useState<StudentJourney | null>(null);
   const [editingStudent, setEditingStudent] = useState(false);
   const [editingIntake, setEditingIntake] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [fillingOnboarding, setFillingOnboarding] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   const [recordingCallOutcome, setRecordingCallOutcome] = useState(false);
   // The open booking Mark as completed was pressed on, fixed while its confirm is open.
@@ -365,6 +370,8 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
   };
   const deactivation = data.deactivation;
   const readOnly = deactivation !== null;
+  // 36.6: staff edit the profile and onboarding of a signed-up, active student only.
+  const canEditProfile = data.signedUp && !readOnly;
   const deactivationText = deactivation
     ? (deactivation.kind === "self"
         ? s.deactivation.bannerSelf
@@ -593,8 +600,24 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
             aria-labelledby="student-tab-profile"
             className="grid items-start gap-5 xl:grid-cols-3"
           >
-            <div className="min-w-0 xl:col-span-2">
-              <OnboardingAnswers onboarding={data.onboarding} />
+            <div className="min-w-0 space-y-5 xl:col-span-2">
+              <ProfileCard
+                profile={data.profile}
+                email={data.email}
+                canEdit={canEditProfile}
+                onEdit={(element) => {
+                  opener.current = element;
+                  setEditingProfile(true);
+                }}
+              />
+              <OnboardingAnswers
+                onboarding={data.onboarding}
+                canEdit={canEditProfile}
+                onFill={(element) => {
+                  opener.current = element;
+                  setFillingOnboarding(true);
+                }}
+              />
             </div>
             <div className="min-w-0">
               <SavedUniversities items={data.savedUniversities} />
@@ -673,6 +696,24 @@ export function StudentDetailView({ studentId }: { studentId: string }) {
               : undefined
           }
           onClose={() => setEditingIntake(false)}
+          returnFocus={() => opener.current?.focus()}
+        />
+      )}
+      {editingProfile && canEditProfile && (
+        <EditProfileDialog
+          studentId={data.id}
+          profile={data.profile}
+          onClose={() => setEditingProfile(false)}
+          returnFocus={() => opener.current?.focus()}
+        />
+      )}
+      {fillingOnboarding && canEditProfile && (
+        <OnboardingForStudentDialog
+          studentId={data.id}
+          studentName={data.name}
+          latest={data.onboarding?.latest ?? null}
+          options={data.savedUniversityOptions}
+          onClose={() => setFillingOnboarding(false)}
           returnFocus={() => opener.current?.focus()}
         />
       )}

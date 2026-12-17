@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { ChangeOwnerDialog } from "@/features/students/components/ChangeOwnerDialog";
 import { channelLabel } from "@/features/students/lib/detail-labels";
 import { yangonToday } from "@/features/students/lib/student-workflow";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type {
   StudentDetail,
@@ -13,10 +14,75 @@ import { useRouteNames } from "@/features/universities/route-names";
 
 const dash = "—";
 
+/** 36.6: the pill that opens a staff profile dialog (outline, like the other staff-acts-for-student pills). */
+function ProfilePill({
+  label,
+  onOpen,
+}: {
+  label: string;
+  onOpen: (element: HTMLElement) => void;
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      className="h-auto min-h-9 max-w-full rounded-full px-4 py-1.5 text-sm whitespace-normal"
+      onClick={(event) => onOpen(event.currentTarget)}
+    >
+      {label}
+    </Button>
+  );
+}
+
+/** 36.6: her name, email and city, with the staff edit pill for a signed-up, active student. */
+export function ProfileCard({
+  profile,
+  email,
+  canEdit,
+  onEdit,
+}: {
+  profile: StudentDetail["profile"];
+  email: string | null;
+  canEdit: boolean;
+  onEdit: (element: HTMLElement) => void;
+}) {
+  const { dictionary } = useLocale();
+  const t = dictionary.profileForStudent;
+  const rows: [string, string][] = [
+    [t.card.name, profile.name],
+    [t.card.email, email ?? dash],
+    [t.card.city, profile.city ?? t.card.cityEmpty],
+  ];
+  return (
+    <Card>
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
+        <CardTitle>{t.card.title}</CardTitle>
+        {canEdit && <ProfilePill label={t.buttons.editProfile} onOpen={onEdit} />}
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+          {rows.map(([name, value]) => (
+            <div key={name} className="min-w-0">
+              <dt className="text-xs font-semibold text-muted-foreground">{name}</dt>
+              <dd className="mt-1 text-sm leading-5 wrap-anywhere">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function OnboardingAnswers({
   onboarding,
+  canEdit = false,
+  onFill,
 }: {
   onboarding: StudentOnboarding | null;
+  /** 36.6: a signed-up, active student: the Fill in onboarding pill shows. */
+  canEdit?: boolean;
+  onFill?: (element: HTMLElement) => void;
 }) {
   const { dictionary } = useLocale();
   const s = dictionary.students;
@@ -48,6 +114,14 @@ export function OnboardingAnswers({
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
         <CardTitle>{s.detailOnboarding}</CardTitle>
+        {canEdit && onFill && (
+          <ProfilePill label={dictionary.profileForStudent.buttons.fillOnboarding} onOpen={onFill} />
+        )}
+        {onboarding?.latest.writtenByStaff && (
+          <p className="w-full text-xs font-semibold text-primary-hover">
+            {dictionary.profileForStudent.filledByMeetta}
+          </p>
+        )}
         {onboarding && (
           <p className="text-xs font-medium text-muted-foreground">
             {s.detailSubmitted.replace(

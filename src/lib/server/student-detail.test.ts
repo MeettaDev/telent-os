@@ -163,9 +163,23 @@ const detailRow = (overrides: Record<string, unknown> = {}) => ({
   english: "",
   passport: "pe",
   birthYear: 2004,
-  phone: "",
+  // The panel's phone is her latest non-empty one; her latest snapshot's own phone is empty.
+  phone: "09 555",
+  snapshotPhone: "",
   contactBy: "viber",
-  saved: [{ universityId: "12", universityName: "Busan U", routeId: "d4" }],
+  saved: [
+    { universityId: "12", universityName: "Busan U", routeId: "d4", valid: true },
+    { universityId: "13", universityName: "Old U", routeId: null, valid: false },
+    { universityId: "14", universityName: "Retired U", routeId: "d2", valid: false },
+  ],
+  // 36.6 columns.
+  city: "Yangon",
+  submissionId: "-4412345678901234",
+  writtenByStaff: false,
+  countryCode: "mm",
+  graduationYear: 2023,
+  grade: "hs_450_499",
+  savedOptions: [{ universityId: "12", universityName: "Busan U", routeIds: ["d2", "d4"] }],
   internalNote: "never shown",
   deactivatedAt: null,
   deactivatedById: null,
@@ -245,6 +259,9 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
     email: "aye@gmail.com",
     image: null,
     signUp: { state: "notSignedUp", at: null },
+    profile: { name: "Aye Aye", city: "Yangon" },
+    signedUp: false,
+    savedUniversityOptions: [{ universityId: "12", universityName: "Busan U", routeIds: ["d2", "d4"] }],
     onboardingDone: true,
     consultationDone: true,
     openBooking: {
@@ -387,11 +404,26 @@ test("GET detail: maps profile, journey, onboarding and saved universities only"
       english: null,
       passport: "pe",
       birthYear: 2004,
-      phone: null,
+      phone: "09 555",
       contactBy: "viber",
+      latest: {
+        id: "-4412345678901234",
+        writtenByStaff: false,
+        countryCode: "mm",
+        highSchoolGraduationYear: 2023,
+        answers: { edu: "hs_grad", goal: "degree", field: ["it", "business"], birth: "2004", grade: "hs_450_499", topik: "topik2", eng: "", when: "asap" },
+        // Her snapshot's phone (empty), never the intake phone "09 123 456".
+        contact: { phone: "", contactBy: "viber", passport: "pe" },
+        savedUniversities: [
+          { universityId: "12", universityName: "Busan U", routeId: "d4", valid: true },
+          { universityId: "14", universityName: "Retired U", routeId: "d2", valid: false },
+        ],
+      },
     },
     savedUniversities: [
       { universityId: "12", universityName: "Busan U", routeId: "d4" },
+      { universityId: "13", universityName: "Old U", routeId: null },
+      { universityId: "14", universityName: "Retired U", routeId: "d2" },
     ],
   });
   studentDetailSchema.parse(json);
@@ -413,6 +445,12 @@ test("GET detail: no journey and no submission are null; google image kept", asy
     phone: null,
     contactBy: null,
     saved: [],
+    city: null,
+    submissionId: null,
+    writtenByStaff: null,
+    countryCode: null,
+    graduationYear: null,
+    grade: null,
     staffCreated: false,
     image: "https://lh3.googleusercontent.com/a/x",
     contacts: [],
@@ -840,4 +878,58 @@ test("GET detail 35.5 (security N3): an invalid snapshot with a staff current_st
   const body = studentDetailSchema.parse(await response.json());
   assert.equal(body.journey?.stage, "documents");
   assert.equal(body.journey?.stages.length, 6);
+});
+
+test("GET detail 36.6: signedUp is an app sign-up or a claimed staff-created student", async () => {
+  for (const [staffCreated, claimedAt, signedUp] of [
+    [false, null, true],
+    [true, new Date("2026-12-01T00:00:00Z"), true],
+    [true, null, false],
+  ] as const) {
+    found = detailRow({ staffCreated, claimedAt });
+    assert.equal(studentDetailSchema.parse(await (await get("21")).json()).signedUp, signedUp);
+  }
+});
+
+test("GET detail 36.6: latest marks a staff snapshot; legacy blanks stay empty strings; no city is null", async () => {
+  found = detailRow({ writtenByStaff: true, countryCode: null, graduationYear: null, grade: null, birthYear: null, english: "daily", snapshotPhone: "09 777", city: null, saved: [] });
+  const body = studentDetailSchema.parse(await (await get("21")).json());
+  assert.equal(body.profile.city, null);
+  const latest = body.onboarding?.latest;
+  assert.equal(latest?.writtenByStaff, true);
+  assert.equal(latest?.countryCode, null);
+  assert.equal(latest?.highSchoolGraduationYear, null);
+  assert.equal(latest?.answers.grade, "");
+  assert.equal(latest?.answers.birth, "");
+  assert.equal(latest?.answers.eng, "daily");
+  assert.equal(latest?.contact.phone, "09 777");
+  assert.deepEqual(latest?.savedUniversities, []);
+  // Never the staff id or name.
+  assert.ok(!JSON.stringify(body.onboarding).includes("writtenBy\""));
+});
+
+test("GET detail 36.6: a student with an intake phone and no snapshot gets no onboarding prefill at all", async () => {
+  found = detailRow({ submittedAt: null, submissionId: null, writtenByStaff: null, phone: null, saved: [] });
+  const body = studentDetailSchema.parse(await (await get("21")).json());
+  assert.equal(body.journey?.phone, "09 123 456");
+  assert.equal(body.onboarding, null);
+});
+
+test("sqlDetailStore 36.6: city, written_by as a boolean only, dead pairs, and the picker pairs from checkSavedUniversities' rule", async () => {
+  let sql = "";
+  const client = {
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      sql = Prisma.sql(strings, ...values).sql.replace(/\s+/g, " ");
+      return [];
+    },
+  } as unknown as Parameters<typeof mod.sqlDetailStore>[0];
+  await mod.sqlDetailStore(client).find(13);
+  assert.match(sql, /s\.written_by IS NOT NULL AS "writtenByStaff"/);
+  // Panel phone: her latest non-empty (the app's loadPhone); prefill: the latest snapshot's own.
+  assert.match(sql, /\(SELECT ps\.phone::text FROM onboarding_submissions ps WHERE ps\.user_id = u\.id AND ps\.phone <> '' ORDER BY ps\.created_at DESC, ps\.id DESC LIMIT 1\) AS phone, s\.phone::text AS "snapshotPhone"/);
+  assert.equal(sql.match(/written_by/g)?.length, 1, "no other written_by read");
+  assert.match(sql, /CASE WHEN jsonb_typeof\(u\.profile -> 'city'\) = 'string' THEN u\.profile ->> 'city' END AS city/);
+  const pairRule = "FROM university_programs p JOIN routes r ON r.id = p.route_id AND r.active WHERE p.retired_at IS NULL";
+  assert.ok(sql.includes(`'valid', EXISTS (SELECT 1 ${pairRule} AND p.university_id = us.university_id AND p.route_id = us.route_id)`), sql);
+  assert.ok(sql.includes(`JOIN universities un ON un.id = p.university_id WHERE p.retired_at IS NULL GROUP BY p.university_id`));
 });

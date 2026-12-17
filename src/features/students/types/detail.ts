@@ -40,6 +40,39 @@ export const contactEntrySchema = z.object({
   recordedByName: z.string(),
 });
 
+/** The UI names the route from `routeId` (admin dictionary). */
+export const savedUniversitySchema = z.object({
+  universityId: z.string(),
+  universityName: z.string(),
+  routeId: z.string().nullable(),
+});
+
+/**
+ * 36.6 (staff only): her latest snapshot as stored, for the staff onboarding dialog. Raw codes ("" when
+ * empty; legacy codes as stored, countryCode null on legacy rows); `id` is the dialog's baseSubmissionId.
+ * Only her snapshot, never the intake phone or contact (security B2). Saved rows with no route are left
+ * out; `valid` false: the pair's route is inactive or its program retired (the save would be SAVED_INVALID).
+ * `writtenByStaff` ("Filled in by Meetta"): never the staff id or name.
+ */
+export const onboardingLatestSchema = z.object({
+  id: z.string(),
+  writtenByStaff: z.boolean(),
+  countryCode: z.string().nullable(),
+  highSchoolGraduationYear: z.number().int().nullable(),
+  answers: z.object({
+    edu: z.string(),
+    goal: z.string(),
+    field: z.array(z.string()),
+    birth: z.string(),
+    grade: z.string(),
+    topik: z.string(),
+    eng: z.string(),
+    when: z.string(),
+  }),
+  contact: z.object({ phone: z.string(), contactBy: z.string(), passport: z.string() }),
+  savedUniversities: z.array(savedUniversitySchema.extend({ routeId: z.string(), valid: z.boolean() })),
+});
+
 /** Latest onboarding submission as raw app codes; the UI labels them. Empty answers are null. */
 export const studentOnboardingSchema = z.object({
   submittedAt: z.iso.datetime(),
@@ -53,13 +86,15 @@ export const studentOnboardingSchema = z.object({
   birthYear: z.number().int().nullable(),
   phone: z.string().nullable(),
   contactBy: z.string().nullable(),
+  // 36.6: the same snapshot as the staff onboarding dialog's prefill.
+  latest: onboardingLatestSchema,
 });
 
-/** The UI names the route from `routeId` (admin dictionary). */
-export const savedUniversitySchema = z.object({
+/** 36.6: one university the onboarding picker offers, with the routes meetta-v3 checkSavedUniversities accepts. */
+export const savedUniversityOptionSchema = z.object({
   universityId: z.string(),
   universityName: z.string(),
-  routeId: z.string().nullable(),
+  routeIds: z.array(z.string()).min(1),
 });
 
 /** 02.5: the active journey's scheduled or delayed booking. `date`/`time` are Yangon wall time. */
@@ -189,8 +224,14 @@ export const studentDetailSchema = studentListRowSchema
     consultationDone: true,
   })
   .extend({
+    // 36.6: her name and the city of her app profile (null when never set); editable when signedUp and active.
+    profile: z.object({ name: z.string(), city: z.string().nullable() }),
+    // 36.6: an app sign-up, or a staff-created student who claimed the account.
+    signedUp: z.boolean(),
     journey: studentJourneySchema.nullable(),
     onboarding: studentOnboardingSchema.nullable(),
+    // 36.6: the staff onboarding dialog's university picker (the same for every student).
+    savedUniversityOptions: z.array(savedUniversityOptionSchema),
     savedUniversities: z.array(savedUniversitySchema),
     // 02.5 layout. All null/false when there is no active journey.
     openBooking: detailOpenBookingSchema.nullable(),
@@ -287,6 +328,8 @@ export const changeOwnerInputSchema = z.object({
 export type StudentJourney = z.infer<typeof studentJourneySchema>;
 export type StudentOnboarding = z.infer<typeof studentOnboardingSchema>;
 export type SavedUniversity = z.infer<typeof savedUniversitySchema>;
+export type OnboardingLatest = z.infer<typeof onboardingLatestSchema>;
+export type SavedUniversityOption = z.infer<typeof savedUniversityOptionSchema>;
 export type ContactEntry = z.infer<typeof contactEntrySchema>;
 export type OutcomeEntry = z.infer<typeof outcomeEntrySchema>;
 export type ActivityEntry = z.infer<typeof activityEntrySchema>;

@@ -7,10 +7,12 @@ import {
   detailLastClosedSchema,
   detailLastCompletedSchema,
   detailOpenBookingSchema,
+  savedUniversityOptionSchema,
   savedUniversitySchema,
   setNextActionInputSchema,
   studentDetailSchema,
   studentJourneySchema,
+  type OnboardingLatest,
   type SetNextActionResult,
   type StudentDetail,
 } from "@/features/students/types/detail";
@@ -103,6 +105,9 @@ const ACTIVITY = Prisma.sql`
       NULL, ${NO_OUTCOME}, ${NO_PLAN}, NULL::text, NULL::text, NULL::text, e.id::text, e.task_key
     FROM task_skip_events e JOIN users eb ON eb.id = e.acted_by WHERE e.journey_id = j.id`;
 
+/** meetta-v3 checkSavedUniversities: a non-retired program of the university in an active route. */
+const SAVED_PAIR_RULE = Prisma.sql`FROM university_programs p JOIN routes r ON r.id = p.route_id AND r.active WHERE p.retired_at IS NULL`;
+
 /**
  * The SQL store on a client. To prove the SQL by hand, run it on a `db.$transaction` client
  * against Neon and throw at the end so everything rolls back.
@@ -127,13 +132,31 @@ export const sqlDetailStore = (client: Pick<typeof db, "$queryRaw">): DetailStor
         COALESCE((SELECT array_agg(f.field::text ORDER BY fs.id) FROM field_submissions fs
           JOIN fields f ON f.id = fs.field_id WHERE fs.submission_id = s.id), '{}') AS fields,
         s.korean_level AS korean, s.english_level AS english, s.passport::text AS passport,
-        s.birth_year::int AS "birthYear", s.phone, s.contact_by AS "contactBy",
+        s.birth_year::int AS "birthYear", s.contact_by AS "contactBy",
+        -- 36.6 (edge-cases 5): the panel's phone is her latest non-empty one (the app's loadPhone); the dialog
+        -- prefill keeps her latest snapshot's own value.
+        (SELECT ps.phone::text FROM onboarding_submissions ps WHERE ps.user_id = u.id AND ps.phone <> ''
+          ORDER BY ps.created_at DESC, ps.id DESC LIMIT 1) AS phone,
+        s.phone::text AS "snapshotPhone",
         COALESCE((SELECT json_agg(json_build_object('universityId', us.university_id::text,
-            'universityName', un.university_name, 'routeId', us.route_id)
+            'universityName', un.university_name, 'routeId', us.route_id,
+            -- 36.6: the pair still passes checkSavedUniversities (meetta-v3) today.
+            'valid', EXISTS (SELECT 1 ${SAVED_PAIR_RULE} AND p.university_id = us.university_id AND p.route_id = us.route_id))
             ORDER BY us.id)
           FROM university_submissions us JOIN universities un ON un.id = us.university_id
           WHERE us.submission_id = s.id), '[]') AS saved,
         s.id IS NOT NULL AS "onboardingDone",
+        -- 36.6: the staff dialog's prefill and label (the author only as a boolean), her app city, the picker.
+        s.id::text AS "submissionId", s.written_by IS NOT NULL AS "writtenByStaff", s.country_code::text AS "countryCode",
+        s.high_school_graduation_year::int AS "graduationYear", s.grade::text AS grade,
+        CASE WHEN jsonb_typeof(u.profile -> 'city') = 'string' THEN u.profile ->> 'city' END AS city,
+        COALESCE((SELECT json_agg(json_build_object('universityId', opt.id, 'universityName', opt.name, 'routeIds', opt.routes)
+            ORDER BY opt.name, opt.id)
+          FROM (SELECT p.university_id::text AS id, un.university_name::text AS name,
+              array_agg(DISTINCT p.route_id ORDER BY p.route_id) AS routes
+            FROM university_programs p JOIN routes r ON r.id = p.route_id AND r.active
+              JOIN universities un ON un.id = p.university_id WHERE p.retired_at IS NULL
+            GROUP BY p.university_id, un.university_name) opt), '[]') AS "savedOptions",
         EXISTS (SELECT 1 FROM booking b WHERE b.journey_id = j.id AND b.status = 'completed' AND b.purpose = 'consultation')
           AS "consultationDone",
         -- 02.5 layout.
@@ -293,6 +316,8 @@ const rawJourney = z
     owner: ownerId === null ? null : { id: ownerId, name: ownerName ?? "" },
   }));
 
+const savedRowSchema = savedUniversitySchema.extend({ valid: z.boolean() });
+
 const rawOnboarding = z.object({
   submittedAt: z.date().transform((at) => at.toISOString()),
   goal: z.string(),
@@ -306,6 +331,46 @@ const rawOnboarding = z.object({
   phone: blankToNull,
   contactBy: blankToNull,
 });
+
+/** 36.6: the latest snapshot as stored (raw codes, "" for blanks) for the staff onboarding dialog. */
+const rawLatest = z
+  .object({
+    submissionId: z.string(),
+    writtenByStaff: z.boolean(),
+    countryCode: z.string().nullable(),
+    graduationYear: z.number().int().nullable(),
+    education: z.string(),
+    goal: z.string(),
+    fields: z.array(z.string()),
+    birthYear: z.number().int().nullable(),
+    grade: z.string().nullable(),
+    korean: z.string(),
+    english: z.string().nullable(),
+    timing: z.string(),
+    snapshotPhone: z.string(),
+    contactBy: z.string(),
+    passport: z.string(),
+    saved: z.array(savedRowSchema),
+  })
+  .transform((r): OnboardingLatest => ({
+    id: r.submissionId,
+    writtenByStaff: r.writtenByStaff,
+    countryCode: r.countryCode,
+    highSchoolGraduationYear: r.graduationYear,
+    answers: {
+      edu: r.education,
+      goal: r.goal,
+      field: r.fields,
+      birth: r.birthYear === null ? "" : String(r.birthYear),
+      grade: r.grade ?? "",
+      topik: r.korean,
+      eng: r.english ?? "",
+      when: r.timing,
+    },
+    contact: { phone: r.snapshotPhone, contactBy: r.contactBy, passport: r.passport },
+    // As her own read: a saved row with no route is left out.
+    savedUniversities: r.saved.flatMap(({ routeId, ...s }) => (routeId === null ? [] : [{ ...s, routeId }])),
+  }));
 
 const instant = z.coerce.date().transform((at) => at.toISOString());
 const instantOrNull = instant.nullable();
@@ -359,7 +424,9 @@ export const rawDetail = z
     createdAt: z.date(),
     journeyId: z.string().nullable(),
     submittedAt: z.date().nullable(),
-    saved: z.array(savedUniversitySchema),
+    saved: z.array(savedRowSchema),
+    city: z.string().nullable(),
+    savedOptions: z.array(savedUniversityOptionSchema),
     onboardingDone: z.boolean(),
     consultationDone: z.boolean(),
     deactivatedAt: z.date().nullable(),
@@ -372,11 +439,14 @@ export const rawDetail = z
     email: row.email,
     image: row.image,
     signUp: signUpOf(row.staffCreated, row.claimedAt, row.createdAt),
+    profile: { name: row.name, city: row.city },
+    signedUp: !row.staffCreated || row.claimedAt !== null,
     onboardingDone: row.onboardingDone,
     consultationDone: row.consultationDone,
     journey: row.journeyId === null ? null : rawJourney.parse(row),
-    onboarding: row.submittedAt === null ? null : rawOnboarding.parse(row),
-    savedUniversities: row.saved,
+    onboarding: row.submittedAt === null ? null : { ...rawOnboarding.parse(row), latest: rawLatest.parse(row) },
+    savedUniversities: row.saved.map(({ universityId, universityName, routeId }) => ({ universityId, universityName, routeId })),
+    savedUniversityOptions: row.savedOptions,
     ...layoutOf(rawLayout.parse(row), row.staffCreated, row.createdAt),
     deactivation: deactivationOf(row),
   }));
