@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { clearPlanDrafts } from "@/features/students/lib/plan-form";
@@ -17,7 +16,7 @@ import { arrivalRows, type ConfirmRow, type SendRow } from "./arrival-card-rows"
 import { FlightDetailsEditor } from "./FlightDetailsEditor";
 import { showsAction } from "./shows-action";
 import { KindStepRow, RemindStep, StepButton, StepLink, useRemindable } from "./KindStepRow";
-import { StepList, TurnBadge, useStepColumns } from "./step-columns";
+import { StepList, StepListSkeleton, TurnBadge, useStepColumns } from "./step-columns";
 import { StageStepsCard, KindStepRows } from "./StageStepsCard";
 import { StepRow, stepLineTone } from "./StepRow";
 import { orderSteps, stageStepEntries, stepState } from "./stage-step-entries";
@@ -160,7 +159,7 @@ export function ArrivalCard({
     return (
       <>
       <Card>
-        <CardHeader className="pb-2">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
           <CardTitle>{t.title}</CardTitle>
         </CardHeader>
         <CardContent>
@@ -172,7 +171,7 @@ export function ArrivalCard({
               </button>
             </p>
           ) : (
-            <SkeletonBlock className="h-24 rounded-xl" />
+            <StepListSkeleton rows={5} />
           )}
         </CardContent>
       </Card>

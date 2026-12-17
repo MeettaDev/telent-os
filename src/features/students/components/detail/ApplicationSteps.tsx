@@ -1,6 +1,5 @@
 "use client";
 import { useRef, useState } from "react";
-import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useStudent, useStudentChecklist } from "@/features/students/queries";
@@ -10,7 +9,7 @@ import { ApplicationSheets, type RecordKind, type SheetState } from "./Applicati
 import { applicationBadge, applicationRows, type ButtonId, type CardBadge, type CardRow } from "./application-rows";
 import { useApplication } from "./useApplication";
 import { KindStepRow, RemindStep, statusVariant, useRemindable } from "./KindStepRow";
-import { StepList, TurnBadge, useStepColumns } from "./step-columns";
+import { StepList, StepListSkeleton, TurnBadge, useStepColumns } from "./step-columns";
 import { KindStepRows } from "./StageStepsCard";
 import { orderSteps, stageStepEntries } from "./stage-step-entries";
 import { EarlierApplications } from "./EarlierApplications";
@@ -75,8 +74,11 @@ export function ApplicationSteps({
   if (isPending)
     return (
       <Card>
-        <CardContent className="pt-6">
-          <SkeletonBlock className="h-40 rounded-xl" />
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-4">
+          <CardTitle>{t.title}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <StepListSkeleton rows={5} />
         </CardContent>
       </Card>
     );

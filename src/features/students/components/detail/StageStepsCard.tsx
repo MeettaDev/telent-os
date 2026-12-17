@@ -1,6 +1,5 @@
 "use client";
 import { Fragment, useState, type ReactNode } from "react";
-import { SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ItemRowActions } from "@/features/students/components/checklist/ItemRowActions";
@@ -14,7 +13,7 @@ import { useLocale } from "@/providers/locale-provider";
 import { KindStepRow, RemindStep, StepButton, StepLink, hasItemMenu, statusVariant, useRemindableInTask } from "./KindStepRow";
 import { Progress } from "./StageTasksCard";
 import { StepRow } from "./StepRow";
-import { StepList, TurnBadge, dueDay, type Turn } from "./step-columns";
+import { StepList, StepListSkeleton, TurnBadge, dueDay, type Turn } from "./step-columns";
 import { stageSubtitle, staffTurn } from "./stage-task-subtitle";
 import { stageStepEntries, stepState, type StepEntry } from "./stage-step-entries";
 
@@ -233,7 +232,7 @@ export function StageStepsCard({
             </button>
           </p>
         ) : !data ? (
-          <SkeletonBlock className="h-24 rounded-xl" />
+          <StepListSkeleton first={stepMode ? "step" : "document"} />
         ) : (
           <StepList first={stepMode ? "step" : "document"}>
             {stepMode ? (

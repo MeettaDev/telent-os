@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — 38.1 follow-up: stage card skeletons match the rows (admin, small fix)
+
+- User's ask: the loading state of the stage cards (Documents, University application, Visa, Arrival, Study & career, staff stages) now has the loaded card's shape instead of one grey block: the card title, the column header (Step or Document, App shows, Whose turn, Due), and numbered rows with a circle, title and line bars, status and turn pills, due and a button (`StepListSkeleton` in `step-columns.tsx`, screen-reader "Loading" text). Loading headers use the loaded card's spacing.
+- Checked in the browser with the stage requests held back: Visa, Documents and University application at 1440, Arrival at 375. Typecheck, lint (0 errors), tests 2379 pass (the 230,000-row sheet test timed out in the full run and passes alone, 19/19), clean-copy build pass.
+
 ## 2026-12-17 — 36.6 Staff edit a student's profile and onboarding (admin)
 
 - On a signed-up, active student's Profile tab, staff can "Edit name and city" and "Fill in onboarding" (`student-profile.ts`, `profile-actions.ts`, dialogs in `profile-for-student/`). Name and city follow the student's limits (1–255, 1–120), last write wins, and her chat name is refreshed after the commit (not awaited, never fails the save). Onboarding writes one new snapshot (answers, contact, up to 3 saved universities) under a copy of the app's validation (`src/shared/onboarding/`, one sync test over `submission.ts`, `index.ts`, `grades.ts`). No notification (Q3).

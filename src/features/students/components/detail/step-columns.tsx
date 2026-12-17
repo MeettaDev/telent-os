@@ -1,5 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
+import { LoadingStatus, SkeletonBlock } from "@/common/components/RegionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { useStudentChecklist } from "@/features/students/queries";
 import type { ChecklistStep } from "@/features/students/types/checklist";
@@ -65,4 +66,34 @@ export function useStepColumns(studentId: number, stepId: string): { turn: Turn;
   const checklist = useStudentChecklist(studentId, "active").data?.checklist ?? null;
   const step = checklist ? (findStep(checklist.tasks, stepId)?.step ?? null) : null;
   return { turn: step ? stepTurn(step) : null, due: dueDay(step?.dueAt), step };
+}
+
+/** The loading shape of a `StepList`: the column header and `rows` numbered rows with the same grid. */
+export function StepListSkeleton({ first = "step", rows = 4 }: { first?: "document" | "step"; rows?: number }) {
+  return (
+    <>
+      <LoadingStatus />
+      <StepList first={first}>
+        {Array.from({ length: rows }, (_, i) => (
+          <li key={i} aria-hidden="true" className={cn(stepGrid, "border-t py-3 first:border-t-0")}>
+            <div className="flex min-w-0 items-start gap-3">
+              <SkeletonBlock className="size-6 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+                <SkeletonBlock className={cn("h-4", i % 2 ? "w-3/5" : "w-4/5")} />
+                <SkeletonBlock className="h-3 w-2/5" />
+              </div>
+            </div>
+            <div className="col-span-full flex items-center gap-1.5 pl-9 @lg:contents">
+              <SkeletonBlock className="h-5 w-14 rounded-full" />
+              <SkeletonBlock className="h-5 w-16 rounded-full" />
+              <SkeletonBlock className="h-4 w-10" />
+            </div>
+            <div className="col-span-full pl-9 @lg:col-span-1 @lg:pl-0">
+              <SkeletonBlock className="h-8 w-full rounded-full max-sm:w-full sm:w-24 @lg:w-full" />
+            </div>
+          </li>
+        ))}
+      </StepList>
+    </>
+  );
 }
