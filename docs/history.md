@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-17 — 37.1 Show on the website for Employers (admin)
+
+- Employers Add and Edit have a "Show on the website" tick and a one-line field (live counter, 160 code points); the detail shows Shown / Not shown and a muted "Kept line (not shown)". `schemas.ts` requires both fields (a caller that omits them is refused, never read as "untick"), trims and NFC-normalises the line (blank becomes none), needs a visible character, and refuses control, zero-width (ZWNJ/ZWJ allowed), line-separator and direction-override characters; company name and field refuse the same characters. Retire also unticks (keeps the line); restore leaves it unticked.
+- `employers.ts` reads and writes the two columns and maps the three new CHECKs to field errors; the Neon adapter drops the constraint name on a 23514, so `pgConstraint` reads it from the fixed message (`\w+` only). Create, update, retire and restore log lines end with `website=on|off` (no text). `employers.db.test.ts` (`REVIEW_DB_TEST=1`, rolled back) proves it through the real adapter.
+- Prisma `employers` model and `21-employers.md` addendum updated. Reviews: security 0 blocking; edge-cases 1 blocking (update without the new fields silently unticked), fixed and re-verified. Clean-copy checks: tsc, lint, tests (2223 pass, 0 fail), build. Signed-in tests: add, edit, stale save, double tap, retire and restore in English and Myanmar at 1280 and 375.
+- Test rows `UAT 37 …` (ids 153–159, 171 and the backend row 157) are retired (employers cannot be deleted); the user cleans them up. Burmese copy is a draft for a native read. Next: 37.2 (the page in meetta-landing).
+
 ## 2026-12-17 — Visa names on the Visas page
 
 - `visas` gained nullable `name_en` and `name_mm` (meetta-v3 `docs/sql/38.0-visa-names.sql`, same pattern and CHECKs as route names; the five visas backfilled: D-2-1 Associate degree (college), D-2-2 Bachelor's, D-2-3 Master's, D-2-4 Doctoral (PhD), D-4-1 Korean language program). The names are my reading of the Korean visa types, so the user should confirm them and the Myanmar text.

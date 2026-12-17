@@ -1126,6 +1126,8 @@ model employers {
   retired_at                        DateTime?              @db.Timestamptz(6)
   retired_by                        Int?
   version                           Int                    @default(1)
+  show_on_website                   Boolean                @default(false)
+  website_line                      String?
   employer_departments              employer_departments[]
   employer_routes                   employer_routes[]
   users_employers_checked_byTousers users                  @relation("employers_checked_byTousers", fields: [checked_by], references: [id], onDelete: NoAction, onUpdate: NoAction)

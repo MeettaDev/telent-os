@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import {
+  EMPLOYER_FIELD_KEYS,
   employerInputSchema,
   employerListQuerySchema,
   employerRowSchema,
@@ -64,7 +65,8 @@ const rowColumns = sql`e.id::text AS id, e.company_name::text AS "companyName", 
     ORDER BY array_position(ARRAY['e7m', 'root', 'care', 'care_ba'], r.route_id)) AS routes,
   e.partner_status::text AS "partnerStatus",
   json_build_object('id', c.id, 'name', c.name, 'deactivated', c."deactivatedAt" IS NOT NULL) AS "checkedBy",
-  e.checked_on::text AS "checkedOn", e.retired_at IS NOT NULL AS retired, e.version`;
+  e.checked_on::text AS "checkedOn", e.retired_at IS NOT NULL AS retired, e.version,
+  e.show_on_website AS "showOnWebsite", e.website_line AS "websiteLine"`;
 
 /** One page by company name, the total for the route chip, and chip counts (search and retired, not route). */
 export async function listEmployers(
@@ -218,7 +220,9 @@ type WriteError =
   | "STALE_VERSION"
   | "RETIRED"
   | "NOT_FOUND"
-  | "INACTIVE_CHECKER";
+  | "INACTIVE_CHECKER"
+  | "WEBSITE_LINE_REQUIRED"
+  | "WEBSITE_LINE_CHARACTERS";
 export type EmployerWriter = {
   create(input: {
     values: EmployerValues;
@@ -243,12 +247,32 @@ const adapterCause = (error: unknown) =>
   prop(prop(prop(error, "meta"), "driverAdapterError"), "cause");
 const pgCode = (error: unknown) =>
   prop(adapterCause(error), "originalCode") ?? prop(error, "code");
-/** The constraint name a plain driver or the adapter reports, if it is a plain name. */
+/**
+ * The constraint name a plain driver reports, if it is a plain name. The Neon adapter drops the
+ * field for a CHECK (23514), so the name is read from Postgres's fixed message for it, which
+ * holds only the table and constraint names (the failing row is in `detail`, never read).
+ */
 const pgConstraint = (error: unknown) => {
   const name =
-    prop(error, "constraint") ?? prop(adapterCause(error), "constraint");
+    prop(error, "constraint") ??
+    prop(adapterCause(error), "constraint") ??
+    checkName(prop(adapterCause(error), "message"));
   return typeof name === "string" && /^\w+$/.test(name) ? name : "-";
 };
+const checkName = (message: unknown) =>
+  typeof message === "string"
+    ? /^new row for relation "\w+" violates check constraint "(\w+)"$/.exec(
+        message,
+      )?.[1]
+    : undefined;
+
+/** 37.1 website CHECKs that have a field to point at (zod catches them first; these are the backstop). */
+const websiteChecks = new Map<string, WriteError>([
+  ["employers_website_ready", "WEBSITE_LINE_REQUIRED"],
+  ["employers_website_line_chars", "WEBSITE_LINE_CHARACTERS"],
+  // A retired row is never ticked: the save raced a retire.
+  ["employers_website_active", "RETIRED"],
+]);
 
 /** Maps refusals the database makes to codes; database text never reaches the browser. */
 async function mapped(
@@ -264,8 +288,9 @@ async function mapped(
     const code = pgCode(error);
     if (code === "23503" || code === "23514" || code === "P0001") {
       // Code and constraint only: the message can carry user data.
-      log(`employers.refused code=${code} constraint=${pgConstraint(error)}`);
-      return "INVALID";
+      const constraint = pgConstraint(error);
+      log(`employers.refused code=${code} constraint=${constraint}`);
+      return (code === "23514" && websiteChecks.get(constraint)) || "INVALID";
     }
     throw error;
   }
@@ -338,9 +363,10 @@ export function createEmployerWriter(
             if (!(await liveOfferings(run, v.departmentIds))) return "INVALID";
             const [saved] = savedRow.parse(
               await run(sql`INSERT INTO employers (company_name, field, region, jobs, partner_status,
-                checked_by, checked_on, created_by)
+                checked_by, checked_on, created_by, show_on_website, website_line)
               VALUES (${v.companyName}, ${v.field}, ${v.region}, ${v.jobs}::text[], ${v.partnerStatus},
-                ${v.checkedBy}::int, ${v.checkedOn}::date, ${userId}::int)
+                ${v.checkedBy}::int, ${v.checkedOn}::date, ${userId}::int,
+                ${v.showOnWebsite}, ${v.websiteLine})
               RETURNING id::text AS id, version`),
             );
             await insertLinks(run, saved.id, v);
@@ -372,6 +398,7 @@ export function createEmployerWriter(
               await run(sql`UPDATE employers SET company_name = ${v.companyName}, field = ${v.field},
                 region = ${v.region}, jobs = ${v.jobs}::text[], partner_status = ${v.partnerStatus},
                 checked_by = ${v.checkedBy}::int, checked_on = ${v.checkedOn}::date,
+                show_on_website = ${v.showOnWebsite}, website_line = ${v.websiteLine},
                 version = version + 1, updated_by = ${userId}::int, updated_at = now()
               WHERE id = ${id}::bigint AND version = ${version}::int AND retired_at IS NULL
               RETURNING id::text AS id, version`),
@@ -404,6 +431,9 @@ export function createEmployerWriter(
               await run(sql`UPDATE employers SET
                 retired_at = CASE WHEN ${retired} THEN now() END,
                 retired_by = CASE WHEN ${retired} THEN ${userId}::int END,
+                -- 37.1: retiring unticks (CHECK employers_website_active) and keeps the line;
+                -- a restored employer stays unticked until staff tick it again.
+                show_on_website = false,
                 version = version + 1, updated_by = ${userId}::int, updated_at = now()
               WHERE id = ${id}::bigint AND version = ${version}::int
               RETURNING id::text AS id, version`),
@@ -427,7 +457,7 @@ function fieldErrors(
   const out: Partial<Record<EmployerFieldKey, string>> = {};
   for (const issue of error.issues) {
     const key = issue.path[0];
-    if (typeof key === "string" && key in employerInputSchema.shape)
+    if (typeof key === "string" && EMPLOYER_FIELD_KEYS.includes(key))
       out[key as EmployerFieldKey] ??= issue.message;
   }
   return out;
@@ -440,6 +470,17 @@ function result(saved: Saved | WriteError): EmployerActionResult {
       ok: false,
       code: saved,
       fieldErrors: { companyName: "DUPLICATE_NAME" },
+    };
+  if (saved === "WEBSITE_LINE_REQUIRED" || saved === "WEBSITE_LINE_CHARACTERS")
+    return {
+      ok: false,
+      code: "INVALID",
+      fieldErrors: {
+        websiteLine:
+          saved === "WEBSITE_LINE_REQUIRED"
+            ? "websiteLineRequired"
+            : "websiteCharacters",
+      },
     };
   if (saved === "INACTIVE_CHECKER")
     return {
@@ -456,14 +497,18 @@ export function createEmployerActions(deps: {
   writer: EmployerWriter;
   log: (line: string) => void;
 }) {
+  /** `website` (create and update) is the consent trace: the tick, never the company or line text. */
   const logged = (
     action: string,
     userId: number,
     out: EmployerActionResult,
+    website?: boolean,
   ) => {
+    const site =
+      website === undefined ? "" : ` website=${website ? "on" : "off"}`;
     if (out.ok)
       deps.log(
-        `employers.${action} actor=${userId} employer=${out.id} version=${out.version}`,
+        `employers.${action} actor=${userId} employer=${out.id} version=${out.version}${site}`,
       );
     return out;
   };
@@ -478,7 +523,8 @@ export function createEmployerActions(deps: {
       retired,
       userId,
     });
-    return logged(retired ? "retire" : "restore", userId, result(saved));
+    // Retire unticks and restore leaves it unticked, so both trace website=off.
+    return logged(retired ? "retire" : "restore", userId, result(saved), false);
   }
 
   return {
@@ -492,7 +538,7 @@ export function createEmployerActions(deps: {
           fieldErrors: fieldErrors(parsed.error),
         };
       const saved = await deps.writer.create({ values: parsed.data, userId });
-      return logged("create", userId, result(saved));
+      return logged("create", userId, result(saved), parsed.data.showOnWebsite);
     },
 
     async updateEmployer(
@@ -513,7 +559,7 @@ export function createEmployerActions(deps: {
         values,
         userId,
       });
-      return logged("update", userId, result(saved));
+      return logged("update", userId, result(saved), values.showOnWebsite);
     },
 
     retireEmployer: (

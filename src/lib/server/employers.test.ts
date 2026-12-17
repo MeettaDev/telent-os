@@ -46,6 +46,8 @@ const values = {
   partnerStatus: "agreement" as const,
   checkedBy: 7,
   checkedOn: "2026-12-01",
+  showOnWebsite: false,
+  websiteLine: null as string | null,
 };
 
 const CHECKER = /FROM users[\s\S]*FOR SHARE/;
@@ -69,6 +71,8 @@ const row = {
   checkedOn: "2026-12-08",
   retired: false,
   version: 2,
+  showOnWebsite: true,
+  websiteLine: "Hires our welders",
 };
 
 test("list: one page sorted by name, total, chip counts; the search is escaped and bound", async () => {
@@ -523,5 +527,169 @@ test("a database refusal mapped to INVALID logs its code and constraint, never t
   assert.deepEqual(lines, [
     "employers.refused code=23514 constraint=employers_region_check",
     "employers.refused code=P0001 constraint=-",
+  ]);
+});
+
+// ---- 37.1 Show on website ----
+
+test("reads return showOnWebsite and websiteLine", async () => {
+  rules = [
+    [/count\(\*\)/, [{ all: 1, e7m: 1, root: 0, caregiver: 0, total: 1 }]],
+    [/ORDER BY lower\(e\.company_name\)/, [row]],
+  ];
+  const list = await employers.listEmployers(
+    { page: 1, pageSize: 5, q: "", route: "all", retired: false },
+    run,
+  );
+  assert.equal(list.rows[0].showOnWebsite, true);
+  assert.equal(list.rows[0].websiteLine, "Hires our welders");
+  assert.match(
+    ran(/ORDER BY lower/)[0].text,
+    /e\.show_on_website AS "showOnWebsite", e\.website_line AS "websiteLine"/,
+  );
+});
+
+test("create and update write the tick and the line as bound values", async () => {
+  const site = {
+    ...values,
+    showOnWebsite: true,
+    websiteLine: "Hires our welders",
+  };
+  rules = [
+    [CHECKER, [{ ok: true }]],
+    [LIVE_DEPTS, [{ id: "upd-1" }, { id: "upd-2" }]],
+    [INSERT, [{ id: "31", version: 1 }]],
+  ];
+  await writer().create({ values: site, userId: 5 });
+  const insert = ran(INSERT)[0];
+  assert.match(insert.text, /show_on_website, website_line/);
+  assert.ok(insert.values.includes(true));
+  assert.ok(insert.values.includes("Hires our welders"));
+
+  statements = [];
+  rules = [
+    [LOCK, current()],
+    [LIVE_DEPTS, [{ id: "upd-2" }]],
+    [UPDATE, [{ id: "4", version: 3 }]],
+  ];
+  await writer().update({ id: BigInt(4), version: 2, values: site, userId: 5 });
+  const update = ran(UPDATE)[0];
+  assert.match(update.text, /show_on_website = [\s\S]*website_line = /);
+  assert.ok(update.values.includes("Hires our welders"));
+});
+
+test("update: a stale version still refuses a tick change, nothing written", async () => {
+  rules = [[LOCK, current({ version: 3 })]];
+  assert.equal(
+    await writer().update({
+      id: BigInt(4),
+      version: 2,
+      values: { ...values, showOnWebsite: true, websiteLine: "x" },
+      userId: 5,
+    }),
+    "STALE_VERSION",
+  );
+  assert.equal(ran(UPDATE).length, 0);
+});
+
+test("retire unticks in the same UPDATE and keeps the line; restore leaves it unticked", async () => {
+  for (const retired of [true, false]) {
+    statements = [];
+    rules = [
+      [LOCK, current({ retired: !retired })],
+      [UPDATE, [{ id: "4", version: 3 }]],
+    ];
+    await writer().setRetired({
+      id: BigInt(4),
+      version: 2,
+      retired,
+      userId: 5,
+    });
+    const text = ran(UPDATE)[0].text;
+    assert.match(text, /show_on_website = false/);
+    assert.doesNotMatch(text, /website_line/);
+  }
+});
+
+test("the website CHECKs map to field codes; a retired-and-ticked refusal is RETIRED", async () => {
+  for (const [constraint, expected] of [
+    ["employers_website_ready", "WEBSITE_LINE_REQUIRED"],
+    ["employers_website_line_chars", "WEBSITE_LINE_CHARACTERS"],
+    ["employers_website_active", "RETIRED"],
+    ["employers_region_check", "INVALID"],
+  ] as const) {
+    statements = [];
+    rules = [
+      [CHECKER, [{ ok: true }]],
+      [LIVE_DEPTS, [{ id: "upd-1" }, { id: "upd-2" }]],
+      [
+        INSERT,
+        () => {
+          throw {
+            code: "P2010",
+            meta: {
+              driverAdapterError: {
+                cause: { originalCode: "23514", constraint },
+              },
+            },
+          };
+        },
+      ],
+    ];
+    assert.equal(
+      await employers
+        .createEmployerWriter(transact, () => {})
+        .create({ values, userId: 5 }),
+      expected,
+      constraint,
+    );
+  }
+});
+
+test("the Neon adapter's CHECK shape: the name comes from the fixed message, never the detail", async () => {
+  const lines: string[] = [];
+  const adapterCheck = (message: string) => () => {
+    throw {
+      code: "P2010",
+      meta: {
+        driverAdapterError: {
+          cause: {
+            originalCode: "23514",
+            kind: "postgres",
+            message,
+            detail: "Failing row contains (Hanil secret line)",
+          },
+        },
+      },
+    };
+  };
+  for (const [message, expected] of [
+    [
+      'new row for relation "employers" violates check constraint "employers_website_ready"',
+      "WEBSITE_LINE_REQUIRED",
+    ],
+    [
+      'new row for relation "employers" violates check constraint "constructor"',
+      "INVALID",
+    ],
+    ["something else employers_website_ready", "INVALID"],
+  ] as const) {
+    rules = [
+      [CHECKER, [{ ok: true }]],
+      [LIVE_DEPTS, [{ id: "upd-1" }, { id: "upd-2" }]],
+      [INSERT, adapterCheck(message)],
+    ];
+    assert.equal(
+      await employers
+        .createEmployerWriter(transact, (l) => lines.push(l))
+        .create({ values, userId: 5 }),
+      expected,
+      message,
+    );
+  }
+  assert.deepEqual(lines, [
+    "employers.refused code=23514 constraint=employers_website_ready",
+    "employers.refused code=23514 constraint=constructor",
+    "employers.refused code=23514 constraint=-",
   ]);
 });

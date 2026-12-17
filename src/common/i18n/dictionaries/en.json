@@ -2333,6 +2333,9 @@
     "jobTooLong": "Each job is at most 80 characters.",
     "invalidRegion": "Pick a region from the list.",
     "invalidRoute": "Pick a valid route.",
+    "websiteLineRequired": "Write the line to show on the website, or untick Show on the website.",
+    "websiteLineTooLong": "At most 160 characters.",
+    "websiteCharacters": "Remove hidden or control characters, such as a line break.",
     "inactiveChecker": "Pick an active staff member."
     },
     "form": {
@@ -2360,6 +2363,11 @@
       "checkerClear": "Clear checked by",
       "deactivated": "{name} (deactivated)",
       "checkedOn": "Checked date",
+      "websiteShow": "Show on the website",
+      "websiteHint": "Only tick this after the company agreed to be named on the website. The website shows the first 12 ticked companies by name, and changes appear within about 5 minutes.",
+      "websiteLine": "Line shown on the website",
+      "websiteLinePlaceholder": "One line about the partnership",
+      "websiteCount": "{count} / {max}",
       "saveEmployer": "Save employer",
       "saveChanges": "Save changes",
       "saving": "Saving…",
@@ -2378,7 +2386,11 @@
       "none": "–",
       "retiredTag": "(retired)",
       "deactivated": "{name} (deactivated)",
-      "addedBy": "Added by {name} · {date}"
+      "addedBy": "Added by {name} · {date}",
+      "website": "On the website",
+      "websiteShown": "Shown",
+      "websiteNotShown": "Not shown",
+      "websiteKeptLine": "Kept line (not shown)"
     }
   },
   "universityWorkspace": {

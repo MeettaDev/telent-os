@@ -260,3 +260,15 @@ Lead: only the Employers sidebar item; admin and super_admin both manage; field 
 ## Links
 - Siblings: [17-catalog-management](17-catalog-management.md) (Universities list and detail)
 - Schema process: `../meetta-v3/docs/database.md`
+
+## Addendum 37.1 (2026-12-17): Show on the website
+
+Area 37 ([web doc](../../../meetta-landing/docs/features/37-employers-page.md)) lets staff show an employer on the public Employers page.
+
+- **Schema (applied 2026-12-17, `meetta-v3/docs/sql/37.1-employer-website.sql`):** `show_on_website` (default false) and `website_line` (1–160 characters, trimmed). A ticked row needs a line, and a retired row is never ticked. The website reads only the `published_employers` view (active, ticked rows; company, field, region, partner status, line).
+- **Form:** Add and Edit have a "Show on the website" tick and a one-line field with a live counter. Only tick after the company agreed to be named. The website shows the first 12 ticked companies by name and changes appear within about 5 minutes. Unticking keeps the line.
+- **Rules (`schemas.ts`):** both fields are required in the input (a caller that leaves them out is refused, never read as "untick"); the line is trimmed, NFC-normalised, blank becomes none, counted in code points, must have a visible character, and refuses control, zero-width (ZWNJ and ZWJ allowed), line-separator and direction-override characters. Company name and field refuse the same characters (they are public too).
+- **Retire and restore:** retiring also unticks and keeps the line; restoring leaves it unticked until staff tick it again on purpose.
+- **Detail:** "On the website: Shown / Not shown", and a muted "Kept line (not shown)" when unticked with a line.
+- **Logs:** create, update, retire and restore lines end with `website=on|off` (no text). Look-alike company names (for example "Hanwha" and "Hanwha Co., Ltd.") are staff's call.
+- **Tests:** `employers.db.test.ts` (`REVIEW_DB_TEST=1`, rolled back) proves retire unticks, the constraint-name mapping through the Neon adapter, and a held write.

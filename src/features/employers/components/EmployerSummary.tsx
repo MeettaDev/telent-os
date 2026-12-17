@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/features/universities/format";
 import { cn } from "@/lib/utils";
 import type { EmployerDetail } from "../schemas";
@@ -19,6 +20,8 @@ export function EmployerSummary({
       .slice(0, 10),
   );
   const none = t.summary.none;
+  // A retired employer is never on the website (the database enforces it too).
+  const onWebsite = employer.showOnWebsite && !employer.retired;
   const rows: { label: string; value: string; wide?: boolean }[] = [
     { label: t.summary.company, value: employer.companyName },
     { label: t.summary.field, value: employer.field },
@@ -68,6 +71,33 @@ export function EmployerSummary({
             </dd>
           </div>
         ))}
+        <div className="min-w-0 sm:col-span-2">
+          <dt className="text-xs font-semibold text-muted-foreground">
+            {t.summary.website}
+          </dt>
+          <dd className="mt-0.5 text-sm font-medium leading-5">
+            <Badge variant={onWebsite ? "success" : "secondary"}>
+              {onWebsite ? t.summary.websiteShown : t.summary.websiteNotShown}
+            </Badge>
+            {onWebsite && employer.websiteLine && (
+              // Plain text only: never HTML or a link.
+              <p className="mt-1 whitespace-pre-wrap wrap-anywhere">
+                {employer.websiteLine}
+              </p>
+            )}
+          </dd>
+        </div>
+        {!onWebsite && employer.websiteLine && (
+          <div className="min-w-0 sm:col-span-2">
+            <dt className="text-xs font-semibold text-muted-foreground">
+              {t.summary.websiteKeptLine}
+            </dt>
+            {/* Plain text only: never HTML or a link. */}
+            <dd className="mt-0.5 text-sm leading-5 text-muted-foreground whitespace-pre-wrap wrap-anywhere">
+              {employer.websiteLine}
+            </dd>
+          </div>
+        )}
       </dl>
       <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
         {t.summary.addedBy

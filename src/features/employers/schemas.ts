@@ -51,11 +51,59 @@ const unique = <T>(list: T[], key: (value: T) => unknown = (v) => v) => {
   });
 };
 
+// 37.1: text the website shows refuses control, zero-width (ZWNJ and ZWJ stay: Burmese uses them),
+// line-separator and direction-override characters; the same set as the SQL CHECK
+// employers_website_line_chars. Code points, not a regex, so the list reads like the SQL.
+const isHidden = (cp: number) =>
+  cp <= 0x1f ||
+  cp === 0x7f ||
+  cp === 0x200b ||
+  cp === 0x200e ||
+  cp === 0x200f ||
+  (cp >= 0x2028 && cp <= 0x202e) ||
+  (cp >= 0x2066 && cp <= 0x2069) ||
+  cp === 0xfeff;
+export const hasHiddenCharacters = (value: string) =>
+  [...value].some((char) => isHidden(char.codePointAt(0) ?? 0));
+export const WEBSITE_LINE_MAX = 160;
+
+/** Company name and field are public on the website (37.1), so they refuse hidden characters too. */
 const text = (max: number, clean: (value: string) => string) =>
   z
     .string({ error: "required" })
     .transform(clean)
-    .pipe(z.string().min(1, "required").max(max, "tooLong"));
+    .pipe(
+      z
+        .string()
+        .min(1, "required")
+        .max(max, "tooLong")
+        .refine((value) => !hasHiddenCharacters(value), "websiteCharacters"),
+    );
+
+/** A letter, number, punctuation, symbol or combining mark: not only joiners, soft hyphens or spaces. */
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}\p{M}]/u;
+
+/**
+ * Required (an old client that omits it gets INVALID, never a silent untick). Trimmed, NFC; blank is
+ * null. At most 160 characters as Postgres counts them, and at least one visible character.
+ */
+const websiteLine = z
+  .string({ error: "INVALID" })
+  .nullable()
+  .transform((value) => (value ?? "").normalize("NFC").trim() || null)
+  .pipe(
+    z
+      .string()
+      .refine(
+        (value) => [...value].length <= WEBSITE_LINE_MAX,
+        "websiteLineTooLong",
+      )
+      .refine(
+        (value) => !hasHiddenCharacters(value) && VISIBLE.test(value),
+        "websiteCharacters",
+      )
+      .nullable(),
+  );
 
 const isRealDate = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`);
@@ -64,7 +112,7 @@ const isRealDate = (value: string) => {
   );
 };
 
-export const employerInputSchema = z.object({
+const employerFields = z.object({
   companyName: text(160, normalizeCompanyName),
   field: text(80, (value) => value.trim()),
   region: z.enum(EMPLOYER_REGIONS, {
@@ -105,7 +153,31 @@ export const employerInputSchema = z.object({
     // Yangon today, the same on the form and the server (and the SQL trigger).
     if (value > yangonToday()) return fail("futureDate");
   }),
+  // 37.1: tick only after the company agreed to be named; a ticked row needs its line.
+  // Required, no default: an update that omits it must not untick the employer.
+  showOnWebsite: z.boolean({ error: "INVALID" }),
+  websiteLine,
 });
+export const EMPLOYER_FIELD_KEYS = Object.keys(employerFields.shape);
+
+/** Ticked with no line is an error on the line (SQL CHECK employers_website_ready). */
+const tickNeedsLine = <
+  T extends z.ZodType<{ showOnWebsite: boolean; websiteLine: string | null }>,
+>(
+  schema: T,
+) =>
+  schema.refine((v) => !v.showOnWebsite || v.websiteLine !== null, {
+    path: ["websiteLine"],
+    message: "websiteLineRequired",
+    // Also when other fields fail, so the form shows every error at once.
+    when: ({ value }) =>
+      typeof value === "object" &&
+      value !== null &&
+      "showOnWebsite" in value &&
+      value.showOnWebsite === true,
+  });
+
+export const employerInputSchema = tickNeedsLine(employerFields);
 
 /** A bigint id as text (1 to 2^63 - 1). */
 const employerIdSchema = z
@@ -117,8 +189,9 @@ const versionFields = {
   id: employerIdSchema,
   version: z.number().int().min(1).max(2_147_483_647),
 };
-export const employerUpdateInputSchema =
-  employerInputSchema.extend(versionFields);
+export const employerUpdateInputSchema = tickNeedsLine(
+  employerFields.extend(versionFields),
+);
 export const employerVersionInputSchema = z.object(versionFields);
 
 export type EmployerInput = z.input<typeof employerInputSchema>;
@@ -179,6 +252,9 @@ export const employerRowSchema = z.object({
   checkedOn: z.string(),
   retired: z.boolean(),
   version: z.number().int(),
+  // 37.1: a retired row is never ticked; the line is kept.
+  showOnWebsite: z.boolean(),
+  websiteLine: z.string().nullable(),
 });
 export const employersListSchema = z.object({
   rows: z.array(employerRowSchema),

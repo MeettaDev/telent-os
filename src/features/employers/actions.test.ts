@@ -24,6 +24,8 @@ const input: EmployerInput = {
   partnerStatus: "agreement",
   checkedBy: 7,
   checkedOn: "2026-12-01",
+  showOnWebsite: false,
+  websiteLine: "",
 };
 
 type Call = { kind: string; arg: unknown };
@@ -88,7 +90,9 @@ test("create: cleaned values go to the writer with the session user, logged", as
   };
   assert.equal(arg.userId, 5);
   assert.equal(arg.values.companyName, "Hanil Machinery");
-  assert.deepEqual(logged, ["employers.create actor=5 employer=12 version=1"]);
+  assert.deepEqual(logged, [
+    "employers.create actor=5 employer=12 version=1 website=off",
+  ]);
 });
 
 test("invalid input: INVALID with employers.errors keys per field, nothing written", async () => {
@@ -171,8 +175,92 @@ test("update, retire and restore pass id as bigint and the loaded version", asyn
     [true, false],
   );
   assert.deepEqual(logged, [
-    "employers.update actor=5 employer=3 version=3",
-    "employers.retire actor=5 employer=3 version=3",
-    "employers.restore actor=5 employer=3 version=3",
+    "employers.update actor=5 employer=3 version=3 website=off",
+    "employers.retire actor=5 employer=3 version=3 website=off",
+    "employers.restore actor=5 employer=3 version=3 website=off",
   ]);
+});
+
+// ---- 37.1 Show on website ----
+
+test("create and update log website=on|off with actor and id, never the company or the line", async () => {
+  const a = actions();
+  await a.createEmployer({
+    ...input,
+    showOnWebsite: true,
+    websiteLine: "Secret partner line",
+  });
+  reply = { id: "3", version: 3 };
+  await a.updateEmployer({ ...input, id: "3", version: 2, websiteLine: "x" });
+  assert.deepEqual(logged, [
+    "employers.create actor=5 employer=12 version=1 website=on",
+    "employers.update actor=5 employer=3 version=3 website=off",
+  ]);
+  const values = (calls[0].arg as { values: Record<string, unknown> }).values;
+  assert.equal(values.showOnWebsite, true);
+  assert.equal(values.websiteLine, "Secret partner line");
+  // An unticked line is kept as a draft.
+  assert.equal(
+    (calls[1].arg as { values: Record<string, unknown> }).values.websiteLine,
+    "x",
+  );
+});
+
+test("ticked with no line: INVALID on websiteLine before any write", async () => {
+  assert.deepEqual(
+    await actions().createEmployer({ ...input, showOnWebsite: true }),
+    {
+      ok: false,
+      code: "INVALID",
+      fieldErrors: { websiteLine: "websiteLineRequired" },
+    },
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("the database website CHECKs come back as websiteLine field errors", async () => {
+  const a = actions();
+  reply = "WEBSITE_LINE_REQUIRED";
+  assert.deepEqual(await a.createEmployer(input), {
+    ok: false,
+    code: "INVALID",
+    fieldErrors: { websiteLine: "websiteLineRequired" },
+  });
+  reply = "WEBSITE_LINE_CHARACTERS";
+  assert.deepEqual(await a.updateEmployer({ ...input, id: "3", version: 2 }), {
+    ok: false,
+    code: "INVALID",
+    fieldErrors: { websiteLine: "websiteCharacters" },
+  });
+  assert.deepEqual(logged, []);
+});
+
+test("an update without showOnWebsite or websiteLine is INVALID and writes nothing", async () => {
+  const a = actions();
+  const noTick: Record<string, unknown> = { ...input };
+  delete noTick.showOnWebsite;
+  const noLine: Record<string, unknown> = { ...input };
+  delete noLine.websiteLine;
+  for (const partial of [noTick, noLine]) {
+    const out = await a.updateEmployer({
+      ...(partial as EmployerInput),
+      id: "3",
+      version: 2,
+    });
+    assert.equal(out.ok, false);
+    assert.equal(!out.ok && out.code, "INVALID");
+  }
+  assert.equal(calls.length, 0);
+  // A full update of a ticked row keeps it ticked.
+  reply = { id: "3", version: 3 };
+  await a.updateEmployer({
+    ...input,
+    id: "3",
+    version: 2,
+    showOnWebsite: true,
+    websiteLine: "Kept",
+  });
+  const values = (calls[0].arg as { values: Record<string, unknown> }).values;
+  assert.equal(values.showOnWebsite, true);
+  assert.equal(values.websiteLine, "Kept");
 });

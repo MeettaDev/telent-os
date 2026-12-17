@@ -3,11 +3,12 @@
 import { useId, useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LoaderCircle } from "lucide-react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
 import { CheckboxGroup } from "@/features/universities/components/CheckboxGroup";
 import { useStaffSession } from "@/common/auth/staff-session";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DialogFooter } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -39,9 +40,13 @@ type FieldKey =
   | "routes"
   | "partnerStatus"
   | "checkedBy"
-  | "checkedOn";
+  | "checkedOn"
+  | "websiteLine";
 
 const compact = "h-8 rounded-lg px-3 text-sm";
+const WEBSITE_LINE_MAX = 160;
+/** Same count as the schema: the trimmed, NFC text in code points (Postgres length). */
+const lineLength = (value: string) => [...value.normalize("NFC").trim()].length;
 
 function Field({
   id,
@@ -117,8 +122,13 @@ export function EmployerForm({
       partnerStatus: initial?.partnerStatus ?? "agreement",
       checkedBy: initial?.checkedBy.id ?? me.id,
       checkedOn: initial?.checkedOn ?? today,
+      showOnWebsite: initial?.showOnWebsite ?? false,
+      websiteLine: initial?.websiteLine ?? "",
     },
   });
+  const lineCount = lineLength(
+    useWatch({ control, name: "websiteLine" }) ?? "",
+  );
 
   const message = (key: FieldKey) => {
     const m = errors[key]?.message ?? fieldErrors?.[key];
@@ -353,6 +363,75 @@ export function EmployerForm({
             )}
           />
         </Field>
+        <div
+          className={cn(
+            "min-w-0 space-y-3 border-t border-border pt-3",
+            dialog ? "@xl:col-span-2" : "md:col-span-2 xl:col-span-3",
+          )}
+        >
+          <div className="space-y-1">
+            <Controller
+              control={control}
+              name="showOnWebsite"
+              render={({ field }) => (
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id={prefix + "showOnWebsite"}
+                    checked={field.value === true}
+                    onCheckedChange={(checked) =>
+                      field.onChange(checked === true)
+                    }
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                    aria-describedby={`${prefix}showOnWebsite-hint`}
+                  />
+                  <label
+                    htmlFor={prefix + "showOnWebsite"}
+                    className="cursor-pointer text-xs font-semibold"
+                  >
+                    {f.websiteShow}
+                  </label>
+                </div>
+              )}
+            />
+            <p
+              id={`${prefix}showOnWebsite-hint`}
+              className="text-xs text-muted-foreground"
+            >
+              {f.websiteHint}
+            </p>
+          </div>
+          <Field
+            {...aria("websiteLine")}
+            label={f.websiteLine}
+            error={message("websiteLine")}
+          >
+            <Input
+              {...aria("websiteLine")}
+              aria-describedby={[
+                `${prefix}websiteLine-count`,
+                message("websiteLine") && `${prefix}websiteLine-error`,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              className={compact}
+              autoComplete="off"
+              placeholder={f.websiteLinePlaceholder}
+              {...register("websiteLine")}
+            />
+            <p
+              id={`${prefix}websiteLine-count`}
+              className={cn(
+                "text-right text-xs tabular-nums text-muted-foreground",
+                lineCount > WEBSITE_LINE_MAX && "text-destructive",
+              )}
+            >
+              {f.websiteCount
+                .replace("{count}", String(lineCount))
+                .replace("{max}", String(WEBSITE_LINE_MAX))}
+            </p>
+          </Field>
+        </div>
         {!dialog && (
           <div className="flex items-end justify-end gap-2 md:col-span-2 xl:col-span-3">
             {onCancel && (

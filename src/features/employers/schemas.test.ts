@@ -21,6 +21,8 @@ const valid = {
   partnerStatus: "agreement",
   checkedBy: 5,
   checkedOn: "2026-12-01",
+  showOnWebsite: false,
+  websiteLine: "",
 };
 
 /** The first issue message per path, as the form reads it. */
@@ -229,4 +231,166 @@ test("the form's keys exist in the dictionary (en)", () => {
     "INVALID",
   ])
     assert.ok(keys.includes(key), key);
+});
+
+// ---- 37.1 Show on website ----
+
+test("website line: trimmed, NFC, blank is null", () => {
+  const off = employerInputSchema.parse(valid);
+  assert.equal(off.showOnWebsite, false);
+  assert.equal(off.websiteLine, null);
+  for (const blank of ["", "   ", null])
+    assert.equal(
+      employerInputSchema.parse({ ...valid, websiteLine: blank }).websiteLine,
+      null,
+    );
+  const decomposed = "  Café partner  ";
+  const out = employerInputSchema.parse({
+    ...valid,
+    showOnWebsite: true,
+    websiteLine: decomposed,
+  });
+  assert.equal(out.showOnWebsite, true);
+  assert.equal(out.websiteLine, "Café partner");
+});
+
+test("website line: at most 160 characters counted as code points", () => {
+  const emoji = "\u{1F600}"; // 2 UTF-16 units, 1 Postgres character
+  assert.equal(
+    employerInputSchema.safeParse({ ...valid, websiteLine: emoji.repeat(160) })
+      .success,
+    true,
+  );
+  assert.deepEqual(messages({ ...valid, websiteLine: "x".repeat(161) }), {
+    websiteLine: "websiteLineTooLong",
+  });
+});
+
+test("website line: ZWNJ and ZWJ allowed (Burmese); hidden, control and direction characters refused", () => {
+  const burmese = "မြန်‌မာ‍";
+  assert.equal(
+    employerInputSchema.parse({ ...valid, websiteLine: burmese }).websiteLine,
+    burmese,
+  );
+  for (const bad of [
+    "​",
+    "‎",
+    "‏",
+    " ",
+    "‪",
+    "‮",
+    "⁦",
+    "⁩",
+    "﻿",
+    "\u0000",
+    "\u0007",
+    "\n",
+    "\t",
+    "\u007f",
+  ])
+    assert.deepEqual(
+      messages({ ...valid, websiteLine: `a${bad}b` }),
+      { websiteLine: "websiteCharacters" },
+      JSON.stringify(bad),
+    );
+});
+
+test("ticked with no line is a field error on websiteLine, also next to other errors", () => {
+  for (const websiteLine of [null, "", "  "])
+    assert.deepEqual(messages({ ...valid, showOnWebsite: true, websiteLine }), {
+      websiteLine: "websiteLineRequired",
+    });
+  assert.deepEqual(
+    messages({
+      ...valid,
+      companyName: " ",
+      showOnWebsite: true,
+      websiteLine: "",
+    }),
+    { companyName: "required", websiteLine: "websiteLineRequired" },
+  );
+  // The update schema carries the same rule.
+  const parsed = employerUpdateInputSchema.safeParse({
+    ...valid,
+    id: "4",
+    version: 2,
+    showOnWebsite: true,
+  });
+  assert.equal(parsed.success, false);
+  assert.equal(parsed.error!.issues[0].path[0], "websiteLine");
+  assert.equal(
+    employerInputSchema.safeParse({ ...valid, showOnWebsite: "yes" }).success,
+    false,
+  );
+});
+
+test("company name and field refuse the same hidden characters (they become public)", () => {
+  assert.deepEqual(
+    messages({ ...valid, companyName: "Han‮il", field: "Mach​ine" }),
+    { companyName: "websiteCharacters", field: "websiteCharacters" },
+  );
+  assert.equal(
+    employerInputSchema.safeParse({ ...valid, companyName: "A‌B" }).success,
+    true,
+  );
+});
+
+test("every new website error key has English text", () => {
+  for (const key of [
+    "websiteLineRequired",
+    "websiteLineTooLong",
+    "websiteCharacters",
+  ])
+    assert.equal(
+      typeof (en.employers.errors as Record<string, string>)[key],
+      "string",
+      key,
+    );
+});
+
+test("both website fields are required on create and update (an old client never unticks)", () => {
+  const noTick: Record<string, unknown> = { ...valid };
+  delete noTick.showOnWebsite;
+  const noLine: Record<string, unknown> = { ...valid };
+  delete noLine.websiteLine;
+  assert.deepEqual(messages(noTick), { showOnWebsite: "INVALID" });
+  assert.deepEqual(messages(noLine), { websiteLine: "INVALID" });
+  for (const input of [noTick, noLine])
+    assert.equal(
+      employerUpdateInputSchema.safeParse({ ...input, id: "4", version: 2 })
+        .success,
+      false,
+    );
+});
+
+test("a line needs at least one visible character", () => {
+  for (const ok of [
+    "\u1019\u103c\u1014\u103a\u200c\u1019\u102c", // Burmese with ZWNJ
+    "\ud55c\uad6d \uae30\uc5c5", // Korean
+    "x",
+    "1",
+    "!",
+  ])
+    assert.equal(
+      employerInputSchema.safeParse({ ...valid, websiteLine: ok }).success,
+      true,
+      JSON.stringify(ok),
+    );
+  for (const bad of [
+    "\u200c",
+    "\u200c\u200d",
+    "\u2060",
+    "\u00ad",
+    "\u200c \u200d",
+    "\u00a0\u200c",
+  ])
+    assert.deepEqual(
+      messages({ ...valid, showOnWebsite: true, websiteLine: bad }),
+      { websiteLine: "websiteCharacters" },
+      JSON.stringify(bad),
+    );
+  // Unticked too: a stored draft line follows the same rule.
+  assert.deepEqual(messages({ ...valid, websiteLine: "\u200c" }), {
+    websiteLine: "websiteCharacters",
+  });
 });
