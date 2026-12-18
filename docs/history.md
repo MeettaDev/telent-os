@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — Area 22 retro (lessons)
+
+- Kept: docs-stage security and edge-cases reviews, the cap of 5 test sends, a read-only admin UAT pass before the one live send. Slowed us down: waiting a week for real devices, the doc drifting after the sidebar regroup, a brief with a hard-coded student count (18, was 19).
+- Changes applied: grill checklist (push device-token lifecycle, secret handover), `/build-feature` UAT brief rule (expected counts read from the database), the area 22 admin doc's sidebar line, `ROADMAP.md` reminders. UAT accepted 2026-12-18 (live send id 107).
+
 ## 2026-12-18 — Area 36 retro (lessons)
 
 - Kept: docs-stage security and edge-cases reviews, rolled-back DB tests, commit-by-path, one area-wide review at the end. Slowed us down: the UAT student's state (locked behind a long chain, so pass 2 walked her forward), the upload bucket's CORS list (ports 3000 and 3005 only), a hung browser tool, and two defects only UAT found (raw `{{school}}` in send guidance, a Save that never sent because the form was checked with an empty requestId).

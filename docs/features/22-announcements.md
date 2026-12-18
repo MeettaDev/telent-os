@@ -25,7 +25,7 @@ Any active staff member (`admin` or `super_admin`) reads the page and sends (use
 
 #### Announcements page (`src/app/(workspace)/announcements/page.tsx`)
 
-- **Sidebar:** **Announcements** (`Megaphone` icon) directly under Inbox; no count badge.
+- **Sidebar:** **Announcements** (`Megaphone` icon) in the Outreach group (moved there by the 2026-12 sidebar regroup, `b9bdbf1`; it first sat under Inbox); no count badge.
 - Laid out like Employers: `WorkspacePageHeader` "Announcements", description "Send news to every student's phone.", action **New announcement**.
 - **List** (newest first, 20 per page, the shared `Pagination` without the rows-per-page select): a table in a card at 1280 px and up, stacked rows below 768 px like the Employers list.
 
