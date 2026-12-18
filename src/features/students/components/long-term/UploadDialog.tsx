@@ -89,8 +89,8 @@ type PaperProps = {
   /** The review read's `step.key`. */
   stepKey: string;
   paperName: string;
-  /** L3: staff-given side names, parallel to `upload.slots` (null = unnamed: Front / Back / Side N). */
-  sideNames?: (string | null)[];
+  /** L3: each side's title from `sideTitle`, parallel to `upload.slots`. */
+  sideNames: (string | null)[];
   /** The paper's block at click; the dialog keeps it, so a refetch while open changes nothing it sends. */
   upload: PaperUpload;
   onClose: () => void;
@@ -429,9 +429,7 @@ function PaperUploadDialog({ studentId, studentName, documentId, stepKey, paperN
   const id = useId();
   const [upload] = useState(live);
   const slotted = upload.slots.length > 0;
-  const sideLabel = (slot: string, index: number) =>
-    sideNames?.[index] ??
-    (slot === "front" ? t.front : slot === "back" ? t.back : dictionary.studentWorkspace.review.legalized.slotN.replace("{n}", String(index + 1)));
+  const sideLabel = (index: number) => sideNames[index] ?? "";
   const window = upload.issueDate;
   const [pair, setPair] = useState<Map<string, FileFieldValue>>(() => new Map());
   const [files, setFiles] = useState<Record<number, FileFieldValue>>({});
@@ -468,12 +466,12 @@ function PaperUploadDialog({ studentId, studentName, documentId, stepKey, paperN
     <StaffFileField
       key={key}
       id={`${id}${key}`}
-      label={sideLabel(key, index)}
+      label={sideLabel(index)}
       studentId={studentId}
       stepId={upload.stepId}
       accept={accept}
       maxBytes={upload.maxFileBytes}
-      error={touched && !pair.get(key)?.fileId ? t.pickSide.replace("{side}", () => sideLabel(key, index).toLowerCase()).replace("{paper}", () => paperName) : undefined}
+      error={touched && !pair.get(key)?.fileId ? t.pickSide.replace("{side}", () => sideLabel(index).toLowerCase()).replace("{paper}", () => paperName) : undefined}
       onChange={(next) =>
         setPair((current) => {
           const copy = new Map(current);

@@ -74,7 +74,7 @@ export type SlotId = z.infer<typeof slotIdSchema>;
 export const TEMPLATE_SAMPLE_KEY =
   /^template-samples\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
 
-export const GUIDE_LIMITS = { samples: 10, gallery: 8, waitTips: 6, checks: 20 } as const;
+export const GUIDE_LIMITS = { samples: 10, gallery: 8, waitTips: 6, checks: 20, stageChecks: 50 } as const;
 
 const uniqueIds = (list: readonly { id: string }[]) =>
   new Set(list.map((item) => item.id)).size === list.length;
@@ -126,7 +126,7 @@ export const stepCheckSchema = z.strictObject({
 export type StepCheck = z.infer<typeof stepCheckSchema>;
 export const stepChecksSchema = z
   .array(stepCheckSchema)
-  .max(50)
+  .max(GUIDE_LIMITS.stageChecks)
   .refine(uniqueIds, "duplicate check");
 const httpsUrl = z.url({ protocol: /^https$/ }).max(500);
 const order = z.number().int().min(0).max(10_000);

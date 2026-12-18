@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — 39.3 Upload guidance: area review fixes (admin)
+
+- Area 39 thermonuclear review (edge-cases) fixes in area 39's own files: one L3 side-name chain (`LegalizedReviewView` computes `sideTitle` once, `UploadDialog` uses only the passed names); `PaperDialog` derives slots from its sides at save and raises Minimum files in the add-side handler (no mirroring effect); `GUIDE_LIMITS.stageChecks` shared by the schema and the stage editor; one parser for a copied paper's What we check (`paperChecksOf` in `review.ts`: the review read still fails with 500 and the decision with INVALID on an unreadable list; a check without a label is now refused on the decision too).
+- No visible change. Checks: clean-copy typecheck, lint and build pass; tests 2657, 2406 pass, 2 clean-copy-only fails (the slotId parity test reads the sibling meetta-v3 folder; the 230,000-row xlsx timing test passes alone). Browser: Your NRC dialog and the staff upload dialog on the 3-side test paper (draft never saved).
+- Next: area 39 UAT (user supplies the content; publish once).
+
 ## 2026-12-18 — Area 22 retro (lessons)
 
 - Kept: docs-stage security and edge-cases reviews, the cap of 5 test sends, a read-only admin UAT pass before the one live send. Slowed us down: waiting a week for real devices, the doc drifting after the sidebar regroup, a brief with a hard-coded student count (18, was 19).

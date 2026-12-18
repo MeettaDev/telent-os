@@ -446,15 +446,25 @@ type IssueInput = Pick<
 export const fixReasonChecks = <T>(paperChecks: T[], stageChecks: T[]): T[] =>
   paperChecks.length > 0 ? paperChecks : stageChecks;
 
+// Stored check label: a plain string is English; an empty Myanmar shows the English text.
+const storedCheckLabel = z.union([
+  z.string().transform((en) => ({ en, mm: en })),
+  z
+    .object({ en: z.string(), mm: z.string().nullish() })
+    .transform((t) => ({ en: t.en, mm: t.mm?.trim() ? t.mm : t.en })),
+]);
+const paperChecksConfig = z.object({
+  preparationChecks: z.array(z.object({ id: z.string().min(1), label: storedCheckLabel })).nullish(),
+});
+
 /**
- * A copied paper config's own What we check ids: [] when it has none; null when `preparationChecks`
- * is there but can't be read (fail closed: a decision on that paper is INVALID, never the stage's list).
+ * 39.1 (L8): a copied paper config's own What we check: [] when it has none; null when
+ * `preparationChecks` is there but can't be read. Both callers fail closed on null: the review
+ * read throws (500), a decision on that paper is INVALID (never the stage's list).
  */
-export function paperCheckIds(config: unknown): string[] | null {
-  const parsed = z
-    .object({ preparationChecks: z.array(z.object({ id: z.string().min(1) }).loose()).nullish() })
-    .safeParse(config ?? {});
-  return parsed.success ? (parsed.data.preparationChecks ?? []).map((c) => c.id) : null;
+export function paperChecksOf(config: unknown): { id: string; label: ReviewText }[] | null {
+  const parsed = paperChecksConfig.safeParse(config ?? {});
+  return parsed.success ? (parsed.data.preparationChecks ?? []) : null;
 }
 
 /** The `fix` check ids, in check order, plus `other` when chosen: the stored reasons. */

@@ -8,6 +8,7 @@ import type {
   reviewStatuses,
   ReviewPaper,
 } from "@/features/students/types/review";
+import { paperChecksOf } from "@/features/students/types/review";
 import type { WorkflowStatus } from "./checklist-status";
 import type { DecideWrite } from "./evidence-review-tx";
 import type { PaperAttempt } from "./plan-confirmation-papers";
@@ -231,22 +232,12 @@ function sideLabel(guide: unknown, id: string) {
   return label && label.en.trim() ? shownText(label) : null;
 }
 
-/**
- * 39.1 (L8): the copy's own What we check (string labels as English); [] when none. Throws when the list
- * is there but can't be read (the read fails closed, as the decision and the mobile read do).
- */
-const paperChecks = (config: unknown) =>
-  (
-    z
-      .object({
-        preparationChecks: z
-          .array(
-            z.object({ id: z.string().min(1), label: z.union([z.string().transform((en) => ({ en })), storedText]) }),
-          )
-          .nullish(),
-      })
-      .parse(config ?? {}).preparationChecks ?? []
-  ).map((c) => ({ id: c.id, label: shownText(c.label) }));
+/** 39.1 (L8): the copy's own What we check; throws when unreadable (the read fails closed, as the decision does). */
+function paperChecks(config: unknown) {
+  const checks = paperChecksOf(config);
+  if (!checks) throw new Error("Unreadable paper preparationChecks");
+  return checks;
+}
 
 /** The read's papers (not_required hidden), each with its derived status and decision target. */
 export function papersOf(

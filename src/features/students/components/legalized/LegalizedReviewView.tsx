@@ -24,7 +24,7 @@ import { pillActionClass } from "../detail/ConsultationSteps";
 import { UploadDialog, type PaperUpload } from "../long-term/UploadDialog";
 import { LegalizedHistory } from "./LegalizedHistory";
 import { PaperDecisionPanel } from "./PaperDecisionPanel";
-import { PaperFiles } from "./PaperFiles";
+import { PaperFiles, sideTitle } from "./PaperFiles";
 import { PaperRail } from "./PaperRail";
 import { ReviewSide } from "../review/ReviewSide";
 import { StageSwitcher, stageVariant } from "./StageSwitcher";
@@ -453,10 +453,9 @@ export function LegalizedReviewView({
               setUploading({
                 kind: "paper",
                 paperName: localized(paper.title, locale),
-                sideNames: paper.slots.map((slot) => {
-                  const named = paper.sides.find((side) => side.id === slot)?.label;
-                  return named ? localized(named, locale) : null;
-                }),
+                sideNames: paper.slots.map((slot) =>
+                  sideTitle(paper, slot, dictionary.studentWorkspace.review.legalized, locale),
+                ),
                 stepKey: step.key,
                 upload,
               })

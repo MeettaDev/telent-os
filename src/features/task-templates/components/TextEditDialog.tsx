@@ -387,7 +387,7 @@ function TextForm({
                   items={checks}
                   onChange={setChecks}
                   max={TEXT_LIMITS.title}
-                  limit={50}
+                  limit={GUIDE_LIMITS.stageChecks}
                   itemLabel={g.checkN}
                   addLabel={g.addCheck}
                   makeNew={() => ({

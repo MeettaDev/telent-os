@@ -194,7 +194,19 @@ function PaperForm({
     setValue,
     formState: { errors, isDirty },
   } = useForm<PaperFields>({
-    resolver: zodResolver(paperFieldsSchema),
+    // Sides are the slots: validate and save with the sides' ids, and a minimum files of at least the floor.
+    resolver: (values, context, options) =>
+      zodResolver(paperFieldsSchema)(
+        {
+          ...values,
+          slots,
+          minimumFiles: Number.isFinite(values.minimumFiles)
+            ? Math.max(values.minimumFiles, minimum)
+            : values.minimumFiles,
+        },
+        context,
+        options,
+      ),
     defaultValues: paper ? toForm(paper) : blank(),
   });
   const group = useWatch({ control, name: "group" });
@@ -208,7 +220,13 @@ function PaperForm({
   const [showErrors, setShowErrors] = useState(false);
   const [confirmSides, setConfirmSides] = useState(false);
   // Adding the first side drops the sample gallery (samples must match slots); the confirm is a step in this dialog.
+  // Adding a side raises Minimum files to the new floor (removing one never lowers it).
+  const raiseMinimum = (sideCount: number) => {
+    if (!(getValues("minimumFiles") >= sideCount))
+      setValue("minimumFiles", sideCount, { shouldDirty: true, shouldValidate: true });
+  };
   const addFirstSide = () => {
+    raiseMinimum(1);
     const id = nextId("side-", [...(paper?.slots ?? []), "side-0"]);
     setGuide((d) => ({ ...d, gallery: [], sides: [{ id, label: defaultSideLabel(id, 0) }] }));
     setConfirmSides(false);
@@ -217,16 +235,6 @@ function PaperForm({
     guideSignature(guide, checks) !== guideSignature(initialGuide, initialChecks);
   const uploading = [...guide.sides, ...guide.gallery].some((s) => s.busy);
   const slotted = guide.sides.length > 0;
-  // Sides are the slots: keep the form's slots (and the minimum files floor) in step with them.
-  const sideIds = guide.sides.map((s) => s.id).join("|");
-  useEffect(() => {
-    const ids = sideIds === "" ? [] : sideIds.split("|");
-    if (ids.join("|") === getValues("slots").join("|")) return;
-    setValue("slots", ids, { shouldDirty: true });
-    const floor = Math.max(1, ids.length);
-    if (!(getValues("minimumFiles") >= floor))
-      setValue("minimumFiles", floor, { shouldDirty: true, shouldValidate: true });
-  }, [sideIds, getValues, setValue]);
   const knownGroups = [
     ...new Set([
       ...Object.keys(dictionary.taskTemplates.labels.group),
@@ -235,7 +243,8 @@ function PaperForm({
   ];
   const selected =
     group === null ? "" : knownGroups.includes(group) ? group : NEW_GROUP;
-  const minimum = Math.max(1, guide.sides.length);
+  const slots = guide.sides.map((side) => side.id);
+  const minimum = Math.max(1, slots.length);
 
   async function onSubmit(values: PaperFields) {
     if (pendingRef.current) return;
@@ -251,11 +260,10 @@ function PaperForm({
       } else {
         // Guide and slots go together whenever the slots change (samples must match them).
         const slotsChanged = values.slots.join("|") !== (paper?.slots ?? []).join("|");
-        const checksDirty = JSON.stringify(checks) !== JSON.stringify(initialChecks);
         const fields: PaperFields = {
           ...values,
           ...((!paper || guideDirty || slotsChanged) && { guide: buildGuide(guide) }),
-          ...((paper ? checksDirty : checks.length > 0) && { preparationChecks: buildChecks(checks) }),
+          ...((paper ? guideDirty : checks.length > 0) && { preparationChecks: buildChecks(checks) }),
         };
         // Fields and conditions go in one atomic, version-checked write.
         const result = paper
@@ -508,12 +516,12 @@ function PaperForm({
             <SampleList
               sides={slotted}
               samples={slotted ? guide.sides : guide.gallery}
-              setSamples={(update) =>
-                setGuide((d) => {
-                  const key = d.sides.length > 0 ? "sides" : "gallery";
-                  return { ...d, [key]: typeof update === "function" ? update(d[key]) : update };
-                })
-              }
+              setSamples={(update) => {
+                const key = guide.sides.length > 0 ? "sides" : "gallery";
+                const next = typeof update === "function" ? update(guide[key]) : update;
+                if (key === "sides") raiseMinimum(next.length);
+                setGuide((d) => ({ ...d, [key]: next }));
+              }}
               usedIds={slotted ? (paper?.slots ?? []) : (paper?.guide?.samples ?? []).map((x) => x.id)}
               showErrors={showErrors}
             />
