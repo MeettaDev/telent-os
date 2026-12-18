@@ -340,7 +340,7 @@ export async function buildApplication(f: ApplicationFacts, sign: Sign): Promise
     },
     send: {
       tuitionReceipt: receiptStep
-        ? sendBlock({ stepId: receiptStep.id, status: receiptStep.status, config: receiptStep.config, content: receiptStep.content })
+        ? sendBlock({ stepId: receiptStep.id, status: receiptStep.status, config: receiptStep.config, content: receiptStep.content }, fill)
         : null,
     },
     practice: { bookings: f.practice, open: f.openPractice },

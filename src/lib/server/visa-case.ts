@@ -6,6 +6,7 @@ import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
 import { sendBlock, type SendBlock } from "./staff-upload-steps";
+import { fillPlaceholders } from "./student-checklist";
 import { latestRecord, readChecklist, sqlStepRecordTx, type RecordRow } from "./step-records";
 import {
   deriveVisa,
@@ -26,6 +27,17 @@ import { paperStatusOf, stageRequirement } from "./evidence-review-papers";
 // shortcut: reads run outside a transaction (in parallel), like the checklist read.
 
 const sql = Prisma.sql;
+
+/** 36.2 UAT: the active checklist's plan values that fill the send guidance (student-checklist fillPlaceholders). */
+export type PlanFill = Parameters<typeof fillPlaceholders>[0];
+const NO_PLAN: PlanFill = { school: null, course: null, level: null };
+const planRow = z.object({
+  school: z.string().nullable(),
+  course: z.string().nullable(),
+  level: z.string().nullable(),
+  program_min_topik: z.number().nullable(),
+  route_min_topik: z.number().nullable(),
+});
 const VISA_TASK = "visa-application";
 const VISA_STEPS = ["visa-number", "tb-test", "visa-papers", "embassy-submit", "visa-result"] as const;
 type VisaStepKey = (typeof VISA_STEPS)[number];
@@ -53,6 +65,8 @@ export type VisaCaseFacts = {
   tbConfig?: unknown;
   /** 36.2: embassy-submit's config and content (the send block); absent or null: none read. */
   embassyRules?: { config: unknown; content: unknown } | null;
+  /** 36.2 UAT: the active checklist's plan values that fill the send guidance's placeholders; absent: fallbacks. */
+  plan?: PlanFill | null;
   /** visa-papers task_papers (config raw: title, order, owner rule). */
   papers: { code: string; requirement: string; config: unknown }[];
   paperAttempts: VisaAttempt[];
@@ -265,7 +279,9 @@ export function buildVisaCase(f: VisaCaseFacts): VisaCase | null {
         hasAttempt: f.embassyAttempt !== null,
         handedInAt: f.embassyAttempt?.submittedAt ?? null,
         latestAttempt: f.embassyAttempt,
-        send: f.embassyRules ? sendBlock({ stepId: embassy.stepId, status: embassy.status, ...f.embassyRules }) : null,
+        send: f.embassyRules
+          ? sendBlock({ stepId: embassy.stepId, status: embassy.status, ...f.embassyRules }, fillPlaceholders(f.plan ?? NO_PLAN))
+          : null,
       },
       visaResult: result && { ...result, result: shownResult, resent },
     },
@@ -306,13 +322,20 @@ export function sqlVisaCaseReader(run: RunSql): VisaCaseReader {
     async load(studentId, now) {
       // The student's newest active journey; every later read is keyed by its ids.
       const [row] = await run(sql`
-        SELECT j.id AS "journeyId", j.active_checklist_id::text AS "checklistId"
+        SELECT j.id AS "journeyId", j.active_checklist_id::text AS "checklistId",
+          -- 36.2 UAT: the plan values the send guidance's placeholders take (as the checklist header).
+          c.plan_snapshot->>'university' AS school, c.plan_snapshot->>'program' AS course, c.plan_snapshot->>'topik' AS level,
+          up.min_topik::float8 AS program_min_topik, ro.min_topik::float8 AS route_min_topik
         FROM users u
           LEFT JOIN LATERAL (SELECT id, active_checklist_id FROM student_journeys
             WHERE student_id = u.id AND status = 'active' ORDER BY created_at DESC LIMIT 1) j ON true
+          LEFT JOIN student_checklists c ON c.id = j.active_checklist_id AND c.journey_id = j.id
+          LEFT JOIN university_programs up ON up.id = c.university_program_id
+          LEFT JOIN routes ro ON ro.id = c.route_id
         WHERE u.id = ${studentId}::int AND u.role = 'student'`);
       if (!row) return { student: false, facts: null };
       const at = z.object({ journeyId: z.string().nullable(), checklistId: z.string().nullable() }).parse(row);
+      const plan = planRow.parse(row);
       if (!at.journeyId || !at.checklistId) return { student: true, facts: null };
       const { journeyId, checklistId } = at;
 
@@ -359,6 +382,7 @@ export function sqlVisaCaseReader(run: RunSql): VisaCaseReader {
           tbAttempt,
           embassyAttempt,
           embassyRules: await stepRulesOf(run, idOf("embassy-submit")),
+          plan,
           papersConfirmed,
           tbConfig: (await stepRulesOf(run, idOf("tb-test")))?.config ?? null,
           papers,

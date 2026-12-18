@@ -77,8 +77,17 @@ export type SendBlock = {
   guidance: { en: string; mm: string }[];
 };
 
-/** A send row's pill facts (display only; sendForStudent re-derives everything under the lock). Null unless current with an allowed type. Pure. */
-export function sendBlock(f: { stepId: string; status: string; config: unknown; content: unknown }): SendBlock | null {
+type Text = { en: string; mm: string };
+
+/**
+ * A send row's pill facts (display only; sendForStudent re-derives everything under the lock). Null unless current
+ * with an allowed type. Pure. `fill` fills {{school}} {{course}} {{level}} in the guidance (the caller's
+ * student-checklist fillPlaceholders on the student's plan), after Myanmar falls back to English.
+ */
+export function sendBlock(
+  f: { stepId: string; status: string; config: unknown; content: unknown },
+  fill: (text: Text) => Text = (text) => text,
+): SendBlock | null {
   if (f.status !== "current") return null;
   const rules = uploadFileRules(f.config);
   if (rules.formats.length === 0) return null;
@@ -88,7 +97,7 @@ export function sendBlock(f: { stepId: string; status: string; config: unknown; 
     maxBytes: rules.maxFileBytes,
     minFiles: rules.minimumFiles,
     maxFiles: rules.maxFiles,
-    guidance: guidanceSchema.parse(f.content ?? {}).guidance.map((g) => ({ en: g.en, mm: g.mm || g.en })),
+    guidance: guidanceSchema.parse(f.content ?? {}).guidance.map((g) => fill({ en: g.en, mm: g.mm || g.en })),
   };
 }
 

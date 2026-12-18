@@ -330,3 +330,15 @@ test("36.4: the TB row's accepted hospitals, choice and waiting send; Visa paper
   assert.deepEqual([c2.steps.tbTest?.acceptedHospitals, c2.steps.tbTest?.latestRecordId, c2.steps.tbTest?.openAttempt], [[], null, false]);
   assert.deepEqual([c2.steps.visaPapers?.latestRecordId, c2.steps.visaPapers?.requiredApproved], [null, false]);
 });
+
+test("36.2 UAT: the embassy send guidance fills placeholders from the plan; no plan read uses the fallbacks", async () => {
+  const steps = facts().steps.map((x) => (x.key === "embassy-submit" ? { ...x, status: "current" as const } : x));
+  const embassyRules = { config: { formats: ["pdf"], maxFileBytes: 5000 }, content: { guidance: [{ en: "For {{school}}", mm: "" }] } };
+  const plan = { school: "Busan University", course: "Korean", level: null, program_min_topik: null, route_min_topik: null };
+  loaded = { student: true, facts: facts({ steps, embassyRules, plan }) };
+  let r = await mod.getVisaCase(1111, deps());
+  assert.deepEqual(r.ok && r.case?.steps.embassySubmit?.send?.guidance, [{ en: "For Busan University", mm: "For Busan University" }]);
+  loaded = { student: true, facts: facts({ steps, embassyRules }) };
+  r = await mod.getVisaCase(1111, deps());
+  assert.deepEqual(r.ok && r.case?.steps.embassySubmit?.send?.guidance, [{ en: "For your school", mm: "For သင့်ကျောင်း" }]);
+});

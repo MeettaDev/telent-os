@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — Area 36 UAT fix: Send for student guidance shows the school (admin, small fix)
+
+- Found in the area 36 UAT (pass 2): the Tuition receipt "Send for student" dialog showed a raw `{{school}}` in its guidance. `sendBlock` now takes an optional `fill` (the existing `fillPlaceholders`); Tuition passes the filler `buildApplication` already builds, and the Embassy hand-in (`visa-case.ts`) and the three Arrival uploads (`arrival-case.ts`) read the student's plan in their loader's first query. No plan shows the fallback words. {{level}} on Tuition shows "—" as its titles already did.
+- Checks: clean-copy typecheck 0, `npm test` 2376 pass, 0 fail, build pass. Follow-up: the plan block is written twice (visa-case, arrival-case); one shared helper later.
+
 ## 2026-12-17 — Sidebar bottom panel; Settings without Guides & templates (admin, small fix)
 
 - User's asks: the sidebar's bottom three (Notifications, Settings, profile) sit in a full-width tinted panel with a top border (`AppSidebar.tsx`), so the menu scrolls behind a clear edge instead of being cut under them. Settings (My account) no longer shows the "Guides & templates" card; Guides and Templates stay in the sidebar, and `chatContent.link` / `linkDescription` (en, my) are removed as unused. `13-inbox.md` updated.

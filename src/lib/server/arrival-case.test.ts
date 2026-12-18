@@ -178,3 +178,13 @@ test("36.4: Before flight and Confirm arrival carry their latest step_confirmed 
   assert.equal(r.case.steps.beforeFlight?.latestRecordId, "rec-conf");
   assert.equal(r.case.steps.confirmArrival?.latestRecordId, null);
 });
+
+test("36.2 UAT: an arrival send guidance fills placeholders from the plan", async () => {
+  const config = { formats: ["image", "pdf"], maxFileBytes: 10485760 };
+  const f = facts({ plan: { school: "Busan University", course: null, level: null, program_min_topik: null, route_min_topik: null } });
+  f.steps = f.steps.map((s) => (s.key === "school-check-in" ? { ...s, config, content: { guidance: [{ en: "{{school}} dorm contract", mm: "" }] } } : s));
+  loaded = { student: true, facts: f };
+  const r = await mod.getArrivalCase(1111, deps());
+  assert.ok(r.ok && r.case);
+  assert.deepEqual(r.case.steps.schoolCheckIn?.send?.guidance, [{ en: "Busan University dorm contract", mm: "Busan University dorm contract" }]);
+});

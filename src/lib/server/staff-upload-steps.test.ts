@@ -250,3 +250,22 @@ test("paperUploadBlock: Visa To do / Fix needed on current or changes_requested;
   // The window belongs to the bank paper only.
   assert.equal(mod.paperUploadBlock(paperFacts({ stepKey: "visa-papers", issueDate: window }, { code: "form" }))?.issueDate, null);
 });
+
+// 36.2 UAT: the send dialog's guidance had raw {{school}}; the caller passes the checklist filler.
+test("sendBlock: guidance placeholders are filled by the caller's fill (plan value, fallback, Myanmar from English)", async () => {
+  const { fillPlaceholders } = await import("./student-checklist");
+  const f = {
+    stepId: "s-1", status: "current", config: { formats: ["pdf"], maxFileBytes: 1000 },
+    content: { guidance: [{ en: "A receipt that names {{school}} as the recipient", mm: "" }, { en: "x", mm: "{{course}} ပြေစာ" }] },
+  };
+  const filled = mod.sendBlock(f, fillPlaceholders({ school: "Busan University", course: "", level: null }));
+  assert.deepEqual(filled?.guidance, [
+    // Myanmar falls back to the English text, then fills with the plan value.
+    { en: "A receipt that names Busan University as the recipient", mm: "A receipt that names Busan University as the recipient" },
+    // An empty plan value uses each language's fallback.
+    { en: "x", mm: "သင့်ဘာသာရပ် ပြေစာ" },
+  ]);
+  const noPlan = mod.sendBlock(f, fillPlaceholders({ school: null, course: null, level: null }));
+  assert.deepEqual(noPlan?.guidance[0], { en: "A receipt that names your school as the recipient", mm: "A receipt that names သင့်ကျောင်း as the recipient" });
+  assert.equal(mod.sendBlock(f)?.guidance[0].en, "A receipt that names {{school}} as the recipient", "no fill: unchanged (pure default)");
+});

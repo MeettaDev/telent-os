@@ -144,3 +144,14 @@ test("send.tuitionReceipt: the active copy while current with formats (before an
   c = await mod.buildApplication(facts(), async () => ({ url: null, expiresAt: null }));
   assert.deepEqual(c.send, { tuitionReceipt: null }, "no tuition-receipt step");
 });
+
+test("36.2 UAT: the tuition send guidance fills {{school}} from the active checklist's plan", async () => {
+  const config = { formats: ["pdf"], maxFileBytes: 1000 };
+  const f = facts();
+  const active = f.checklists.find((c) => c.active);
+  assert.ok(active);
+  active.school = "Busan University";
+  f.steps.push(step("tr", "tuition-receipt", "A2", { status: "current", config, content: { guidance: [{ en: "Names {{school}}", mm: null }] } }));
+  const c = await mod.buildApplication(f, async () => ({ url: null, expiresAt: null }));
+  assert.deepEqual(c.send.tuitionReceipt?.guidance, [{ en: "Names Busan University", mm: "Names Busan University" }]);
+});

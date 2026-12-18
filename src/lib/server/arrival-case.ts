@@ -7,6 +7,7 @@ import { Prisma } from "./generated/prisma/client";
 import { prop } from "./pg-errors";
 import { runDb, type RunSql } from "./sql";
 import { sendBlock, type SendBlock } from "./staff-upload-steps";
+import { fillPlaceholders } from "./student-checklist";
 import { latestRecord, readChecklist, type RecordRow } from "./step-records";
 import type { AttemptSummary } from "./visa-case";
 
@@ -17,6 +18,17 @@ import type { AttemptSummary } from "./visa-case";
 // shortcut: reads run one after another outside a transaction, like the Visa card's read.
 
 const sql = Prisma.sql;
+
+/** 36.2 UAT: the active checklist's plan values that fill the send guidance (student-checklist fillPlaceholders). */
+export type PlanFill = Parameters<typeof fillPlaceholders>[0];
+const NO_PLAN: PlanFill = { school: null, course: null, level: null };
+const planRow = z.object({
+  school: z.string().nullable(),
+  course: z.string().nullable(),
+  level: z.string().nullable(),
+  program_min_topik: z.number().nullable(),
+  route_min_topik: z.number().nullable(),
+});
 const ARRIVAL_TASK = "arrival";
 type UploadKey = "book-flight" | "school-check-in" | "alien-registration";
 type ConfirmKey = "before-flight" | "confirm-arrival";
@@ -38,6 +50,8 @@ export type ArrivalCaseFacts = {
   staffNote: string | null;
   /** 36.4: the latest step_confirmed per confirm step (absent: none read). */
   confirmed?: Record<ConfirmKey, RecordRow | null>;
+  /** 36.2 UAT: the plan values that fill the send guidance's placeholders; absent: fallbacks. */
+  plan?: PlanFill | null;
 };
 
 export type ArrivalCaseReader = {
@@ -94,7 +108,7 @@ export function buildArrivalCase(f: ArrivalCaseFacts): ArrivalCase | null {
     if (!s || !fact) return null;
     // Only a sent step shows its file: a step that reopened or re-locked never shows an old "Sent".
     const sent = s.status === "submitted" || s.status === "completed";
-    const send = sendBlock({ stepId: s.stepId, status: s.status, config: fact.config, content: fact.content });
+    const send = sendBlock({ stepId: s.stepId, status: s.status, config: fact.config, content: fact.content }, fillPlaceholders(f.plan ?? NO_PLAN));
     return { ...s, documentId, latestAttempt: sent ? f.attempts[key] : null, send };
   };
   let itinerary: ArrivalCase["itinerary"] = null;
@@ -147,13 +161,20 @@ export function sqlArrivalCaseReader(run: RunSql): ArrivalCaseReader {
     async load(studentId) {
       // The student's newest active journey; every later read is keyed by its ids.
       const [row] = await run(sql`
-        SELECT j.id AS "journeyId", j.active_checklist_id::text AS "checklistId"
+        SELECT j.id AS "journeyId", j.active_checklist_id::text AS "checklistId",
+          -- 36.2 UAT: the plan values the send guidance's placeholders take (as the checklist header).
+          c.plan_snapshot->>'university' AS school, c.plan_snapshot->>'program' AS course, c.plan_snapshot->>'topik' AS level,
+          up.min_topik::float8 AS program_min_topik, ro.min_topik::float8 AS route_min_topik
         FROM users u
           LEFT JOIN LATERAL (SELECT id, active_checklist_id FROM student_journeys
             WHERE student_id = u.id AND status = 'active' ORDER BY created_at DESC LIMIT 1) j ON true
+          LEFT JOIN student_checklists c ON c.id = j.active_checklist_id AND c.journey_id = j.id
+          LEFT JOIN university_programs up ON up.id = c.university_program_id
+          LEFT JOIN routes ro ON ro.id = c.route_id
         WHERE u.id = ${studentId}::int AND u.role = 'student'`);
       if (!row) return { student: false, facts: null };
       const at = z.object({ journeyId: z.string().nullable(), checklistId: z.string().nullable() }).parse(row);
+      const plan = planRow.parse(row);
       if (!at.journeyId || !at.checklistId) return { student: true, facts: null };
       const { journeyId } = at;
 
@@ -195,6 +216,7 @@ export function sqlArrivalCaseReader(run: RunSql): ArrivalCaseReader {
             "alien-registration": await latestAttemptOf(run, idOf("alien-registration")),
           },
           itinerary: await latestRecord(run, journeyId, "book-flight", "arrival_itinerary"),
+          plan,
           staffNote: note ? z.object({ staffNote: z.string().nullable() }).parse(note).staffNote : null,
           confirmed: {
             "before-flight": await latestRecord(run, journeyId, "before-flight", "step_confirmed"),
