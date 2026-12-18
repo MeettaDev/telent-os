@@ -46,6 +46,9 @@ export type GuideDraft = {
   sides: SampleDraft[];
   gallery: SampleDraft[];
   waitTips: Pair[];
+  /** Section titles (user's ask 2026-12-18); blank = the app's default. */
+  checkTitle: Pair;
+  waitTitle: Pair;
 };
 
 const blank = (p: Pair) => p.en.trim() === "" && p.mm.trim() === "";
@@ -97,6 +100,8 @@ export function fromGuide(
       en: tip.en,
       mm: tip.mm,
     })),
+    checkTitle: { en: guide?.checkTitle?.en ?? "", mm: guide?.checkTitle?.mm ?? "" },
+    waitTitle: { en: guide?.waitTitle?.en ?? "", mm: guide?.waitTitle?.mm ?? "" },
   };
 }
 
@@ -116,6 +121,8 @@ export function buildGuide(d: GuideDraft): Guide | null {
     }));
   const tips = d.waitTips.filter((tip) => !blank(tip));
   if (tips.length > 0) guide.waitTips = tips;
+  if (!blank(d.checkTitle)) guide.checkTitle = d.checkTitle;
+  if (!blank(d.waitTitle)) guide.waitTitle = d.waitTitle;
   return Object.keys(guide).length > 0 ? guide : null;
 }
 
@@ -134,6 +141,8 @@ export function guideHasErrors(d: GuideDraft, checks: CheckDraft[]) {
     );
   return (
     noEnglish(d.preparation) ||
+    noEnglish(d.checkTitle) ||
+    noEnglish(d.waitTitle) ||
     d.waitTips.some(noEnglish) ||
     checks.some(noEnglish) ||
     named(d.sides) ||
@@ -149,6 +158,8 @@ export const guideSignature = (d: GuideDraft, checks: CheckDraft[]) =>
     d.gallery.map(({ id, label, key }) => [id, label, key]),
     d.waitTips,
     checks,
+    d.checkTitle,
+    d.waitTitle,
   ]);
 
 function PairInputs({
@@ -158,6 +169,7 @@ function PairInputs({
   max,
   rows,
   showError,
+  placeholder,
 }: {
   label: string;
   value: Pair;
@@ -165,6 +177,8 @@ function PairInputs({
   max: number;
   rows?: number;
   showError: boolean;
+  /** Shown in an empty field (the default the app uses). */
+  placeholder?: Pair;
 }) {
   const t = useLocale().dictionary.taskTemplates.guide;
   const prefix = useId();
@@ -180,6 +194,7 @@ function PairInputs({
           "aria-invalid": error,
           "aria-describedby": error ? `${id}-error` : undefined,
           maxLength: max,
+          placeholder: placeholder?.[lang],
           value: value[lang],
           onChange: (event: { target: { value: string } }) =>
             onChange({ ...value, [lang]: event.target.value }),
@@ -336,10 +351,50 @@ export function PreparationField({
   );
 }
 
+/** The app's default section titles, in both languages: the placeholders of the title fields. */
+export function defaultSectionTitle(which: "check" | "wait"): Pair {
+  const key = which === "check" ? "checksTitle" : "waitTitle";
+  return {
+    en: dictionaries.en.taskTemplates.guide[key],
+    mm: dictionaries.my.taskTemplates.guide[key],
+  };
+}
+
+/** An optional section title (English and Myanmar); empty shows the default to students. */
+export function SectionTitleField({
+  which,
+  value,
+  onChange,
+  showErrors,
+}: {
+  which: "check" | "wait";
+  value: Pair;
+  onChange: (next: Pair) => void;
+  showErrors: boolean;
+}) {
+  const t = useLocale().dictionary.taskTemplates.guide;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-semibold text-foreground">
+        {t.sectionTitle}
+      </p>
+      <PairInputs
+        label={t.sectionTitle}
+        value={value}
+        onChange={onChange}
+        max={TEXT_LIMITS.title}
+        placeholder={defaultSectionTitle(which)}
+        showError={showErrors && noEnglish(value)}
+      />
+    </div>
+  );
+}
+
 /** A reorderable list of English/Myanmar lines (While you wait, What we check). */
 export function LineList<T extends Pair>({
   title,
   hint,
+  before,
   items,
   onChange,
   max,
@@ -351,6 +406,8 @@ export function LineList<T extends Pair>({
 }: {
   title: string;
   hint: string;
+  /** Shown above the lines (the section title field). */
+  before?: ReactNode;
   items: T[];
   onChange: (next: T[]) => void;
   max: number;
@@ -363,6 +420,7 @@ export function LineList<T extends Pair>({
 }) {
   return (
     <Section title={title} hint={hint}>
+      {before}
       <ul className="space-y-3">
         {items.map((item, index) => (
           <li

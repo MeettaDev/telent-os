@@ -978,6 +978,17 @@ test("39.1 updatePaper: guide and checks saved; undefined keeps them, null / [] 
   assert.equal("guide" in cleared || "preparationChecks" in cleared, false);
 });
 
+test("39 titles: saveText and updatePaper keep checkTitle and waitTitle", () => {
+  const tree = sampleTree();
+  const target1 = { taskKey: "passport-copy" };
+  const titles = { checkTitle: text("Before you send"), waitTitle: text("Meanwhile") };
+  edits.saveText(tree, { target: target1, text: plainText, guide: titles });
+  assert.deepEqual(tree.tasks[0].steps[0].config.guide, titles);
+  assert.deepEqual(edits.updatePaper(tree, { target, paper: { ...paperFields, slots: [], minimumFiles: 1, guide: titles } }), {});
+  assert.deepEqual(tree.tasks[0].steps[0].papers[0].config.guide, titles);
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+});
+
 test("39.1 addPaper: guide and checks on a new paper", () => {
   const tree = sampleTree();
   const result = edits.addPaper(tree, {

@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — 39 follow-up: section titles for What we check and While you wait, empty means hidden (user's ask)
+
+- Staff can set an optional title for the What we check and While you wait sections: `guide.checkTitle` and `guide.waitTitle` (`{ en, mm }`, English required, 200 characters each, like every title) on an upload step's and a paper's `config`, validated in `tree-schema.ts` and kept by `cleanGuide()`. The paper dialog, the paper step editor and the single-upload guidance editor each get a "Section title (optional)" field with the default as placeholder, and a line saying that with no lines students don't see the section. A test compares the 200-character cap with the meetta-v3 reader's.
+- No SQL; the app reads the titles live from the published template (paper, then stage, then the default) and draws both sections only when staff set lines (meetta-v3 side).
+- Checks on a clean copy of HEAD plus these paths: typecheck, lint, build pass; 2667 tests, 2 fail only because they read sibling meetta-v3 files a clean copy lacks (they pass in the checkout: 2425 pass, 0 fail). Not yet checked signed in: the new fields (both themes and languages, a title surviving a reload). Myanmar text for `singleChecksHint`, `emptyHidden`, `emptyStage` is English in `my.json`.
+
 ## 2026-12-18 — Area 38 retro (lessons)
 
 - Kept: docs-stage reviews, an area review even after an early commit (and before UAT), the two-pass UAT (read-only look, then one live loop), a seed with a guarded, row-counted restore script. Slowed us down: the skipped review and UAT after "commit now" (the review later touched 14 files), two UAT runs stopped before they wrote, the shared Expo server on :3005 calling the preview host, the seed script and Student 4 cookie that had drifted, another session's 84 uncommitted files in meetta-v3, and a scope widened mid-build.

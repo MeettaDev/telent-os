@@ -38,6 +38,7 @@ import {
 } from "../tree-schema";
 import {
   LineList,
+  SectionTitleField,
   PreparationField,
   SampleList,
   SampleWarning,
@@ -302,7 +303,18 @@ function TextForm({
               </Button>
             )}
           </Section>
-          <Section title={t.guidanceField}>
+          <GuideSection
+            title={t.guidanceField}
+            hint={hasGuide && !isPaperStep ? `${g.singleChecksHint} ${g.emptyHidden}` : undefined}
+          >
+            {hasGuide && !isPaperStep && (
+              <SectionTitleField
+                which="check"
+                value={guide.checkTitle}
+                onChange={(checkTitle) => setGuide((d) => ({ ...d, checkTitle }))}
+                showErrors={showErrors}
+              />
+            )}
             <ul className="space-y-3">
               {guidance.fields.map((item, index) => {
                 const n = String(index + 1);
@@ -355,7 +367,7 @@ function TextForm({
               <Plus aria-hidden="true" />
               {t.addPoint}
             </Button>
-          </Section>
+          </GuideSection>
           {hasGuide && (
             <>
               {!isPaperStep && (
@@ -383,7 +395,15 @@ function TextForm({
               {isPaperStep && (
                 <LineList
                   title={g.checksTitle}
-                  hint={g.stageChecksHint}
+                  hint={`${g.stageChecksHint} ${g.emptyHidden}`}
+                  before={
+                    <SectionTitleField
+                      which="check"
+                      value={guide.checkTitle}
+                      onChange={(checkTitle) => setGuide((d) => ({ ...d, checkTitle }))}
+                      showErrors={showErrors}
+                    />
+                  }
                   items={checks}
                   onChange={setChecks}
                   max={TEXT_LIMITS.title}
@@ -400,7 +420,15 @@ function TextForm({
               )}
               <LineList
                 title={g.waitTitle}
-                hint={g.waitHint}
+                hint={`${g.waitHint} ${g.emptyHidden}`}
+                before={
+                  <SectionTitleField
+                    which="wait"
+                    value={guide.waitTitle}
+                    onChange={(waitTitle) => setGuide((d) => ({ ...d, waitTitle }))}
+                    showErrors={showErrors}
+                  />
+                }
                 items={guide.waitTips}
                 onChange={(waitTips) => setGuide((d) => ({ ...d, waitTips }))}
                 max={TEXT_LIMITS.guidanceLine}

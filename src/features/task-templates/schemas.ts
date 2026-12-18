@@ -136,6 +136,8 @@ export const pageGuideSchema = z.object({
     )
     .optional(),
   waitTips: z.array(textSchema).optional(),
+  checkTitle: textSchema.optional(),
+  waitTitle: textSchema.optional(),
 });
 const pageCheckSchema = z.object({ id: z.string(), label: textSchema });
 

@@ -1395,6 +1395,10 @@
       "waitHint": "Short tips the student sees only while staff are checking.",
       "waitN": "Line {n}",
       "addTip": "Add a line",
+      "sectionTitle": "Section title (optional)",
+      "singleChecksHint": "The app shows these points under What we check.",
+      "emptyHidden": "With no lines, students don’t see this section.",
+      "emptyStage": "With no lines, the paper uses the stage’s; if that is empty too, students don’t see this section.",
       "errors": {
         "imageInvalid": "Use a JPEG, PNG or WebP image.",
         "imageTooLarge": "The image is over 5 MB. Use a smaller one.",

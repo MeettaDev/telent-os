@@ -59,6 +59,14 @@ Docs review 2026-12-17: security 5 blocking (B1 slot readers, B2 slot pattern in
 - **L5c Build-time calls (security 39.1 review):** PNG text chunks keyed `Raw profile type …` count as location metadata too; the 6 MB Server Action body limit applies to every action before the staff check (accepted cost of the 5 MB upload); the real R2 upload path (first server-side PUT to a presigned URL here) is proven by one real upload at UAT, then the app signing and loading that key.
 - **L9 Who edits:** template editing stays staff (`admin`, `super_admin`) via `requireStaff`, as today.
 
+## Lead calls (user's ask 2026-12-18)
+
+The user asked: What we check and While you wait show in the app only when staff have set them in the database, and staff can edit the two section titles.
+
+- **T1 Data shape:** the shared `guide` object (upload step `config`, paper `config`) gains `checkTitle?: {en, mm}` and `waitTitle?: {en, mm}`, validated in `tree-schema.ts` (draft save and publish) as `titleSchema`: strict object, English required (not blank), each language at most 200 characters (the title limit); Myanmar is stored as `""` when empty (the editor drops a blank title, so empty = absent). Absent means the app's default ("What we check" / "While you wait"). Display parts: read live from the published template (Q6); per field, papers fall back paper → stage like `preparation` and `waitTips` (L4).
+- **T2 Editors:** each What we check and While you wait editor has an optional Section title (English and Myanmar, the default as placeholder): the paper dialog (paper lists), the paper step's text dialog (stage lists), and a single upload's text dialog (its guidance points, which the app shows under What we check, and its While you wait).
+- **T3 No built-in lists:** the app shows the two lists only when the database holds lines (no fallback text). The admin preview is unchanged; each editor says that with no lines students don't see the section (on a paper: the stage's list is used first).
+
 ## Status table (what each side sees)
 
 Per upload item (paper or single upload). "Guide" = preparation text and samples.

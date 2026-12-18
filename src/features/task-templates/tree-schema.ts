@@ -103,6 +103,9 @@ export const guideSchema = z.strictObject({
     .array(localized(TEXT_LIMITS.guidanceLine))
     .max(GUIDE_LIMITS.waitTips)
     .optional(),
+  /** Area 39 (user's ask 2026-12-18): section titles; absent = the app's "What we check" / "While you wait". */
+  checkTitle: titleSchema.optional(),
+  waitTitle: titleSchema.optional(),
 });
 export type Guide = z.infer<typeof guideSchema>;
 

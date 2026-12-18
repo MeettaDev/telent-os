@@ -37,6 +37,7 @@ import {
 import { AppliesTo } from "./AppliesTo";
 import {
   LineList,
+  SectionTitleField,
   PreparationField,
   SampleList,
   SampleWarning,
@@ -559,7 +560,15 @@ function PaperForm({
           />
           <LineList
             title={g.checksTitle}
-            hint={g.checksHint}
+            hint={`${g.checksHint} ${g.emptyStage}`}
+            before={
+              <SectionTitleField
+                which="check"
+                value={guide.checkTitle}
+                onChange={(checkTitle) => setGuide((d) => ({ ...d, checkTitle }))}
+                showErrors={showErrors}
+              />
+            }
             items={checks}
             onChange={setChecks}
             max={TEXT_LIMITS.title}
@@ -575,7 +584,15 @@ function PaperForm({
           />
           <LineList
             title={g.waitTitle}
-            hint={g.waitHint}
+            hint={`${g.waitHint} ${g.emptyStage}`}
+            before={
+              <SectionTitleField
+                which="wait"
+                value={guide.waitTitle}
+                onChange={(waitTitle) => setGuide((d) => ({ ...d, waitTitle }))}
+                showErrors={showErrors}
+              />
+            }
             items={guide.waitTips}
             onChange={(waitTips) => setGuide((d) => ({ ...d, waitTips }))}
             max={TEXT_LIMITS.guidanceLine}

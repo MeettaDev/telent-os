@@ -449,6 +449,8 @@ function cleanGuide(guide: Guide | null | undefined): Guide | null {
     ...(guide.preparation && { preparation: guide.preparation }),
     ...(guide.samples?.length && { samples: guide.samples }),
     ...(guide.waitTips?.length && { waitTips: guide.waitTips }),
+    ...(guide.checkTitle && { checkTitle: guide.checkTitle }),
+    ...(guide.waitTitle && { waitTitle: guide.waitTitle }),
   };
   return Object.keys(clean).length > 0 ? clean : null;
 }

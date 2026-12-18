@@ -6,6 +6,7 @@ import {
   SLOT_ID_PATTERN,
   TEMPLATE_SAMPLE_KEY,
   slotIdSchema,
+  TEXT_LIMITS,
   TREE_LIMITS,
   addItemInputSchema,
   addSubItemInputSchema,
@@ -387,6 +388,47 @@ test("39.1 tree: slot ids, guide on steps and papers, per-paper checks", () => {
   // Stage check ids are lowercase slot-style ids (the Fix reason pattern), never Check_A.
   for (const id of ["Check_A", "check_1", "CHECK-1", "check--1"])
     rejects((t) => (t.tasks[0].steps[0].config.preparationChecks = [{ id, label: "x" }]));
+});
+
+test("39 titles: guide.checkTitle and guide.waitTitle on steps and papers (user's ask 2026-12-18)", () => {
+  const tree = sampleTree();
+  // Absent titles: the app's defaults.
+  tree.tasks[0].steps[0].config.guide = { waitTips: [text("Two days")] };
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+  tree.tasks[0].steps[0].config.guide = { checkTitle: text("Before you send"), waitTitle: { en: "Meanwhile", mm: "" } };
+  paperOf(tree).config.guide = { checkTitle: text("Look for"), waitTitle: text("Next") };
+  assert.deepEqual(templateTreeSchema.parse(tree), tree);
+  // At the title limit: kept; over it: refused.
+  tree.tasks[0].steps[0].config.guide = { checkTitle: { en: "x".repeat(200), mm: "x".repeat(200) } };
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+  rejects((t) => (t.tasks[0].steps[0].config.guide = { checkTitle: { en: "x".repeat(201), mm: "" } }));
+  rejects((t) => (paperOf(t).config.guide = { waitTitle: { en: "x", mm: "x".repeat(201) } }));
+  // English required when the object is present; shape strict.
+  rejects((t) => (paperOf(t).config.guide = { checkTitle: { en: " ", mm: "x" } }));
+  rejects((t) => (paperOf(t).config.guide = { waitTitle: "While you wait" } as never));
+  rejects((t) => (paperOf(t).config.guide = { checkTitle: { en: "x", mm: "", extra: 1 } } as never));
+  assert.equal(
+    paperFieldsSchema.safeParse({
+      title: text("NRC"), group: null, requirement: "required", slots: [], minimumFiles: 1,
+      requiresFreshIssueDate: false, reuseEarlierEvidence: false,
+      guide: { checkTitle: { en: "x".repeat(201), mm: "" } },
+    }).success,
+    false,
+  );
+});
+
+test("39 titles: the same 200-character cap as the meetta-v3 guide reader", () => {
+  const reader = readFileSync(
+    new URL("../../../../meetta-v3/server/evidence/guide.ts", import.meta.url),
+    "utf8",
+  );
+  const line = reader.match(/const titleSchema = (.*);/)?.[1] ?? "";
+  assert.match(line, /en: z\.string\(\)\.trim\(\)\.min\(1\)\.max\((\d+)\)/);
+  assert.match(line, /mm: z\.string\(\)\.max\((\d+)\)\.nullish\(\)/);
+  for (const [, max] of line.matchAll(/max\((\d+)\)/g)) assert.equal(Number(max), TEXT_LIMITS.title);
+  assert.equal(TEXT_LIMITS.title, 200);
+  assert.match(reader, /checkTitle: titleSchema/);
+  assert.match(reader, /waitTitle: titleSchema/);
 });
 
 test("39.1 paperFieldsSchema: slot ids and the guide fields", () => {

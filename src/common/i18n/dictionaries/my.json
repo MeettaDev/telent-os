@@ -1395,6 +1395,10 @@
       "waitHint": "ဝန်ထမ်းများ စစ်ဆေးနေစဉ်အတွင်းသာ ကျောင်းသားမြင်ရမည့် အကြံပြုချက်တိုများ။",
       "waitN": "စာကြောင်း {n}",
       "addTip": "စာကြောင်း ထည့်မည်",
+      "sectionTitle": "ကဏ္ဍ ခေါင်းစဉ် (မဖြည့်လည်း ရသည်)",
+      "singleChecksHint": "The app shows these points under What we check.",
+      "emptyHidden": "With no lines, students don’t see this section.",
+      "emptyStage": "With no lines, the paper uses the stage’s; if that is empty too, students don’t see this section.",
       "errors": {
         "imageInvalid": "JPEG၊ PNG သို့မဟုတ် WebP ပုံကို သုံးပါ။",
         "imageTooLarge": "ပုံသည် 5 MB ထက် ကြီးနေသည်။ ပိုသေးသော ပုံကို သုံးပါ။",
