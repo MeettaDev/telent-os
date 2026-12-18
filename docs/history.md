@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — Area 38 retro (lessons)
+
+- Kept: docs-stage reviews, an area review even after an early commit (and before UAT), the two-pass UAT (read-only look, then one live loop), a seed with a guarded, row-counted restore script. Slowed us down: the skipped review and UAT after "commit now" (the review later touched 14 files), two UAT runs stopped before they wrote, the shared Expo server on :3005 calling the preview host, the seed script and Student 4 cookie that had drifted, another session's 84 uncommitted files in meetta-v3, and a scope widened mid-build.
+- Changes applied: grill checklist (a removed or moved control, a rule moved from task to step, seed storage and the student-side check); `/build-feature` (about 8 checks per UAT pass, Expo origin and cookie checks, a "commit now" reminder line); `AGENTS.md` (seed scripts live in the repo); `ROADMAP.md` reminders and follow-ups. Area 38 accepted 2026-12-18.
+
 ## 2026-12-18 — Area 38 UAT (Stage steps)
 
 - Agent UAT on a clean copy of `b09cdd2`, two passes, no failures. Pass A (read-only, plus the ui look review): Visa, Arrival, Study & career, University application (no Remind, as decided), Documents and a skipped TOPIK/Bank row (no Remind), Remind only on step rows, the dialog stays open and on its step across a refetch, no overflow at 375 px. Pass B (live): one double-click Send wrote one `task_reminder` row (notification 1847, `target.stepKey` `tb-test`, title only in the payload); the dialog then showed "Last reminded"; a second send wrote 1848. Both stay as permanent test data on 1868.
