@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — Area 36 retro (lessons)
+
+- Kept: docs-stage security and edge-cases reviews, rolled-back DB tests, commit-by-path, one area-wide review at the end. Slowed us down: the UAT student's state (locked behind a long chain, so pass 2 walked her forward), the upload bucket's CORS list (ports 3000 and 3005 only), a hung browser tool, and two defects only UAT found (raw `{{school}}` in send guidance, a Save that never sent because the form was checked with an empty requestId).
+- Changes applied: `docs/grill-checklist.md` (UAT fixture state per step, translation owner, a required field a staff edit forces, counts and tiles for staff-written data); `/build-feature` (ui only on steps with new screens, code-stage security/edge-cases only when the code departs from the docs, UAT pre-checks for CORS, fixtures and one live save per new write dialog); `ROADMAP.md` follow-ups and "Reminders for you".
+
 ## 2026-12-18 — 39.1 Upload guidance: template guidance editors, sample images, named sides (admin)
 
 - Task templates: a paper's dialog edits named sides (any number, EN/MM, image tile each), a sample gallery for no-slot papers, preparation, What we check (per paper) and While you wait; an upload item's Edit text adds a sample gallery, preparation and While you wait; a paper step adds the stage's What we check. Shared editors in `GuideFields.tsx`. `tree-schema.ts`: `slotId`, `guide`, per-paper checks, sample key pattern, lowercase check ids.
