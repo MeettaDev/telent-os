@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   PROTECTED_KEYS,
+  SLOT_ID_PATTERN,
+  TEMPLATE_SAMPLE_KEY,
+  slotIdSchema,
   TREE_LIMITS,
   addItemInputSchema,
   addSubItemInputSchema,
@@ -316,4 +320,91 @@ test("stages refinements: built-ins present with custom null, staff keys have cu
     ...BUILT_IN,
     { ...language, custom: { ...language.custom, icon: "rocket" } },
   ]);
+});
+
+// ---- 39.1 upload guidance: slot ids, guide, per-paper checks, sample keys ----
+
+test("39.1 slotId: the same rule as the SQL CHECK submission_file_paper_side_slot", () => {
+  const sql = readFileSync(
+    new URL("../../../../meetta-v3/docs/sql/39.1-paper-sides.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(sql, /char_length\(side\) BETWEEN 1 AND 40 AND side ~ '\^\[a-z0-9\]\+\(-\[a-z0-9\]\+\)\*\$'/);
+  assert.equal(SLOT_ID_PATTERN.source, "^[a-z0-9]+(-[a-z0-9]+)*$");
+  for (const ok of ["front", "back", "side-3", "a".repeat(40)])
+    assert.equal(slotIdSchema.safeParse(ok).success, true, ok);
+  for (const bad of ["Side_3", "side_3", "Side 3", "", "a".repeat(41), "side--3", "-side", "side-"])
+    assert.equal(slotIdSchema.safeParse(bad).success, false, bad);
+});
+
+const KEY = "template-samples/0b6f5a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg";
+const paperOf = (t: TemplateTree) => t.tasks[0].steps[0].papers[0];
+
+test("39.1 tree: slot ids, guide on steps and papers, per-paper checks", () => {
+  const tree = sampleTree();
+  const paper = paperOf(tree);
+  paper.config.slots = ["front", "back", "side-3"];
+  paper.config.guide = {
+    preparation: text("Flatten it"),
+    samples: [
+      { id: "front", label: text("Front"), image: { key: KEY } },
+      { id: "back", label: text("Back") },
+      { id: "side-3", label: text("Stamp page"), image: { key: KEY.replace(".jpg", ".png") } },
+    ],
+    waitTips: [text("We check within 2 days")],
+  };
+  paper.config.preparationChecks = [{ id: "check-1", label: text("Stamp visible") }];
+  const step = tree.tasks[0].steps[0];
+  step.config.guide = { samples: [{ id: "sample-1", label: text("Example"), image: { key: KEY } }] };
+  step.config.preparationChecks = [
+    { id: "check-1-1", label: "Names match" },
+    { id: "check-2", label: text("Clear") },
+  ];
+  assert.deepEqual(templateTreeSchema.parse(tree), tree);
+
+  rejects((t) => (paperOf(t).config.slots = ["front", "Side_3"]));
+  rejects((t) => (paperOf(t).config.guide = { samples: [{ id: "x", label: text("x"), image: { key: "students/1/a.jpg" } }] }));
+  rejects((t) => (paperOf(t).config.guide = { samples: [{ id: "x", label: text("x"), image: { key: KEY.replace(".jpg", ".jpeg") } }] }));
+  rejects((t) => (t.tasks[0].steps[0].config.guide = { waitTips: Array(7).fill(text("x")) }));
+  rejects((t) => (t.tasks[0].steps[0].config.guide = { preparation: text("x".repeat(2001)) }));
+  rejects((t) => (t.tasks[0].steps[0].config.guide = { extra: 1 } as never));
+  // A slot paper's samples are exactly its slots, in order.
+  rejects((t) => (paperOf(t).config.guide = { samples: [{ id: "front", label: text("Front") }] }));
+  rejects((t) => (paperOf(t).config.guide = { samples: [{ id: "back", label: text("B") }, { id: "front", label: text("F") }] }));
+  // A free gallery: at most 8, unique ids.
+  rejects((t) => {
+    delete paperOf(t).config.slots;
+    paperOf(t).config.guide = { samples: Array.from({ length: 9 }, (_, i) => ({ id: `sample-${i + 1}`, label: text("x") })) };
+  });
+  rejects((t) => (t.tasks[0].steps[0].config.guide = { samples: [{ id: "sample-1", label: text("a") }, { id: "sample-1", label: text("b") }] }));
+  // Per-paper checks: check-<n>, unique, at most 20.
+  rejects((t) => (paperOf(t).config.preparationChecks = [{ id: "guidance-1", label: text("x") }]));
+  rejects((t) => (paperOf(t).config.preparationChecks = [{ id: "check-1", label: text("a") }, { id: "check-1", label: text("b") }]));
+  rejects((t) => (paperOf(t).config.preparationChecks = Array.from({ length: 21 }, (_, i) => ({ id: `check-${i + 1}`, label: text("x") }))));
+  // Stage check ids: at most 40 characters, unique.
+  rejects((t) => (t.tasks[0].steps[0].config.preparationChecks = [{ id: `check-${"1".repeat(40)}`, label: "x" }]));
+  rejects((t) => (t.tasks[0].steps[0].config.preparationChecks = [{ id: "check-1", label: "a" }, { id: "check-1", label: "b" }]));
+  // Stage check ids are lowercase slot-style ids (the Fix reason pattern), never Check_A.
+  for (const id of ["Check_A", "check_1", "CHECK-1", "check--1"])
+    rejects((t) => (t.tasks[0].steps[0].config.preparationChecks = [{ id, label: "x" }]));
+});
+
+test("39.1 paperFieldsSchema: slot ids and the guide fields", () => {
+  const fields = {
+    title: text("NRC"),
+    group: null,
+    requirement: "required" as const,
+    slots: ["front", "back", "side-3"],
+    minimumFiles: 3,
+    requiresFreshIssueDate: false,
+    reuseEarlierEvidence: false,
+  };
+  assert.equal(paperFieldsSchema.safeParse(fields).success, true);
+  assert.equal(paperFieldsSchema.safeParse({ ...fields, slots: ["Side_3"], minimumFiles: 1 }).success, false);
+  assert.equal(
+    paperFieldsSchema.safeParse({ ...fields, guide: null, preparationChecks: [{ id: "check-1", label: text("x") }] }).success,
+    true,
+  );
+  assert.equal(TEMPLATE_SAMPLE_KEY.test(KEY), true);
+  assert.equal(TEMPLATE_SAMPLE_KEY.test(`x${KEY}`), false);
 });

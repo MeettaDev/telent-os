@@ -230,8 +230,8 @@ export type UploadTx = DecideTx & {
   /** The staff submission (submitted_at left to now()), its files and, paper scope, its papers. */
   insertAttempt(a: {
     taskId: string; stepId: string; journeyId: string; requestId: string; staffId: number;
-    /** 36.3: `side` on a slot paper's file (front / back); absent or null elsewhere. */
-    files: { fileId: string; paperId: string | null; side?: "front" | "back" | null }[];
+    /** 36.3: `side` on a slot paper's file (39.1: any copied slot id); absent or null elsewhere. */
+    files: { fileId: string; paperId: string | null; side?: string | null }[];
   }): Promise<string>;
 };
 export type UploadStore = { transact<T>(fn: (tx: UploadTx) => Promise<T>): Promise<T> };

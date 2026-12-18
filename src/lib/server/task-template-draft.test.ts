@@ -1982,3 +1982,45 @@ test("addPaper and updatePaper take conditions in the same checked write; update
     [],
   );
 });
+
+test("39.1 saveText and updatePaper: guide saves through the draft; a foreign image key or Side_3 is INVALID; STALE still holds", async () => {
+  await startedDraft();
+  const key = "template-samples/0b6f5a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg";
+  const target = { taskKey: "passport-copy" };
+  const passportText = { title: text("Passport copy"), description: null, guidance: [text("PV or PE")] };
+  const sample = (k: string) => ({ samples: [{ id: "sample-1", label: text("Photo page"), image: { key: k } }] });
+  assert.deepEqual(await actions.saveText({ version: V, target, text: passportText, guide: sample("students/1/x.jpg") }), {
+    ok: false,
+    error: "INVALID",
+  });
+  assert.deepEqual(await actions.saveText({ version: V, target, text: passportText, guide: sample(key) }), { ok: true, version: V + 1 });
+  assert.deepEqual(draftTree()?.tasks[0].steps[0].config.guide, sample(key));
+  assert.deepEqual(await actions.saveText({ version: V, target, text: passportText, guide: null }), {
+    ok: false,
+    error: "STALE_VERSION",
+  });
+  const paper = {
+    title: text("Passport"), group: null, requirement: "required" as const, minimumFiles: 2,
+    requiresFreshIssueDate: false, reuseEarlierEvidence: false,
+  };
+  const paperTarget = { taskKey: "passport-copy", stepKey: "passport-copy:upload", code: "passport" };
+  assert.deepEqual(
+    await actions.updatePaper({ version: V + 1, target: paperTarget, paper: { ...paper, slots: ["front", "Side_3"] } }),
+    { ok: false, error: "INVALID" },
+  );
+  // Samples that don't match the slots: the re-validated tree refuses the save.
+  assert.deepEqual(
+    await actions.updatePaper({
+      version: V + 1, target: paperTarget,
+      paper: { ...paper, slots: ["front", "back"], guide: { samples: [{ id: "front", label: text("Front") }] } },
+    }),
+    { ok: false, error: "INVALID" },
+  );
+  assert.deepEqual(
+    await actions.updatePaper({
+      version: V + 1, target: paperTarget,
+      paper: { ...paper, slots: ["front", "back"], guide: { samples: [{ id: "front", label: text("Front") }, { id: "back", label: text("Back"), image: { key } }] } },
+    }),
+    { ok: true, version: V + 2 },
+  );
+});

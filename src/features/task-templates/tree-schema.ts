@@ -61,6 +61,73 @@ const slug = z
   .max(100)
   .regex(/^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+)*$/);
 const short = z.string().max(TEXT_LIMITS.title);
+
+/**
+ * 39.1 (L2): an upload side of a paper (config.slots, submission_file_paper.side). The same rule as
+ * the SQL CHECK submission_file_paper_side_slot and meetta-v3 server/evidence/rules.ts.
+ */
+export const SLOT_ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const slotIdSchema = z.string().min(1).max(40).regex(SLOT_ID_PATTERN);
+export type SlotId = z.infer<typeof slotIdSchema>;
+
+/** 39.1 (L6): a sample image the server stored; any other key is refused (never a student file). */
+export const TEMPLATE_SAMPLE_KEY =
+  /^template-samples\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+
+export const GUIDE_LIMITS = { samples: 10, gallery: 8, waitTips: 6, checks: 20 } as const;
+
+const uniqueIds = (list: readonly { id: string }[]) =>
+  new Set(list.map((item) => item.id)).size === list.length;
+
+/**
+ * 39.1 (L1): upload guidance on an upload step's or a paper's config. On a slot paper `samples`
+ * holds one entry per slot (id = the slot id, the side's name and sample); elsewhere it is a free
+ * gallery (ids sample-1, sample-2…, at most 8). Display only: the app reads it live.
+ */
+export const guideSchema = z.strictObject({
+  preparation: descriptionSchema.optional(),
+  samples: z
+    .array(
+      z.strictObject({
+        id: slotIdSchema,
+        label: titleSchema,
+        image: z
+          .strictObject({ key: z.string().regex(TEMPLATE_SAMPLE_KEY) })
+          .optional(),
+      }),
+    )
+    .max(GUIDE_LIMITS.samples)
+    .refine(uniqueIds, "duplicate sample")
+    .optional(),
+  waitTips: z
+    .array(localized(TEXT_LIMITS.guidanceLine))
+    .max(GUIDE_LIMITS.waitTips)
+    .optional(),
+});
+export type Guide = z.infer<typeof guideSchema>;
+
+/** 39.1 (L1): a paper's own What we check (rule part, copied at plan confirmation). */
+export const paperCheckSchema = z.strictObject({
+  id: z.string().max(40).regex(/^check-[1-9][0-9]{0,2}$/),
+  label: titleSchema,
+});
+export type PaperCheck = z.infer<typeof paperCheckSchema>;
+export const paperChecksSchema = z
+  .array(paperCheckSchema)
+  .max(GUIDE_LIMITS.checks)
+  .refine(uniqueIds, "duplicate check");
+
+/** A paper step's stage What we check: string labels (revision 1) or { en, mm } (39.1 editor; new ids check-<n>). */
+export const stepCheckSchema = z.strictObject({
+  // Lowercase ids only (check-1-1, check-3): what paperReasonSchema accepts as a Fix reason.
+  id: slotIdSchema,
+  label: z.union([short, titleSchema]),
+});
+export type StepCheck = z.infer<typeof stepCheckSchema>;
+export const stepChecksSchema = z
+  .array(stepCheckSchema)
+  .max(50)
+  .refine(uniqueIds, "duplicate check");
 const httpsUrl = z.url({ protocol: /^https$/ }).max(500);
 const order = z.number().int().min(0).max(10_000);
 const files = z.number().int().min(0).max(50);
@@ -135,10 +202,9 @@ const stepConfigSchema = z.strictObject({
   feePaidAt: slug.optional(),
   portalUrl: httpsUrl.optional(),
   phase: slug.optional(),
-  preparationChecks: z
-    .array(z.strictObject({ id: slug, label: short }))
-    .max(50)
-    .optional(),
+  preparationChecks: stepChecksSchema.optional(),
+  /** 39.1: the step's guide; on a paper step also the stage fallback of its papers. */
+  guide: guideSchema.optional(),
   opensAt: slug.optional(),
   opensAtStep: keySchema.optional(),
   approvalCompletesStep: keySchema.optional(),
@@ -163,14 +229,34 @@ export const paperSchema = z.strictObject({
     order,
     minimumFiles: files,
     group: slug.optional(),
-    slots: z.array(slug).max(10).optional(),
+    slots: z.array(slotIdSchema).max(10).optional(),
     requiresFreshIssueDate: z.boolean().optional(),
     reuseEarlierEvidence: z.boolean().optional(),
     /** 09.0 bank papers: required only when the latest report's owner is one of these. */
     requiredWhenAccountOwner: z.array(slug).max(10).optional(),
+    guide: guideSchema.optional(),
+    preparationChecks: paperChecksSchema.optional(),
   }),
   applicability: applicabilitySchema,
 });
+
+/**
+ * 39.1: what a paper's guide breaks, or null: a slot paper's samples are exactly its slots in
+ * order (each side's name); a paper without slots has a free gallery of at most 8.
+ */
+export function guideIssue(config: {
+  slots?: readonly string[];
+  guide?: Guide;
+}): string | null {
+  const samples = config.guide?.samples;
+  if (!samples) return null;
+  const slots = config.slots ?? [];
+  if (slots.length === 0)
+    return samples.length > GUIDE_LIMITS.gallery ? "too many samples" : null;
+  return samples.map((s) => s.id).join() === slots.join()
+    ? null
+    : "samples are not the slots";
+}
 
 export const stepSchema = z.strictObject({
   key: keySchema,
@@ -280,6 +366,8 @@ export const templateTreeSchema = z
       );
       task.steps.forEach((step, s) => {
         const path = ["tasks", t, "steps", s];
+        if (step.config.guide?.samples && step.config.guide.samples.length > GUIDE_LIMITS.gallery)
+          issue("too many samples", [...path, "config", "guide"]);
         if (stepKeys.has(step.key))
           issue("duplicate step key", [...path, "key"]);
         stepKeys.add(step.key);
@@ -290,6 +378,8 @@ export const templateTreeSchema = z
           if (codes.has(paper.code))
             issue("duplicate paper code", [...path, "papers", p, "code"]);
           codes.add(paper.code);
+          const guide = guideIssue(paper.config);
+          if (guide) issue(guide, [...path, "papers", p, "config", "guide"]);
         });
       });
     });
@@ -324,6 +414,10 @@ export const saveTextInputSchema = z.strictObject({
   /** A page node's `taskKey` + `stepKey` (omit stepKey for a Documents task with several steps). */
   target: z.strictObject({ taskKey: keySchema, stepKey: keySchema.optional() }),
   text: textInputSchema,
+  /** 39.1: the step's guide (a single item: its one step). Undefined = unchanged, null = removed. */
+  guide: guideSchema.nullable().optional(),
+  /** 39.1: the stage's What we check, on a paper step only (else INVALID). Undefined = unchanged. */
+  preparationChecks: stepChecksSchema.optional(),
 });
 
 /** NO_DRAFT: there is no draft (discarded or never started); NOT_FOUND: the target or a published revision is missing. */
@@ -518,7 +612,7 @@ export const paperFieldsSchema = z
     group: slug.nullable(),
     requirement: requirementSchema,
     slots: z
-      .array(slug)
+      .array(slotIdSchema)
       .max(10)
       .refine(
         (slots) => new Set(slots).size === slots.length,
@@ -527,6 +621,10 @@ export const paperFieldsSchema = z
     minimumFiles: files,
     requiresFreshIssueDate: z.boolean(),
     reuseEarlierEvidence: z.boolean(),
+    /** 39.1: updatePaper: undefined = unchanged, null = removed; addPaper: absent = none. Send it with slots whenever they change. */
+    guide: guideSchema.nullable().optional(),
+    /** 39.1: updatePaper: undefined = unchanged, [] = removed. */
+    preparationChecks: paperChecksSchema.optional(),
   })
   .refine((paper) => paper.minimumFiles >= Math.max(1, paper.slots.length), {
     path: ["minimumFiles"],
@@ -661,3 +759,22 @@ export function placeholdersKept(stored: Content, text: TextInput) {
     fieldKeeps(stored.guidance ?? none, text.guidance)
   );
 }
+
+// ---- 39.1 sample images (template-samples.ts): results, codes only ----
+
+/** imageHasLocation: "This photo carries location data. Take a screenshot of it and upload that." */
+export type TemplateSampleRefusal = "imageInvalid" | "imageTooLarge" | "imageHasLocation";
+/** `url` is a 300 s preview of the stored image; the dialog saves `key` into guide.samples[].image. */
+export type TemplateSampleUploadResult =
+  | { ok: true; key: string; url: string; expiresAt: string }
+  | { ok: false; error: "INVALID"; reason: TemplateSampleRefusal }
+  | { ok: false; error: "FAILED" };
+
+/** Preview links for stored sample keys (TEMPLATE_SAMPLE_KEY only; any other key: INVALID). */
+export const signTemplateSamplesInputSchema = z.strictObject({
+  keys: z.array(z.string().regex(TEMPLATE_SAMPLE_KEY)).min(1).max(20),
+});
+export type SignTemplateSamplesInput = z.infer<typeof signTemplateSamplesInputSchema>;
+export type SignTemplateSamplesResult =
+  | { ok: true; links: Record<string, { url: string; expiresAt: string }> }
+  | { ok: false; error: "INVALID" | "FAILED" };

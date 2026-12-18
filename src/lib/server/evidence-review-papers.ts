@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { paperStatus, stageStatus, type StageStatus } from "@/shared/evidence/stage-status";
 import { ownerRuleRequirement } from "@/shared/goals/targets";
 import type {
@@ -208,9 +209,44 @@ type ReadPaper = {
     title?: { en?: string | null; mm?: string | null } | null;
     group?: string | null;
     order?: number | null;
-    slots?: ("front" | "back")[] | null;
+    slots?: string[] | null;
+    guide?: unknown;
+    preparationChecks?: unknown;
   } | null;
+  /** 39.1: the published template row exists; then `liveGuide` is the only source of side names. */
+  live?: boolean;
+  liveGuide?: unknown;
 };
+
+// Stored text: Myanmar may be missing or empty (shown as English).
+const storedText = z.object({ en: z.string(), mm: z.string().nullish() });
+const shownText = (t: z.infer<typeof storedText>) => ({ en: t.en, mm: t.mm?.trim() ? t.mm : t.en });
+
+/** 39.1 (L3): a side's label from a guide's samples by slot id, or null (the UI shows Front / Back / Side N). */
+function sideLabel(guide: unknown, id: string) {
+  const samples = z
+    .object({ samples: z.array(z.object({ id: z.string(), label: storedText }).loose()) })
+    .safeParse(guide).data?.samples;
+  const label = samples?.find((s) => s.id === id)?.label;
+  return label && label.en.trim() ? shownText(label) : null;
+}
+
+/**
+ * 39.1 (L8): the copy's own What we check (string labels as English); [] when none. Throws when the list
+ * is there but can't be read (the read fails closed, as the decision and the mobile read do).
+ */
+const paperChecks = (config: unknown) =>
+  (
+    z
+      .object({
+        preparationChecks: z
+          .array(
+            z.object({ id: z.string().min(1), label: z.union([z.string().transform((en) => ({ en })), storedText]) }),
+          )
+          .nullish(),
+      })
+      .parse(config ?? {}).preparationChecks ?? []
+  ).map((c) => ({ id: c.id, label: shownText(c.label) }));
 
 /** The read's papers (not_required hidden), each with its derived status and decision target. */
 export function papersOf(
@@ -235,6 +271,11 @@ export function papersOf(
         group: row.config?.group ?? null,
         order: row.config?.order ?? null,
         slots: row.config?.slots ?? [],
+        sides: (row.config?.slots ?? []).map((id) => ({
+          id,
+          label: sideLabel(row.live ? row.liveGuide : row.config?.guide, id),
+        })),
+        checks: paperChecks(row.config),
         status: paperStatusOf(row.code, attempts),
         versions: holding.length,
         reusedFrom: null,

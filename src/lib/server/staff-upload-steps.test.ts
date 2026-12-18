@@ -224,6 +224,14 @@ test("paperUploadBlock: Legalized To do / Fix needed on an open stage; slot pape
   );
 });
 
+test("39.1 paperUploadBlock and paperFileCounts: one file per copied slot, any number of sides", () => {
+  assert.deepEqual(mod.paperFileCounts(["front", "back", "side-3"]), { min: 3, max: 3 });
+  assert.deepEqual(mod.paperFileCounts(["side-1"]), { min: 1, max: 1 });
+  assert.deepEqual(mod.paperFileCounts([]), { min: 1, max: 3 });
+  const block = mod.paperUploadBlock(paperFacts({}, { slots: ["front", "back", "side-3"] }));
+  assert.deepEqual([block?.slots, block?.minFiles, block?.maxFiles], [["front", "back", "side-3"], 3, 3]);
+});
+
 test("paperUploadBlock: the status table's hidden rows", () => {
   const hidden: [string, Record<string, unknown>, Record<string, unknown>][] = [
     ["Checking", {}, { status: "checking" }],

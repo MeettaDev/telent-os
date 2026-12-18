@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { RotateCcw, ZoomIn } from "lucide-react";
+import type { Locale } from "@/common/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { localized } from "@/features/task-templates/labels";
@@ -10,6 +11,22 @@ import { useLocale } from "@/providers/locale-provider";
 import { FilePreview } from "../review/ReviewFiles";
 
 type UploadFiles = { attempt: number; files: ReviewFile[] };
+
+/** L3: the staff's name for a side, else Front/Back for front/back, else "Side N" (N = its place). */
+export function sideTitle(
+  paper: Pick<ReviewPaper, "sides" | "slots">,
+  slot: string,
+  l: { slotFront: string; slotBack: string; slotN: string; otherFiles: string },
+  locale: Locale,
+) {
+  const named = paper.sides.find((side) => side.id === slot)?.label;
+  if (named) return localized(named, locale);
+  if (slot === "front") return l.slotFront;
+  if (slot === "back") return l.slotBack;
+  const place = paper.slots.indexOf(slot);
+  // A carried file on a side the copy no longer has: no name, never "Side 0".
+  return place < 0 ? null : l.slotN.replace("{n}", String(place + 1));
+}
 
 /** One upload's files: a slot each for Front and Back when the paper has slots, else a plain list. */
 function Upload({
@@ -27,7 +44,7 @@ function Upload({
   rotation: number;
   freshUrl: (fileId: string, current: string) => Promise<string>;
 }) {
-  const { dictionary } = useLocale();
+  const { dictionary, locale } = useLocale();
   const p = dictionary.studentWorkspace.review.passport;
   const l = dictionary.studentWorkspace.review.legalized;
   const preview = (file: ReviewFile) => (
@@ -41,7 +58,7 @@ function Upload({
   );
   const slotted = paper.slots.map((slot) => ({
     key: slot,
-    title: slot === "front" ? l.slotFront : l.slotBack,
+    title: sideTitle(paper, slot, l, locale) ?? l.otherFiles,
     files: upload.files.filter((file) => file.side === slot),
     required: true,
   }));

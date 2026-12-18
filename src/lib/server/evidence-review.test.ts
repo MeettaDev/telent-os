@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
 import {
+  fixReasonChecks,
   documentReviewSchema,
   paperDocumentReviewSchema,
 } from "@/features/students/types/review";
@@ -890,4 +891,68 @@ test("36.3: the Bank balance page header carries the 28.3 bank upload; other pap
   assert.equal(body.step?.papers[0].upload, null, "the bank page has no per-paper pill");
   legalizedFixture();
   assert.equal(paperDocumentReviewSchema.parse(await (await legalized()).json()).bankUpload, null);
+});
+
+test("39.1 read: named sides (live label, copy label when the live row is gone, null otherwise), per-paper checks, side-3 files", async () => {
+  legalizedFixture();
+  papers = [
+    // Live row exists: its labels are the only source; its own empty side stays null (UI: Front/Back).
+    {
+      ...paper("p-income", "income-certificate", "required", {
+        title: { en: "Income" }, order: 1, slots: ["front", "back", "side-3"],
+        guide: { samples: [{ id: "side-3", label: { en: "Copy label" } }] },
+        preparationChecks: [{ id: "check-1", label: { en: "Stamp visible" } }, { id: "check-2", label: "Dated" }],
+      }),
+      live: true,
+      liveGuide: { samples: [{ id: "front", label: { en: "Front page", mm: "" } }, { id: "side-3", label: { en: "Stamp page", mm: "တံဆိပ်" } }] },
+    },
+    // Live row gone: the copy's label.
+    {
+      ...paper("p-birth", "birth-certificate", "required", {
+        order: 2, slots: ["side-1"], guide: { samples: [{ id: "side-1", label: { en: "Whole page" } }] },
+      }),
+      live: false,
+      liveGuide: null,
+    },
+    paper("p-employ", "employment-letter", "optional", { order: 3 }),
+  ];
+  stageAttempts["1"] = [
+    {
+      id: "a1", attempt: 1, status: "submitted", submittedAt: "2026-12-03T05:00:00Z", acknowledgments: [],
+      carriedFrom: null, expectedSequence: 0, papers: ["income-certificate"],
+      files: [paperFile("f1", "income-certificate", "front"), paperFile("f2", "income-certificate", "side-3")],
+      reviews: [],
+    },
+  ];
+  const body = paperDocumentReviewSchema.parse(await (await legalized()).json());
+  const [income, birth, employ] = body.step!.papers;
+  assert.deepEqual(income.sides, [
+    { id: "front", label: { en: "Front page", mm: "Front page" } },
+    { id: "back", label: null },
+    { id: "side-3", label: { en: "Stamp page", mm: "တံဆိပ်" } },
+  ]);
+  assert.deepEqual(income.checks, [
+    { id: "check-1", label: { en: "Stamp visible", mm: "Stamp visible" } },
+    { id: "check-2", label: { en: "Dated", mm: "Dated" } },
+  ]);
+  assert.deepEqual(birth.sides, [{ id: "side-1", label: { en: "Whole page", mm: "Whole page" } }]);
+  assert.deepEqual([employ.sides, employ.checks, employ.slots], [[], [], []]);
+  assert.deepEqual(body.step!.attempts[0].files.map((f) => f.side), ["front", "side-3"]);
+  // The reasons to offer: the paper's own list, else the stage's.
+  assert.deepEqual(fixReasonChecks(income.checks, body.step!.checks).map((c) => c.id), ["check-1", "check-2"]);
+  assert.deepEqual(fixReasonChecks(birth.checks, body.step!.checks).map((c) => c.id), ["check-1-1", "check-1-2"]);
+});
+
+test("39.1 read: an unreadable slots value fails the read (500), never shows as no sides", async () => {
+  legalizedFixture();
+  papers = [paper("p-x", "x", "required", { slots: ["Side_3"] })];
+  assert.equal((await legalized()).status, 500);
+});
+
+test("39.1 read: a copied paper What we check that can't be read fails the read (500), never shows as none", async () => {
+  for (const preparationChecks of [[{ id: 5 }], "check-1", [{ label: "x" }]]) {
+    legalizedFixture();
+    papers = [paper("p-x", "x", "required", { preparationChecks })];
+    assert.equal((await legalized()).status, 500, JSON.stringify(preparationChecks));
+  }
 });

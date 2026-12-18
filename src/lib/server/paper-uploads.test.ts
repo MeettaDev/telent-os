@@ -38,7 +38,9 @@ test("strict zod: 4 files, no file, a repeated file, an unknown key, a bad side,
     input({ files: [] }),
     input({ files: [{ id: same, side: "front" }, { id: same, side: "back" }] }),
     input({ extra: 1 }),
-    input({ files: [{ id: randomUUID(), side: "left" }] }),
+    input({ files: [{ id: randomUUID(), side: "Side_3" }] }),
+    input({ files: [{ id: randomUUID(), side: "a".repeat(41) }] }),
+    input({ files: Array.from({ length: 11 }, (_, i) => ({ id: randomUUID(), side: `side-${i + 1}` })) }),
     input({ files: [{ id: randomUUID() }] }),
     input({ documentId: "bank-balance", stepKey: "bank-balance:upload" }),
     input({ issuedOn: "16-12-2026" }),
@@ -66,4 +68,31 @@ test("sidesIssue: a slot paper takes one front and one back; other papers 1..3 f
   assert.equal(mod.sidesIssue(slots, [{ side: "front" }, { side: null }]), true);
   assert.equal(mod.sidesIssue([], [{ side: null }, { side: null }, { side: null }]), false);
   assert.equal(mod.sidesIssue([], [{ side: "front" }]), true, "side on a non-slot paper");
+});
+
+test("39.1 sidesIssue: any slot ids, one file per copied slot (up to 10)", () => {
+  const slots = ["front", "back", "side-3"];
+  assert.equal(mod.sidesIssue(slots, [{ side: "side-3" }, { side: "front" }, { side: "back" }]), false);
+  assert.equal(mod.sidesIssue(slots, [{ side: "front" }, { side: "back" }]), true, "side-3 missing");
+  assert.equal(mod.sidesIssue(["side-1"], [{ side: "side-1" }]), false);
+  assert.equal(mod.sidesIssue(["side-1"], [{ side: null }]), true);
+  assert.equal(mod.sidesIssue(["side-1"], [{ side: "front" }]), true, "a side the copy doesn't have");
+});
+
+test("39.1 slotsOf: fails closed on an unparseable slots value (null), [] only when there are none", () => {
+  assert.deepEqual(mod.slotsOf({ slots: ["front", "back", "side-3"] }), ["front", "back", "side-3"]);
+  assert.deepEqual(mod.slotsOf({}), []);
+  assert.deepEqual(mod.slotsOf(null), []);
+  assert.deepEqual(mod.slotsOf({ slots: null }), []);
+  assert.equal(mod.slotsOf({ slots: ["Side_3"] }), null);
+  assert.equal(mod.slotsOf({ slots: "front" }), null);
+  assert.equal(mod.slotsOf("x"), null);
+});
+
+test("39.1 strict zod: up to 10 files with sides pass the shape check (the slot count is checked under the lock)", async () => {
+  let reached = false;
+  const store = { transact: async () => { reached = true; return { ok: false, error: "NOT_FOUND" } as never; } };
+  const files = Array.from({ length: 10 }, (_, i) => ({ id: randomUUID(), side: `side-${i + 1}` }));
+  await mod.uploadPaperForStudent(input({ files }), { ...deps, store });
+  assert.equal(reached, true);
 });

@@ -900,3 +900,92 @@ test("moveStage: any stage but Consultation to toIndex 1..n-1; CONSULTATION_FIRS
   ]);
   assert.equal(templateTreeSchema.safeParse(tree).success, true);
 });
+
+// ---- 39.1 upload guidance ----
+
+const KEY = "template-samples/0b6f5a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.webp";
+const plainText = { title: text("Passport copy"), description: null, guidance: [text("PV or PE")] };
+
+test("39.1 saveText: guide on the step (a single item's one step), null removes, undefined keeps; empty parts dropped", () => {
+  const tree = sampleTree();
+  const target = { taskKey: "passport-copy" };
+  const guide = { preparation: text("Open the photo page"), samples: [{ id: "sample-1", label: text("Photo page"), image: { key: KEY } }], waitTips: [] };
+  assert.deepEqual(edits.saveText(tree, { target, text: plainText, guide }), {});
+  const step = tree.tasks[0].steps[0];
+  assert.deepEqual(step.config.guide, { preparation: text("Open the photo page"), samples: guide.samples });
+  assert.equal("guide" in tree.tasks[0].config, false);
+  edits.saveText(tree, { target, text: plainText });
+  assert.deepEqual(step.config.guide?.preparation, text("Open the photo page"));
+  edits.saveText(tree, { target, text: plainText, guide: { samples: [], waitTips: [] } });
+  assert.equal("guide" in step.config, false);
+  edits.saveText(tree, { target, text: plainText, guide });
+  edits.saveText(tree, { target, text: plainText, guide: null });
+  assert.equal("guide" in step.config, false);
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+});
+
+test("39.1 saveText: stage What we check only on a paper step; a task with several steps takes no guide", () => {
+  const tree = sampleTree();
+  const checks = [{ id: "check-1-1", label: text("Names match") }, { id: "check-2", label: text("Clear") }];
+  assert.equal(edits.saveText(tree, { target: { taskKey: "passport-copy" }, text: plainText, preparationChecks: checks }), "INVALID");
+  tree.tasks[0].steps[0].config.reviewScope = "paper";
+  assert.deepEqual(edits.saveText(tree, { target: { taskKey: "passport-copy" }, text: plainText, preparationChecks: checks }), {});
+  assert.deepEqual(tree.tasks[0].steps[0].config.preparationChecks, checks);
+  // A task with several steps (no step key): its text only.
+  const multi = sampleTree();
+  multi.tasks[0].steps.push({ ...structuredClone(multi.tasks[0].steps[0]), key: "passport-copy:second" });
+  assert.equal(
+    edits.saveText(multi, { target: { taskKey: "passport-copy" }, text: plainText, guide: { preparation: text("x") } }),
+    "INVALID",
+  );
+});
+
+const paperFields = {
+  title: text("Passport"),
+  group: null,
+  requirement: "required" as const,
+  slots: ["front", "back", "side-3"],
+  minimumFiles: 3,
+  requiresFreshIssueDate: false,
+  reuseEarlierEvidence: false,
+};
+const target = { taskKey: "passport-copy", stepKey: "passport-copy:upload", code: "passport" };
+
+test("39.1 updatePaper: guide and checks saved; undefined keeps them, null / [] remove them", () => {
+  const tree = sampleTree();
+  const guide = {
+    samples: [
+      { id: "front", label: text("Front") },
+      { id: "back", label: text("Back"), image: { key: KEY } },
+      { id: "side-3", label: text("Stamp page") },
+    ],
+    waitTips: [text("Two days")],
+  };
+  const checks = [{ id: "check-1", label: text("Stamp visible") }];
+  assert.deepEqual(edits.updatePaper(tree, { target, paper: { ...paperFields, guide, preparationChecks: checks } }), {});
+  const config = tree.tasks[0].steps[0].papers[0].config;
+  assert.deepEqual(config.guide, guide);
+  assert.deepEqual(config.preparationChecks, checks);
+  assert.equal(templateTreeSchema.safeParse(tree).success, true);
+  edits.updatePaper(tree, { target, paper: paperFields });
+  assert.deepEqual(tree.tasks[0].steps[0].papers[0].config.guide, guide);
+  assert.deepEqual(tree.tasks[0].steps[0].papers[0].config.preparationChecks, checks);
+  // Slots change without the guide: the samples no longer match, so the tree is refused.
+  edits.updatePaper(tree, { target, paper: { ...paperFields, slots: ["front", "back"], minimumFiles: 2 } });
+  assert.equal(templateTreeSchema.safeParse(tree).success, false);
+  edits.updatePaper(tree, { target, paper: { ...paperFields, guide: null, preparationChecks: [] } });
+  const cleared = tree.tasks[0].steps[0].papers[0].config;
+  assert.equal("guide" in cleared || "preparationChecks" in cleared, false);
+});
+
+test("39.1 addPaper: guide and checks on a new paper", () => {
+  const tree = sampleTree();
+  const result = edits.addPaper(tree, {
+    step: { taskKey: target.taskKey, stepKey: target.stepKey },
+    paper: { ...paperFields, slots: [], minimumFiles: 1, guide: { preparation: text("x") }, preparationChecks: [{ id: "check-1", label: text("y") }] },
+  });
+  assert.equal(typeof result, "object");
+  const added = tree.tasks[0].steps[0].papers.at(-1)!;
+  assert.deepEqual(added.config.guide, { preparation: text("x") });
+  assert.deepEqual(added.config.preparationChecks, [{ id: "check-1", label: text("y") }]);
+});

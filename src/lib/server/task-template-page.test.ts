@@ -124,6 +124,8 @@ test("page: a single-step Documents task has no sub-items and carries its step's
       minimumFiles: 1,
       requiresFreshIssueDate: false,
       reuseEarlierEvidence: false,
+      guide: null,
+      preparationChecks: [],
       applies: [],
       warnings: [],
       protected: false,
@@ -807,4 +809,30 @@ test("page (35.3): stages follow the tree's list; a staff stage carries its titl
     old?.stages.map((s) => s.custom),
     Array(6).fill(null),
   );
+});
+
+test("39.1 page: guide and What we check on steps and papers; string stage labels come back as { en, mm: '' }", async () => {
+  const t = tree();
+  const key = "template-samples/0b6f5a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.png";
+  const step = t.tasks[0].steps[0];
+  step.config.reviewScope = "paper";
+  step.config.preparationChecks = [{ id: "check-1-1", label: "Names match" }, { id: "check-2", label: text("Clear") }];
+  step.config.guide = { waitTips: [text("Two days")] };
+  const paper = step.papers[0];
+  paper.config.guide = { samples: [{ id: "front", label: text("Front"), image: { key } }, { id: "back", label: text("Back") }] };
+  paper.config.preparationChecks = [{ id: "check-1", label: text("Stamp") }];
+  const page = await templates.getTemplatePage(reader([{ ...live, tree: t }]));
+  templatePageSchema.parse(page);
+  const [topik, passport] = page!.stages[1].items;
+  assert.deepEqual(passport.guide, { waitTips: [text("Two days")] });
+  assert.deepEqual(passport.preparationChecks, [
+    { id: "check-1-1", label: { en: "Names match", mm: "" } },
+    { id: "check-2", label: text("Clear") },
+  ]);
+  assert.deepEqual(passport.papers[0].guide, paper.config.guide);
+  assert.deepEqual(passport.papers[0].preparationChecks, paper.config.preparationChecks);
+  // A task with several steps: no guide of its own; an attempt-scope step: no stage list.
+  assert.equal(topik.guide, null);
+  assert.equal(topik.preparationChecks, null);
+  assert.equal(topik.subItems[0].preparationChecks, null);
 });

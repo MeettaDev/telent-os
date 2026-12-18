@@ -194,6 +194,8 @@ export async function buildStages(
         minimumFiles: paper.config.minimumFiles,
         requiresFreshIssueDate: paper.config.requiresFreshIssueDate ?? false,
         reuseEarlierEvidence: paper.config.reuseEarlierEvidence ?? false,
+        guide: paper.config.guide ?? null,
+        preparationChecks: paper.config.preparationChecks ?? [],
         applies: resolve(find, filtersOf(paper)),
         warnings: [
           ...(canAllMatch(
@@ -207,6 +209,14 @@ export async function buildStages(
         protected: isProtected(step.key, paper.code),
       })),
     protected: isProtected(step.key),
+    guide: step.config.guide ?? null,
+    preparationChecks:
+      step.config.reviewScope === "paper"
+        ? (step.config.preparationChecks ?? []).map(({ id, label }) => ({
+            id,
+            label: typeof label === "string" ? { en: label, mm: "" } : label,
+          }))
+        : null,
   });
   // Sub-items follow their item: no warnings of their own.
   const subItem = (task: TreeTask, step: TreeStep): PageNode => ({
@@ -240,6 +250,8 @@ export async function buildStages(
       warnings: referenceWarnings(find, filters),
       papers: [],
       protected: isProtected(task.key),
+      guide: null,
+      preparationChecks: null,
       subItems: top.map((step) => subItem(task, step)),
     };
   };

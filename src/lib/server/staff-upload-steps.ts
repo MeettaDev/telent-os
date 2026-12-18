@@ -236,8 +236,9 @@ export function paperRefusal(status: string, reused: boolean) {
   return null;
 }
 
-/** A slot paper takes exactly a front and a back; others 1..3 files. */
-export const paperFileCounts = (slots: readonly string[]) => (slots.length > 0 ? { min: 2, max: 2 } : { min: 1, max: 3 });
+/** 39.1: a slot paper takes exactly one file per copied slot; others 1..3 files. */
+export const paperFileCounts = (slots: readonly string[]) =>
+  slots.length > 0 ? { min: slots.length, max: slots.length } : { min: 1, max: 3 };
 
 type IssueWindow = { min: string; max: string; anchor: { kind: "embassy" | "request"; date: string } | null };
 export type PaperUploadFacts = {
@@ -250,7 +251,7 @@ export type PaperUploadFacts = {
   active: boolean;
   config: unknown;
   /** status: the shared paperStatus (Legalized) or the derived one (Visa). */
-  paper: { id: string; code: string; slots: ("front" | "back")[]; status: string; reused: boolean };
+  paper: { id: string; code: string; slots: string[]; status: string; reused: boolean };
   /** Visa `bank`: issueDateWindow with the anchor; null elsewhere. */
   issueDate: IssueWindow | null;
 };

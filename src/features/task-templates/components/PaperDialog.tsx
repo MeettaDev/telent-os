@@ -17,13 +17,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SelectDropdown } from "@/common/components/SelectDropdown";
-import { CheckboxGroup } from "@/features/universities/components/CheckboxGroup";
 import { useLocale } from "@/providers/locale-provider";
 import { addPaper, updatePaper } from "../actions";
 import { draftErrorMessage, useTemplateLabels } from "../labels";
 import { taskTemplateKeys } from "../queries";
 import type { PageNode } from "../schemas";
 import {
+  GUIDE_LIMITS,
   TEXT_LIMITS,
   paperFieldsSchema,
   type PaperFields,
@@ -35,6 +35,21 @@ import {
   toAppliesInput,
 } from "./AppliesPicker";
 import { AppliesTo } from "./AppliesTo";
+import {
+  LineList,
+  PreparationField,
+  SampleList,
+  SampleWarning,
+  Section,
+  buildChecks,
+  buildGuide,
+  fromGuide,
+  guideHasErrors,
+  guideSignature,
+  nextId,
+  defaultSideLabel,
+  type CheckDraft,
+} from "./GuideFields";
 import { TemplateText } from "./TemplateText";
 
 const REQUIREMENTS = [
@@ -44,7 +59,6 @@ const REQUIREMENTS = [
   "pending_decision",
 ] as const;
 const NEW_GROUP = "__new"; // select value only; never saved
-const SLOTS = ["front", "back"];
 
 const blank = (): PaperFields => ({
   title: { en: "", mm: "" },
@@ -184,7 +198,35 @@ function PaperForm({
     defaultValues: paper ? toForm(paper) : blank(),
   });
   const group = useWatch({ control, name: "group" });
-  const slots = useWatch({ control, name: "slots" });
+  const g = dictionary.taskTemplates.guide;
+  const [initialGuide] = useState(() => fromGuide(paper?.guide ?? null, paper?.slots ?? []));
+  const [initialChecks] = useState<CheckDraft[]>(() =>
+    (paper?.preparationChecks ?? []).map((c) => ({ id: c.id, en: c.label.en, mm: c.label.mm })),
+  );
+  const [guide, setGuide] = useState(initialGuide);
+  const [checks, setChecks] = useState(initialChecks);
+  const [showErrors, setShowErrors] = useState(false);
+  const [confirmSides, setConfirmSides] = useState(false);
+  // Adding the first side drops the sample gallery (samples must match slots); the confirm is a step in this dialog.
+  const addFirstSide = () => {
+    const id = nextId("side-", [...(paper?.slots ?? []), "side-0"]);
+    setGuide((d) => ({ ...d, gallery: [], sides: [{ id, label: defaultSideLabel(id, 0) }] }));
+    setConfirmSides(false);
+  };
+  const guideDirty =
+    guideSignature(guide, checks) !== guideSignature(initialGuide, initialChecks);
+  const uploading = [...guide.sides, ...guide.gallery].some((s) => s.busy);
+  const slotted = guide.sides.length > 0;
+  // Sides are the slots: keep the form's slots (and the minimum files floor) in step with them.
+  const sideIds = guide.sides.map((s) => s.id).join("|");
+  useEffect(() => {
+    const ids = sideIds === "" ? [] : sideIds.split("|");
+    if (ids.join("|") === getValues("slots").join("|")) return;
+    setValue("slots", ids, { shouldDirty: true });
+    const floor = Math.max(1, ids.length);
+    if (!(getValues("minimumFiles") >= floor))
+      setValue("minimumFiles", floor, { shouldDirty: true, shouldValidate: true });
+  }, [sideIds, getValues, setValue]);
   const knownGroups = [
     ...new Set([
       ...Object.keys(dictionary.taskTemplates.labels.group),
@@ -193,13 +235,12 @@ function PaperForm({
   ];
   const selected =
     group === null ? "" : knownGroups.includes(group) ? group : NEW_GROUP;
-  const minimum = Math.max(1, slots.length);
-  const slotOptions = [...new Set([...SLOTS, ...(paper?.slots ?? [])])].map(
-    (code) => ({ code, label: label.slot(code) }),
-  );
+  const minimum = Math.max(1, guide.sides.length);
 
   async function onSubmit(values: PaperFields) {
     if (pendingRef.current) return;
+    setShowErrors(true);
+    if (guideHasErrors(guide, checks)) return;
     pendingRef.current = true;
     setIsPending(true);
     setFormError("");
@@ -208,6 +249,14 @@ function PaperForm({
       if (v === null) {
         setFormError(draftErrorMessage("FAILED", dictionary));
       } else {
+        // Guide and slots go together whenever the slots change (samples must match them).
+        const slotsChanged = values.slots.join("|") !== (paper?.slots ?? []).join("|");
+        const checksDirty = JSON.stringify(checks) !== JSON.stringify(initialChecks);
+        const fields: PaperFields = {
+          ...values,
+          ...((!paper || guideDirty || slotsChanged) && { guide: buildGuide(guide) }),
+          ...((paper ? checksDirty : checks.length > 0) && { preparationChecks: buildChecks(checks) }),
+        };
         // Fields and conditions go in one atomic, version-checked write.
         const result = paper
           ? await updatePaper({
@@ -217,13 +266,13 @@ function PaperForm({
                 stepKey: node.stepKey ?? "",
                 code: paper.code,
               },
-              paper: values,
+              paper: fields,
               ...(appliesDirty && { applies }),
             })
           : await addPaper({
               version: v,
               step: { taskKey: node.taskKey, stepKey: node.stepKey ?? "" },
-              paper: values,
+              paper: fields,
               applies,
             });
         if (result.ok) {
@@ -406,25 +455,6 @@ function PaperForm({
               </p>
             </div>
           )}
-          <CheckboxGroup
-            legend={t.slots}
-            help={t.slotsHint}
-            options={slotOptions}
-            value={slots}
-            onChange={(next) => {
-              // Keep the options' order, and lift the minimum to what the slots need.
-              const ordered = slotOptions
-                .map((o) => o.code)
-                .filter((code) => next.includes(code));
-              setValue("slots", ordered, { shouldDirty: true });
-              const floor = Math.max(1, ordered.length);
-              if (!(getValues("minimumFiles") >= floor))
-                setValue("minimumFiles", floor, {
-                  shouldDirty: true,
-                  shouldValidate: true,
-                });
-            }}
-          />
           <div className="max-w-48 space-y-1.5">
             <label
               htmlFor={`${prefix}min`}
@@ -470,6 +500,83 @@ function PaperForm({
               ),
             )}
           </div>
+          <Section
+            title={slotted ? g.sidesTitle : g.galleryTitle}
+            hint={slotted ? g.sidesHint : `${g.galleryHint} ${g.sidesHint}`}
+          >
+            <SampleWarning />
+            <SampleList
+              sides={slotted}
+              samples={slotted ? guide.sides : guide.gallery}
+              setSamples={(update) =>
+                setGuide((d) => {
+                  const key = d.sides.length > 0 ? "sides" : "gallery";
+                  return { ...d, [key]: typeof update === "function" ? update(d[key]) : update };
+                })
+              }
+              usedIds={slotted ? (paper?.slots ?? []) : (paper?.guide?.samples ?? []).map((x) => x.id)}
+              showErrors={showErrors}
+            />
+            {!slotted && (
+              confirmSides ? (
+                <Alert role="alert">
+                  <AlertDescription className="flex flex-wrap items-center gap-3">
+                    {g.addSideWarning}
+                    <Button type="button" variant="outline" size="sm" onClick={addFirstSide}>
+                      {g.addSideConfirm}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmSides(false)}>
+                      {g.cancel}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    guide.gallery.length > 0 ? setConfirmSides(true) : addFirstSide()
+                  }
+                >
+                  {g.addSide}
+                </Button>
+              )
+            )}
+          </Section>
+          <PreparationField
+            value={guide.preparation}
+            onChange={(preparation) => setGuide((d) => ({ ...d, preparation }))}
+            showErrors={showErrors}
+          />
+          <LineList
+            title={g.checksTitle}
+            hint={g.checksHint}
+            items={checks}
+            onChange={setChecks}
+            max={TEXT_LIMITS.title}
+            limit={GUIDE_LIMITS.checks}
+            itemLabel={g.checkN}
+            addLabel={g.addCheck}
+            makeNew={() => ({
+              id: nextId("check-", [...initialChecks, ...checks].map((c) => c.id)),
+              en: "",
+              mm: "",
+            })}
+            showErrors={showErrors}
+          />
+          <LineList
+            title={g.waitTitle}
+            hint={g.waitHint}
+            items={guide.waitTips}
+            onChange={(waitTips) => setGuide((d) => ({ ...d, waitTips }))}
+            max={TEXT_LIMITS.guidanceLine}
+            limit={GUIDE_LIMITS.waitTips}
+            itemLabel={g.waitN}
+            addLabel={g.addTip}
+            makeNew={() => ({ en: "", mm: "" })}
+            showErrors={showErrors}
+          />
           <section className="space-y-2 border-t pt-4">
             <h3 className="text-base font-semibold">{t.whereTitle}</h3>
             <p className="text-xs text-muted-foreground">{t.whereHint}</p>
@@ -528,7 +635,8 @@ function PaperForm({
           disabled={
             isPending ||
             stale ||
-            !(isDirty || appliesDirty) ||
+            uploading ||
+            !(isDirty || appliesDirty || guideDirty) ||
             hasEmptyCondition(applies)
           }
         >

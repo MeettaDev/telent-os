@@ -2,7 +2,7 @@
 // over a fake transaction. The real SQL is proved in evidence-review-papers.db.test.ts.
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
-import { paperDecisionIssue } from "@/features/students/types/review";
+import { checkIdSchema, paperDecisionIssue } from "@/features/students/types/review";
 import { testEnv } from "./auth-test-utils";
 import type { Checklist } from "./checklist-status";
 import type {
@@ -279,6 +279,37 @@ test("paper input: bad shapes are INVALID; a reason the stage doesn't have is IN
     code: "INVALID",
   });
   assert.deepEqual(writes, []);
+});
+
+test("39.1 (L8): a paper with its own What we check takes only those reasons; one without keeps the stage's", async () => {
+  paperStep.papers[0] = {
+    ...paperStep.papers[0],
+    config: { preparationChecks: [{ id: "check-1", label: { en: "Stamp", mm: "" } }] },
+  };
+  // The stage's reason is refused on this paper; its own is accepted.
+  assert.deepEqual(await decide(fixInput({ reasons: ["check-1-2"] })), { ok: false, code: "INVALID" });
+  assert.deepEqual(await decide(fixInput({ reasons: ["check-1", "other"] })), { ok: true, reviewId: "review-new", sequence: 1 });
+  assert.deepEqual(writes[0].review.reasons, ["check-1", "other"]);
+  // An empty list counts as none: the stage's list applies.
+  paperStep.papers[0] = { ...paperStep.papers[0], config: { preparationChecks: [] } };
+  assert.deepEqual(await decide(fixInput({ reasons: ["check-1"] })), { ok: false, code: "INVALID" });
+  assert.deepEqual((await decide(fixInput())).ok, true);
+});
+
+test("39.1 (L8, fail closed): a paper whose copied What we check can't be read refuses every decision (INVALID), never the stage's list", async () => {
+  for (const preparationChecks of [[{ id: 5 }], "check-1", [{ label: "x" }]]) {
+    paperStep.papers[0] = { ...paperStep.papers[0], config: { preparationChecks } };
+    assert.deepEqual(await decide(fixInput()), { ok: false, code: "INVALID" }, JSON.stringify(preparationChecks));
+    assert.deepEqual(await decide(input()), { ok: false, code: "INVALID" });
+  }
+  assert.deepEqual(writes, []);
+});
+
+test("39.1 checkIdSchema: check-<n> for n 1..999, as paperCheckSchema", () => {
+  for (const ok of ["check-1", "check-99", "check-999", "guidance-1", "guidance-20"])
+    assert.equal(checkIdSchema.safeParse(ok).success, true, ok);
+  for (const bad of ["check-0", "check-1000", "check-01", "check-1-1"])
+    assert.equal(checkIdSchema.safeParse(bad).success, false, bad);
 });
 
 test("PAPER_SCOPE_MISMATCH: paperId on an attempt-scope step, or none on a paper step", async () => {

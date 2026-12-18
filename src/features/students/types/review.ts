@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slotIdSchema } from "@/features/task-templates/tree-schema";
 import { uploadSchema as longTermUploadSchema } from "./long-term-goals";
 
 // Document review (07.2 attempt scope; 08.3 adds paper scope): the page's read model and the
@@ -25,10 +26,11 @@ export const paperStatuses = [
   "approved",
   "changes_requested",
 ] as const;
-export const sides = ["front", "back"] as const;
+/** 39.1: a paper's upload side is any slot id of its copied config.slots (front, back, side-3…). */
+export { slotIdSchema };
 
-/** "guidance-1" … "guidance-n": the position of a line in the copied step's content.guidance. */
-export const checkIdSchema = z.string().regex(/^guidance-[1-9]\d?$/);
+/** "guidance-1" … "guidance-n": the position of a line in the copied step's content.guidance; 39.1 also check-<n>. */
+export const checkIdSchema = z.string().regex(/^(guidance-[1-9]\d?|check-[1-9]\d{0,2})$/);
 export const checkValueSchema = z.enum(["ok", "fix"]);
 export const reasonIdSchema = z.union([checkIdSchema, z.literal("other")]);
 export const checkIdOf = (index: number) => `guidance-${index + 1}`;
@@ -44,9 +46,9 @@ export const reviewFileSchema = z.object({
   /** A 5-minute signed GET; null when the object is missing ("File unavailable"). */
   url: z.string().nullable(),
   expiresAt: z.string().nullable(),
-  /** Paper scope: the paper this file belongs to and its NRC side; null on attempt scope. */
+  /** Paper scope: the paper this file belongs to and its side (a slot id, named by the paper's `sides`); null on attempt scope. */
   paperCode: z.string().nullable(),
-  side: z.enum(sides).nullable(),
+  side: slotIdSchema.nullable(),
 });
 
 export const reviewDecisionSchema = z.object({
@@ -226,8 +228,8 @@ export const paperUploadSchema = z.object({
   /** Sent back as uploadPaperForStudent's expectedStepId and createStaffUpload's stepId. */
   stepId: z.string(),
   paperId: z.string(),
-  /** [] or ["front", "back"]: a slot paper takes exactly one file per side. */
-  slots: z.array(z.enum(sides)),
+  /** [] or the copied slot ids: a slot paper takes exactly one file per side (minFiles = maxFiles = the count). */
+  slots: z.array(slotIdSchema),
   minFiles: z.number().int(),
   maxFiles: z.number().int(),
   formats: z.array(z.enum(["image", "pdf"])),
@@ -244,7 +246,15 @@ export const reviewPaperSchema = z.object({
   requirement: z.enum(["required", "optional"]),
   group: z.string().nullable(),
   order: z.number().nullable(),
-  slots: z.array(z.enum(sides)),
+  /** The copied slot ids, in order ([] = no sides). */
+  slots: z.array(slotIdSchema),
+  /**
+   * 39.1 (L3): one per slot, in slot order. `label`: the live template's sample label for that id
+   * (the copy's when the live paper row is gone); null → Front / Back for front/back, else "Side N".
+   */
+  sides: z.array(z.object({ id: slotIdSchema, label: textSchema.nullable() })).default([]),
+  /** 39.1 (L8): the paper's own What we check (its copy); [] = none, the stage's `checks` apply. */
+  checks: z.array(z.object({ id: z.string(), label: textSchema })).default([]),
   status: z.enum(paperStatuses),
   /** How many attempts hold this paper (v{n}). */
   versions: z.number().int(),
@@ -428,6 +438,24 @@ type IssueInput = Pick<
   ParsedReviewInput,
   "decision" | "checks" | "reasons" | "feedback"
 >;
+
+/**
+ * 39.1 (L8): the Ask to fix reasons of a paper (plus "other"): its own What we check when it has
+ * any, else the stage's. The admin offer and the server (paperDecisionIssue) use this one rule.
+ */
+export const fixReasonChecks = <T>(paperChecks: T[], stageChecks: T[]): T[] =>
+  paperChecks.length > 0 ? paperChecks : stageChecks;
+
+/**
+ * A copied paper config's own What we check ids: [] when it has none; null when `preparationChecks`
+ * is there but can't be read (fail closed: a decision on that paper is INVALID, never the stage's list).
+ */
+export function paperCheckIds(config: unknown): string[] | null {
+  const parsed = z
+    .object({ preparationChecks: z.array(z.object({ id: z.string().min(1) }).loose()).nullish() })
+    .safeParse(config ?? {});
+  return parsed.success ? (parsed.data.preparationChecks ?? []).map((c) => c.id) : null;
+}
 
 /** The `fix` check ids, in check order, plus `other` when chosen: the stored reasons. */
 export function reasonsOf(

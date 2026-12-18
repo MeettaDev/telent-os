@@ -7,6 +7,10 @@ import {
 } from "@/lib/server/task-template-draft";
 import { dbCatalog } from "@/lib/server/task-template-applies";
 import {
+  createTemplateSampleActions,
+  r2SampleStore,
+} from "@/lib/server/template-samples";
+import {
   createPublishActions,
   dbPublishStore,
 } from "@/lib/server/task-template-publish";
@@ -35,6 +39,9 @@ import type {
   SetPaperAppliesInput,
   PublishDraftInput,
   PublishResult,
+  SignTemplateSamplesInput,
+  SignTemplateSamplesResult,
+  TemplateSampleUploadResult,
   StartDraftInput,
   StartDraftResult,
 } from "./tree-schema";
@@ -43,6 +50,12 @@ const draft = createTemplateDraftActions({
   requireStaff,
   writer: dbDraftWriter,
   catalog: dbCatalog,
+  log: (line) => console.info(line),
+});
+
+const samples = createTemplateSampleActions({
+  requireStaff,
+  store: r2SampleStore,
   log: (line) => console.info(line),
 });
 
@@ -182,4 +195,20 @@ export async function deleteStage(
 /** Puts a stage at `toIndex` in the list. CONSULTATION_FIRST for Consultation or index 0. */
 export async function moveStage(input: MoveStageInput): Promise<DraftResult> {
   return draft.moveStage(input);
+}
+
+// ---- 39.1: guide sample images (private bucket). Any staff member. ----
+
+/** FormData "file": JPEG, PNG or WebP up to 5 MB; returns the key for guide.samples[].image and a 300 s preview link. */
+export async function uploadTemplateSample(
+  formData: FormData,
+): Promise<TemplateSampleUploadResult> {
+  return samples.uploadTemplateSample(formData);
+}
+
+/** 300 s preview links for stored sample keys (template-samples/ keys only). */
+export async function signTemplateSamples(
+  input: SignTemplateSamplesInput,
+): Promise<SignTemplateSamplesResult> {
+  return samples.signTemplateSamples(input);
 }

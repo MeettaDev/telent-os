@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { NotifyConfirmDialog } from "@/features/notifications/components";
 import { useConfirmNotifyCopy } from "@/features/notifications/useConfirmNotifyCopy";
 import { localized } from "@/features/task-templates/labels";
-import type { ReviewAttempt, ReviewPaper, PaperStep } from "@/features/students/types/review";
+import { fixReasonChecks, type ReviewAttempt, type ReviewPaper, type PaperStep } from "@/features/students/types/review";
 import { useLocale } from "@/providers/locale-provider";
 import { ReviewFixDialog } from "../ReviewFixDialog";
 import { IssueDateDialog } from "../review/IssueDateDialog";
@@ -50,6 +50,8 @@ export function PaperDecisionPanel({
   const reuse = t.reuse;
   const sources = t.reuseSource;
   const name = localized(paper.title, locale);
+  // L8: the paper's own list when it has one, else the stage's.
+  const checks = fixReasonChecks(paper.checks, step.checks);
   const [staffNote, setStaffNote] = useState("");
   const [dialog, setDialog] = useState<"fix" | "newCopy" | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -144,15 +146,15 @@ export function PaperDecisionPanel({
   );
   return (
     <div className="min-w-0 space-y-5">
-      {step.checks.length > 0 && (
+      {checks.length > 0 && (
       <Card>
         <CardHeader>
-          <CardTitle>{p.checksTitle}</CardTitle>
+          <CardTitle>{paper.checks.length > 0 ? p.paperChecksTitle : p.checksTitle}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-xs text-muted-foreground">{p.checksHint}</p>
           <ul className="list-disc space-y-2 ps-5 text-sm leading-5">
-            {step.checks.map((check) => (
+            {checks.map((check) => (
               <li key={check.id} className="wrap-anywhere">
                 {localized(check.label, locale)}
               </li>
@@ -310,7 +312,7 @@ export function PaperDecisionPanel({
             mode={dialog}
             scope="paper"
             docName={(language) => localized(paper.title, language)}
-            checks={step.checks}
+            checks={checks}
             selected={picked}
             onSelectedChange={setPicked}
             other={other}

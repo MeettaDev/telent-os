@@ -375,7 +375,21 @@ export function NodeDialog({
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
                             {paper.slots.length ? (
-                              paper.slots.map(label.slot).join(" · ")
+                              paper.slots
+                                .map((id, i) => {
+                                  const named = paper.guide?.samples?.find(
+                                    (s) => s.id === id,
+                                  );
+                                  return named
+                                    ? label.text(named.label)
+                                    : id === "front" || id === "back"
+                                      ? label.slot(id)
+                                      : dictionary.taskTemplates.guide.sideN.replace(
+                                          "{n}",
+                                          String(i + 1),
+                                        );
+                                })
+                                .join(" · ")
                             ) : (
                               <span className="text-muted-foreground">—</span>
                             )}

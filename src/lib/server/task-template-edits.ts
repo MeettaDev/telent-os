@@ -11,6 +11,7 @@ import {
   type Content,
   type DeletePaperInput,
   type DraftError,
+  type Guide,
   type MoveNodeInput,
   type MoveToStageInput,
   type AddStageInput,
@@ -441,19 +442,39 @@ export function moveToStage(
   return { id: moved.key };
 }
 
-/** Stored like revision 1's papers: optional fields only when set. */
+/** 39.1: a guide without its empty parts; null when nothing is left. */
+function cleanGuide(guide: Guide | null | undefined): Guide | null {
+  if (!guide) return null;
+  const clean: Guide = {
+    ...(guide.preparation && { preparation: guide.preparation }),
+    ...(guide.samples?.length && { samples: guide.samples }),
+    ...(guide.waitTips?.length && { waitTips: guide.waitTips }),
+  };
+  return Object.keys(clean).length > 0 ? clean : null;
+}
+
+/** Stored like revision 1's papers: optional fields only when set. 39.1: guide and checks left out of `fields` keep `previous`'s. */
 const paperConfig = (
   fields: PaperFields,
   order: number,
-): TreePaper["config"] => ({
-  title: fields.title,
-  order,
-  minimumFiles: fields.minimumFiles,
-  ...(fields.group !== null && { group: fields.group }),
-  ...(fields.slots.length > 0 && { slots: fields.slots }),
-  ...(fields.requiresFreshIssueDate && { requiresFreshIssueDate: true }),
-  ...(fields.reuseEarlierEvidence && { reuseEarlierEvidence: true }),
-});
+  previous?: TreePaper["config"],
+): TreePaper["config"] => {
+  const guide = cleanGuide(
+    fields.guide === undefined ? previous?.guide : fields.guide,
+  );
+  const checks = fields.preparationChecks ?? previous?.preparationChecks ?? [];
+  return {
+    title: fields.title,
+    order,
+    minimumFiles: fields.minimumFiles,
+    ...(fields.group !== null && { group: fields.group }),
+    ...(fields.slots.length > 0 && { slots: fields.slots }),
+    ...(fields.requiresFreshIssueDate && { requiresFreshIssueDate: true }),
+    ...(fields.reuseEarlierEvidence && { reuseEarlierEvidence: true }),
+    ...(guide && { guide }),
+    ...(checks.length > 0 && { preparationChecks: checks }),
+  };
+};
 
 export function addPaper(
   tree: TemplateTree,
@@ -505,7 +526,11 @@ export function updatePaper(
   const found = findPaper(tree, target);
   if (typeof found === "string") return found;
   found.paper.requirement = fields.requirement;
-  found.paper.config = paperConfig(fields, found.paper.config.order);
+  found.paper.config = paperConfig(
+    fields,
+    found.paper.config.order,
+    found.paper.config,
+  );
   if (applies) found.paper.applicability = normalizeApplies(applies);
   return {};
 }
@@ -540,10 +565,18 @@ export function movePaper(
   return moved ? {} : "INVALID";
 }
 
-/** A single item writes the task's and the step's text together, keeping both their placeholders. */
+/**
+ * A single item writes the task's and the step's text together, keeping both their placeholders.
+ * 39.1: `guide` (null removes) goes on the step; `preparationChecks` only on a paper step.
+ */
 export function saveText(
   tree: TemplateTree,
-  { target, text }: Pick<SaveTextInput, "target" | "text">,
+  {
+    target,
+    text,
+    guide,
+    preparationChecks,
+  }: Pick<SaveTextInput, "target" | "text" | "guide" | "preparationChecks">,
 ) {
   const task = tree.tasks.find((row) => row.key === target.taskKey);
   const step =
@@ -554,6 +587,19 @@ export function saveText(
   const targets = isSingleItem(task) ? [task, task.steps[0]] : [step ?? task];
   if (!targets.every((node) => placeholdersKept(node.content, text)))
     return "INVALID";
+  // The step that holds the guide: a single item's one step, else the target step (none on a task).
+  const holder = isSingleItem(task) ? task.steps[0] : step;
+  if (guide !== undefined || preparationChecks !== undefined) {
+    if (!holder) return "INVALID";
+    if (preparationChecks && holder.config.reviewScope !== "paper")
+      return "INVALID";
+    if (guide !== undefined) {
+      const clean = cleanGuide(guide);
+      if (clean) holder.config.guide = clean;
+      else delete holder.config.guide;
+    }
+    if (preparationChecks) holder.config.preparationChecks = preparationChecks;
+  }
   const content = toContent(text);
   for (const node of targets) node.content = content;
   return {};

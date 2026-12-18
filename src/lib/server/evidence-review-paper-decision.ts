@@ -1,6 +1,8 @@
 import "server-only";
 import { isLegalizedStage } from "@/shared/evidence/stage-status";
 import {
+  fixReasonChecks,
+  paperCheckIds,
   paperDecisionIssue,
   type DecideCode,
   type DecideResult,
@@ -81,7 +83,11 @@ export function paperDecision({
     return made && current ? alreadyDecided(made) : fail("STALE_ATTEMPT");
   }
   if (!current) return fail("STALE_ATTEMPT");
-  const issue = paperDecisionIssue(input, attempt.reasonIds);
+  // 39.1 (L8): the paper's own What we check (its task_papers row, read under the lock), else the stage's;
+  // an unreadable list fails closed.
+  const paperChecks = paperCheckIds(paper.config);
+  if (!paperChecks) return fail("INVALID");
+  const issue = paperDecisionIssue(input, fixReasonChecks(paperChecks, attempt.reasonIds));
   if (issue) return fail(issue);
 
   if (input.intent === "decide" && attempt.status !== "submitted")

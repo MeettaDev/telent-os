@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { reviewDocuments } from "@/features/students/review-documents";
-import { sides } from "@/features/students/types/review";
+import { slotIdSchema } from "@/features/students/types/review";
 import type { ChatEvent } from "@/features/inbox/lib/chat-events";
 import { postChatEvent } from "./chat-events";
 import { settleStep, type DecideSink } from "./evidence-review-actions";
@@ -32,10 +32,12 @@ const schema = z.strictObject({
   paperId: uuid,
   expectedStepId: uuid,
   files: z
-    .array(z.strictObject({ id: uuid, side: z.enum(sides).nullable() }))
+    .array(z.strictObject({ id: uuid, side: slotIdSchema.nullable() }))
     .min(1)
-    .max(3)
-    .refine((fs) => new Set(fs.map((f) => f.id)).size === fs.length),
+    .max(10)
+    .refine((fs) => new Set(fs.map((f) => f.id)).size === fs.length)
+    // Without sides at most 3; a slot paper's count is its copied slots (sidesIssue, under the lock).
+    .refine((fs) => fs.some((f) => f.side !== null) || fs.length <= 3),
   issuedOn: z.iso.date().nullish().transform((v) => v ?? null),
   requestId: uuid,
 });
@@ -76,7 +78,7 @@ type Deps = {
 type Done = UploadPaperForStudentResult & { written?: { journeyId: string; stepId: string } };
 const fail = (error: PaperUploadError): Done => ({ ok: false, error });
 
-/** A slot paper takes exactly one front and one back; any other paper 1..3 files with no side. */
+/** A slot paper takes exactly one file per copied slot; any other paper 1..3 files with no side. */
 export function sidesIssue(slots: readonly string[], files: readonly { side: string | null }[]): boolean {
   const { min, max } = paperFileCounts(slots);
   if (files.length < min || files.length > max) return true;
@@ -111,8 +113,11 @@ export async function uploadPaperForStudent(raw: unknown, deps: Deps): Promise<U
   return result;
 }
 
-const slotsOf = (config: unknown) =>
-  z.object({ slots: z.array(z.enum(sides)).nullish() }).safeParse(config ?? {}).data?.slots ?? [];
+/** 39.1 (L2b): the copied slot ids; [] when there are none; null when `slots` can't be read (fail closed). */
+export function slotsOf(config: unknown): string[] | null {
+  const parsed = z.object({ slots: z.array(slotIdSchema).max(10).nullish() }).safeParse(config ?? {});
+  return parsed.success ? (parsed.data.slots ?? []) : null;
+}
 
 async function upload(tx: PaperUploadTx, input: Input, taskKey: string, staffId: number, sink: DecideSink): Promise<Done> {
   const journey = await tx.lockJourney(input.studentId);
@@ -153,7 +158,8 @@ async function upload(tx: PaperUploadTx, input: Input, taskKey: string, staffId:
   if (files.length !== input.files.length) return fail("FILE_NOT_OWNED");
   const rules = evidenceStepRules(target.config);
   if (files.some((f) => !rules.mimeTypes.includes(f.mimeType) || f.sizeBytes > rules.maxFileBytes)) return fail("INVALID");
-  if (sidesIssue(slotsOf(paper.config), input.files)) return fail("INVALID");
+  const slots = slotsOf(paper.config);
+  if (!slots || sidesIssue(slots, input.files)) return fail("INVALID");
 
   // The Visa bank's date: the same checks as staff Approve.
   const bank = visa && paper.code === "bank";

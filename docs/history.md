@@ -2,6 +2,14 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — 39.1 Upload guidance: template guidance editors, sample images, named sides (admin)
+
+- Task templates: a paper's dialog edits named sides (any number, EN/MM, image tile each), a sample gallery for no-slot papers, preparation, What we check (per paper) and While you wait; an upload item's Edit text adds a sample gallery, preparation and While you wait; a paper step adds the stage's What we check. Shared editors in `GuideFields.tsx`. `tree-schema.ts`: `slotId`, `guide`, per-paper checks, sample key pattern, lowercase check ids.
+- `template-samples.ts` (new): staff-only sample upload to the private bucket (JPEG/PNG/WebP by bytes, 5 MB, location metadata refused incl. PNG `eXIf` and raw profiles; server-made keys) and preview signing; Server Action body limit 6 MB.
+- Slot ids replace front/back in staff uploads (one file per copied slot), re-confirm carry-over and the legalized review (side names live then copy, Front/Back, Side N; per-paper Fix reasons enforced inside the journey lock; history labels paper list first).
+- Reviews: security 0 blocking (4 non-blocking fixed); edge-cases 1 blocking (history reason labels) fixed and re-verified, 6 non-blocking fixed; ui 1 styling fix. Checks: clean-copy typecheck, lint and build pass; tests 2654, 2404 pass, 1 expected clean-copy fail (reads the SQL file from the sibling meetta-v3 folder; passes in the checkout).
+- Left in master draft 323 by testing (cleared before UAT): Passport copy test sample, preparation and tip; Originals stage check-1-1 label and a tip. Real R2 upload proven at UAT. Next: 39.2.
+
 ## 2026-12-18 — Area 36 UAT fix: "Save answers" in Fill in onboarding did nothing (admin, small fix)
 
 - Found in the area 36 UAT (pass 3): the dialog checked the form with an empty requestId, so the schema's uuid rule always failed and Save showed nothing and sent nothing. Save now runs `checkBeforeSave` (a placeholder uuid for the check; the attempt's real requestId replaces it in the body). Unit tests cover a valid and an invalid form (the earlier tests only covered validateForm, which already used a uuid).

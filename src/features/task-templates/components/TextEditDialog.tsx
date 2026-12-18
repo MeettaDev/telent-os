@@ -31,7 +31,25 @@ import { saveText } from "../actions";
 import { draftErrorMessage } from "../labels";
 import { taskTemplateKeys } from "../queries";
 import type { PageNode } from "../schemas";
-import { TEXT_LIMITS, textInputSchema, type TextInput } from "../tree-schema";
+import {
+  GUIDE_LIMITS,
+  TEXT_LIMITS, textInputSchema,
+  type TextInput,
+} from "../tree-schema";
+import {
+  LineList,
+  PreparationField,
+  SampleList,
+  SampleWarning,
+  Section as GuideSection,
+  buildChecks,
+  buildGuide,
+  fromGuide,
+  guideHasErrors,
+  guideSignature,
+  nextId,
+  type CheckDraft,
+} from "./GuideFields";
 import { TemplateText } from "./TemplateText";
 
 type Pair = { en: string; mm: string };
@@ -145,10 +163,26 @@ function TextForm({
     defaultValues: toForm(node),
   });
   const guidance = useFieldArray({ control, name: "guidance" });
+  const g = dictionary.taskTemplates.guide;
+  // An upload item takes a guide; a paper step (it has a stage list) also the stage's What we check.
+  const hasGuide = node.kind === "upload" && node.stepKey !== null;
+  const isPaperStep = hasGuide && node.preparationChecks !== null;
+  const [initialGuide] = useState(() => fromGuide(node.guide));
+  const [initialChecks] = useState<CheckDraft[]>(() =>
+    (node.preparationChecks ?? []).map((c) => ({ id: c.id, en: c.label.en, mm: c.label.mm })),
+  );
+  const [guide, setGuide] = useState(initialGuide);
+  const [checks, setChecks] = useState(initialChecks);
+  const [showErrors, setShowErrors] = useState(false);
+  const guideDirty =
+    hasGuide && guideSignature(guide, checks) !== guideSignature(initialGuide, initialChecks);
+  const uploading = guide.gallery.some((x) => x.busy);
   const hasDescription = useWatch({ control, name: "description" }) != null;
 
   async function onSubmit(values: TextInput) {
     if (pendingRef.current) return;
+    setShowErrors(true);
+    if (hasGuide && guideHasErrors(guide, checks)) return;
     pendingRef.current = true;
     setIsPending(true);
     setFormError("");
@@ -159,6 +193,10 @@ function TextForm({
           ? { taskKey: node.taskKey, stepKey: node.stepKey }
           : { taskKey: node.taskKey },
         text: values,
+        ...(guideDirty && {
+          guide: buildGuide(guide),
+          ...(isPaperStep && { preparationChecks: buildChecks(checks) }),
+        }),
       });
       if (result.ok) {
         pendingRef.current = false;
@@ -318,6 +356,62 @@ function TextForm({
               {t.addPoint}
             </Button>
           </Section>
+          {hasGuide && (
+            <>
+              {!isPaperStep && (
+                <GuideSection title={g.galleryTitle} hint={g.galleryHint}>
+                  <SampleWarning />
+                  <SampleList
+                    sides={false}
+                    samples={guide.gallery}
+                    setSamples={(update) =>
+                      setGuide((d) => ({
+                        ...d,
+                        gallery: typeof update === "function" ? update(d.gallery) : update,
+                      }))
+                    }
+                    usedIds={(node.guide?.samples ?? []).map((x) => x.id)}
+                    showErrors={showErrors}
+                  />
+                </GuideSection>
+              )}
+              <PreparationField
+                value={guide.preparation}
+                onChange={(preparation) => setGuide((d) => ({ ...d, preparation }))}
+                showErrors={showErrors}
+              />
+              {isPaperStep && (
+                <LineList
+                  title={g.checksTitle}
+                  hint={g.stageChecksHint}
+                  items={checks}
+                  onChange={setChecks}
+                  max={TEXT_LIMITS.title}
+                  limit={50}
+                  itemLabel={g.checkN}
+                  addLabel={g.addCheck}
+                  makeNew={() => ({
+                    id: nextId("check-", [...initialChecks, ...checks].map((c) => c.id)),
+                    en: "",
+                    mm: "",
+                  })}
+                  showErrors={showErrors}
+                />
+              )}
+              <LineList
+                title={g.waitTitle}
+                hint={g.waitHint}
+                items={guide.waitTips}
+                onChange={(waitTips) => setGuide((d) => ({ ...d, waitTips }))}
+                max={TEXT_LIMITS.guidanceLine}
+                limit={GUIDE_LIMITS.waitTips}
+                itemLabel={g.waitN}
+                addLabel={g.addTip}
+                makeNew={() => ({ en: "", mm: "" })}
+                showErrors={showErrors}
+              />
+            </>
+          )}
         </fieldset>
       </div>
       {stale && (
@@ -352,7 +446,7 @@ function TextForm({
         >
           {t.cancel}
         </Button>
-        <Button type="submit" disabled={isPending || stale || !isDirty}>
+        <Button type="submit" disabled={isPending || stale || uploading || !(isDirty || guideDirty)}>
           {isPending && (
             <LoaderCircle className="animate-spin motion-reduce:animate-none" />
           )}

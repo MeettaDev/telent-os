@@ -110,6 +110,7 @@ export const templateSummarySchema = z.object({
 });
 
 export type Text = z.infer<typeof textSchema>;
+export type PageGuide = z.infer<typeof pageGuideSchema>;
 export type AppliesFilter = z.infer<typeof appliesFilterSchema>;
 export type Applies = z.infer<typeof appliesSchema>;
 export type TemplateSummary = z.infer<typeof templateSummarySchema>;
@@ -122,6 +123,22 @@ const nodeText = z.object({
   guidance: z.array(textSchema),
 });
 
+/** 39.1: a step's or paper's guide as stored (tree-schema guideSchema). */
+export const pageGuideSchema = z.object({
+  preparation: textSchema.optional(),
+  samples: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: textSchema,
+        image: z.object({ key: z.string() }).optional(),
+      }),
+    )
+    .optional(),
+  waitTips: z.array(textSchema).optional(),
+});
+const pageCheckSchema = z.object({ id: z.string(), label: textSchema });
+
 export const pagePaperSchema = z.object({
   code: z.string(),
   title: textSchema,
@@ -132,6 +149,10 @@ export const pagePaperSchema = z.object({
   minimumFiles: z.number().int(),
   requiresFreshIssueDate: z.boolean(),
   reuseEarlierEvidence: z.boolean(),
+  /** 39.1: null = none. On a slot paper `samples` are its sides (id = slot id), in slot order. */
+  guide: pageGuideSchema.nullable(),
+  /** 39.1: the paper's own What we check; [] = none (the stage's list applies). */
+  preparationChecks: z.array(pageCheckSchema),
   applies: appliesSchema,
   warnings: z.array(warningSchema),
   /** In PROTECTED_KEYS: can't be deleted (show a lock). */
@@ -155,6 +176,10 @@ export const pageNodeSchema = z.object({
   warnings: z.array(warningSchema),
   /** By `order`; [] unless an upload step. */
   papers: z.array(pagePaperSchema),
+  /** 39.1: the step's guide; null = none (and on a Documents task with several steps). */
+  guide: pageGuideSchema.nullable(),
+  /** 39.1: a paper step's stage What we check (string labels as { en, mm: "" }); null = not a paper step. */
+  preparationChecks: z.array(pageCheckSchema).nullable(),
   /** In PROTECTED_KEYS: can't be deleted; key, kind and completion fixed (show a lock). */
   protected: z.boolean(),
 });

@@ -71,8 +71,8 @@ type SendProps = {
 export type PaperUpload = {
   stepId: string;
   paperId: string;
-  /** [] or ["front", "back"]. */
-  slots: ("front" | "back")[];
+  /** [] or the copied slot ids, one file each. */
+  slots: string[];
   minFiles: number;
   maxFiles: number;
   formats: ("image" | "pdf")[];
@@ -89,6 +89,8 @@ type PaperProps = {
   /** The review read's `step.key`. */
   stepKey: string;
   paperName: string;
+  /** L3: staff-given side names, parallel to `upload.slots` (null = unnamed: Front / Back / Side N). */
+  sideNames?: (string | null)[];
   /** The paper's block at click; the dialog keeps it, so a refetch while open changes nothing it sends. */
   upload: PaperUpload;
   onClose: () => void;
@@ -420,25 +422,29 @@ function AttemptUploadDialog({ studentId, studentName, documentId, documentName,
 }
 
 /** 36.3: staff upload of one Legalized or Visa paper, approved at once. One modal; the block, ids and requestId are fixed at open. Mount per open. */
-function PaperUploadDialog({ studentId, studentName, documentId, stepKey, paperName, upload: live, onClose }: PaperProps) {
+function PaperUploadDialog({ studentId, studentName, documentId, stepKey, paperName, sideNames, upload: live, onClose }: PaperProps) {
   const { dictionary } = useLocale();
   const t = dictionary.paperUpload;
   const review = dictionary.studentWorkspace.review.issueDate;
   const id = useId();
   const [upload] = useState(live);
-  const slotted = upload.slots.length === 2;
+  const slotted = upload.slots.length > 0;
+  const sideLabel = (slot: string, index: number) =>
+    sideNames?.[index] ??
+    (slot === "front" ? t.front : slot === "back" ? t.back : dictionary.studentWorkspace.review.legalized.slotN.replace("{n}", String(index + 1)));
   const window = upload.issueDate;
-  const [pair, setPair] = useState<{ front?: FileFieldValue; back?: FileFieldValue }>({});
+  const [pair, setPair] = useState<Map<string, FileFieldValue>>(() => new Map());
   const [files, setFiles] = useState<Record<number, FileFieldValue>>({});
   const [issuedOn, setIssuedOn] = useState("");
   const [touched, setTouched] = useState(false);
   const ids = slotted
-    ? [pair.front?.fileId, pair.back?.fileId].flatMap((fileId, index) =>
-        fileId ? [{ id: fileId, side: (index === 0 ? "front" : "back") as "front" | "back" }] : [],
-      )
+    ? upload.slots.flatMap((slot) => {
+        const fileId = pair.get(slot)?.fileId;
+        return fileId ? [{ id: fileId, side: slot }] : [];
+      })
     : pickedIds(files).map((fileId) => ({ id: fileId, side: null }));
-  const short = ids.length < (slotted ? 2 : Math.max(1, upload.minFiles));
-  const busy = slotted ? [pair.front, pair.back].some((file) => file?.busy || file?.blocked) : filesBusy(files);
+  const short = ids.length < (slotted ? upload.slots.length : Math.max(1, upload.minFiles));
+  const busy = slotted ? upload.slots.some((slot) => pair.get(slot)?.busy || pair.get(slot)?.blocked) : filesBusy(files);
   const issue = window ? issueDateIssue(issuedOn, window) : null;
   const range = (text: string) => (window ? text.replace("{min}", reviewDate(window.min)).replace("{max}", reviewDate(window.max)) : text);
   const { submit, isPending, error } = useLongTermWrite(
@@ -458,17 +464,24 @@ function PaperUploadDialog({ studentId, studentName, documentId, stepKey, paperN
     { ISSUE_DATE_REQUIRED: t.errors.required, ISSUE_DATE_INVALID: t.errors.invalid, EVIDENCE_TOO_OLD: t.errors.tooOld },
   );
   const accept = upload.formats.flatMap((format) => formatTypes[format]).join(",");
-  const side = (key: "front" | "back") => (
+  const side = (key: string, index: number) => (
     <StaffFileField
       key={key}
       id={`${id}${key}`}
-      label={t[key]}
+      label={sideLabel(key, index)}
       studentId={studentId}
       stepId={upload.stepId}
       accept={accept}
       maxBytes={upload.maxFileBytes}
-      error={touched && !pair[key]?.fileId ? t.pickSide.replace("{side}", () => t[key].toLowerCase()).replace("{paper}", () => paperName) : undefined}
-      onChange={(next) => setPair((current) => ({ ...current, [key]: next }))}
+      error={touched && !pair.get(key)?.fileId ? t.pickSide.replace("{side}", () => sideLabel(key, index).toLowerCase()).replace("{paper}", () => paperName) : undefined}
+      onChange={(next) =>
+        setPair((current) => {
+          const copy = new Map(current);
+          if (next) copy.set(key, next);
+          else copy.delete(key);
+          return copy;
+        })
+      }
     />
   );
   return (
@@ -485,10 +498,7 @@ function PaperUploadDialog({ studentId, studentName, documentId, stepKey, paperN
       }}
     >
       {slotted ? (
-        <>
-          {side("front")}
-          {side("back")}
-        </>
+        <>{upload.slots.map(side)}</>
       ) : (
         <FileSlots
           idBase={id}

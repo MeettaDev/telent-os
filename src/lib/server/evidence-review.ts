@@ -5,7 +5,7 @@ import {
   attemptStatuses,
   checkIdOf,
   reviewStatuses,
-  sides,
+  slotIdSchema,
   workflowStatuses,
   type AnyDocumentReview,
   type ReviewFile,
@@ -73,7 +73,7 @@ export type ReviewReader = {
   ): Promise<unknown[]>;
   /** The step's attempts, newest first, each with papers, files (storage keys) and reviews. */
   attempts(stepId: string): Promise<unknown[]>;
-  /** Paper scope: the step's task_papers { id, code, requirement, config }. */
+  /** Paper scope: the step's task_papers { id, code, requirement, config, live, liveGuide } (39.1: the published template row's guide). */
   papers(stepId: string): Promise<unknown[]>;
   /** 09.0: the side box raw shape (reviewSideSchema), or null when the page has none. */
   side(studentId: number, documentId: ReviewDocumentId): Promise<unknown>;
@@ -158,9 +158,13 @@ export function sqlReviewReader(run: RunSql): ReviewReader {
         ORDER BY s.sort_order, s.step_key`);
     },
     async papers(stepId) {
+      // 39.1 (L3, L4): the live published paper row by step key + paper code (never the draft).
       return run(sql`
-        SELECT p.id::text AS id, p.paper_code AS code, p.requirement::text AS requirement, p.config
-        FROM task_papers p WHERE p.task_step_id = ${stepId}::uuid
+        SELECT p.id::text AS id, p.paper_code AS code, p.requirement::text AS requirement, p.config,
+          pt.step_key IS NOT NULL AS live, pt.config->'guide' AS "liveGuide"
+        FROM task_papers p JOIN task_steps s ON s.id = p.task_step_id
+          LEFT JOIN task_papers_template pt ON pt.step_key = s.step_key AND pt.paper_code = p.paper_code
+        WHERE p.task_step_id = ${stepId}::uuid
         ORDER BY (p.config->>'order')::numeric NULLS LAST, p.paper_code`);
     },
     async attempts(stepId) {
@@ -287,7 +291,7 @@ const attemptRow = z.object({
       sizeBytes: z.coerce.number().int(),
       storageKey: z.string(),
       paperCode: z.string().nullish().transform((v) => v ?? null),
-      side: z.enum(sides).nullish().transform((v) => v ?? null),
+      side: slotIdSchema.nullish().transform((v) => v ?? null),
     }),
   ),
   reviews: z.array(
@@ -327,9 +331,15 @@ const paperRow = z.object({
         .nullish(),
       group: z.string().nullish(),
       order: z.number().nullish(),
-      slots: z.array(z.enum(sides)).nullish(),
+      // 39.1 (L2b): unreadable slots fail the read, never show as "no sides".
+      slots: z.array(slotIdSchema).nullish(),
+      guide: z.unknown().optional(),
+      preparationChecks: z.unknown().optional(),
     })
     .nullish(),
+  /** 39.1 (L3, L4): the published task_papers_template row exists (its guide is then the only source of side names). */
+  live: z.boolean().default(false),
+  liveGuide: z.unknown().optional(),
 });
 
 type FileRow = AttemptRow["files"][number];

@@ -175,7 +175,7 @@ export function LegalizedReviewView({
   const [picked, setPicked] = useState<string | null>(null);
   // 36.3: the dialog keeps the block read at click (and the paper's name); a refetch while it is open changes nothing it sends.
   const [uploading, setUploading] = useState<
-    { kind: "paper"; paperName: string; stepKey: string; upload: PaperUpload } | { kind: "bank"; upload: LongTermUpload } | null
+    { kind: "paper"; paperName: string; sideNames: (string | null)[]; stepKey: string; upload: PaperUpload } | { kind: "bank"; upload: LongTermUpload } | null
   >(null);
   // The notice belongs to the review state it was raised on: a different state drops it.
   const [notice, setNotice] = useState<{ message: string; key: string } | null>(
@@ -222,6 +222,7 @@ export function LegalizedReviewView({
           documentId={page as "legalized-papers" | "visa-papers"}
           stepKey={uploading.stepKey}
           paperName={uploading.paperName}
+          sideNames={uploading.sideNames}
           upload={uploading.upload}
           onClose={() => setUploading(null)}
         />
@@ -452,6 +453,10 @@ export function LegalizedReviewView({
               setUploading({
                 kind: "paper",
                 paperName: localized(paper.title, locale),
+                sideNames: paper.slots.map((slot) => {
+                  const named = paper.sides.find((side) => side.id === slot)?.label;
+                  return named ? localized(named, locale) : null;
+                }),
                 stepKey: step.key,
                 upload,
               })

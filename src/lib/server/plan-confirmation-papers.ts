@@ -33,7 +33,8 @@ export const paperAttemptSchema = z.object({
       evidenceFileId: z.string(),
       sortOrder: z.number().int(),
       paperCode: z.string().nullable(),
-      side: z.enum(["front", "back"]).nullable(),
+      /** 39.1: a slot id (the SQL CHECK holds the format). */
+      side: z.string().nullable(),
     }),
   ),
   /** Paper decisions on this attempt and the originals it was carried from, oldest first. */
@@ -49,7 +50,7 @@ export type PaperAttempt = z.infer<typeof paperAttemptSchema>;
 /** submission_papers and submission_file_paper rows of one carried attempt. */
 export type CarriedPaper = {
   paperId: string;
-  files: { evidenceFileId: string; side: "front" | "back" | null }[];
+  files: { evidenceFileId: string; side: string | null }[];
 };
 
 export type CarriedStatus = "submitted" | "changes_requested" | "completed";

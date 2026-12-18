@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { localized } from "@/features/task-templates/labels";
 import type { ReviewAttempt, PaperStep } from "@/features/students/types/review";
+import { sideTitle } from "./PaperFiles";
 import { useLocale } from "@/providers/locale-provider";
 import { fileSize, reviewTime } from "../review/format";
 
@@ -31,7 +32,9 @@ function PaperBlock({
       </p>
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2">
-          {files.map((file) => (
+          {files.map((file) => {
+            const side = file.side && paper ? sideTitle(paper, file.side, l, locale) : null;
+            return (
             <li key={file.id}>
               {file.url ? (
                 <a
@@ -41,11 +44,7 @@ function PaperBlock({
                   className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-2.5 py-1.5 text-xs font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <ExternalLink aria-hidden="true" className="size-3.5" />
-                  {file.side && (
-                    <span className="whitespace-nowrap">
-                      {file.side === "front" ? l.slotFront : l.slotBack} ·
-                    </span>
-                  )}
+                  {side && <span className="whitespace-nowrap">{side} ·</span>}
                   <span className="max-w-40 truncate">{file.name}</span>
                   <span className="whitespace-nowrap font-normal text-muted-foreground">
                     {fileSize(file.sizeBytes)}
@@ -58,7 +57,8 @@ function PaperBlock({
                 </span>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {reviews.length === 0 ? (
@@ -72,17 +72,13 @@ function PaperBlock({
                 : reviews[index - 1]?.status === "approved"
                   ? l.decisionReopened
                   : l.decisionFix;
-            const reasons = review.reasons.map((id) =>
-              id === "other"
-                ? p.otherReason
-                : localized(
-                    step.checks.find((check) => check.id === id)?.label ?? {
-                      en: id,
-                      mm: "",
-                    },
-                    locale,
-                  ),
-            );
+            // The paper's own list first, then the stage's; an id in neither is dropped, never printed raw.
+            const known = [...(paper?.checks ?? []), ...step.checks];
+            const reasons = review.reasons.flatMap((id) => {
+              if (id === "other") return [p.otherReason];
+              const check = known.find((c) => c.id === id);
+              return check ? [localized(check.label, locale)] : [];
+            });
             return (
               <div key={review.id} className="space-y-1 border-t pt-2 first:border-t-0 first:pt-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

@@ -53,7 +53,7 @@ const attemptSchema = z.object({
   reviewCount: z.number().int(),
   /** Its step's config.reviewScope. */
   reviewScope: z.enum(["attempt", "paper"]),
-  /** Paper scope: config.preparationChecks ids of its step, the Fix reasons. */
+  /** Paper scope: config.preparationChecks ids of its step: the Fix reasons of a paper without its own list (39.1 L8, paper-decision). */
   reasonIds: z.array(z.string()),
 });
 export type AttemptState = z.infer<typeof attemptSchema>;
