@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — Area 38 UAT (Stage steps)
+
+- Agent UAT on a clean copy of `b09cdd2`, two passes, no failures. Pass A (read-only, plus the ui look review): Visa, Arrival, Study & career, University application (no Remind, as decided), Documents and a skipped TOPIK/Bank row (no Remind), Remind only on step rows, the dialog stays open and on its step across a refetch, no overflow at 375 px. Pass B (live): one double-click Send wrote one `task_reminder` row (notification 1847, `target.stepKey` `tb-test`, title only in the payload); the dialog then showed "Last reminded"; a second send wrote 1848. Both stay as permanent test data on 1868.
+- Not checked: the student's notification list and tap (the Expo web bundle on :3005 calls the preview API host, and the old `UAT_STUDENT_4_SESSION` mapped to student 13; the cookie is refreshed now); the Arrival flight-details line and its dialogs (1868 not seeded to Arrival); a deactivated student (none exists); Myanmar and 1280 px dark on every stage; the stale `NOT_TODO` cases (unit tests only).
+- The visa seed on 1868 is restored (journey back to application, visa task and its two steps locked).
+
 ## 2026-12-18 — Area 38 review fixes (Stage steps)
 
 - Area review (edge-cases, first one; it had been skipped at the user's "commit now"): 2 blocking, fixed or decided; 6 small items fixed; dead code removed. Blocking: Remind showed on skipped long-term tasks (TOPIK, Bank balance), now refused on the client and by the server (`NOT_TODO`, test added); University application lost Remind when the task-row Remind was removed: the user's call 2026-12-18 ("now is ok") is that application keeps none, recorded in the doc.
