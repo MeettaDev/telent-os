@@ -168,8 +168,16 @@ export function checkForm(
   return { data: null, errors };
 }
 
+// The schema needs a uuid requestId to parse; the check runs before the real one is made for this attempt.
+const CHECK_REQUEST_ID = "00000000-0000-4000-8000-000000000000";
+
+/** What Save runs first: the parsed answers (their requestId is replaced by the attempt's) or the fields to fix. */
+export function checkBeforeSave(form: OnboardingForm) {
+  return checkForm(form, CHECK_REQUEST_ID);
+}
+
 export function validateForm(form: OnboardingForm): Partial<Record<FieldKey, true>> {
-  return checkForm(form, "00000000-0000-4000-8000-000000000000").errors ?? {};
+  return checkBeforeSave(form).errors ?? {};
 }
 
 function fieldProblems(

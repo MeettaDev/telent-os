@@ -9,7 +9,7 @@ import { FieldBlock, CheckChoices, RadioChoices, SelectChoice } from "./Onboardi
 import { SavedUniversityRows } from "./SavedUniversityRows";
 import {
   MAX_FIELDS,
-  checkForm,
+  checkBeforeSave,
   contactByOptions,
   countryOptions,
   eduOptions,
@@ -123,7 +123,7 @@ function OnboardingForm({ studentId, studentName, frozen, onConflict, onClose, r
     setTouched(true);
     if (isPending) return;
     // One requestId per open, kept for a retry of the same answers; new answers after a failure get a new one.
-    const result = checkForm(form, "");
+    const result = checkBeforeSave(form);
     if (!result.data || dead.length) {
       // The first field to fix comes into view and takes focus (the errors render after this tick).
       setTimeout(() => {

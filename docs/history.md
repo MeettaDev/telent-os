@@ -2,6 +2,11 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — Area 36 UAT fix: "Save answers" in Fill in onboarding did nothing (admin, small fix)
+
+- Found in the area 36 UAT (pass 3): the dialog checked the form with an empty requestId, so the schema's uuid rule always failed and Save showed nothing and sent nothing. Save now runs `checkBeforeSave` (a placeholder uuid for the check; the attempt's real requestId replaces it in the body). Unit tests cover a valid and an invalid form (the earlier tests only covered validateForm, which already used a uuid).
+- Checks: clean-copy typecheck 0, `npm test` 2378 pass, 0 fail, build pass. The save is re-run live in the UAT rerun.
+
 ## 2026-12-18 — Area 36 UAT fix: Send for student guidance shows the school (admin, small fix)
 
 - Found in the area 36 UAT (pass 2): the Tuition receipt "Send for student" dialog showed a raw `{{school}}` in its guidance. `sendBlock` now takes an optional `fill` (the existing `fillPlaceholders`); Tuition passes the filler `buildApplication` already builds, and the Embassy hand-in (`visa-case.ts`) and the three Arrival uploads (`arrival-case.ts`) read the student's plan in their loader's first query. No plan shows the fallback words. {{level}} on Tuition shows "—" as its titles already did.

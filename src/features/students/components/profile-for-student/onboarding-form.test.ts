@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildPayload,
+  checkBeforeSave,
   engRequired,
   formFromLatest,
   gradeOptions,
@@ -42,6 +43,19 @@ describe("formFromLatest", () => {
   });
   it("a legacy snapshot without a country opens with none chosen", () => {
     assert.equal(formFromLatest({ ...latest, countryCode: null }).form.country, "");
+  });
+});
+
+describe("checkBeforeSave", () => {
+  it("returns the parsed answers for a form that is valid (Save must not be blocked by the requestId)", () => {
+    const result = checkBeforeSave(formFromLatest(latest).form);
+    assert.equal(result.errors, null);
+    assert.ok(result.data);
+  });
+  it("returns the fields to fix, and no data, for an invalid form", () => {
+    const result = checkBeforeSave(formFromLatest(null).form);
+    assert.equal(result.data, null);
+    assert.ok(Object.keys(result.errors ?? {}).length > 0);
   });
 });
 
