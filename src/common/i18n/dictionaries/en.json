@@ -4080,13 +4080,6 @@
         "turn": "Whose turn",
         "due": "Due"
       },
-      "groups": {
-        "checking": "Checking",
-        "todo": "To do · student",
-        "longTerm": "Long-term",
-        "later": "Later",
-        "done": "Done"
-      },
       "appStatus": {
         "locked": "Locked",
         "current": "To do",

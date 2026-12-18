@@ -2,6 +2,13 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — Area 38 review fixes (Stage steps)
+
+- Area review (edge-cases, first one; it had been skipped at the user's "commit now"): 2 blocking, fixed or decided; 6 small items fixed; dead code removed. Blocking: Remind showed on skipped long-term tasks (TOPIK, Bank balance), now refused on the client and by the server (`NOT_TODO`, test added); University application lost Remind when the task-row Remind was removed: the user's call 2026-12-18 ("now is ok") is that application keeps none, recorded in the doc.
+- Also fixed: the application row refreshes after a stale Remind; the Myanmar text for "View steps"; the Remind dialog freezes its step so a refetch cannot swap or close it (`useRemindStep`); one `useRemindChecklist` helper; tests for `stage-step-entries.ts`. Removed `StageTasksCard`, `groupStageTasks`, `taskGroups`, `BadgeLine` and `detailLayout.stage.groups`; `Progress` has its own file.
+- Checks on a clean copy: typecheck, lint, build pass; tests 2664 total, 2414 pass, 1 fail outside this area (the 39.1 test reads a sibling repo path). Not yet checked signed in: ui look review (1280/375, Myanmar, dark) and UAT come next.
+- Follow-ups (ROADMAP): one entry/step lookup per row; one shared block for the Visa, Arrival and Application steps lists; one `findStep` and one staff-steps helper; `hasItemMenu` copies area 35's rule; nested staff steps get no buttons on the Overview; no Application fallback for staff-added items; `detailLayout.stage.notConfirmed` and `noTasks` look unused.
+
 ## 2026-12-18 — Area 30 fresh area review fixes (Content)
 
 - Fresh edge-cases review of the whole area: 0 blocking. Fixed in the area's own files: the content DB test no longer expects a video without a cover to be refused (it now covers post without cover refused, video and short without cover allowed, missing source refused; 8/8, rolled back); the cover marker "Required to publish" shows for posts and for videos or shorts whose link is not YouTube; the review page shows a not-ready notice when Publish from review is refused (English text in both dictionaries, Myanmar owed); `youtubeId` is exported and `hasAutoThumbnail` uses it; duplicate comments removed; the feature doc's cover rule corrected.

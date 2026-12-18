@@ -428,6 +428,7 @@ export function useRemindTask(id: number) {
           studentKeys.detail(id),
           studentKeys.visa(id),
           studentKeys.arrival(id),
+          studentKeys.application(id),
         ])
           void queryClient.invalidateQueries({ queryKey, refetchType: "all" });
     },

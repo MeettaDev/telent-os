@@ -9,7 +9,6 @@ import {
   actionsFor,
   canRemind,
   canRemindStep,
-  groupStageTasks,
   hasLongTermStep,
   openUploadDocument,
   stageDueDates,
@@ -162,54 +161,6 @@ describe("taskGroup", () => {
   });
 });
 
-describe("groupStageTasks", () => {
-  it("orders groups, hides empty ones and keeps only the stage", () => {
-    const tasks = [
-      task("done", "completed"),
-      task("later", "locked"),
-      task("todo", "current"),
-      task("check", "submitted"),
-      task("other", "current", { stage: "visa" }),
-    ];
-    assert.deepEqual(
-      groupStageTasks(tasks, "documents").map((g) => [
-        g.group,
-        g.rows.map((r) => r.id),
-      ]),
-      [
-        ["checking", ["check"]],
-        ["todo", ["todo"]],
-        ["later", ["later"]],
-        ["done", ["done"]],
-      ],
-    );
-  });
-  it("an empty stage has no groups", () => {
-    assert.deepEqual(groupStageTasks([task("a", "current")], "visa"), []);
-    assert.deepEqual(groupStageTasks([], "documents"), []);
-  });
-  it("counts completed top-level steps, not sub-steps", () => {
-    const [group] = groupStageTasks(
-      [
-        task("a", "current", {
-          steps: [
-            step("1", "completed", "upload", [step("1a", "completed")]),
-            step("2", "current"),
-            step("3", "locked"),
-          ],
-        }),
-      ],
-      "documents",
-    );
-    assert.equal(group.rows[0].stepsDone, 1);
-    assert.equal(group.rows[0].stepsTotal, 3);
-    assert.deepEqual(
-      group.rows[0].steps.map((s) => s.status),
-      ["completed", "current", "locked"],
-    );
-  });
-});
-
 describe("stageDueDates", () => {
   it("takes the latest due date per stage", () => {
     assert.deepEqual(
@@ -330,6 +281,13 @@ describe("canRemindStep (38.1)", () => {
       const s = open();
       assert.equal(yes(s, visa(s, { status })), false, status);
     }
+  });
+
+  it("not in a skipped long-term task (TOPIK, Bank balance); an unskipped one still can", () => {
+    const s = open();
+    const skipped = { lastEventId: "e1", skipped: { at: "2026-12-15T00:00:00.000Z", byName: "May" } };
+    assert.equal(yes(s, visa(s, { taskKey: "topik", skip: skipped })), false);
+    assert.equal(yes(s, visa(s, { taskKey: "topik", skip: { lastEventId: "e2", skipped: null } })), true);
   });
 
   it("not information, appointment, goal check-in or external milestone; not staff's or the university's", () => {

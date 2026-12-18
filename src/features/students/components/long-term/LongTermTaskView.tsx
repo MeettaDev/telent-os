@@ -10,7 +10,7 @@ import { pillActionClass } from "@/features/students/components/detail/Consultat
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SkipLongTermDialog } from "@/features/students/components/detail/SkipLongTermDialog";
 import { PastExamsSection } from "@/features/students/components/detail/LongTermGoalsCard";
-import { Progress } from "@/features/students/components/detail/StageTasksCard";
+import { Progress } from "@/features/students/components/detail/Progress";
 import { BankFacts, BankPapers } from "@/features/students/components/detail/long-term/BankSection";
 import { TopikCertificate, TopikFacts } from "@/features/students/components/detail/long-term/TopikSection";
 import { useStageName } from "@/features/students/hooks/useStageName";

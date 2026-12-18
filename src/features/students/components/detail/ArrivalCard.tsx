@@ -15,7 +15,7 @@ import { useLocale } from "@/providers/locale-provider";
 import { arrivalRows, type ConfirmRow, type SendRow } from "./arrival-card-rows";
 import { FlightDetailsEditor } from "./FlightDetailsEditor";
 import { showsAction } from "./shows-action";
-import { KindStepRow, RemindStep, StepButton, StepLink, useRemindable } from "./KindStepRow";
+import { KindStepRow, StepButton, StepLink, useRemindStep, useRemindable } from "./KindStepRow";
 import { StepList, StepListSkeleton, TurnBadge, useStepColumns } from "./step-columns";
 import { StageStepsCard, KindStepRows } from "./StageStepsCard";
 import { StepRow, stepLineTone } from "./StepRow";
@@ -56,52 +56,55 @@ function ArrivalStepRow({
   // 16.2: a deactivated student keeps the View link; the Add, Change and Send buttons go.
   const action = showsAction(readOnly, row.action) ? row.action : null;
   const flightAction = flight && showsAction(readOnly, flight.action) ? flight.action : null;
-  const remindable = useRemindable(studentId, row.stepId, readOnly);
+  const remind = useRemindStep(studentId, useRemindable(studentId, row.stepId, readOnly));
   const columns = useStepColumns(studentId, row.stepId);
   return (
-    <StepRow
-      n={n}
-      state={state}
-      title={row.title}
-      status={
-        <Badge variant={row.badge.variant} className="text-xs">
-          {row.badge.label}
-        </Badge>
-      }
-      turn={<TurnBadge turn={columns.turn} />}
-      due={columns.due}
-      lines={[
-        ...(row.detail ? [<p key="detail" className={stepLineTone(state)}>{row.detail}</p>] : []),
-        ...(flight
-          ? [
-              <div key="flight" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <p className={stepLineTone(state)}>{flight.detail}</p>
-                {flightAction && (
-                  <StepButton label={flightAction.ariaLabel} onClick={(element) => flightAction.onClick?.(element)}>
-                    {flightAction.label}
+    <>
+      <StepRow
+        n={n}
+        state={state}
+        title={row.title}
+        status={
+          <Badge variant={row.badge.variant} className="text-xs">
+            {row.badge.label}
+          </Badge>
+        }
+        turn={<TurnBadge turn={columns.turn} />}
+        due={columns.due}
+        lines={[
+          ...(row.detail ? [<p key="detail" className={stepLineTone(state)}>{row.detail}</p>] : []),
+          ...(flight
+            ? [
+                <div key="flight" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <p className={stepLineTone(state)}>{flight.detail}</p>
+                  {flightAction && (
+                    <StepButton label={flightAction.ariaLabel} onClick={(element) => flightAction.onClick?.(element)}>
+                      {flightAction.label}
+                    </StepButton>
+                  )}
+                </div>,
+              ]
+            : []),
+        ]}
+        buttons={[
+          ...(action
+            ? [
+                action.href ? (
+                  <StepLink key="action" href={action.href} label={action.ariaLabel}>
+                    {action.label}
+                  </StepLink>
+                ) : (
+                  <StepButton key="action" label={action.ariaLabel} onClick={(element) => action.onClick?.(element)}>
+                    {action.label}
                   </StepButton>
-                )}
-              </div>,
-            ]
-          : []),
-      ]}
-      buttons={[
-        ...(action
-          ? [
-              action.href ? (
-                <StepLink key="action" href={action.href} label={action.ariaLabel}>
-                  {action.label}
-                </StepLink>
-              ) : (
-                <StepButton key="action" label={action.ariaLabel} onClick={(element) => action.onClick?.(element)}>
-                  {action.label}
-                </StepButton>
-              ),
-            ]
-          : []),
-        ...(remindable ? [<RemindStep key="remind" studentId={studentId} entry={remindable} />] : []),
-      ]}
-    />
+                ),
+              ]
+            : []),
+          ...remind.buttons,
+        ]}
+      />
+      {remind.dialog}
+    </>
   );
 }
 

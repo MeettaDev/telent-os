@@ -8,7 +8,7 @@ import { ApplicationRow, type StepState } from "./ApplicationRow";
 import { ApplicationSheets, type RecordKind, type SheetState } from "./ApplicationSheets";
 import { applicationBadge, applicationRows, type ButtonId, type CardBadge, type CardRow } from "./application-rows";
 import { useApplication } from "./useApplication";
-import { KindStepRow, RemindStep, statusVariant, useRemindable } from "./KindStepRow";
+import { KindStepRow, statusVariant, useRemindStep, useRemindable } from "./KindStepRow";
 import { StepList, StepListSkeleton, TurnBadge, useStepColumns } from "./step-columns";
 import { KindStepRows } from "./StageStepsCard";
 import { orderSteps, stageStepEntries } from "./stage-step-entries";
@@ -210,22 +210,25 @@ function KnownRow({
   ...props
 }: React.ComponentProps<typeof ApplicationRow> & { studentId: number }) {
   const { dictionary } = useLocale();
-  const remindable = useRemindable(studentId, props.row.step?.id ?? "", props.readOnly ?? false);
+  const remind = useRemindStep(studentId, useRemindable(studentId, props.row.step?.id ?? "", props.readOnly ?? false));
   const columns = useStepColumns(studentId, props.row.step?.id ?? "");
   const status = columns.step?.status;
   return (
-    <ApplicationRow
-      {...props}
-      status={
-        status ? (
-          <Badge variant={statusVariant[status]} className="text-xs">
-            {dictionary.detailLayout.stage.appStatus[status]}
-          </Badge>
-        ) : undefined
-      }
-      turn={<TurnBadge turn={columns.turn} />}
-      due={columns.due}
-      extraButtons={remindable ? [<RemindStep key="remind" studentId={studentId} entry={remindable} />] : []}
-    />
+    <>
+      <ApplicationRow
+        {...props}
+        status={
+          status ? (
+            <Badge variant={statusVariant[status]} className="text-xs">
+              {dictionary.detailLayout.stage.appStatus[status]}
+            </Badge>
+          ) : undefined
+        }
+        turn={<TurnBadge turn={columns.turn} />}
+        due={columns.due}
+        extraButtons={remind.buttons}
+      />
+      {remind.dialog}
+    </>
   );
 }

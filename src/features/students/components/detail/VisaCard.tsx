@@ -14,7 +14,7 @@ import type { SendBlock } from "@/lib/server/staff-upload-steps";
 import { useLocale } from "@/providers/locale-provider";
 import { EmbassyDetailsDialog } from "./EmbassyDetailsDialog";
 import { showsAction } from "./shows-action";
-import { KindStepRow, RemindStep, StepButton, StepLink, useRemindable } from "./KindStepRow";
+import { KindStepRow, StepButton, StepLink, useRemindStep, useRemindable } from "./KindStepRow";
 import { StepList, StepListSkeleton, TurnBadge, useStepColumns } from "./step-columns";
 import { StageStepsCard, KindStepRows } from "./StageStepsCard";
 import { StepRow, stepLineTone } from "./StepRow";
@@ -294,29 +294,32 @@ function VisaStepRow({
   const title = t.rows[row.key];
   const actions = [row.action, row.confirm].filter((a): a is VisaAction => a !== null && showsAction(readOnly, a));
   const blocked = actions.some((a) => a.kind === "finishPapers" && a.disabled);
-  const remindable = useRemindable(studentId, row.stepId, readOnly);
+  const remind = useRemindStep(studentId, useRemindable(studentId, row.stepId, readOnly));
   const columns = useStepColumns(studentId, row.stepId);
   return (
-    <StepRow
-      n={n}
-      state={state}
-      title={title}
-      status={
-        <Badge variant={badgeVariant[row.badge]} className="text-xs">
-          {t.badge[row.badge]}
-        </Badge>
-      }
-      turn={<TurnBadge turn={columns.turn} />}
-      due={columns.due}
-      lines={[
-        ...(detail ? [<p key="detail" className={stepLineTone(state)}>{detail}</p>] : []),
-        ...(blocked ? [<p key="blocked" className={stepLineTone(state)}>{dictionary.confirmForStudent.papersBlocked}</p>] : []),
-      ]}
-      buttons={[
-        ...actions.map((action) => <ActionControl key={action.kind} action={action} title={title} onOpen={onOpen} />),
-        ...(remindable ? [<RemindStep key="remind" studentId={studentId} entry={remindable} />] : []),
-      ]}
-    />
+    <>
+      <StepRow
+        n={n}
+        state={state}
+        title={title}
+        status={
+          <Badge variant={badgeVariant[row.badge]} className="text-xs">
+            {t.badge[row.badge]}
+          </Badge>
+        }
+        turn={<TurnBadge turn={columns.turn} />}
+        due={columns.due}
+        lines={[
+          ...(detail ? [<p key="detail" className={stepLineTone(state)}>{detail}</p>] : []),
+          ...(blocked ? [<p key="blocked" className={stepLineTone(state)}>{dictionary.confirmForStudent.papersBlocked}</p>] : []),
+        ]}
+        buttons={[
+          ...actions.map((action) => <ActionControl key={action.kind} action={action} title={title} onOpen={onOpen} />),
+          ...remind.buttons,
+        ]}
+      />
+      {remind.dialog}
+    </>
   );
 }
 

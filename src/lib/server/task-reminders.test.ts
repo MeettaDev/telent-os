@@ -320,6 +320,8 @@ describe("remindTask with a stepId (38.1)", () => {
       [found(visa()), LONG],
       [found(visa({ steps: [at(TB, "tb-test", { status: "submitted" })] })), TB],
       [{ ...found(visa({ stage: "stage-lang", steps: [at(ITEM, "lang-class", { item })] })), journey: { currentStage: "visa", order: ["consultation", "documents", "application", "visa", "stage-lang", "arrival", "study"] } }, ITEM],
+      // A skipped long-term task (TOPIK, Bank balance): no step Remind.
+      [found(visa({ taskKey: "topik", skip: { lastEventId: "e1", skipped: { at: "2026-12-15T00:00:00.000Z", byName: "May" } } })), TB],
     ];
     for (const [active, stepId] of cases) {
       const { actions, rows, pushes } = setup({ active });

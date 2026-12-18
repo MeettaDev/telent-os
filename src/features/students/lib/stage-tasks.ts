@@ -5,37 +5,10 @@ import type {
 } from "../types/checklist";
 import { reviewDocumentOfStep, taskRowDocuments } from "../review-documents";
 
-// The stage card on the student detail page (feature doc 02.5): one stage's checklist tasks,
-// grouped by who has to act. Pure, so it is tested without the UI.
+// The stage rows on the student detail page (feature docs 02.5, 38.1): a task's state by who has to act,
+// the action pills and the Remind rules. Pure, so it is tested without the UI.
 
-export const taskGroups = [
-  "checking",
-  "todo",
-  "longTerm",
-  "later",
-  "done",
-] as const;
-export type TaskGroup = (typeof taskGroups)[number];
-
-export type StageTaskStep = {
-  id: string;
-  title: ChecklistStep["content"]["title"];
-  status: WorkflowStatus;
-};
-
-export type StageTaskRow = {
-  id: string;
-  title: ChecklistTask["content"]["title"];
-  status: WorkflowStatus;
-  dueAt: string | null;
-  /** Top-level steps completed, and how many there are. */
-  stepsDone: number;
-  stepsTotal: number;
-  /** Top-level steps, for the long-term progress bar. */
-  steps: StageTaskStep[];
-};
-
-export type StageTaskGroup = { group: TaskGroup; rows: StageTaskRow[] };
+export type TaskGroup = "checking" | "todo" | "longTerm" | "later" | "done";
 
 /** Any step, at any depth, that is a goal check-in (09.0: external milestones are not long-term). */
 export function hasLongTermStep(steps: ChecklistStep[]): boolean {
@@ -106,6 +79,7 @@ const hasStep = (steps: ChecklistStep[], id: string): boolean =>
  * 38.1: the one Remind-per-step rule (the step rows and remindTask with a stepId). A top-level step of the
  * task or a staff item at any depth, in a stage at or before the current one (a later staff item may be
  * stored current while the app shows "Coming up"), the student's open turn, and a key the target CHECK fits.
+ * Never in a long-term task staff skipped for now (28.1).
  */
 export function canRemindStep(journey: JourneyStage, task: ChecklistTask, step: ChecklistStep): boolean {
   const stageAt = journey.order.indexOf(task.stage);
@@ -115,6 +89,7 @@ export function canRemindStep(journey: JourneyStage, task: ChecklistTask, step: 
     stageAt <= journey.order.indexOf(journey.currentStage) &&
     task.status !== "locked" &&
     task.status !== "completed" &&
+    !task.skip?.skipped &&
     step.actor === "student" &&
     openStatus(step.status) &&
     remindKinds.includes(step.kind) &&
@@ -154,38 +129,6 @@ export function actionsFor(task: ChecklistTask | undefined, readOnly: boolean): 
   if (task?.skip && task.status !== "completed" && !readOnly)
     pills.push(task.skip.skipped ? "undoSkip" : "skip");
   return pills;
-}
-
-/** The selected stage's tasks as ordered, non-empty groups. */
-export function groupStageTasks(
-  tasks: ChecklistTask[],
-  stage: string,
-): StageTaskGroup[] {
-  const groups = new Map<TaskGroup, StageTaskRow[]>();
-  for (const task of tasks) {
-    if (task.stage !== stage) continue;
-    const group = taskGroup(task);
-    const rows = groups.get(group) ?? [];
-    rows.push({
-      id: task.id,
-      title: task.content.title,
-      status: taskStatus(task),
-      dueAt: task.dueAt,
-      stepsDone: task.steps.filter((step) => step.status === "completed")
-        .length,
-      stepsTotal: task.steps.length,
-      steps: task.steps.map((step) => ({
-        id: step.id,
-        title: step.content.title,
-        status: step.status,
-      })),
-    });
-    groups.set(group, rows);
-  }
-  return taskGroups.flatMap((group) => {
-    const rows = groups.get(group);
-    return rows ? [{ group, rows }] : [];
-  });
 }
 
 /** Each stage's latest task due date (ISO strings compare in time order); stages without one are absent. */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ChecklistStep, ChecklistTask, WorkflowStatus } from "../types/checklist";
-import { groupStageTasks, taskGroup, taskStatus } from "./stage-tasks";
+import { taskGroup, taskStatus } from "./stage-tasks";
 
 const text = (en: string) => ({ en, mm: "" });
 const item = { latestRecordId: null, appointment: null, doneOn: null, latestAttempt: null };
@@ -37,7 +37,6 @@ describe("taskStatus (35.5)", () => {
     const row = task("confirm", "current", [step("s", "completed", true)]);
     assert.equal(taskStatus(row), "completed");
     assert.equal(taskGroup(row), "done");
-    assert.equal(groupStageTasks([row], "stage-uat-35")[0].rows[0].status, "completed");
   });
 
   it("a staff item with sub-items, or a built-in task, keeps the task's own status", () => {

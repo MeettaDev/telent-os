@@ -10,8 +10,8 @@ import { useStageName } from "@/features/students/hooks/useStageName";
 import { useStudent, useStudentChecklist } from "@/features/students/queries";
 import { localized } from "@/features/task-templates/labels";
 import { useLocale } from "@/providers/locale-provider";
-import { KindStepRow, RemindStep, StepButton, StepLink, hasItemMenu, statusVariant, useRemindableInTask } from "./KindStepRow";
-import { Progress } from "./StageTasksCard";
+import { KindStepRow, StepButton, StepLink, hasItemMenu, statusVariant, useRemindStep, useRemindableInTask } from "./KindStepRow";
+import { Progress } from "./Progress";
 import { StepRow } from "./StepRow";
 import { StepList, StepListSkeleton, TurnBadge, dueDay, type Turn } from "./step-columns";
 import { stageSubtitle, staffTurn } from "./stage-task-subtitle";
@@ -69,7 +69,7 @@ function TaskStepRow({
   const studentName = useStudent(studentId).data?.name ?? "";
   // Frozen at click: a refetch while the dialog is open must not turn Skip into Undo of someone else's skip.
   const [skipDialog, setSkipDialog] = useState<{ action: "skip" | "undo"; expectedEventId: string | null } | null>(null);
-  const remindable = useRemindableInTask(studentId, task.id, readOnly);
+  const remind = useRemindStep(studentId, useRemindableInTask(studentId, task.id, readOnly));
   const status = taskStatus(task);
   const group = taskGroup(task);
   const longTerm = group === "longTerm";
@@ -138,7 +138,7 @@ function TaskStepRow({
   }
   // A staff item keeps its ⋯ menu (it holds Open review too, so no second pill for it).
   if (single?.item && !readOnly && hasItemMenu(single)) buttons.push(<ItemRowActions key="menu" step={single} studentId={studentId} />);
-  if (remindable) buttons.push(<RemindStep key="remind" studentId={studentId} entry={remindable} />);
+  buttons.push(...remind.buttons);
   return (
     <>
       <StepRow
@@ -182,6 +182,7 @@ function TaskStepRow({
           onClose={() => setSkipDialog(null)}
         />
       )}
+      {remind.dialog}
     </>
   );
 }

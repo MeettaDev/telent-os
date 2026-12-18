@@ -4010,7 +4010,7 @@
   },
   "detailLayout": {
     "stageSteps": {
-      "viewSteps": "View steps",
+      "viewSteps": "အဆင့်များ ကြည့်ရန်",
       "columns": {
         "step": "အဆင့်"
       }
@@ -4079,13 +4079,6 @@
         "appShows": "အက်ပ်တွင်ပြသည်",
         "turn": "မည်သူ့အလှည့်",
         "due": "သတ်မှတ်ရက်"
-      },
-      "groups": {
-        "checking": "စစ်ဆေးနေသည်",
-        "todo": "လုပ်ရန် · ကျောင်းသား",
-        "longTerm": "ရေရှည်",
-        "later": "နောက်မှ",
-        "done": "ပြီးပြီ"
       },
       "appStatus": {
         "locked": "ပိတ်ထားသည်",

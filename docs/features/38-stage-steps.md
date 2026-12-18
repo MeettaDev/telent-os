@@ -53,6 +53,7 @@ Reserved test student: **UAT Student 4** (1868), temporary seed (user's call, Q6
 - Lead: Study & career steps are information: numbered, no buttons, no Remind.
 - Lead: staff-added items in any of these stages (Visa, Arrival, Study, staff stages) are listed after the built-in steps, numbered on, with the same `ItemRowActions` menu as on the checklist page plus Remind. Staff items at any depth are listed, also staff sub-steps inside a built-in task (35 allows them; the app opens them at any depth).
 - Lead: on the study stage the Arrival card still shows (as today, as the record of the arrival), in its new numbered style, below the Study & career steps card and the task card.
+- **Review fixes (user and lead, 2026-12-18):** no Remind on a step of a long-term task staff skipped for now (TOPIK, Bank balance: `task.skip.skipped`), in `canRemindStep`, so the server refuses it as `NOT_TODO` too. Q2's task-row Remind on University application was dropped with the task-row Remind removal (Q8 / lead): the user accepted it on 2026-12-18 ("now is ok"); application steps keep their step-row Remind. The unused `StageTasksCard` and its grouping (`groupStageTasks`, `detailLayout.stage.groups`) were removed; the long-term bar is `Progress.tsx`.
 
 #### Screens (telent-os)
 
@@ -68,7 +69,7 @@ Circle state from the step status: `completed` → done (check); `current`, `sub
 
 **Steps card for Study & career and staff stages** (new `src/features/students/components/detail/StageStepsCard.tsx`, ux): reads the active checklist the page already loads (`useStudentChecklist`); title = the stage name (`useStageName`); lists the stage's tasks in checklist order and, inside each, its top-level steps, numbered across the card. A task with one step shows that step only; a task with several shows the task title as a small muted heading line above its steps. Lines: the step's status text (same words as the task card's pills) and its due date when set. Buttons: on a staff-added step, `ItemRowActions` (the existing ⋯ menu); Remind per the rule. Empty stage: the card is hidden (the task card already says so). Also mounted under the Visa and Arrival cards' last step for **staff-added items in those stages** (same rows, numbering continues). When the Visa or Arrival card shows nothing (its case is null: task locked or missing) or errors, those staff items show in a standalone `StageStepsCard` instead, so they never lose their Remind and menu (edge-cases N7). Titles: on study and staff stages both the steps card and the task card carry the stage name, as University application does today: accepted.
 
-**Task card** (`StageTasksCard.tsx`): no Remind pill on any stage (`actionsFor` drops `remind`); Open review, View, Skip and Undo skip stay.
+**Task card** (`StageTasksCard.tsx`): no Remind pill on any stage (`actionsFor` drops `remind`); Open review, View, Skip and Undo skip stay. Since Q8 the card is no longer shown; it was deleted in the review fixes (2026-12-18).
 
 **University application** (`ApplicationSteps.tsx`, `application-rows.ts`): rich rows for its known steps as today; any other top-level step of the application task(s) in the checklist gets the generic kind row, in checklist order; Remind per step where `canRemindStep` allows.
 
@@ -83,6 +84,7 @@ Circle state from the step status: `completed` → done (check); `current`, `sub
 - the step is a top-level step of `task`, or a staff-added item step at any depth (`step.item`);
 - the task's stage is at or before the journey's current stage, in the checklist's stage order (`stageState`; edge-cases B3: a later-stage staff item may be stored `current` while the app shows its stage as "Coming up · Nothing to do here yet");
 - `task.status` is not `locked` or `completed`;
+- the task is not skipped for now (`!task.skip?.skipped`, 28.1; review fix 2026-12-18);
 - `step.actor === "student"`;
 - `step.status` is `current` or `changes_requested` (`submitted` = with staff; `locked`, `completed` = no);
 - `step.kind` is `upload`, `confirmation`, `choice`, `checklist` or `task` (not `information`, `appointment`, `goal_check_in`, `external_milestone`);
@@ -106,9 +108,9 @@ Checked on real data 2026-12-17: TB test, Visa papers, Embassy receipt, Flight t
 - The server doesn't limit step Remind to these four kinds of stage (a `stepId` on a Documents step works too): accepted (security N4, edge-cases N4: staff-only, student-visible title); the screens limit where the pill shows.
 - Errors, logging and push unchanged (27.2).
 
-**After a refusal** (`NOT_TODO`, `NOT_FOUND`, `STUDENT_DEACTIVATED`): `useRemindTask` also invalidates `studentKeys.visa` and `studentKeys.arrival` for the student (edge-cases B4), besides the checklist and detail keys it refreshes today.
+**After a refusal** (`NOT_TODO`, `NOT_FOUND`, `STUDENT_DEACTIVATED`): `useRemindTask` also invalidates `studentKeys.visa`, `studentKeys.arrival` and `studentKeys.application` for the student (edge-cases B4; application added in the review fixes), besides the checklist and detail keys it refreshes today.
 
-**Dialog** (`RemindTaskDialog.tsx`, ux): optional `step: { id, key, title }`; mounted per open and keyed per step, so each open makes a fresh `requestKey`. Title "Send a reminder?"; description "{student} gets a notification: “Reminder: {step title} is waiting for you”." (the existing copy with the step title); last-reminder line from the step's info. `en.json` / `my.json`: no new keys (reuse `detailLayout.stage.remindDialog.*`, `detailLayout.stage.remind`).
+**Dialog** (`RemindTaskDialog.tsx`, ux): optional `step: { id, key, title }`; mounted per open and keyed per step, so each open makes a fresh `requestKey`. The step is frozen when Remind is clicked (`useRemindStep` in `KindStepRow.tsx`, as Skip's dialog), so a refetch while it is open neither unmounts it nor swaps its step or `requestKey`. Title "Send a reminder?"; description "{student} gets a notification: “Reminder: {step title} is waiting for you”." (the existing copy with the step title); last-reminder line from the step's info. `en.json` / `my.json`: no new keys (reuse `detailLayout.stage.remindDialog.*`, `detailLayout.stage.remind`).
 
 **Mobile:** no change. The notification text fills `notifications.events.task_reminder` with `payload.title` (an empty Myanmar title shows the English one); `notification-target.ts` opens the step from `stepKey`: staff-added steps at any depth (`findItemStep`), the 5 visa keys (`visaStepKeys`), the 5 arrival keys (`ArrivalTaskId`).
 

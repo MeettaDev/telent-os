@@ -12,8 +12,8 @@ import type { ChecklistStep, WorkflowStatus } from "@/features/students/types/ch
 import { localized } from "@/features/task-templates/labels";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale-provider";
-import { StepRow, stepLineTone } from "./StepRow";
-import { findStep, stepState, type StepEntry, type StepState } from "./stage-step-entries";
+import { StepRow } from "./StepRow";
+import { findStep, stepState, type StepEntry } from "./stage-step-entries";
 import { TurnBadge, dueDay, stepTurn } from "./step-columns";
 
 // Same small outline button as the University application rows (ApplicationRow's ActionButton).
@@ -63,78 +63,67 @@ export const statusVariant = {
   completed: "success",
 } as const satisfies Record<WorkflowStatus, string>;
 
-/** A leading badge and text on one line, the shape of every card's first detail line. */
-export function BadgeLine({
-  state,
-  variant,
-  badge,
-  text,
-}: {
-  state: StepState;
-  variant: "secondary" | "warning" | "tint" | "destructive" | "success";
-  badge: string;
-  text?: string | null;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <Badge variant={variant} className="text-xs">
-        {badge}
-      </Badge>
-      {text && <p className={stepLineTone(state)}>{text}</p>}
-    </div>
-  );
+/**
+ * 38.1 Remind: the active checklist the page already loads, and the journey as the server's remindTask reads it.
+ * The student read's `journey.stage` is the stored staff stage key when the active checklist's stages hold it,
+ * else the host stage (student-detail.ts), the same rule as `activeTask` in task-reminders.ts; the order is that
+ * checklist's stages. Null while either read is loading or failed, or for a deactivated student.
+ */
+function useRemindChecklist(studentId: number, readOnly: boolean) {
+  const checklist = useStudentChecklist(studentId, "active").data?.checklist ?? null;
+  const current = useStudent(studentId).data?.journey?.stage;
+  if (readOnly || !checklist || !current) return null;
+  return { checklist, journey: { currentStage: current, order: checklist.stages.map((s) => s.key) } };
 }
 
 /**
  * 38.1 Remind on a step. The ONE place the pill is decided: `canRemindStep` over the checklist the page already
- * loads (the step is found there by id), with the journey's current stage from the student read. No checklist or
- * student yet, or a deactivated student: null, so the row shows no pill (its other buttons don't wait).
+ * loads (the step is found there by id). No checklist or student yet, or a deactivated student: null, so the row
+ * shows no pill (its other buttons don't wait).
  */
 export function useRemindable(studentId: number, stepId: string, readOnly: boolean): StepEntry | null {
-  const checklist = useStudentChecklist(studentId, "active").data?.checklist ?? null;
-  const current = useStudent(studentId).data?.journey?.stage;
-  const found = checklist ? findStep(checklist.tasks, stepId) : null;
-  if (readOnly || !checklist || !found || !current) return null;
-  const journey = { currentStage: current, order: checklist.stages.map((s) => s.key) };
-  return canRemindStep(journey, found.task, found.step) ? found : null;
+  const read = useRemindChecklist(studentId, readOnly);
+  const found = read ? findStep(read.checklist.tasks, stepId) : null;
+  return read && found && canRemindStep(read.journey, found.task, found.step) ? found : null;
 }
 
 /** A task row's Remind: its first remindable top-level step (the dialog names that step). */
 export function useRemindableInTask(studentId: number, taskId: string, readOnly: boolean): StepEntry | null {
-  const checklist = useStudentChecklist(studentId, "active").data?.checklist ?? null;
-  const current = useStudent(studentId).data?.journey?.stage;
-  const task = checklist?.tasks.find((t) => t.id === taskId);
-  if (readOnly || !checklist || !task || !current) return null;
-  const journey = { currentStage: current, order: checklist.stages.map((st) => st.key) };
-  const step = task.steps.find((st) => canRemindStep(journey, task, st));
-  return step ? { task, step } : null;
+  const read = useRemindChecklist(studentId, readOnly);
+  const task = read?.checklist.tasks.find((t) => t.id === taskId);
+  const step = read && task ? task.steps.find((st) => canRemindStep(read.journey, task, st)) : undefined;
+  return task && step ? { task, step } : null;
 }
 
-/** The Remind pill and its dialog (mounted per open, so each open sends with a fresh requestKey). */
-export function RemindStep({ studentId, entry }: { studentId: number; entry: StepEntry }) {
+/**
+ * The Remind pill (while `entry` is remindable) and its dialog. The step is frozen at click, as Skip's dialog is: a
+ * refetch while the dialog is open (the pill gone, or another step remindable) neither unmounts it nor swaps its
+ * step or requestKey. Mounted per open, so each open sends with a fresh requestKey. Render `dialog` beside the row.
+ */
+export function useRemindStep(studentId: number, entry: StepEntry | null): { buttons: ReactNode[]; dialog: ReactNode } {
   const { dictionary, locale } = useLocale();
-  const [open, setOpen] = useState(false);
+  const [frozen, setFrozen] = useState<StepEntry | null>(null);
   const studentName = useStudent(studentId).data?.name ?? "";
-  const title = localized(entry.step.content.title, locale);
   const label = dictionary.detailLayout.stage.remind;
-  return (
-    <>
-      <StepButton label={`${label}: ${title}`} onClick={() => setOpen(true)}>
-        {label}
-      </StepButton>
-      {open && (
-        <RemindTaskDialog
-          key={entry.step.id}
-          studentId={studentId}
-          studentName={studentName}
-          taskId={entry.task.id}
-          taskTitle={title}
-          step={{ id: entry.step.id, key: entry.step.stepKey }}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </>
+  const buttons = entry
+    ? [
+        <StepButton key="remind" label={`${label}: ${localized(entry.step.content.title, locale)}`} onClick={() => setFrozen(entry)}>
+          {label}
+        </StepButton>,
+      ]
+    : [];
+  const dialog = frozen && (
+    <RemindTaskDialog
+      key={frozen.step.id}
+      studentId={studentId}
+      studentName={studentName}
+      taskId={frozen.task.id}
+      taskTitle={localized(frozen.step.content.title, locale)}
+      step={{ id: frozen.step.id, key: frozen.step.stepKey }}
+      onClose={() => setFrozen(null)}
+    />
   );
+  return { buttons, dialog };
 }
 
 /** Whether `ItemRowActions` renders a menu for this staff step (it renders nothing otherwise). */
@@ -176,8 +165,8 @@ export function KindStepRow({
       </StepLink>,
     );
   }
-  const remindable = useRemindable(studentId, step.id, readOnly);
-  if (remindable) buttons.push(<RemindStep key="remind" studentId={studentId} entry={remindable} />);
+  const remind = useRemindStep(studentId, useRemindable(studentId, step.id, readOnly));
+  buttons.push(...remind.buttons);
 
   // An information step has nothing to send: no status until it is done.
   const status =
@@ -188,15 +177,18 @@ export function KindStepRow({
     );
 
   return (
-    <StepRow
-      n={n}
-      state={state}
-      title={localized(step.content.title, locale)}
-      lines={[]}
-      buttons={buttons}
-      status={status}
-      turn={<TurnBadge turn={stepTurn(step)} />}
-      due={dueDay(step.dueAt)}
-    />
+    <>
+      <StepRow
+        n={n}
+        state={state}
+        title={localized(step.content.title, locale)}
+        lines={[]}
+        buttons={buttons}
+        status={status}
+        turn={<TurnBadge turn={stepTurn(step)} />}
+        due={dueDay(step.dueAt)}
+      />
+      {remind.dialog}
+    </>
   );
 }
