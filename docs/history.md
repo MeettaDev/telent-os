@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — 39 follow-up: seed of the removed guidance copy (user's call "Seed all copy")
+
+- `scripts/seed-guide-copy.ts` (+ test, 7 cases) moves the fixed app copy removed from the app (meetta-v3 `e57c126`) into the Task templates draft: Originals paper preparation (NRC for front/back papers, household list, family relation letter, employment letter), the three Bank paper hints, the 11 Visa paper texts, the Embassy and TB bring lists, and the "never put original papers in checked bags" line in before-flight's guidance. It fills only empty fields, is idempotent, validates the tree, never publishes and refuses when a draft exists. Korean is not seeded (templates hold English and Myanmar only).
+- Dry run rolled back (21 fields planned, 2 kept as staff text: your-nrc and fathers-nrc hold test text "prepare 123", 2 unmapped: no `fee` paper, no default needed). Applied 2026-12-18 with the user's go: draft row id 341 (version 342, `updated_by` 200). Not published: the user reviews the draft in Task templates and publishes (super admin). Undo: Discard draft, or the guarded delete in the script header.
+- The apply wrote one `task_template_revisions` row only; no published revision, `*_template` table or student copy changed.
+
 ## 2026-12-18 — 39 follow-up: section titles for What we check and While you wait, empty means hidden (user's ask)
 
 - Staff can set an optional title for the What we check and While you wait sections: `guide.checkTitle` and `guide.waitTitle` (`{ en, mm }`, English required, 200 characters each, like every title) on an upload step's and a paper's `config`, validated in `tree-schema.ts` and kept by `cleanGuide()`. The paper dialog, the paper step editor and the single-upload guidance editor each get a "Section title (optional)" field with the default as placeholder, and a line saying that with no lines students don't see the section. A test compares the 200-character cap with the meetta-v3 reader's.

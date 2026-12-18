@@ -139,6 +139,15 @@ Worked example: Household list (no slots) on Notary gets a sample image "Stamped
 - Notary stage: While you wait tips (2-3 lines).
 - One single upload (for example Study plan): preparation text and one sample.
 
+## Seed of the removed copy (user's call 2026-12-18, "Seed all copy")
+
+`scripts/seed-guide-copy.ts` moves the fixed app copy meetta-v3 `e57c126` removed (NRC and Originals paper hints, Bank balance paper hints, Visa paper details, the Embassy and TB bring lists, Arrival's checked-bags line) into a new template **draft**, as staff-editable guidance (`guide.preparation`, the before-flight step's `content.guidance`). English and Myanmar from `e57c126^`; Myanmar that only repeats the English is stored empty; Korean is not stored (templates hold en and mm). It fills empty fields only, adds nothing on a second run, validates with `templateTreeSchema`, and never publishes.
+
+- Dry run (one transaction, always rolled back; prints every planned field): `node --env-file=.env.local --conditions=react-server --import tsx scripts/seed-guide-copy.ts`
+- Apply (on the user's go only; refuses when a draft exists): the same command with `--apply`. It creates the draft as Start draft does (revision NULL, version from the id sequence, `updated_by` = the `UAT_ADMIN_EMAIL` staff user) and prints its id.
+- Undo: Discard draft in Task templates, or `DELETE FROM task_template_revisions WHERE revision IS NULL AND published_at IS NULL AND id = <printed id>`.
+- Not seeded: `visaActive.paperDetails.fee` and `.default` (no `fee` paper in the template; every visa paper has its own text). Unit test: `node --import tsx --test scripts/seed-guide-copy.test.ts`.
+
 ## Links
 
 - Area 08 legalized papers: [admin 08](08-photo-legalized-papers-review.md), [mobile 08](../../../meetta-v3/docs/features/08-photo-legalized-papers.md)
