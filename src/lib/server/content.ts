@@ -125,10 +125,10 @@ function trustOf(row: z.output<typeof listRow>, today: string): ContentTrust {
   return deadlineStatus(row, today) === "closed" ? { kind: "closed" } : { kind: "deadline", date: row.deadlineOn };
 }
 
-/** One page of 20, newest update first; counts follow the search only; total follows the search, kind and status. */
 /** Read options: the runner (a rolled-back one in a probe), the public image base, and today in Yangon. */
 type ReadOptions = { run?: RunSql; imageBase?: string | null; today?: string };
 
+/** One page of 20, newest update first; counts follow the search only; total follows the search, kind and status. */
 export async function listContent(
   query: ContentListQuery,
   { run = runDb, today = yangonToday() }: ReadOptions = {},

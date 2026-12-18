@@ -262,6 +262,8 @@ function EditorForm({
   const [ticks, setTicks] = useState<ManualTicks>(NO_TICKS);
   const [comment, setComment] = useState("");
   const [commentError, setCommentError] = useState<string | undefined>();
+  // Review page: what Publish found missing (the form is read-only there, so the reviewer sends it back).
+  const [notReady, setNotReady] = useState<string[] | null>(null);
 
   const status = item?.status ?? "draft";
   const isNew = !item;
@@ -322,6 +324,8 @@ function EditorForm({
     );
     // Kind has no field of its own: its message goes to the banner.
     const visible = keys.filter((k) => k !== "kind");
+    if (inReview && visible.length > 0)
+      setNotReady([...new Set(visible.map((k) => errorText(fields[k] ?? "invalid")))]);
     if (visible.length === 0)
       setBanner(fields.kind === "kindLocked" ? "kindLocked" : "status");
     // A field error with no control on the page (an unknown field) is never silent: the status banner shows.
@@ -452,6 +456,7 @@ function EditorForm({
 
   function onPublishFromReview() {
     if (!id || !checklistReady(consentOk, ticks)) return;
+    setNotReady(null);
     void act(
       "publish",
       () => publishContent({ id, version, checklist: FULL_CHECKLIST }),
@@ -594,6 +599,20 @@ function EditorForm({
             onChange={(next) => !readOnly && !busy && requestKind(next)}
           />
           {banner && <EditorBanner banner={banner} onReload={() => void onReload()} />}
+          {inReview && notReady && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive-tint px-3 py-2 text-sm"
+            >
+              <p>{t.review.notReady}</p>
+              <ul className="my-1 list-disc ps-5">
+                {notReady.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <p>{t.review.notReadyHint}</p>
+            </div>
+          )}
           {inReview && item && (
             <ContentReviewHeader
               senderName={detail?.review?.sentBy.name}

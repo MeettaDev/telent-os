@@ -2,6 +2,12 @@
 
 Add one short entry after each completed feature: where it changed, what works, what remains mocked, validation, next step.
 
+## 2026-12-18 — Area 30 fresh area review fixes (Content)
+
+- Fresh edge-cases review of the whole area: 0 blocking. Fixed in the area's own files: the content DB test no longer expects a video without a cover to be refused (it now covers post without cover refused, video and short without cover allowed, missing source refused; 8/8, rolled back); the cover marker "Required to publish" shows for posts and for videos or shorts whose link is not YouTube; the review page shows a not-ready notice when Publish from review is refused (English text in both dictionaries, Myanmar owed); `youtubeId` is exported and `hasAutoThumbnail` uses it; duplicate comments removed; the feature doc's cover rule corrected.
+- Checks on a clean copy: typecheck, lint, build pass; tests 2658 total, 2408 pass, 1 fail outside this area (the 39.1 test reads a sibling repo path that a clean copy lacks). Not checked signed in: the marker and the notice (no item in review to show it).
+- Follow-ups logged in `ROADMAP.md` (area 30 follow-ups 9–14).
+
 ## 2026-12-18 — 39.3 Upload guidance: area review fixes (admin)
 
 - Area 39 thermonuclear review (edge-cases) fixes in area 39's own files: one L3 side-name chain (`LegalizedReviewView` computes `sideTitle` once, `UploadDialog` uses only the passed names); `PaperDialog` derives slots from its sides at save and raises Minimum files in the add-side handler (no mirroring effect); `GUIDE_LIMITS.stageChecks` shared by the schema and the stage editor; one parser for a copied paper's What we check (`paperChecksOf` in `review.ts`: the review read still fails with 500 and the decision with INVALID on an unreadable list; a check without a label is now refused on the decision too).

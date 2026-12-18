@@ -1,9 +1,10 @@
 import type { ContentFieldKey, ContentFields } from "./schemas";
 import { tiptapIsEmpty } from "./tiptap-schema";
-import { videoEmbedSrc } from "./video-embed";
+import { youtubeId } from "./video-embed";
 
 // 30.1 publish rules (Q7, Q10, trust rules): the one function the form, the actions and the tests use. Mirrors the
-// SQL CHECK content_published_ready (and is stricter on one point: an empty editor body counts as no body).
+// SQL CHECK content_published_ready (30.2-content-publish-rules.sql) and is stricter on two points: an empty editor body
+// counts as no body, and a video or short whose link is not YouTube needs a cover.
 
 export type PublishFields = Pick<
   ContentFields,
@@ -29,8 +30,7 @@ export const consentOk = (v: Pick<PublishFields, "studentShown" | "consentSigned
  * address shapes as meetta-landing `youtubeThumbnail`, through the shared embed rules). Facebook, TikTok and
  * short links can't, so those videos need an uploaded cover (user, 2026-12-17).
  */
-export const hasAutoThumbnail = (link: string | null): boolean =>
-  videoEmbedSrc(link)?.startsWith("https://www.youtube-nocookie.com/embed/") === true;
+export const hasAutoThumbnail = (link: string | null): boolean => youtubeId(link) !== null;
 
 /** Field → content.errors key for each rule the item breaks; {} when it can be published. */
 export function publishProblems(item: PublishFields): Partial<Record<ContentFieldKey, string>> {

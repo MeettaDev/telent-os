@@ -105,6 +105,13 @@ async function refused(tx: Tx, run: Run, query: import("./generated/prisma/clien
   await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT probe");
 }
 
+/** The statement goes through; it is undone at once (savepoint) so the steps after it see the row as before. */
+async function allowed(tx: Tx, run: Run, query: import("./generated/prisma/client").Prisma.Sql) {
+  await tx.$executeRawUnsafe("SAVEPOINT probe");
+  await run(query);
+  await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT probe");
+}
+
 const writerOn = (run: Run) => m.content.createContentWriter((fn) => fn(run), () => {});
 
 test("the full life: create, save, publish, edit live, archive, restore; versions and history match", opts, async () => {
@@ -187,9 +194,22 @@ test("trigger rules: non-staff writer, version jump, frozen archive, publish CHE
       WHERE id = ${id}::bigint`, /stale version/);
     await refused(tx, run, S`UPDATE content_items SET updated_by = ${studentId}::int, version = version + 1
       WHERE id = ${id}::bigint`, /not active staff/);
-    // Publish CHECK: no cover.
-    await refused(tx, run, S`UPDATE content_items SET status = 'published', cover_key = NULL, version = version + 1,
-      updated_by = ${staffId}::int WHERE id = ${id}::bigint`, /content_published_ready/);
+    // Publish CHECK (30.2-content-publish-rules.sql): a post needs a cover; a video or short may publish without one
+    // (the stricter not-YouTube cover rule is the app's, publishProblems); every item needs the source link.
+    const publishAs = (kind: "video" | "short" | "post", cover: string | null, source: string | null) =>
+      kind === "post"
+        ? S`UPDATE content_items SET status = 'published', kind = 'post', video_url = NULL, video_minutes = NULL,
+            body = '{"type":"doc","content":[{"type":"paragraph"}]}'::jsonb, cover_key = ${cover}, source_url = ${source},
+            version = version + 1, updated_by = ${staffId}::int WHERE id = ${id}::bigint`
+        : S`UPDATE content_items SET status = 'published', kind = ${kind}, cover_key = ${cover}, source_url = ${source},
+            version = version + 1, updated_by = ${staffId}::int WHERE id = ${id}::bigint`;
+    const source = base.sourceUrl;
+    await refused(tx, run, publishAs("post", null, source), /content_published_ready/);
+    await allowed(tx, run, publishAs("post", KEY, source));
+    await allowed(tx, run, publishAs("video", null, source));
+    await allowed(tx, run, publishAs("short", null, source));
+    for (const kind of ["video", "short", "post"] as const)
+      await refused(tx, run, publishAs(kind, KEY, null), /content_published_ready/);
     await refused(tx, run, S`DELETE FROM content_item_events WHERE content_id = ${id}::bigint`, /deleted only with their item/);
     await refused(tx, run, S`UPDATE content_item_events SET version = 1 WHERE content_id = ${id}::bigint`, /never change/);
     await refused(tx, run, S`TRUNCATE content_item_events`, /never truncated/);

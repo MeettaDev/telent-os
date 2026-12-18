@@ -114,7 +114,9 @@
       "requestChanges": "Request changes",
       "requesting": "Sending back…",
       "sent": "Sent to review.",
-      "changesRequested": "Sent back to the editor as a draft."
+      "changesRequested": "Sent back to the editor as a draft.",
+      "notReady": "This item can't be published yet:",
+      "notReadyHint": "Write what to fix in the comment and use Request changes to send it back to the editor."
     },
     "columns": {
       "title": "Title",

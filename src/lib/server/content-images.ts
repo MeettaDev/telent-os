@@ -7,9 +7,10 @@ import { errorCodeToken } from "./pg-errors";
 
 // 30.1 website images (covers, thumbnails, post images) in the PUBLIC content bucket (security B2, N5, N6). Its own
 // client and token (R2_CONTENT_*), separate from the private student-file bucket in r2.ts, and it takes only
-// generated content/<uuid>.<jpg|webp> keys (30.4: plus campus photos at universities/<id>/<uuid>.jpg, own writer), so a student file can never land in the public bucket. The bytes decide
-// the type (never the browser's file.type or name); a JPEG with an EXIF segment is refused (phone GPS data). Replaced
-// images stay in the bucket (shortcut: no cleanup job). Logs: actor, key, error name and code only.
+// generated content/<uuid>.<jpg|webp> keys (30.4: plus campus photos at universities/<id>/<uuid>.jpg, own writer),
+// so a student file can never land in the public bucket. The bytes decide the type (never the browser's file.type or
+// name); a JPEG with an EXIF segment is refused (phone GPS data). Replaced images stay in the bucket (shortcut: no
+// cleanup job). Logs: actor, key, error name and code only.
 
 export const CONTENT_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 const CACHE_CONTROL = "public, max-age=31536000, immutable";

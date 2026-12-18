@@ -114,7 +114,9 @@
       "requestChanges": "ပြင်ဆင်ရန် တောင်းရန်",
       "requesting": "ပြန်ပို့နေသည်…",
       "sent": "စစ်ဆေးရန် ပို့ပြီးပါပြီ။",
-      "changesRequested": "မူကြမ်းအဖြစ် တည်းဖြတ်သူထံ ပြန်ပို့ပြီးပါပြီ။"
+      "changesRequested": "မူကြမ်းအဖြစ် တည်းဖြတ်သူထံ ပြန်ပို့ပြီးပါပြီ။",
+      "notReady": "This item can't be published yet:",
+      "notReadyHint": "Write what to fix in the comment and use Request changes to send it back to the editor."
     },
     "columns": {
       "title": "ခေါင်းစဉ်",

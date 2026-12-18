@@ -1,10 +1,11 @@
 "use client";
 
-import { Controller } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
 import { SelectDropdown } from "@/common/components/SelectDropdown";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocale } from "@/providers/locale-provider";
+import { hasAutoThumbnail } from "../../publish-rules";
 import { CONTENT_LANGUAGES } from "../../schemas";
 import { ContentCoverField } from "../ContentCoverField";
 import { ContentField, ContentFormSection } from "../ContentFormSection";
@@ -33,6 +34,9 @@ export function BasicsSection({
   const { dictionary } = useLocale();
   const t = dictionary.content;
   const f = t.fields;
+  // Same rule as publishProblems: posts, and videos or shorts whose link gives no thumbnail (not YouTube).
+  const link = useWatch({ control, name: "videoUrl" })?.trim() || null;
+  const coverRequired = post || (link !== null && !hasAutoThumbnail(link));
   return (
     <ContentFormSection title={t.sections.basics}>
       <ContentField
@@ -89,7 +93,7 @@ export function BasicsSection({
       <ContentField
         {...aria("coverKey")}
         label={f.cover}
-        required={post}
+        required={coverRequired}
         requiredLabel={f.requiredToPublish}
         error={message("coverKey")}
       >
